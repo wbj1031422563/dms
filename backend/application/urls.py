@@ -136,6 +136,7 @@ My_Urls = (
           # IAM统一身份认证集成路由
         path('api/iam/', include('iam_integration.urls')),
         path('', include('task_input.urls')),
+        path('', include('ai_knowledge.urls')),
         ]
 )
 

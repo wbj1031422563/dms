@@ -68,6 +68,7 @@ My_APPS = [
     "crud_demo",
     "iam_integration",
     "task_input",
+    "ai_knowledge.apps.AiKnowledgeConfig",
 ]
 
 INSTALLED_APPS += My_APPS
