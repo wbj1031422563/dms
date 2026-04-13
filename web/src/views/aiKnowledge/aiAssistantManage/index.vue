@@ -1,5 +1,5 @@
 <template>
-	<fs-page>
+	<fs-page class="ai-assistant-manage-page">
 		<fs-crud ref="crudRef" v-bind="crudBinding" />
 		<AuthScopeDrawer
 			v-model="authDrawerVisible"
@@ -33,3 +33,23 @@ onMounted(() => {
 	crudExpose.doRefresh();
 });
 </script>
+
+<style scoped>
+/* 编辑弹窗：标签与开关/单选垂直居中；开关轨道加描边，避免「悬浮无框」观感 */
+.ai-assistant-manage-page :deep(.ai-asst-form-control .el-form-item__content) {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	min-height: 32px;
+	line-height: 1;
+}
+.ai-assistant-manage-page :deep(.ai-asst-form-radio-group .el-radio-group) {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 10px;
+	align-items: center;
+}
+.ai-assistant-manage-page :deep(.ai-asst-form-switch .el-switch__core) {
+	border: 1px solid var(--el-border-color);
+}
+</style>

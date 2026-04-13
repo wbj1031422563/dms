@@ -1,10 +1,11 @@
 from django.db import models
 
 from dvadmin.system.models import Dept, Role, Users
-from dvadmin.utils.models import CoreModel, table_prefix
+from dvadmin.utils.models import table_prefix
+from dvadmin.utils.soft_delete_model import SoftDeleteCoreModel
 
 
-class AiAssistant(CoreModel):
+class AiAssistant(SoftDeleteCoreModel):
     """第三方 AI 助手链接，支持按用户/角色/部门/全员授权。"""
 
     STATUS_DISABLED = 0
@@ -56,8 +57,15 @@ class AiAssistant(CoreModel):
         verbose_name_plural = verbose_name
         ordering = ("sort", "id")
 
+    def delete(self, using=None, *args, **kwargs):
+        """逻辑删除助手时，同步逻辑删除中间表 AiAssistantTargetUser。"""
+        pk = self.pk
+        if pk:
+            AiAssistantTargetUser.objects.filter(ai_assistant_id=pk).update(is_deleted=True)
+        super().delete(using=using, *args, **kwargs)
 
-class AiAssistantTargetUser(CoreModel):
+
+class AiAssistantTargetUser(SoftDeleteCoreModel):
     users = models.ForeignKey(
         Users,
         related_name="ai_assistant_target_user_rows",

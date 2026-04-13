@@ -1,7 +1,7 @@
 import { request } from '/@/utils/service';
 import { PageQuery, AddReq, DelReq, EditReq, InfoReq } from '@fast-crud/fast-crud';
 
-export const apiPrefix = '/api/ai_assistant/';
+export const apiPrefix = '/api/aiAssistantManage/';
 
 export function GetList(query: PageQuery) {
 	return request({

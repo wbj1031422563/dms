@@ -2,6 +2,8 @@
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
+from drf_yasg import openapi
+from drf_yasg.utils import swagger_auto_schema
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 
@@ -28,15 +30,14 @@ def _user_sees_all_enabled_assistants(user) -> bool:
 
 class AiAssistantViewSet(CustomModelViewSet):
     """
-    AI 助手管理：列表（仅创建人）、增删改查、授权规则同消息中心。
-    authorized_list：当前登录用户被授权且已启用的助手，供对话页下拉使用。
+    AI 助手管理：列表/详情/改删等数据范围由菜单按钮「数据权限」与 DataLevelPermissionMargeFilter 控制。
+    authorized_list：对话页下拉，仍按授权用户 + 超管/admin 可见规则。
     """
 
     queryset = AiAssistant.objects.all().order_by("sort", "id")
     serializer_class = AiAssistantSerializer
     create_serializer_class = AiAssistantWriteSerializer
     update_serializer_class = AiAssistantWriteSerializer
-    extra_filter_backends = []
 
     def get_queryset(self):
         base = AiAssistant.objects.all()
@@ -51,12 +52,38 @@ class AiAssistantViewSet(CustomModelViewSet):
         )
         if self.action in prefetch_actions:
             base = base.prefetch_related("target_user", "target_role", "target_dept")
-        qs = base.order_by("sort", "id")
-        if self.action == "list":
-            return qs.filter(creator_id=self.request.user.id)
-        if _user_sees_all_enabled_assistants(self.request.user):
-            return qs
-        return qs.filter(creator_id=self.request.user.id)
+        return base.order_by("sort", "id")
+
+    _multiple_delete_keys = openapi.Schema(
+        description="主键列表",
+        type=openapi.TYPE_ARRAY,
+        items=openapi.Schema(type=openapi.TYPE_STRING),
+    )
+
+    @swagger_auto_schema(
+        request_body=openapi.Schema(
+            type=openapi.TYPE_OBJECT,
+            required=["keys"],
+            properties={"keys": _multiple_delete_keys},
+        ),
+        operation_summary="批量删除",
+    )
+    @action(methods=["delete"], detail=False)
+    def multiple_delete(self, request, *args, **kwargs):
+        """
+        软删除助手，并同步软删中间表（勿用父类 QuerySet.delete，否则会物理删库）。
+        """
+        keys = request.data.get("keys", None)
+        if not keys:
+            return ErrorResponse(msg="未获取到keys字段")
+        qs = self.filter_queryset(self.get_queryset()).filter(id__in=keys)
+        assistant_ids = list(qs.values_list("pk", flat=True))
+        if assistant_ids:
+            AiAssistantTargetUser.objects.filter(ai_assistant_id__in=assistant_ids).update(
+                is_deleted=True
+            )
+            qs.update(is_deleted=True)
+        return SuccessResponse(data=[], msg="删除成功")
 
     @action(methods=["get"], detail=True, url_path="auth_scope")
     def auth_scope(self, request, pk=None):

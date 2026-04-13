@@ -57,7 +57,7 @@ export const createCrudOptions = function ({
 						show: auth('aiAssistantManage:Retrieve'),
 					},
 					authManage: {
-						text: '授权',
+						text: '授权详情',
 						type: 'text',
 						order: 2,
 						show: auth('aiAssistantManage:Update'),
@@ -77,11 +77,19 @@ export const createCrudOptions = function ({
 				},
 			},
 			columns: {
-				id: {
-					title: 'id',
-					form: {
-						show: false,
+				_index: {
+					title: '序号',
+					form: { show: false },
+					column: {
+						type: 'index',
+						align: 'center',
+						width: '70px',
+						columnSetDisabled: true,
 					},
+				},
+				id: {
+					column: { show: false },
+					form: { show: false },
 				},
 				name: {
 					title: '助手名称',
@@ -124,17 +132,22 @@ export const createCrudOptions = function ({
 				},
 				status: {
 					title: '状态',
-					type: 'dict-radio',
+					// 表单用开关；FsDictSwitch 约定字典第一项为「开」、第二项为「关」，故 启用(1) 须排在首位
+					type: 'dict-switch',
 					column: { width: 100 },
 					dict: dict({
 						data: [
-							{ value: 0, label: '停用' },
 							{ value: 1, label: '启用' },
+							{ value: 0, label: '停用' },
 						],
 					}),
 					form: {
 						value: 1,
-						component: { optionName: 'el-radio-button' },
+						itemProps: { class: 'ai-asst-form-control ai-asst-form-switch' },
+						component: {
+							span: 24,
+							style: '--el-switch-on-color: var(--el-color-primary); --el-switch-off-color: var(--el-fill-color-dark)',
+						},
 					},
 				},
 				target_type: {
@@ -162,7 +175,12 @@ export const createCrudOptions = function ({
 						],
 					}),
 					form: {
-						component: { optionName: 'el-radio-button' },
+						itemProps: { class: 'ai-asst-form-control ai-asst-form-radio-group' },
+						component: {
+							span: 24,
+							optionName: 'el-radio',
+							optionProps: { border: true },
+						},
 						rules: [{ required: true, message: '必选项', trigger: ['blur', 'change'] }],
 					},
 				},
@@ -281,7 +299,7 @@ export const createCrudOptions = function ({
 				},
 				memo: {
 					title: '备注',
-					column: { show: false },
+					column: { show: true },
 					type: ['textarea', 'colspan'],
 					form: {
 						component: { span: 24, rows: 3, placeholder: '选填' },

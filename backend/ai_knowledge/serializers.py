@@ -126,7 +126,8 @@ def expand_authorized_user_ids_from_assistant(assistant: AiAssistant):
 
 def rebuild_ai_assistant_target_users(assistant: AiAssistant, request=None):
     """清空并按当前规则重写 AiAssistantTargetUser（用于撤销角色/部门后同步展开用户）。"""
-    AiAssistantTargetUser.objects.filter(ai_assistant_id=assistant.id).delete()
+    # 使用 all_objects：物理删除该助手下全部中间行（含历史软删），避免残留唯一约束或脏数据
+    AiAssistantTargetUser.all_objects.filter(ai_assistant_id=assistant.id).delete()
     user_ids = expand_authorized_user_ids_from_assistant(assistant)
     if not user_ids:
         return
@@ -146,7 +147,7 @@ class AiAssistantWriteSerializer(CustomModelSerializer):
     def save(self, **kwargs):
         instance = super().save(**kwargs)
         assistant = instance
-        AiAssistantTargetUser.objects.filter(ai_assistant_id=assistant.id).delete()
+        AiAssistantTargetUser.all_objects.filter(ai_assistant_id=assistant.id).delete()
 
         users = _expand_authorized_user_ids(self.initial_data)
         targetuser_data = [
