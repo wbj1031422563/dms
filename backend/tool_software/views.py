@@ -6,12 +6,23 @@ import tempfile
 import zipfile
 
 import django_filters
+from django.db.models import Max
 from django.http import FileResponse, HttpResponseRedirect
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework.decorators import action
+from rest_framework.parsers import JSONParser
 
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse, SuccessResponse
-from dvadmin.utils.minio_storage import minio_delete, minio_stream_to_path
+from dvadmin.utils.minio_storage import (
+    minio_delete,
+    minio_stream_to_path,
+    minio_multipart_object_name,
+    minio_create_multipart_upload,
+    minio_presign_upload_part,
+    minio_complete_multipart_upload,
+    minio_abort_multipart_upload,
+    minio_list_uploaded_parts,
+)
 from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
 from tool_software.models import ToolSoftware, ToolSoftwareFile
 from tool_software.serializers import ToolSoftwareSerializer, ToolSoftwareWriteSerializer
@@ -175,3 +186,145 @@ class ToolSoftwareViewSet(SoftDeleteViewSet):
         if not f or not f.file_url:
             return ErrorResponse(msg="文件不存在或已删除")
         return HttpResponseRedirect(f.file_url)
+
+    # ------------------------------------------------------------------
+    #  分片上传 API（前端直传 MinIO，后端仅做元数据管控）
+    # ------------------------------------------------------------------
+
+    @swagger_auto_schema(operation_summary="分片上传 - 初始化")
+    @action(methods=["post"], detail=False, url_path="chunk_upload/init",
+            parser_classes=[JSONParser])
+    def chunk_upload_init(self, request):
+        """
+        初始化一次分片上传。
+        请求: { file_name, file_size, content_type? }
+        返回: { upload_id, object_name }
+        """
+        file_name = request.data.get("file_name", "file.zip")
+        content_type = request.data.get("content_type", "application/zip")
+
+        object_name = minio_multipart_object_name(file_name)
+        try:
+            upload_id = minio_create_multipart_upload(object_name, content_type)
+        except Exception:
+            logger.exception("创建分片上传失败")
+            return ErrorResponse(msg="创建分片上传失败")
+
+        return DetailResponse(data={
+            "upload_id": upload_id,
+            "object_name": object_name,
+        })
+
+    @swagger_auto_schema(operation_summary="分片上传 - 批量获取预签名 URL")
+    @action(methods=["post"], detail=False, url_path="chunk_upload/presign",
+            parser_classes=[JSONParser])
+    def chunk_upload_presign(self, request):
+        """
+        为指定分片批量生成预签名 PUT URL。
+        请求: { upload_id, object_name, part_numbers: [1, 2, ...] }
+        返回: { presigned_urls: { "1": "url", "2": "url", ... } }
+        """
+        upload_id = request.data.get("upload_id")
+        object_name = request.data.get("object_name")
+        part_numbers = request.data.get("part_numbers", [])
+
+        if not upload_id or not object_name or not part_numbers:
+            return ErrorResponse(msg="缺少必要参数 upload_id / object_name / part_numbers")
+
+        try:
+            urls = {}
+            for pn in part_numbers:
+                urls[str(pn)] = minio_presign_upload_part(
+                    object_name, upload_id, int(pn),
+                )
+        except Exception:
+            logger.exception("生成预签名 URL 失败")
+            return ErrorResponse(msg="生成预签名 URL 失败")
+
+        return DetailResponse(data={"presigned_urls": urls})
+
+    @swagger_auto_schema(operation_summary="分片上传 - 查询已上传分片（断点续传）")
+    @action(methods=["post"], detail=False, url_path="chunk_upload/uploaded_parts",
+            parser_classes=[JSONParser])
+    def chunk_upload_uploaded_parts(self, request):
+        """
+        查询 MinIO 上已上传成功的分片列表（用于断点续传时跳过已有分片）。
+        请求: { upload_id, object_name }
+        返回: { parts: [{ part_number, etag, size }, ...] }
+        """
+        upload_id = request.data.get("upload_id")
+        object_name = request.data.get("object_name")
+        if not upload_id or not object_name:
+            return ErrorResponse(msg="缺少必要参数")
+
+        try:
+            parts = minio_list_uploaded_parts(object_name, upload_id)
+        except Exception:
+            logger.exception("查询已上传分片失败")
+            return DetailResponse(data={"parts": []})
+
+        return DetailResponse(data={"parts": parts})
+
+    @swagger_auto_schema(operation_summary="分片上传 - 合并完成并创建附件记录")
+    @action(methods=["post"], detail=False, url_path="chunk_upload/complete",
+            parser_classes=[JSONParser])
+    def chunk_upload_complete(self, request):
+        """
+        通知 MinIO 合并分片，并在 DB 创建 ToolSoftwareFile 记录。
+        请求: {
+          upload_id, object_name,
+          parts: [{ part_number, etag }, ...],
+          tool_id, file_name, file_size, file_md5?
+        }
+        """
+        upload_id = request.data.get("upload_id")
+        object_name = request.data.get("object_name")
+        parts = request.data.get("parts", [])
+        tool_id = request.data.get("tool_id")
+        file_name = request.data.get("file_name", "file.zip")
+        file_size = request.data.get("file_size")
+        file_md5 = request.data.get("file_md5", "")
+
+        if not all([upload_id, object_name, parts, tool_id]):
+            return ErrorResponse(msg="缺少必要参数")
+
+        try:
+            tool = ToolSoftware.objects.get(pk=tool_id)
+        except ToolSoftware.DoesNotExist:
+            return ErrorResponse(msg="工具软件不存在")
+
+        try:
+            file_url = minio_complete_multipart_upload(object_name, upload_id, parts)
+        except Exception:
+            logger.exception("分片合并失败 upload_id=%s", upload_id)
+            return ErrorResponse(msg="分片合并失败，请重试")
+
+        agg = tool.files.aggregate(m=Max("sort"))
+        next_sort = (agg["m"] or -1) + 1
+
+        tf = ToolSoftwareFile.objects.create(
+            tool=tool,
+            file_url=file_url,
+            file_name=file_name,
+            file_size=file_size,
+            file_md5=file_md5,
+            sort=next_sort,
+        )
+
+        return DetailResponse(data={
+            "id": tf.pk,
+            "file_url": file_url,
+            "file_name": file_name,
+            "file_size": file_size,
+        }, msg="上传完成")
+
+    @swagger_auto_schema(operation_summary="分片上传 - 中止并清理")
+    @action(methods=["post"], detail=False, url_path="chunk_upload/abort",
+            parser_classes=[JSONParser])
+    def chunk_upload_abort(self, request):
+        """中止分片上传，清理 MinIO 上已上传的分片。"""
+        upload_id = request.data.get("upload_id")
+        object_name = request.data.get("object_name")
+        if upload_id and object_name:
+            minio_abort_multipart_upload(object_name, upload_id)
+        return SuccessResponse(msg="已取消")

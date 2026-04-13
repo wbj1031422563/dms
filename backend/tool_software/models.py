@@ -18,11 +18,9 @@ class ToolSoftware(SoftDeleteCoreModel):
     name = models.CharField(max_length=128, verbose_name="工具名称", help_text="工具名称")
     code = models.CharField(
         max_length=64,
-        blank=True,
-        null=True,
         unique=True,
         verbose_name="业务编码",
-        help_text="业务编码，可选，唯一",
+        help_text="业务编码，必填，唯一",
     )
     version = models.CharField(max_length=32, verbose_name="版本号", help_text="版本号，如 1.0.0")
     status = models.SmallIntegerField(

@@ -13,6 +13,32 @@
 				</el-button>
 			</template>
 		</fs-crud>
+
+		<!-- 分片上传全局进度弹层 -->
+		<el-dialog
+			v-model="showUploadProgress"
+			title="文件上传进度"
+			width="520px"
+			:close-on-click-modal="false"
+			:close-on-press-escape="false"
+			:show-close="false"
+			append-to-body
+		>
+			<div v-for="p in uploadProgressList" :key="p.fileName" class="upload-progress-row">
+				<div class="upload-progress-label">
+					<span class="upload-file-name" :title="p.fileName">{{ p.fileName }}</span>
+					<span class="upload-progress-text">
+						{{ formatSize(p.loaded) }} / {{ formatSize(p.total) }}
+					</span>
+				</div>
+				<el-progress
+					:percentage="p.percent"
+					:status="p.status === 'success' ? 'success' : p.status === 'error' ? 'exception' : undefined"
+					:stroke-width="16"
+				/>
+				<div v-if="p.status === 'error'" class="upload-error-msg">{{ p.message || '上传失败' }}</div>
+			</div>
+		</el-dialog>
 	</fs-page>
 </template>
 
@@ -25,9 +51,17 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { Delete } from '@element-plus/icons-vue';
 import XEUtils from 'xe-utils';
 
-const { crudBinding, crudRef, crudExpose, selectedRows } = useFs({ createCrudOptions });
+const { crudBinding, crudRef, crudExpose, selectedRows, uploadProgressList } = useFs({ createCrudOptions });
 
 const selectedRowsCount = computed(() => selectedRows.value.length);
+const showUploadProgress = computed(() => uploadProgressList.value.length > 0);
+
+function formatSize(bytes: number): string {
+	if (bytes < 1024) return bytes + ' B';
+	if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+	if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+	return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+}
 
 const handleBatchDelete = async () => {
 	await ElMessageBox.confirm(`确定要批量删除这 ${selectedRows.value.length} 条记录吗？`, '确认', {
@@ -45,3 +79,32 @@ onMounted(() => {
 	crudExpose.doRefresh();
 });
 </script>
+
+<style scoped>
+.upload-progress-row {
+	margin-bottom: 14px;
+}
+.upload-progress-label {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	margin-bottom: 4px;
+	font-size: 13px;
+}
+.upload-file-name {
+	max-width: 300px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.upload-progress-text {
+	color: #909399;
+	flex-shrink: 0;
+	margin-left: 8px;
+}
+.upload-error-msg {
+	color: #f56c6c;
+	font-size: 12px;
+	margin-top: 2px;
+}
+</style>

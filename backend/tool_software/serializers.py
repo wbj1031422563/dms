@@ -14,13 +14,28 @@ from tool_software.models import ToolSoftware, ToolSoftwareFile
 
 logger = logging.getLogger(__name__)
 
-ALLOWED_ZIP_CONTENT_TYPES = frozenset(
+ALLOWED_CONTENT_TYPES = frozenset(
     {
         "application/zip",
         "application/x-zip-compressed",
         "multipart/x-zip",
         "application/octet-stream",
+        "application/x-iso9660-image",
+        "application/x-raw-disk-image",
+        "application/x-7z-compressed",
+        "application/x-rar-compressed",
+        "application/vnd.rar",
+        "application/x-tar",
+        "application/gzip",
+        "application/x-gzip",
+        "application/x-bzip2",
+        "application/x-xz",
+        "application/x-compressed",
     }
+)
+
+ALLOWED_EXTENSIONS = frozenset(
+    {".zip", ".iso", ".7z", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".tar.gz", ".tar.bz2", ".tar.xz", ".img"}
 )
 
 DEFAULT_MAX_ZIP_BYTES = 1024 * 1024 * 1024
@@ -35,17 +50,23 @@ def _max_zip_count():
     return getattr(settings, "TOOL_SOFTWARE_MAX_ZIP_COUNT", DEFAULT_MAX_ZIP_COUNT)
 
 
-def validate_zip_upload(file):
-    """校验扩展名、大小、ZIP 可读性与 testzip；拒绝加密条目。"""
+def _match_allowed_ext(name: str) -> bool:
+    lower = name.lower()
+    return any(lower.endswith(ext) for ext in ALLOWED_EXTENSIONS)
+
+
+def validate_file_upload(file):
+    """校验扩展名、Content-Type、大小；ZIP 文件额外校验可读性与加密条目。"""
     if not file:
         raise serializers.ValidationError("未提供文件")
     name = getattr(file, "name", "") or ""
-    if not name.lower().endswith(".zip"):
-        raise serializers.ValidationError("仅允许上传 .zip 文件")
+    if not _match_allowed_ext(name):
+        allowed = ", ".join(sorted(ALLOWED_EXTENSIONS))
+        raise serializers.ValidationError(f"不支持的文件类型，允许：{allowed}")
     ct = (getattr(file, "content_type", None) or "").lower()
-    if ct and ct not in ALLOWED_ZIP_CONTENT_TYPES:
+    if ct and ct not in ALLOWED_CONTENT_TYPES:
         raise serializers.ValidationError(
-            f"不支持的 Content-Type：{ct}，应为 ZIP 类型"
+            f"不支持的 Content-Type：{ct}"
         )
     size = getattr(file, "size", None)
     if size is not None and size > _max_zip_bytes():
@@ -53,23 +74,24 @@ def validate_zip_upload(file):
             f"文件过大，单文件不超过 {_max_zip_bytes() // (1024 * 1024)} MB"
         )
 
-    if hasattr(file, "seek"):
-        file.seek(0)
-    try:
-        zf = zipfile.ZipFile(file, "r")
-    except zipfile.BadZipFile as e:
-        raise serializers.ValidationError(f"无效的 ZIP 文件：{e}") from e
-    try:
-        for info in zf.infolist():
-            if info.flag_bits & 0x1:
-                raise serializers.ValidationError("不支持加密 ZIP 压缩包")
-        bad = zf.testzip()
-        if bad:
-            raise serializers.ValidationError(f"ZIP 已损坏，问题条目：{bad}")
-    finally:
-        zf.close()
-    if hasattr(file, "seek"):
-        file.seek(0)
+    if name.lower().endswith(".zip"):
+        if hasattr(file, "seek"):
+            file.seek(0)
+        try:
+            zf = zipfile.ZipFile(file, "r")
+        except zipfile.BadZipFile as e:
+            raise serializers.ValidationError(f"无效的 ZIP 文件：{e}") from e
+        try:
+            for info in zf.infolist():
+                if info.flag_bits & 0x1:
+                    raise serializers.ValidationError("不支持加密 ZIP 压缩包")
+            bad = zf.testzip()
+            if bad:
+                raise serializers.ValidationError(f"ZIP 已损坏，问题条目：{bad}")
+        finally:
+            zf.close()
+        if hasattr(file, "seek"):
+            file.seek(0)
 
 
 def _md5_and_size(file):
@@ -161,8 +183,16 @@ class ToolSoftwareWriteSerializer(ToolSoftwareSerializer):
     class Meta(ToolSoftwareSerializer.Meta):
         read_only_fields = ["id", "files"]
 
+    def validate_code(self, value):
+        if value is None:
+            raise serializers.ValidationError("业务编码不能为空")
+        s = str(value).strip()
+        if not s:
+            raise serializers.ValidationError("业务编码不能为空")
+        return s
+
     def _create_tool_file(self, instance: ToolSoftware, zip_file, sort_order: int):
-        validate_zip_upload(zip_file)
+        validate_file_upload(zip_file)
         file_md5, file_size = _md5_and_size(zip_file)
         display_name = zip_file.name or "tool.zip"
 
@@ -183,12 +213,13 @@ class ToolSoftwareWriteSerializer(ToolSoftwareSerializer):
     def create(self, validated_data):
         request = self.context.get("request")
         zip_files = list(request.FILES.getlist("zip_files")) if request else []
+        chunked = request.data.get("chunked_upload") if request else None
         max_c = _max_zip_count()
         if len(zip_files) > max_c:
             raise serializers.ValidationError(
                 {"zip_files": f"单次最多上传 {max_c} 个 ZIP"}
             )
-        if not zip_files:
+        if not zip_files and not chunked:
             raise serializers.ValidationError(
                 {"zip_files": "创建时请至少上传一个 ZIP 文件"}
             )

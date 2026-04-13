@@ -103,6 +103,90 @@ def minio_upload(file, file_name):
     return f"{settings.MINIO_URL}/{bucket}/{object_name}"
 
 
+# ---------------------------------------------------------------------------
+#  分片上传 (S3 Multipart Upload)
+# ---------------------------------------------------------------------------
+
+def minio_multipart_object_name(file_name: str) -> str:
+    """生成唯一的对象名，与 minio_upload 保持相同路径规则。"""
+    path_prefix = _normalize_path_prefix()
+    safe_name = os.path.basename((file_name or "").strip()) or "file"
+    return f"{path_prefix}attachments/{uuid.uuid4().hex}/{safe_name}"
+
+
+def minio_create_multipart_upload(object_name: str,
+                                  content_type: str = "application/octet-stream") -> str:
+    """创建分片上传任务，返回 upload_id。"""
+    bucket = settings.MINIO_BUCKET
+    client = _get_minio_client()
+    _ensure_bucket(client, bucket)
+    return client._create_multipart_upload(
+        bucket, object_name, {"Content-Type": content_type},
+    )
+
+
+def minio_presign_upload_part(object_name: str, upload_id: str,
+                              part_number: int, expires_secs: int = 3600) -> str:
+    """为指定分片生成预签名 PUT URL（前端直传 MinIO）。"""
+    from datetime import timedelta
+    bucket = settings.MINIO_BUCKET
+    client = _get_minio_client()
+    return client.get_presigned_url(
+        "PUT", bucket, object_name,
+        expires=timedelta(seconds=expires_secs),
+        extra_query_params={
+            "uploadId": upload_id,
+            "partNumber": str(part_number),
+        },
+    )
+
+
+def minio_complete_multipart_upload(object_name: str, upload_id: str,
+                                    parts: list) -> str:
+    """
+    完成分片上传。
+    parts: [{"part_number": int, "etag": str}, ...]
+    返回完整的文件访问 URL。
+    """
+    from minio.datatypes import Part
+    bucket = settings.MINIO_BUCKET
+    client = _get_minio_client()
+    minio_parts = [
+        Part(p["part_number"], p["etag"])
+        for p in sorted(parts, key=lambda x: x["part_number"])
+    ]
+    client._complete_multipart_upload(bucket, object_name, upload_id, minio_parts)
+    return f"{settings.MINIO_URL}/{bucket}/{object_name}"
+
+
+def minio_abort_multipart_upload(object_name: str, upload_id: str):
+    """中止分片上传，清理已上传的分片。"""
+    bucket = settings.MINIO_BUCKET
+    client = _get_minio_client()
+    try:
+        client._abort_multipart_upload(bucket, object_name, upload_id)
+    except Exception:
+        pass
+
+
+def minio_list_uploaded_parts(object_name: str, upload_id: str) -> list:
+    """
+    查询已上传的分片（用于断点续传）。
+    返回 [{"part_number": int, "etag": str, "size": int}, ...]
+    """
+    bucket = settings.MINIO_BUCKET
+    client = _get_minio_client()
+    result = client._list_parts(bucket, object_name, upload_id)
+    return [
+        {
+            "part_number": p.part_number,
+            "etag": p.etag,
+            "size": p.size,
+        }
+        for p in result.parts
+    ]
+
+
 def minio_object_name_from_url(file_url: str) -> str:
     """从完整访问 URL 解析出 MinIO 对象键。"""
     bucket = settings.MINIO_BUCKET

@@ -1,4 +1,6 @@
 import * as api from './api';
+import { uploadFileChunked } from './api';
+import type { ChunkUploadProgress } from './api';
 import { ElMessage } from 'element-plus';
 import { nextTick, ref } from 'vue';
 import XEUtils from 'xe-utils';
@@ -14,32 +16,89 @@ import {
 import ZipUpload from './ZipUpload.vue';
 import { auth } from '/@/utils/authFunction';
 
+/**
+ * 使用分片上传方式批量上传文件并附加到指定工具记录。
+ * 每个文件独立走分片流程（断点续传 + 自动重试）。
+ */
+async function chunkedUploadFiles(
+	files: File[],
+	toolId: number | string,
+	progressList: { value: ChunkUploadProgress[] }
+) {
+	progressList.value = files.map((f) => ({
+		fileName: f.name,
+		percent: 0,
+		loaded: 0,
+		total: f.size,
+		status: 'uploading' as const,
+	}));
+
+	for (let i = 0; i < files.length; i++) {
+		const file = files[i];
+		try {
+			await uploadFileChunked(file, toolId, (p) => {
+				progressList.value[i] = { ...p };
+			});
+		} catch (err: any) {
+			progressList.value[i] = {
+				...progressList.value[i],
+				status: 'error',
+				message: err?.message || '上传失败',
+			};
+			throw err;
+		}
+	}
+}
+
 export const createCrudOptions = function ({
 	crudExpose,
 }: CreateCrudOptionsProps): CreateCrudOptionsRet {
+	const uploadProgressList = ref<ChunkUploadProgress[]>([]);
+
 	const pageRequest = async (query: any) => {
 		return await api.GetList(query);
 	};
+
 	const editRequest = async ({ form, row }: EditReq) => {
 		form.id = row.id;
 		const b = form.zip_bundle;
-		const newFiles = b?.newFiles ?? [];
-		const removed = b?.removedIds ?? [];
-		if (newFiles.length || removed.length) {
-			return await api.UpdateObjWithZip(form, newFiles, removed);
+		const newFiles: File[] = b?.newFiles ?? [];
+		const removed: number[] = b?.removedIds ?? [];
+
+		if (removed.length) {
+			await api.UpdateObjWithZip(form, [], removed);
+		} else {
+			await api.UpdateObjMeta(form);
 		}
-		return await api.UpdateObjMeta(form);
+
+		if (newFiles.length) {
+			await chunkedUploadFiles(newFiles, row.id, uploadProgressList);
+		}
+
+		uploadProgressList.value = [];
+		return {};
 	};
+
 	const delRequest = async ({ row }: DelReq) => {
 		return await api.DelObj(row.id);
 	};
+
 	const addRequest = async ({ form }: AddReq) => {
-		const files = form.zip_bundle?.newFiles ?? [];
+		const files: File[] = form.zip_bundle?.newFiles ?? [];
 		if (!files.length) {
 			ElMessage.error('请至少上传一个 ZIP 文件');
 			return Promise.reject(new Error('请至少上传一个 ZIP 文件'));
 		}
-		return await api.AddObj(form, files);
+
+		const metaData = api.pickMeta(form);
+		(metaData as any).chunked_upload = '1';
+		const metaRes = await api.CreateMeta(metaData);
+		const toolId = metaRes.data?.id;
+		if (!toolId) throw new Error('创建记录失败，未获取到 ID');
+
+		await chunkedUploadFiles(files, toolId, uploadProgressList);
+		uploadProgressList.value = [];
+		return metaRes;
 	};
 
 	const selectedRows = ref<any[]>([]);
@@ -74,6 +133,7 @@ export const createCrudOptions = function ({
 
 	return {
 		selectedRows,
+		uploadProgressList,
 		crudOptions: {
 			request: {
 				pageRequest,
@@ -231,7 +291,8 @@ export const createCrudOptions = function ({
 					search: { show: true },
 					column: { minWidth: 120 },
 					form: {
-						component: { placeholder: '可选，唯一' },
+						rules: [{ required: true, message: '必填' }],
+						component: { placeholder: '必填，唯一' },
 					},
 				},
 				version: {
@@ -289,12 +350,12 @@ export const createCrudOptions = function ({
 					},
 				},
 				zip_bundle: {
-					title: 'ZIP 包',
+					title: '安装包',
 					column: { show: false },
 					form: {
 						show: true,
 						col: { span: 24 },
-						helper: '可多选上传；编辑时可移除已有附件或继续追加',
+						helper: '支持 zip/iso/7z/rar/tar.gz 等格式；可多选上传；编辑时可移除已有附件或继续追加',
 						valueBuilder({ row }: any) {
 							return {
 								newFiles: [] as File[],
