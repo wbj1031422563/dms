@@ -69,6 +69,7 @@ My_APPS = [
     "iam_integration",
     "task_input",
     "ai_knowledge.apps.AiKnowledgeConfig",
+    "tool_software",
 ]
 
 INSTALLED_APPS += My_APPS

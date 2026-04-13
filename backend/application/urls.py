@@ -137,6 +137,7 @@ My_Urls = (
         path('api/iam/', include('iam_integration.urls')),
         path('', include('task_input.urls')),
         path('', include('ai_knowledge.urls')),
+        path('', include('tool_software.urls')),
         ]
 )
 
