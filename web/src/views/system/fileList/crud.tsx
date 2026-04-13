@@ -84,7 +84,7 @@ export const createCrudOptions = function ({ crudExpose, context }: CreateCrudOp
             text: '批量删除',
             type: 'danger',
             icon: 'Delete',
-            show: auth('file:BatchDelete'),
+            show: auth('file:Delete'),
             click: batchDelete,
           },
           add: {

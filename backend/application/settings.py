@@ -181,6 +181,12 @@ MINIO_PATH = locals().get("MINIO_PATH", "media/")
 _MINIO_SCHEME = "https" if MINIO_SECURE else "http"
 MINIO_URL = f"{_MINIO_SCHEME}://{MINIO_ENDPOINT}"
 
+# ================================================= #
+# ************** 文件上传大小限制 ****************** #
+# ================================================= #
+DATA_UPLOAD_MAX_MEMORY_SIZE = 1024 * 1024 * 1024  # 1GB
+FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # >10MB 时 Django 自动使用磁盘临时文件
+
 #添加以下代码以后就不用写{% load staticfiles %}，可以直接引用
 STATICFILES_FINDERS = (
     "django.contrib.staticfiles.finders.FileSystemFinder",

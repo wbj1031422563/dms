@@ -3,6 +3,7 @@
 import json
 import mimetypes
 import os
+import shutil
 import uuid
 from io import BytesIO
 
@@ -59,37 +60,74 @@ def minio_upload(file, file_name):
     """
     上传文件到 MinIO，返回外部可访问的文件 URL。
     与 ali_oss_upload / tencent_cos_upload 保持相同的调用签名。
+    支持 Django UploadedFile（流式，不全量读入内存）和普通 bytes。
     """
-    try:
-        file.seek(0)
-        file_read = file.read()
-    except Exception:
-        file_read = file
-
-    if not file_read:
-        raise ValidationError("请上传文件")
-
     path_prefix = _normalize_path_prefix()
     safe_name = os.path.basename((file_name or "").strip()) or "file"
-    # 同文件名多次上传必须使用不同对象键，否则后一次会覆盖 MinIO 中的前一次
     object_name = f"{path_prefix}attachments/{uuid.uuid4().hex}/{safe_name}"
     bucket = settings.MINIO_BUCKET
 
     client = _get_minio_client()
     _ensure_bucket(client, bucket)
 
-    data = BytesIO(file_read) if isinstance(file_read, bytes) else BytesIO(file_read.encode())
-    data_len = data.getbuffer().nbytes
+    content_type = _guess_content_type(file_name)
 
-    client.put_object(
-        bucket_name=bucket,
-        object_name=object_name,
-        data=data,
-        length=data_len,
-        content_type=_guess_content_type(file_name),
-    )
+    if hasattr(file, "seek") and hasattr(file, "size"):
+        file.seek(0)
+        if file.size == 0:
+            raise ValidationError("请上传文件")
+        client.put_object(
+            bucket_name=bucket,
+            object_name=object_name,
+            data=file,
+            length=file.size,
+            content_type=content_type,
+        )
+    else:
+        file_read = file if isinstance(file, bytes) else (
+            file.read() if hasattr(file, "read") else file
+        )
+        if not file_read:
+            raise ValidationError("请上传文件")
+        if not isinstance(file_read, bytes):
+            file_read = file_read.encode()
+        data = BytesIO(file_read)
+        client.put_object(
+            bucket_name=bucket,
+            object_name=object_name,
+            data=data,
+            length=len(file_read),
+            content_type=content_type,
+        )
 
     return f"{settings.MINIO_URL}/{bucket}/{object_name}"
+
+
+def minio_object_name_from_url(file_url: str) -> str:
+    """从完整访问 URL 解析出 MinIO 对象键。"""
+    bucket = settings.MINIO_BUCKET
+    prefix = f"{settings.MINIO_URL}/{bucket}/"
+    if file_url.startswith(prefix):
+        return file_url[len(prefix):]
+    return file_url
+
+
+def minio_stream_to_path(file_url: str, dest_path: str, chunk_size: int = 1024 * 1024) -> None:
+    """
+    将 MinIO 对象流式写入本地路径，避免整文件读入内存。
+    """
+    bucket = settings.MINIO_BUCKET
+    client = _get_minio_client()
+    object_name = minio_object_name_from_url(file_url)
+    response = None
+    try:
+        response = client.get_object(bucket, object_name)
+        with open(dest_path, "wb") as out:
+            shutil.copyfileobj(response, out, length=chunk_size)
+    finally:
+        if response:
+            response.close()
+            response.release_conn()
 
 
 def minio_delete(file_url: str, ignore_errors: bool = True):
@@ -99,12 +137,7 @@ def minio_delete(file_url: str, ignore_errors: bool = True):
     """
     bucket = settings.MINIO_BUCKET
     client = _get_minio_client()
-
-    prefix = f"{settings.MINIO_URL}/{bucket}/"
-    if file_url.startswith(prefix):
-        object_name = file_url[len(prefix):]
-    else:
-        object_name = file_url
+    object_name = minio_object_name_from_url(file_url)
 
     try:
         client.remove_object(bucket, object_name)
