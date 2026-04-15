@@ -26,6 +26,9 @@ from rest_framework_simplejwt.views import (
 from application import dispatch
 from application import settings
 from application.sse_views import sse_view
+from application.message_center_receiver_retrieve import (
+    MessageCenterReceiverRetrieveView,
+)
 from dvadmin.system.views.dictionary import InitDictionaryViewSet
 from dvadmin.system.views.login import (
     LoginView,
@@ -101,6 +104,11 @@ urlpatterns = (
                 schema_view.with_ui("redoc", cache_timeout=0),
                 name="schema-redoc",
             ),
+            path(
+                "api/system/message_center/<int:pk>/receiver_retrieve/",
+                MessageCenterReceiverRetrieveView.as_view(),
+                name="message_center_receiver_retrieve",
+            ),
             path("api/system/", include("dvadmin.system.urls")),
             path("api/login/", LoginView.as_view(), name="token_obtain_pair"),
             path("api/logout/", LogoutView.as_view(), name="token_obtain_pair"),
@@ -138,6 +146,7 @@ My_Urls = (
         path('', include('task_input.urls')),
         path('', include('ai_knowledge.urls')),
         path('', include('tool_software.urls')),
+        path('', include('inform_notic.urls')),
         ]
 )
 

@@ -24,7 +24,8 @@ class FileSerializer(CustomModelSerializer):
 
     def get_url(self, instance):
         if instance.engine == 'minio' and instance.file_url:
-            return instance.file_url
+            from dvadmin.utils.minio_storage import minio_build_url
+            return minio_build_url(instance.file_url)
         if self.request.query_params.get('prefix'):
             if settings.ENVIRONMENT in ['local']:
                 prefix = 'http://127.0.0.1:8000'

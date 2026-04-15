@@ -58,9 +58,9 @@ def _guess_content_type(file_name: str) -> str:
 
 def minio_upload(file, file_name):
     """
-    上传文件到 MinIO，返回外部可访问的文件 URL。
-    与 ali_oss_upload / tencent_cos_upload 保持相同的调用签名。
-    支持 Django UploadedFile（流式，不全量读入内存）和普通 bytes。
+    上传文件到 MinIO，返回对象键（object key）。
+    数据库只存对象键，读取时由 minio_build_url() 动态拼接完整 URL，
+    避免 IP / 域名变更导致历史数据不可访问。
     """
     path_prefix = _normalize_path_prefix()
     safe_name = os.path.basename((file_name or "").strip()) or "file"
@@ -100,7 +100,7 @@ def minio_upload(file, file_name):
             content_type=content_type,
         )
 
-    return f"{settings.MINIO_URL}/{bucket}/{object_name}"
+    return object_name
 
 
 # ---------------------------------------------------------------------------
@@ -146,7 +146,7 @@ def minio_complete_multipart_upload(object_name: str, upload_id: str,
     """
     完成分片上传。
     parts: [{"part_number": int, "etag": str}, ...]
-    返回完整的文件访问 URL。
+    返回对象键（object key）。
     """
     from minio.datatypes import Part
     bucket = settings.MINIO_BUCKET
@@ -156,7 +156,7 @@ def minio_complete_multipart_upload(object_name: str, upload_id: str,
         for p in sorted(parts, key=lambda x: x["part_number"])
     ]
     client._complete_multipart_upload(bucket, object_name, upload_id, minio_parts)
-    return f"{settings.MINIO_URL}/{bucket}/{object_name}"
+    return object_name
 
 
 def minio_abort_multipart_upload(object_name: str, upload_id: str):
@@ -187,13 +187,46 @@ def minio_list_uploaded_parts(object_name: str, upload_id: str) -> list:
     ]
 
 
-def minio_object_name_from_url(file_url: str) -> str:
-    """从完整访问 URL 解析出 MinIO 对象键。"""
+def minio_build_url(file_url: str):
+    """
+    将 DB 中保存的对象键（或遗留的完整 URL）转为当前 MINIO 配置下的完整访问 URL。
+    - 对象键（media/xxx）→ 拼接当前 MINIO_URL
+    - 遗留完整 URL（http://旧IP/bucket/xxx）→ 替换为当前 MINIO_URL
+    确保 IP / 域名变更后只需改配置即可恢复访问。
+    """
+    if file_url is None:
+        return None
+    s = str(file_url).strip()
+    if not s:
+        return file_url
     bucket = settings.MINIO_BUCKET
-    prefix = f"{settings.MINIO_URL}/{bucket}/"
-    if file_url.startswith(prefix):
-        return file_url[len(prefix):]
-    return file_url
+    base = f"{settings.MINIO_URL.rstrip('/')}/{bucket}"
+    if s.startswith(("http://", "https://")):
+        object_key = minio_object_name_from_url(s)
+        return f"{base}/{object_key.lstrip('/')}"
+    return f"{base}/{s.lstrip('/')}"
+
+
+def minio_object_name_from_url(file_url: str) -> str:
+    """
+    从完整访问 URL 或对象键中解析出 MinIO 对象键。
+    兼容三种格式：
+      - 完整 URL:  http://host:9000/bucket/media/xxx
+      - 带 bucket 前缀:  /bucket/media/xxx
+      - 纯对象键:  media/xxx
+    """
+    if not file_url:
+        return file_url
+    s = str(file_url).strip()
+    if s.startswith(("http://", "https://")):
+        bucket = settings.MINIO_BUCKET
+        prefix = f"{settings.MINIO_URL}/{bucket}/"
+        if s.startswith(prefix):
+            return s[len(prefix):]
+        marker = f"/{bucket}/"
+        if marker in s:
+            return s.split(marker, 1)[1]
+    return s
 
 
 def minio_stream_to_path(file_url: str, dest_path: str, chunk_size: int = 1024 * 1024) -> None:
@@ -253,7 +286,7 @@ def minio_upload_bytes(content: bytes, object_name: str,
                        content_type: str = "application/octet-stream"):
     """
     直接上传字节内容到 MinIO（用于导出场景）。
-    返回外部可访问的文件 URL。
+    返回对象键（object key）。
     """
     bucket = settings.MINIO_BUCKET
     client = _get_minio_client()
@@ -270,4 +303,4 @@ def minio_upload_bytes(content: bytes, object_name: str,
         content_type=content_type,
     )
 
-    return f"{settings.MINIO_URL}/{bucket}/{object_name}"
+    return object_name

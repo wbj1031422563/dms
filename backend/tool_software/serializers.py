@@ -8,7 +8,7 @@ from django.conf import settings
 from django.db.models import Max
 from rest_framework import serializers
 
-from dvadmin.utils.minio_storage import minio_delete
+from dvadmin.utils.minio_storage import minio_build_url, minio_delete
 from dvadmin.utils.serializers import CustomModelSerializer
 from tool_software.models import ToolSoftware, ToolSoftwareFile
 
@@ -136,10 +136,17 @@ def _parse_removed_file_ids(request):
 
 
 class ToolSoftwareFileSerializer(serializers.ModelSerializer):
+    file_url = serializers.SerializerMethodField(read_only=True)
     download_url = serializers.SerializerMethodField(read_only=True)
 
+    def _full_url(self, obj: ToolSoftwareFile):
+        return minio_build_url(obj.file_url) if obj.file_url else None
+
+    def get_file_url(self, obj: ToolSoftwareFile):
+        return self._full_url(obj)
+
     def get_download_url(self, obj: ToolSoftwareFile):
-        return obj.file_url or None
+        return self._full_url(obj)
 
     class Meta:
         model = ToolSoftwareFile
@@ -166,10 +173,10 @@ class ToolSoftwareSerializer(CustomModelSerializer):
         if cache and "files" in cache:
             fl = cache["files"]
             if fl:
-                return fl[0].file_url
+                return minio_build_url(fl[0].file_url)
             return None
         f = obj.files.order_by("sort", "id").first()
-        return f.file_url if f else None
+        return minio_build_url(f.file_url) if f and f.file_url else None
 
     class Meta:
         model = ToolSoftware

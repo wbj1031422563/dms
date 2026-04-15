@@ -14,6 +14,7 @@ from rest_framework.parsers import JSONParser
 
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse, SuccessResponse
 from dvadmin.utils.minio_storage import (
+    minio_build_url,
     minio_delete,
     minio_stream_to_path,
     minio_multipart_object_name,
@@ -176,7 +177,7 @@ class ToolSoftwareViewSet(SoftDeleteViewSet):
             if not valid:
                 return ErrorResponse(msg="文件不存在或已删除")
             if len(valid) == 1:
-                return HttpResponseRedirect(valid[0].file_url)
+                return HttpResponseRedirect(minio_build_url(valid[0].file_url))
             return _zip_all_attachments_response(instance, valid)
 
         if file_id:
@@ -185,7 +186,7 @@ class ToolSoftwareViewSet(SoftDeleteViewSet):
             f = ordered.first()
         if not f or not f.file_url:
             return ErrorResponse(msg="文件不存在或已删除")
-        return HttpResponseRedirect(f.file_url)
+        return HttpResponseRedirect(minio_build_url(f.file_url))
 
     # ------------------------------------------------------------------
     #  分片上传 API（前端直传 MinIO，后端仅做元数据管控）
@@ -313,7 +314,7 @@ class ToolSoftwareViewSet(SoftDeleteViewSet):
 
         return DetailResponse(data={
             "id": tf.pk,
-            "file_url": file_url,
+            "file_url": minio_build_url(file_url),
             "file_name": file_name,
             "file_size": file_size,
         }, msg="上传完成")

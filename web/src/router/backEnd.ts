@@ -6,6 +6,11 @@ import { useRequestOldRoutes } from '/@/stores/requestOldRoutes';
 import { Session } from '/@/utils/storage';
 import { NextLoading } from '/@/utils/loading';
 import { dynamicRoutes, notFoundAndNoPower } from '/@/router/route';
+import {
+	noticeInboxDetailRoute,
+	noticeInboxListFallbackRoute,
+	noticeManageDetailRoute,
+} from '/@/views/inform_notic/routes';
 import { formatTwoStageRoutes, formatFlatteningRoutes, router } from '/@/router/index';
 import { useRoutesList } from '/@/stores/routesList';
 import { useTagsViewRoutes } from '/@/stores/tagsViewRoutes';
@@ -30,6 +35,22 @@ const greatDream: any = import.meta.glob('@great-dream/**/*.{vue,tsx}');
  */
 const dynamicViewsModules: Record<string, Function> = Object.assign({}, { ...layouModules }, { ...viewsModules }, { ...greatDream });
 
+function normalizeMenuPath(p: string | undefined): string {
+	if (!p) return '';
+	return p.startsWith('/') ? p : `/${p}`;
+}
+
+/** 判断动态菜单里是否已存在某 path（含子路由），避免与前端兜底收件箱重复注册 */
+function menuHasRoutePath(routes: any[] | undefined, target: string): boolean {
+	const t = normalizeMenuPath(target);
+	if (!routes?.length) return false;
+	for (const r of routes) {
+		if (normalizeMenuPath(r.path) === t) return true;
+		if (menuHasRoutePath(r.children, target)) return true;
+	}
+	return false;
+}
+
 /**
  * 后端控制路由：初始化方法，防止刷新时路由丢失
  * @method NextLoading 界面 loading 动画开始执行
@@ -53,7 +74,14 @@ export async function initBackEndControlRoutes() {
 	// if (res.data.length <= 0) return Promise.resolve(true);
 	// 处理路由（component），替换 dynamicRoutes（/@/router/route）第一个顶级 children 的路由
 	const {frameIn,frameOut} = handleMenu(res.data)
-	dynamicRoutes[0].children = await backEndComponent(frameIn);
+	const frameInRoutes = backEndComponent(frameIn) ?? [];
+	const informNoticExtras: RouteRecordRaw[] = [];
+	if (!menuHasRoutePath(frameInRoutes, '/notice_inbox')) {
+		informNoticExtras.push(noticeInboxListFallbackRoute);
+	}
+	informNoticExtras.push(noticeInboxDetailRoute);
+	informNoticExtras.push(noticeManageDetailRoute);
+	dynamicRoutes[0].children = [...frameInRoutes, ...informNoticExtras];
 	// 添加动态路由
 	await setAddRoute();
 	// 设置路由到 vuex routesList 中（已处理成多级嵌套路由）及缓存多级嵌套数组处理后的一维数组

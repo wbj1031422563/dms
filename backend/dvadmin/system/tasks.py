@@ -19,15 +19,21 @@ from dvadmin.system.models import DownloadCenter
 logger = logging.getLogger(__name__)
 
 
+def _is_minio_object_key(file_url: str) -> bool:
+    if not file_url:
+        return False
+    if file_url.startswith(("http://", "https://")):
+        minio_url = getattr(settings, "MINIO_URL", None)
+        return bool(minio_url and file_url.startswith(minio_url))
+    return not file_url.startswith(("media/", "/media/"))
+
+
 def _delete_download_file(instance: DownloadCenter):
     """删除下载中心的实际文件（本地 MEDIA 或 MinIO），与 DownloadCenterViewSet.destroy 保持一致。"""
     try:
         file_engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
         if instance.file_url:
-            if file_engine == "minio" or (
-                getattr(settings, "MINIO_URL", None)
-                and instance.file_url.startswith(settings.MINIO_URL)
-            ):
+            if file_engine == "minio" or _is_minio_object_key(instance.file_url):
                 from dvadmin.utils.minio_storage import minio_delete
 
                 minio_delete(instance.file_url)

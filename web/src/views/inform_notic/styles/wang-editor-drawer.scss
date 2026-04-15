@@ -1,0 +1,31 @@
+/**
+ * inform_notic / 通知管理抽屉内 wangEditor v5：
+ * 避免 el-drawer__body 默认 overflow:auto 裁切工具栏下拉、对齐/颜色面板等。
+ *
+ * - `body-class`：Element Plus ≥2.9.3 时作用在抽屉 body 上。
+ * - `.el-drawer.inform-notic-notice-drawer .el-drawer__body`：兼容 2.8 等未支持 body-class 的版本。
+ */
+
+.inform-notic-notice-drawer-body,
+.el-drawer.inform-notic-notice-drawer .el-drawer__body {
+	overflow: visible !important;
+	/* 独立层叠上下文，减轻 Chromium 系在部分版本下点击/浮层命中与 Edge 不一致的问题 */
+	isolation: isolate;
+}
+
+.inform-notic-notice-drawer-body,
+.el-drawer.inform-notic-notice-drawer .el-drawer__body {
+	.w-e-drop-panel,
+	.w-e-select-list,
+	.w-e-modal,
+	.w-e-hover-bar.w-e-bar-show {
+		z-index: 10050 !important;
+	}
+
+	.notice-wang5-editor {
+		position: relative;
+		z-index: 1;
+		/* 提示合成层，避免 Chrome 下父级 transform/overflow 与命中区域不同步 */
+		transform: translateZ(0);
+	}
+}

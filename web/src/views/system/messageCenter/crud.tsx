@@ -27,7 +27,7 @@ export default function ({ crudExpose, context }: CreateCrudOptionsProps): Creat
 	};
 
 	const viewRequest = async ({ row }: { row: any }) => {
-		return await api.GetObj(row.id);
+		return await api.GetObj(row.id, tabActivted.value === 'receive');
 	};
 
 	const IsReadFunc = computed(() => {

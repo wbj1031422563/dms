@@ -20,6 +20,10 @@ class DownloadCenterSerializer(CustomModelSerializer):
 
     def get_url(self, instance):
         if instance.file_url:
+            file_engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+            if file_engine == "minio":
+                from dvadmin.utils.minio_storage import minio_build_url
+                return minio_build_url(instance.file_url)
             return instance.file_url
         if self.request.query_params.get('prefix'):
             if settings.ENVIRONMENT in ['local']:
@@ -50,10 +54,7 @@ def _delete_download_file(instance):
     """删除下载中心的实际文件（本地 MEDIA 或 MinIO，与 async_export_data 写入方式一致）"""
     file_engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
     if instance.file_url:
-        if file_engine == "minio" or (
-            getattr(settings, "MINIO_URL", None)
-            and instance.file_url.startswith(settings.MINIO_URL)
-        ):
+        if file_engine == "minio":
             from dvadmin.utils.minio_storage import minio_delete
 
             minio_delete(instance.file_url, ignore_errors=False)

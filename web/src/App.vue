@@ -2,6 +2,7 @@
 	<el-config-provider :size="getGlobalComponentSize" :locale="getGlobalI18n">
 		<!-- v-show="themeConfig.lockScreenTime > 1" -->
 		<router-view v-show="themeConfig.lockScreenTime > 1" />
+		<UrgentNoticeHost v-show="themeConfig.lockScreenTime > 1" />
 		<LockScreen v-if="themeConfig.isLockScreen" />
 		<Setings ref="setingsRef" v-show="themeConfig.lockScreenTime > 1" />
 		<CloseFull v-if="!themeConfig.isLockScreen" />
@@ -29,6 +30,9 @@ const CloseFull = defineAsyncComponent(() => import('/@/layout/navBars/breadcrum
 const Upgrade = defineAsyncComponent(() => import('/@/layout/upgrade/index.vue'));
 import { ElMessageBox, ElNotification, NotificationHandle } from 'element-plus';
 import { useCore } from '/@/utils/cores';
+import UrgentNoticeHost from '/@/views/inform_notic/components/UrgentNoticeHost.vue';
+import { messageCenterStore } from '/@/stores/messageCenter';
+import { useNoticeUrgentStore } from '/@/stores/noticeUrgent';
 // 定义变量内容
 const { messages, locale } = useI18n();
 const setingsRef = ref();
@@ -92,34 +96,34 @@ onMounted(() => {
 onUnmounted(() => {
 	mittBus.off('openSetingsDrawer', () => {});
 });
-// 监听路由的变化，设置网站标题
-watch(
-    () => route.path,
-    () => {
-      other.useTitle();
-      other.useFavicon();
-      if (!websocket.websocket) {
-        //websockt 模块
-        try {
-          websocket.init(wsReceive)
-        } catch (e) {
-          console.log('websocket错误');
-        }
-      }
-    },
-    {
-      deep: true,
-    }
-);
 
-// websocket相关代码
-import { messageCenterStore } from '/@/stores/messageCenter';
 const wsReceive = (message: any) => {
-  const data = JSON.parse(message.data);
-  const { unread } = data;
+  let data: any;
+  try {
+    data = JSON.parse(message.data);
+  } catch {
+    return;
+  }
   const messageCenter = messageCenterStore();
-  messageCenter.setUnread(unread);
-  if (data.contentType === 'SYSTEM') {
+  const noticeUrgent = useNoticeUrgentStore();
+  const ct = data.contentType;
+
+  // 通知公告紧急弹层：单独 store，不写入消息中心 unread / 顶部铃铛
+  if (ct === 'NOTICE_URGENT') {
+    if (data.notice) noticeUrgent.pushUrgent(data.notice);
+    return;
+  }
+  if (ct === 'NOTICE_REVOKE') {
+    const nid = data.notice?.notice_id;
+    if (nid != null) noticeUrgent.removeUrgent(nid);
+    return;
+  }
+
+  const { unread } = data;
+  if (unread != null) {
+    messageCenter.setUnread(unread);
+  }
+  if (ct === 'SYSTEM') {
     ElNotification({
       title: '系统消息',
       message: data.content,
@@ -127,7 +131,7 @@ const wsReceive = (message: any) => {
       position: 'bottom-right',
       duration: 5000,
     });
-  } else if (data.contentType === 'Content') {
+  } else if (ct === 'Content') {
     ElMessageBox.confirm(data.content, data.notificationTitle, {
       confirmButtonText: data.notificationButton,
       dangerouslyUseHTMLString: true,
@@ -147,6 +151,28 @@ const wsReceive = (message: any) => {
   }
 
 };
+
+// 监听路由的变化，设置网站标题
+watch(
+    () => route.path,
+    () => {
+      other.useTitle();
+      other.useFavicon();
+      if (!websocket.websocket) {
+        //websockt 模块（需 immediate：否则刷新后停在同一页时不会建连，紧急通知 NOTICE_URGENT 无法到达）
+        try {
+          websocket.init(wsReceive)
+        } catch (e) {
+          console.log('websocket错误');
+        }
+      }
+    },
+    {
+      deep: true,
+      immediate: true,
+    }
+);
+
 onBeforeUnmount(() => {
   // 关闭连接
   websocket.close();

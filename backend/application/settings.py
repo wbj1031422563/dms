@@ -70,6 +70,7 @@ My_APPS = [
     "task_input",
     "ai_knowledge.apps.AiKnowledgeConfig",
     "tool_software",
+    "inform_notic",
 ]
 
 INSTALLED_APPS += My_APPS

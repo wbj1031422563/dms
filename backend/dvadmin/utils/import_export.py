@@ -21,15 +21,9 @@ def _load_workbook_from_url(file_url):
 
     file_engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
     if file_engine == "minio":
-        from dvadmin.utils.minio_storage import minio_download
+        from dvadmin.utils.minio_storage import minio_download, minio_object_name_from_url
 
-        url_str = str(file_url)
-        bucket = settings.MINIO_BUCKET
-        marker = f"/{bucket}/"
-        if marker in url_str:
-            object_name = url_str.split(marker, 1)[1]
-        else:
-            object_name = url_str.lstrip("/")
+        object_name = minio_object_name_from_url(str(file_url))
         content = minio_download(object_name)
         return openpyxl.load_workbook(BytesIO(content))
 

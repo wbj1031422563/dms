@@ -40,7 +40,7 @@
 		<div class="layout-navbars-breadcrumb-user-icon">
 			<el-popover placement="bottom" trigger="hover" transition="el-zoom-in-top" :width="300" :persistent="false">
 				<template #reference>
-					<el-badge :value="messageCenter.unread" :hidden="messageCenter.unread === 0">
+					<el-badge :value="bellUnreadTotal" :hidden="bellUnreadTotal === 0">
 						<el-icon :title="$t('message.user.title4')">
 							<ele-Bell />
 						</el-icon>
@@ -117,6 +117,8 @@ import { Session, Local } from '/@/utils/storage';
 import headerImage from '/@/assets/img/headerImage.png';
 import { InfoFilled } from '@element-plus/icons-vue';
 import websocket from '/@/utils/websocket';
+import { messageCenterStore } from '/@/stores/messageCenter';
+import { getBaseURL } from '/@/utils/baseUrl';
 // 引入组件
 const UserNews = defineAsyncComponent(() => import('/@/layout/navBars/breadcrumb/userNews.vue'));
 const Search = defineAsyncComponent(() => import('/@/layout/navBars/breadcrumb/search.vue'));
@@ -243,40 +245,37 @@ const initI18nOrSize = (value: string, attr: keyof typeof state) => {
 	const configValue = ((themeConfig && themeConfig[value]) as string) || '';
 	state[attr] = configValue as unknown as never;
 };
-// 页面加载时
-onMounted(() => {
-	if (Local.get('themeConfig')) {
-		initI18nOrSize('globalComponentSize', 'disabledSize');
-		initI18nOrSize('globalI18n', 'disabledI18n');
-	}
-	getMessageCenterCount();
-});
 
-//消息中心的未读数量
-import { messageCenterStore } from '/@/stores/messageCenter';
-import { getBaseURL } from '/@/utils/baseUrl';
+// 消息中心未读（SSE / 角标）
 const messageCenter = messageCenterStore();
-let eventSource: EventSource | null = null; // 存储 EventSource 实例
+const bellUnreadTotal = computed(() => messageCenter.unread || 0);
+let eventSource: EventSource | null = null;
 const token = Session.get('token');
-const isConnected = ref(false); // 标志变量，记录是否已连接过
+const isConnected = ref(false);
+
 const getMessageCenterCount = () => {
-	// 创建 EventSource 实例并连接到后端 SSE 端点
-	eventSource = new EventSource(`${getBaseURL()}sse/?token=${token}`); // 替换为你的后端地址
-	// 首次连接成功时打印一次
+	eventSource = new EventSource(`${getBaseURL()}sse/?token=${token}`);
 	eventSource.onopen = function () {
 		if (!isConnected.value) {
 			console.log('SSE 首次连接成功');
-			isConnected.value = true; // 设置标志为已连接
+			isConnected.value = true;
 		}
 	};
-	// 监听消息事件
 	eventSource.onmessage = function (event) {
 		console.log(event.data);
-
-		messageCenter.setUnread(+event.data); // 更新总记录数
+		let msgCount = 0;
+		try {
+			const o = JSON.parse(event.data);
+			if (o && typeof o === 'object' && 'msg' in o) {
+				msgCount = Number(o.msg) || 0;
+			} else {
+				msgCount = Number(event.data) || 0;
+			}
+		} catch {
+			msgCount = Number(event.data) || 0;
+		}
+		messageCenter.setUnread(msgCount);
 	};
-
-	// 错误处理
 	eventSource.onerror = function (err) {
 		console.error('SSE 错误:', err);
 		if (eventSource !== null && eventSource.readyState === EventSource.CLOSED) {
@@ -284,6 +283,14 @@ const getMessageCenterCount = () => {
 		}
 	};
 };
+
+onMounted(() => {
+	if (Local.get('themeConfig')) {
+		initI18nOrSize('globalComponentSize', 'disabledSize');
+		initI18nOrSize('globalI18n', 'disabledI18n');
+	}
+	getMessageCenterCount();
+});
 </script>
 
 <style scoped lang="scss">

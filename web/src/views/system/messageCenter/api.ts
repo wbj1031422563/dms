@@ -11,9 +11,13 @@ export function GetList(query: PageQuery) {
     });
 }
 
-export function GetObj(id: InfoReq) {
+export function GetObj(id: InfoReq, asReceiver?: boolean) {
+    const path =
+        asReceiver === true
+            ? apiPrefix + id + '/receiver_retrieve/'
+            : apiPrefix + id + '/';
     return request({
-        url: apiPrefix + id + '/',
+        url: path,
         method: 'get',
     });
 }

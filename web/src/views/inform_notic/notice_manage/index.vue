@@ -1,0 +1,621 @@
+<template>
+	<fs-page>
+		<NoticeManageQueryPanel
+			:status-tab="statusTab"
+			:filters="filters"
+			:selected-count="selectedIds.length"
+			@update:status-tab="onStatusTabUpdate"
+			@update:filters="onFiltersUpdate"
+			@create="openCreate"
+			@batch-delete="batchDel"
+			@refresh="fetchList"
+			@search="onSearch"
+			@reset="onResetSearch"
+		/>
+
+		<NoticeManageTable
+			:loading="loading"
+			:rows="rows"
+			:page="page"
+			:limit="limit"
+			:total="total"
+			:status-label="statusLabel"
+			@selection-change="onSel"
+			@row-click="onRowClick"
+			@edit="openEdit"
+			@publish="onPublish"
+			@revoke="onRevoke"
+			@archive="onArchive"
+			@stats="openStats"
+			@delete="onDelete"
+			@update:page="onPageUpdate"
+			@update:limit="onLimitUpdate"
+		/>
+
+		<el-drawer
+			v-model="drawerVisible"
+			class="inform-notic-notice-drawer"
+			body-class="inform-notic-notice-drawer-body"
+			:title="drawerTitle"
+			size="50%"
+			destroy-on-close
+			@closed="resetForm"
+		>
+			<el-form ref="formRef" :model="form" :rules="rules" label-width="110px" class="notice-form">
+				<el-form-item label="标题" prop="title">
+					<el-input v-model="form.title" maxlength="200" show-word-limit placeholder="通知标题" />
+				</el-form-item>
+				<el-form-item label="通知类型" prop="notice_type">
+					<el-radio-group v-model="form.notice_type">
+						<el-radio label="normal">普通公告</el-radio>
+						<el-radio label="urgent">紧急通知</el-radio>
+					</el-radio-group>
+				</el-form-item>
+				<el-form-item label="接收范围" prop="scope_type">
+					<el-select v-model="form.scope_type" style="width: 100%" @change="onScopeChange">
+						<el-option :value="0" label="指定用户" />
+						<el-option :value="1" label="按角色" />
+						<el-option :value="2" label="按部门" />
+						<el-option :value="3" label="全员" />
+					</el-select>
+				</el-form-item>
+				<el-form-item v-if="form.scope_type === 0" label="目标用户" prop="target_user">
+					<div v-loading="userOptionsLoading" class="target-user-transfer-wrap">
+						<el-transfer
+							v-model="form.target_user"
+							:data="userTransferData"
+							:props="{ key: 'key', label: 'label' }"
+							filterable
+							:filter-method="filterTransferUser"
+							filter-placeholder="输入姓名/账号搜索用户"
+							:titles="['可选用户', '已选用户']"
+						/>
+					</div>
+				</el-form-item>
+				<el-form-item v-if="form.scope_type === 1" label="目标角色" prop="target_role">
+					<el-select
+						v-model="form.target_role"
+						multiple
+						filterable
+						remote
+						remote-show-suffix
+						:remote-method="searchRoleOptions"
+						:loading="roleOptionsLoading"
+						reserve-keyword
+						placeholder="输入角色名搜索"
+						style="width: 100%"
+					>
+						<el-option v-for="r in roleOptions" :key="r.id" :label="r.name" :value="r.id" />
+					</el-select>
+				</el-form-item>
+				<el-form-item v-if="form.scope_type === 2" label="目标部门" prop="target_dept">
+					<el-select
+						v-model="form.target_dept"
+						multiple
+						filterable
+						placeholder="输入部门名搜索"
+						style="width: 100%"
+					>
+						<el-option v-for="d in deptFlat" :key="d.value" :label="d.label" :value="d.value" />
+					</el-select>
+				</el-form-item>
+				<el-form-item label="分类" prop="category">
+					<el-select v-model="form.category" clearable placeholder="可选" style="width: 100%">
+						<el-option v-for="c in categoryOptions" :key="c.id" :label="c.name" :value="c.id" />
+					</el-select>
+				</el-form-item>
+				<el-form-item label="置顶">
+					<el-switch v-model="form.is_top" />
+				</el-form-item>
+				<el-form-item label="内容" prop="content" class="notice-content-form-item">
+					<NoticeWangEditor5
+						:get-html="form.content"
+						:notice-id="editingId"
+						height="420px"
+						placeholder="请输入通知正文，可排版、插入图片（图片上传后自动回显）"
+						@update:getHtml="onEditorHtml"
+						@createdNoticeId="onCreatedNoticeId"
+					/>
+				</el-form-item>
+				<el-form-item>
+					<el-button type="primary" :loading="saving" @click="submitForm">保存</el-button>
+					<el-button @click="drawerVisible = false">取消</el-button>
+				</el-form-item>
+			</el-form>
+		</el-drawer>
+
+		<el-dialog v-model="statsVisible" title="阅读统计" width="420px" destroy-on-close>
+			<el-descriptions v-if="stats" :column="1" border>
+				<el-descriptions-item label="接收总人数">{{ stats.total }}</el-descriptions-item>
+				<el-descriptions-item label="已读">{{ stats.read }}</el-descriptions-item>
+				<el-descriptions-item label="未读">{{ stats.unread }}</el-descriptions-item>
+			</el-descriptions>
+		</el-dialog>
+	</fs-page>
+</template>
+
+<script lang="ts" setup name="noticeManage">
+import { computed, onActivated, onMounted, reactive, ref, watch, nextTick } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
+import * as api from '/@/views/inform_notic/api';
+import { NOTICE_MANAGE_DETAIL_NAME } from '/@/views/inform_notic/routes';
+import { GetList as getUserList, GetDept } from '/@/views/system/user/api';
+import { request } from '/@/utils/service';
+import NoticeWangEditor5 from '/@/views/inform_notic/components/NoticeWangEditor5.vue';
+import '/@/views/inform_notic/styles/wang-editor-drawer.scss';
+import NoticeManageQueryPanel from './components/NoticeManageQueryPanel.vue';
+import NoticeManageTable from './components/NoticeManageTable.vue';
+
+/** 无实质正文（含仅空段落）视为空；含图片则不为空 */
+function isRichContentEmpty(html: string | null | undefined): boolean {
+	const h = (html || '').trim();
+	if (!h) return true;
+	if (/<img[\s\S]*?>/i.test(h)) return false;
+	const text = h
+		.replace(/<[^>]+>/g, '')
+		.replace(/&nbsp;/gi, ' ')
+		.replace(/\u200b/g, '')
+		.trim();
+	return !text.length;
+}
+
+function onEditorHtml(val: string) {
+	form.content = val;
+	nextTick(() => {
+		formRef.value?.validateField('content').catch(() => {});
+	});
+}
+
+function onCreatedNoticeId(id: number) {
+	if (!editingId.value && id > 0) {
+		editingId.value = id;
+		autoCreatedDraftId.value = id;
+	}
+}
+
+const router = useRouter();
+const route = useRoute();
+
+const statusTab = ref<'draft' | 'published' | 'revoked' | 'archived'>('draft');
+const loading = ref(false);
+const rows = ref<any[]>([]);
+const page = ref(1);
+const limit = ref(10);
+const total = ref(0);
+const selectedIds = ref<number[]>([]);
+const filters = reactive({
+	title: '',
+	publishRange: [] as string[],
+	createRange: [] as string[],
+});
+
+type StatusTab = 'draft' | 'published' | 'revoked' | 'archived';
+type QueryFilters = typeof filters;
+
+const drawerVisible = ref(false);
+const editingId = ref<number | null>(null);
+/** 由编辑器上传图片自动创建的草稿 ID（用户取消时需清理） */
+const autoCreatedDraftId = ref<number | null>(null);
+const drawerTitle = computed(() => (editingId.value ? '编辑通知' : '新建通知'));
+const saving = ref(false);
+const formRef = ref<FormInstance>();
+
+const form = reactive({
+	title: '',
+	content: '',
+	notice_type: 'normal',
+	scope_type: 0,
+	target_user: [] as number[],
+	target_role: [] as number[],
+	target_dept: [] as number[],
+	category: null as number | null,
+	is_top: false,
+});
+
+const rules: FormRules = {
+	title: [{ required: true, message: '请输入标题', trigger: 'blur' }],
+	content: [
+		{
+			validator: (_rule, value, callback) => {
+				if (isRichContentEmpty(value)) {
+					callback(new Error('请输入通知内容'));
+				} else {
+					callback();
+				}
+			},
+			trigger: 'change',
+		},
+	],
+};
+
+const userTransferData = ref<{ key: number; label: string }[]>([]);
+const roleOptions = ref<any[]>([]);
+const deptFlat = ref<{ label: string; value: number }[]>([]);
+const categoryOptions = ref<any[]>([]);
+const userOptionsLoading = ref(false);
+const roleOptionsLoading = ref(false);
+
+const statsVisible = ref(false);
+const stats = ref<{ total: number; read: number; unread: number } | null>(null);
+
+function statusLabel(s: string) {
+	const m: Record<string, string> = {
+		draft: '草稿',
+		published: '已发布',
+		revoked: '已撤回',
+		archived: '已归档',
+	};
+	return m[s] || s;
+}
+
+function flattenDeptTree(list: any[], path: string[] = []) {
+	const result: { label: string; value: number }[] = [];
+	for (const item of list || []) {
+		const chain = [...path, item.name];
+		result.push({ label: chain.join(' / '), value: item.id });
+		if (item.children?.length) {
+			result.push(...flattenDeptTree(item.children, chain));
+		}
+	}
+	return result;
+}
+
+async function loadAllUserOptions() {
+	userOptionsLoading.value = true;
+	try {
+		const pageSize = 200;
+		let currentPage = 1;
+		let loadedTotal = 0;
+		let expectedTotal = Number.MAX_SAFE_INTEGER;
+		const allUsers: any[] = [];
+		while (loadedTotal < expectedTotal) {
+			const res: any = await getUserList({
+				page: currentPage,
+				limit: pageSize,
+			} as any);
+			const chunk = res.data || [];
+			allUsers.push(...chunk);
+			loadedTotal += chunk.length;
+			expectedTotal = Number(res.total ?? loadedTotal);
+			if (!chunk.length) {
+				break;
+			}
+			currentPage += 1;
+		}
+		userTransferData.value = allUsers.map((u) => ({
+			key: Number(u.id),
+			label: `${u.name || '-'} (${u.username || '-'})`,
+		}));
+	} finally {
+		userOptionsLoading.value = false;
+	}
+}
+
+function filterTransferUser(query: string, item: { key: number; label: string }) {
+	return item.label.toLowerCase().includes((query || "").toLowerCase());
+}
+
+async function searchRoleOptions(keyword = '') {
+	roleOptionsLoading.value = true;
+	try {
+		const res: any = await request({
+			url: '/api/system/role/',
+			method: 'get',
+			params: { page: 1, limit: 50, search: keyword?.trim() || undefined },
+		});
+		roleOptions.value = res.data || [];
+	} finally {
+		roleOptionsLoading.value = false;
+	}
+}
+
+async function loadMetaOptions() {
+	const [depts, cats] = await Promise.all([GetDept({}), api.categoryGetList({ page: 1, limit: 200 } as any)]);
+	deptFlat.value = flattenDeptTree(depts.data || []);
+	categoryOptions.value = cats.data || [];
+	await Promise.all([loadAllUserOptions(), searchRoleOptions('')]);
+}
+
+async function fetchList() {
+	loading.value = true;
+	try {
+		const [publishStart, publishEnd] = filters.publishRange || [];
+		const [createStart, createEnd] = filters.createRange || [];
+		const res: any = await api.noticeGetList({
+			page: page.value,
+			limit: limit.value,
+			status: statusTab.value,
+			title: filters.title?.trim() || undefined,
+			publish_at_start: publishStart || undefined,
+			publish_at_end: publishEnd || undefined,
+			create_datetime_start: createStart || undefined,
+			create_datetime_end: createEnd || undefined,
+		});
+		rows.value = res.data || [];
+		total.value = res.total ?? 0;
+	} finally {
+		loading.value = false;
+	}
+}
+
+function onSearch() {
+	page.value = 1;
+	fetchList();
+}
+
+function onResetSearch() {
+	filters.title = '';
+	filters.publishRange = [];
+	filters.createRange = [];
+	page.value = 1;
+	fetchList();
+}
+
+function onSel(sel: any[]) {
+	selectedIds.value = sel.map((r) => r.id);
+}
+
+function onStatusTabUpdate(value: StatusTab) {
+	statusTab.value = value;
+}
+
+function onFiltersUpdate(value: QueryFilters) {
+	filters.title = value.title || '';
+	filters.publishRange = value.publishRange || [];
+	filters.createRange = value.createRange || [];
+}
+
+function onPageUpdate(value: number) {
+	page.value = value;
+	fetchList();
+}
+
+function onLimitUpdate(value: number) {
+	limit.value = value;
+	fetchList();
+}
+
+async function resetForm() {
+	const draftToClean = autoCreatedDraftId.value;
+	editingId.value = null;
+	autoCreatedDraftId.value = null;
+	form.title = '';
+	form.content = '';
+	form.notice_type = 'normal';
+	form.scope_type = 0;
+	form.target_user = [];
+	form.target_role = [];
+	form.target_dept = [];
+	form.category = null;
+	form.is_top = false;
+	formRef.value?.clearValidate();
+	if (draftToClean) {
+		try {
+			await api.noticeDelete(draftToClean);
+		} catch { /* 清理失败不影响用户操作 */ }
+		fetchList();
+	}
+}
+
+function onScopeChange() {
+	form.target_user = [];
+	form.target_role = [];
+	form.target_dept = [];
+}
+
+function openDetail(row: any) {
+	router
+		.push({
+			name: NOTICE_MANAGE_DETAIL_NAME,
+			params: { noticeId: String(row.id) },
+			query: { from: encodeURIComponent(route.fullPath) },
+		})
+		.catch(() => {});
+}
+
+/** 点击行打开详情（与收件箱一致）；勾选列不触发；操作列已 @click.stop */
+function onRowClick(row: any, column: any, event?: MouseEvent) {
+	if (column?.type === 'selection') return;
+	const t = event?.target as HTMLElement | undefined;
+	if (t?.closest('.el-checkbox')) return;
+	openDetail(row);
+}
+
+async function openCreate() {
+	resetForm();
+	await loadMetaOptions();
+	drawerVisible.value = true;
+}
+
+async function openEdit(row: any) {
+	await loadMetaOptions();
+	const res: any = await api.noticeGetDetail(row.id);
+	const d = res.data;
+	editingId.value = d.id;
+	form.title = d.title;
+	form.content = d.content || '';
+	form.notice_type = d.notice_type || 'normal';
+	form.scope_type = d.scope_type ?? 0;
+	form.target_user = d.target_user || [];
+	form.target_role = d.target_role || [];
+	form.target_dept = d.target_dept || [];
+	form.category = d.category ?? null;
+	form.is_top = !!d.is_top;
+	drawerVisible.value = true;
+}
+
+function buildPayload() {
+	const payload: any = {
+		title: form.title,
+		content: form.content,
+		notice_type: form.notice_type,
+		scope_type: form.scope_type,
+		is_top: form.is_top,
+		category: form.category,
+		target_user: form.scope_type === 0 ? form.target_user : [],
+		target_role: form.scope_type === 1 ? form.target_role : [],
+		target_dept: form.scope_type === 2 ? form.target_dept : [],
+	};
+	return payload;
+}
+
+async function submitForm() {
+	await formRef.value?.validate();
+	saving.value = true;
+	try {
+		const payload = buildPayload();
+		if (editingId.value) {
+			await api.noticeUpdate({ ...payload, id: editingId.value });
+			ElMessage.success('保存成功');
+		} else {
+			await api.noticeCreate(payload);
+			ElMessage.success('已创建草稿');
+		}
+		autoCreatedDraftId.value = null;
+		drawerVisible.value = false;
+		await fetchList();
+	} finally {
+		saving.value = false;
+	}
+}
+
+async function onPublish(row: any) {
+	const msg = '确定发布该通知？';
+	await ElMessageBox.confirm(msg, '确认发布', { type: 'warning' });
+	await api.noticePublish(row.id);
+	ElMessage.success('发布成功');
+	await fetchList();
+}
+
+async function onRevoke(row: any) {
+	await ElMessageBox.confirm('撤回后接收方将不再看到该通知（紧急通知会推送撤回消息）。确定？', '确认', {
+		type: 'warning',
+	});
+	await api.noticeRevoke(row.id);
+	ElMessage.success('已撤回');
+	await fetchList();
+}
+
+async function onArchive(row: any) {
+	await ElMessageBox.confirm('确定归档？', '确认', { type: 'warning' });
+	await api.noticeArchive(row.id);
+	ElMessage.success('已归档');
+	await fetchList();
+}
+
+async function onDelete(row: any) {
+	await ElMessageBox.confirm('确定删除？', '确认', { type: 'warning' });
+	await api.noticeDelete(row.id);
+	ElMessage.success('删除成功');
+	await fetchList();
+}
+
+async function batchDel() {
+	await ElMessageBox.confirm(`确定删除选中的 ${selectedIds.value.length} 条？`, '确认', { type: 'warning' });
+	await api.noticeBatchDelete(selectedIds.value);
+	ElMessage.success('删除成功');
+	selectedIds.value = [];
+	await fetchList();
+}
+
+async function openStats(row: any) {
+	const res: any = await api.noticeReadStats(row.id);
+	stats.value = res.data;
+	statsVisible.value = true;
+}
+
+onMounted(() => {
+	fetchList();
+});
+
+// 菜单开启 keep-alive 时，从其他页返回不会再次 onMounted，需激活时刷新列表
+onActivated(() => {
+	fetchList();
+});
+
+// tab-click 会在 v-model 更新之前触发，导致仍按「上一个标签」的 status 请求（已发布空、已撤回却显示已发布）
+watch(statusTab, () => {
+	page.value = 1;
+	fetchList();
+});
+</script>
+
+<style scoped lang="scss">
+.notice-form {
+	padding-right: 16px;
+}
+.notice-content-form-item :deep(.notice-wang5-editor) {
+	width: 100%;
+}
+.target-user-transfer-wrap :deep(.el-transfer) {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+.target-user-transfer-wrap :deep(.el-transfer-panel) {
+	width: calc(50% - 30px);
+	border: 1px solid var(--el-border-color-light);
+	border-radius: 10px;
+	overflow: hidden;
+	background: var(--el-fill-color-blank);
+	box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+.target-user-transfer-wrap :deep(.el-transfer-panel__header) {
+	height: 44px;
+	padding: 0 12px;
+	background: var(--el-fill-color-light);
+	border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.target-user-transfer-wrap :deep(.el-transfer-panel__header .el-checkbox) {
+	width: 100%;
+}
+.target-user-transfer-wrap :deep(.el-transfer-panel__header .el-checkbox__label) {
+	font-weight: 600;
+	color: var(--el-text-color-primary);
+}
+.target-user-transfer-wrap :deep(.el-transfer-panel__body) {
+	height: 320px;
+}
+.target-user-transfer-wrap :deep(.el-transfer-panel__filter) {
+	padding: 10px 10px 8px;
+}
+.target-user-transfer-wrap :deep(.el-transfer-panel__list) {
+	height: 250px;
+	padding: 0 6px 6px;
+}
+.target-user-transfer-wrap :deep(.el-transfer-panel__item) {
+	margin: 0;
+	padding: 0 8px;
+	border-radius: 6px;
+}
+.target-user-transfer-wrap :deep(.el-transfer-panel__item:hover) {
+	background: var(--el-fill-color-light);
+}
+.target-user-transfer-wrap :deep(.el-transfer__buttons) {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+.target-user-transfer-wrap :deep(.el-transfer__button) {
+	margin: 0 !important;
+	border-radius: 8px;
+	padding: 10px 12px;
+}
+.target-user-transfer-wrap :deep(.el-transfer__button .el-icon) {
+	font-size: 14px;
+}
+@media (max-width: 1400px) {
+	.target-user-transfer-wrap :deep(.el-transfer) {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	.target-user-transfer-wrap :deep(.el-transfer-panel) {
+		width: 100%;
+	}
+	.target-user-transfer-wrap :deep(.el-transfer__buttons) {
+		flex-direction: row;
+		justify-content: center;
+	}
+}
+</style>
