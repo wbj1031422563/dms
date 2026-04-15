@@ -12,10 +12,9 @@
   - notice_attachment         (NoticeAttachment.file_url)
   - tool_software_file        (ToolSoftwareFile.file_url)
 
-注意: content 字段中的富文本内嵌图片 URL 也会一并处理（Notice.content）。
+Notice.content 中的富文本内嵌图片 URL 不在此处处理，
+由 NoticeDetailSerializer 在读取时动态重写为当前 MINIO_URL。
 """
-import re
-
 from django.conf import settings
 from django.core.management.base import BaseCommand
 
@@ -47,7 +46,6 @@ class Command(BaseCommand):
 
     def _migrate_model(self, model_class, field_name, apply):
         """迁移指定模型的 file_url 字段"""
-        minio_url = settings.MINIO_URL
         qs = model_class.objects.filter(**{f"{field_name}__startswith": "http"})
         total = qs.count()
         if total == 0:
@@ -69,34 +67,6 @@ class Command(BaseCommand):
 
         action = "已更新" if apply else "待更新"
         self.stdout.write(f"  {model_class.__name__}.{field_name}: {action} {updated}/{total} 条")
-        return updated
-
-    def _migrate_notice_content(self, apply):
-        """迁移 Notice.content 富文本中嵌入的 MinIO 图片 URL"""
-        from inform_notic.models import Notice
-
-        minio_url = settings.MINIO_URL
-        bucket = settings.MINIO_BUCKET
-        prefix = f"{minio_url}/{bucket}/"
-
-        qs = Notice.objects.filter(content__contains=minio_url)
-        total = qs.count()
-        if total == 0:
-            self.stdout.write("  Notice.content: 无需迁移")
-            return 0
-
-        updated = 0
-        for notice in qs.iterator():
-            old_content = notice.content or ""
-            new_content = old_content.replace(prefix, f"/{bucket}/")
-            if old_content != new_content:
-                if apply:
-                    notice.content = new_content
-                    notice.save(update_fields=["content"])
-                updated += 1
-
-        action = "已更新" if apply else "待更新"
-        self.stdout.write(f"  Notice.content: {action} {updated}/{total} 条")
         return updated
 
     def handle(self, *args, **options):
@@ -129,6 +99,9 @@ class Command(BaseCommand):
         except Exception:
             self.stdout.write("  ToolSoftwareFile: 模型不存在，跳过")
 
-        total += self._migrate_notice_content(apply)
-
-        self.stdout.write(f"\n共 {total} 条记录{'已更新' if apply else '待更新'}\n")
+        self.stdout.write(
+            f"\n共 {total} 条记录{'已更新' if apply else '待更新'}"
+        )
+        self.stdout.write(
+            "  (Notice.content 不处理，由序列化器在读取时动态重写)\n"
+        )
