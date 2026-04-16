@@ -33,7 +33,12 @@ from inform_notic.serializers import (
     NoticeDetailSerializer,
     NoticeListSerializer,
 )
-from inform_notic.services import publish_notice, revoke_notice
+from inform_notic.services import (
+    delete_notice_minio_objects,
+    publish_notice,
+    purge_notice_attachments,
+    revoke_notice,
+)
 
 
 class NoticeViewSet(SoftDeleteViewSet):
@@ -109,6 +114,9 @@ class NoticeViewSet(SoftDeleteViewSet):
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
+        modifier = str(request.user.id)
+        dept_belong = str(getattr(request.user, "dept_id", "") or "")
+        minio_urls: list[str] = []
         with transaction.atomic():
             NoticeAuditLog.objects.create(
                 notice=instance,
@@ -116,15 +124,17 @@ class NoticeViewSet(SoftDeleteViewSet):
                 operator=request.user,
                 detail="软删除通知",
                 creator=request.user,
-                modifier=str(request.user.id),
+                modifier=modifier,
             )
             instance.is_deleted = True
             instance.save(update_fields=["is_deleted"])
             NoticeRecipient.objects.filter(notice=instance, is_deleted=False).update(
                 is_deleted=True,
-                modifier=str(request.user.id),
-                dept_belong_id=str(getattr(request.user, "dept_id", "") or ""),
+                modifier=modifier,
+                dept_belong_id=dept_belong,
             )
+            minio_urls = purge_notice_attachments([instance.id], modifier, dept_belong)
+        delete_notice_minio_objects(minio_urls)
         cache.set("last_db_change_time", time.time(), timeout=None)
         return DetailResponse(data=[], msg="删除成功")
 
@@ -136,6 +146,9 @@ class NoticeViewSet(SoftDeleteViewSet):
             return ErrorResponse(msg="未获取到keys字段")
         qs = self.get_queryset().filter(id__in=keys)
         notice_ids = list(qs.values_list("id", flat=True))
+        modifier = str(request.user.id)
+        dept_belong = str(getattr(request.user, "dept_id", "") or "")
+        minio_urls: list[str] = []
         with transaction.atomic():
             for notice in qs:
                 NoticeAuditLog.objects.create(
@@ -144,16 +157,18 @@ class NoticeViewSet(SoftDeleteViewSet):
                     operator=request.user,
                     detail="批量软删除",
                     creator=request.user,
-                    modifier=str(request.user.id),
+                    modifier=modifier,
                 )
             qs.update(is_deleted=True)
             NoticeRecipient.objects.filter(
                 notice_id__in=notice_ids, is_deleted=False
             ).update(
                 is_deleted=True,
-                modifier=str(request.user.id),
-                dept_belong_id=str(getattr(request.user, "dept_id", "") or ""),
+                modifier=modifier,
+                dept_belong_id=dept_belong,
             )
+            minio_urls = purge_notice_attachments(notice_ids, modifier, dept_belong)
+        delete_notice_minio_objects(minio_urls)
         cache.set("last_db_change_time", time.time(), timeout=None)
         return SuccessResponse(data=[], msg="删除成功")
 

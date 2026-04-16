@@ -31,7 +31,9 @@
 					</ul>
 				</div> -->
 
-				<div class="detail-body html-content" v-html="detail.content || ''"></div>
+				<div class="detail-body">
+					<NoticeHtmlContent :html="detail.content || ''" />
+				</div>
 			</template>
 		</div>
 	</fs-page>
@@ -42,6 +44,7 @@ import { ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import * as api from '/@/views/inform_notic/api';
+import NoticeHtmlContent from '/@/views/inform_notic/components/NoticeHtmlContent.vue';
 import { NOTICE_MANAGE_PATH } from '/@/views/inform_notic/routes';
 
 const route = useRoute();
@@ -182,15 +185,5 @@ watch(
 	line-height: 1.7;
 	color: var(--el-text-color-primary);
 	min-height: 120px;
-}
-/* 与 wangEditor 内一致：居中依赖父级 text-align，img 需为行内，否则易表现为左对齐 */
-.html-content :deep(img) {
-	max-width: 100%;
-	height: auto;
-	display: inline;
-	vertical-align: middle;
-}
-.html-content :deep(video) {
-	max-width: 100%;
 }
 </style>

@@ -1,13 +1,18 @@
 # -*- coding: utf-8 -*-
+import logging
 import time
 
 from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
 
+from application import dispatch
 from application.websocketConfig import websocket_push
 from dvadmin.system.models import Users
-from inform_notic.models import Notice, NoticeAuditLog, NoticeRecipient
+from dvadmin.utils.minio_storage import minio_delete
+from inform_notic.models import Notice, NoticeAttachment, NoticeAuditLog, NoticeRecipient
+
+logger = logging.getLogger(__name__)
 
 
 def _expand_recipients(notice: Notice) -> list[int]:
@@ -131,3 +136,36 @@ def revoke_notice(notice: Notice, request):
         dept_belong_id=str(getattr(request.user, "dept_id", "") or ""),
     )
     cache.set("last_db_change_time", time.time(), timeout=None)
+
+
+def purge_notice_attachments(
+    notice_ids: list,
+    modifier: str,
+    dept_belong_id: str,
+) -> list[str]:
+    """
+    软删指定通知下的附件行；若当前文件引擎为 minio，返回库中 file_url 列表，
+    供调用方在数据库事务提交后再 minio_delete（避免事务回滚后对象已删）。
+    """
+    if not notice_ids:
+        return []
+    qs = NoticeAttachment.objects.filter(notice_id__in=notice_ids, is_deleted=False)
+    engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+    urls: list[str] = []
+    if engine == "minio":
+        urls = [u for u in qs.values_list("file_url", flat=True) if u]
+    qs.update(
+        is_deleted=True,
+        modifier=modifier,
+        dept_belong_id=dept_belong_id,
+    )
+    return urls
+
+
+def delete_notice_minio_objects(urls: list[str]) -> None:
+    """在 DB 事务提交后调用，删除 MinIO 上的通知附件对象。"""
+    for url in urls:
+        try:
+            minio_delete(url, ignore_errors=True)
+        except Exception:
+            logger.exception("清理通知附件 MinIO 失败 url=%s", url)
