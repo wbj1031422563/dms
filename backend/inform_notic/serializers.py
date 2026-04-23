@@ -127,12 +127,22 @@ class InboxListSerializer(CustomModelSerializer):
 
     notice_title = serializers.CharField(source="notice.title", read_only=True)
     notice_type = serializers.CharField(source="notice.notice_type", read_only=True)
+    notice_creator_name = serializers.SerializerMethodField(read_only=True)
     publish_at = serializers.DateTimeField(
         source="notice.publish_at",
         read_only=True,
         allow_null=True,
         format="%Y-%m-%d %H:%M:%S",
     )
+
+    def get_notice_creator_name(self, obj):
+        notice = getattr(obj, "notice", None)
+        if not notice:
+            return ""
+        user = getattr(notice, "creator", None)
+        if user is None:
+            return ""
+        return getattr(user, "name", None) or getattr(user, "username", None) or ""
 
     class Meta:
         model = NoticeRecipient
@@ -141,6 +151,7 @@ class InboxListSerializer(CustomModelSerializer):
             "notice",
             "notice_title",
             "notice_type",
+            "notice_creator_name",
             "publish_at",
             "read_status",
             "read_at",

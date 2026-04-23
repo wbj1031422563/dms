@@ -71,6 +71,7 @@ My_APPS = [
     "ai_knowledge.apps.AiKnowledgeConfig",
     "tool_software",
     "inform_notic",
+    "inform_bulletin",
 ]
 
 INSTALLED_APPS += My_APPS
@@ -442,6 +443,8 @@ SHARED_APPS = []
 # 例如:
 # from dvadmin_upgrade_center.settings import *    # 升级中心
 from dvadmin3_celery.settings import *            # celery 异步任务
+
+from dvadmin3_flow.settings import * 
 # from dvadmin_third.settings import *            # 第三方用户管理
 # from dvadmin_ak_sk.settings import *            # 秘钥管理管理
 # from dvadmin_tenants.settings import *            # 租户管理

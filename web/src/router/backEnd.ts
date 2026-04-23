@@ -11,6 +11,11 @@ import {
 	noticeInboxListFallbackRoute,
 	noticeManageDetailRoute,
 } from '/@/views/inform_notic/routes';
+import {
+	bulletinManageDetailRoute,
+	bulletinPublicDetailRoute,
+	bulletinPublicListFallbackRoute,
+} from '/@/views/inform_bulletin/routes';
 import { formatTwoStageRoutes, formatFlatteningRoutes, router } from '/@/router/index';
 import { useRoutesList } from '/@/stores/routesList';
 import { useTagsViewRoutes } from '/@/stores/tagsViewRoutes';
@@ -81,7 +86,13 @@ export async function initBackEndControlRoutes() {
 	}
 	informNoticExtras.push(noticeInboxDetailRoute);
 	informNoticExtras.push(noticeManageDetailRoute);
-	dynamicRoutes[0].children = [...frameInRoutes, ...informNoticExtras];
+	const informBulletinExtras: RouteRecordRaw[] = [];
+	if (!menuHasRoutePath(frameInRoutes, '/bulletin_public')) {
+		informBulletinExtras.push(bulletinPublicListFallbackRoute);
+	}
+	informBulletinExtras.push(bulletinPublicDetailRoute);
+	informBulletinExtras.push(bulletinManageDetailRoute);
+	dynamicRoutes[0].children = [...frameInRoutes, ...informNoticExtras, ...informBulletinExtras];
 	// 添加动态路由
 	await setAddRoute();
 	// 设置路由到 vuex routesList 中（已处理成多级嵌套路由）及缓存多级嵌套数组处理后的一维数组

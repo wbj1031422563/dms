@@ -1,0 +1,208 @@
+# -*- coding: utf-8 -*-
+import re
+
+from django.conf import settings
+from django.utils.html import strip_tags
+from rest_framework import serializers
+
+from application import dispatch
+from dvadmin.utils.minio_storage import minio_build_url, minio_object_name_from_url
+from dvadmin.utils.serializers import CustomModelSerializer
+from inform_bulletin.models import BulletinCategory, BulletinItem
+
+
+def _rewrite_minio_urls_in_html(html: str) -> str:
+    if not html:
+        return html
+    bucket = settings.MINIO_BUCKET
+    current_base = f"{settings.MINIO_URL.rstrip('/')}/{bucket}/"
+    pattern = re.compile(r'https?://[^/\s"\']+/' + re.escape(bucket) + r'/')
+    return pattern.sub(current_base, html)
+
+
+def bulletin_has_readable_body(obj: BulletinItem) -> bool:
+    if (obj.link_url or "").strip():
+        return True
+    if (getattr(obj, "cover", None) or "").strip():
+        return True
+    return bool(strip_tags(obj.content or "").strip())
+
+
+def _cover_display_url(obj: BulletinItem) -> str:
+    raw = (getattr(obj, "cover", None) or "").strip()
+    if not raw:
+        return ""
+    engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+    if engine == "minio":
+        return minio_build_url(raw)
+    return raw
+
+
+class BulletinCategorySerializer(CustomModelSerializer):
+    class Meta:
+        model = BulletinCategory
+        fields = "__all__"
+        read_only_fields = ["id"]
+
+
+class BulletinPublicListSerializer(CustomModelSerializer):
+    """对外列表 / 首页跑马灯（轻量字段）。"""
+
+    category_name = serializers.CharField(
+        source="category.name", read_only=True, default=""
+    )
+    publish_at = serializers.DateTimeField(
+        format="%Y-%m-%d %H:%M:%S", read_only=True, allow_null=True
+    )
+    cover = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BulletinItem
+        fields = [
+            "id",
+            "title",
+            "summary",
+            "category",
+            "category_name",
+            "link_url",
+            "cover",
+            "publish_at",
+            "weight",
+            "show_on_home",
+        ]
+        read_only_fields = fields
+
+    def get_cover(self, obj):
+        return _cover_display_url(obj)
+
+
+class BulletinPublicDetailSerializer(CustomModelSerializer):
+    """对外详情：正文做 MinIO URL 重写。"""
+
+    category_name = serializers.CharField(
+        source="category.name", read_only=True, default=""
+    )
+    publish_at = serializers.DateTimeField(
+        format="%Y-%m-%d %H:%M:%S", read_only=True, allow_null=True
+    )
+    expire_at = serializers.DateTimeField(
+        format="%Y-%m-%d %H:%M:%S", read_only=True, allow_null=True
+    )
+    content = serializers.SerializerMethodField()
+    cover = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BulletinItem
+        fields = [
+            "id",
+            "title",
+            "summary",
+            "category",
+            "category_name",
+            "content",
+            "link_url",
+            "cover",
+            "publish_at",
+            "expire_at",
+            "weight",
+            "show_on_home",
+            "creator_name",
+            "create_datetime",
+        ]
+        read_only_fields = fields
+
+    def get_content(self, obj):
+        engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+        if engine == "minio":
+            return _rewrite_minio_urls_in_html(obj.content)
+        return obj.content
+
+    def get_cover(self, obj):
+        return _cover_display_url(obj)
+
+
+class BulletinAdminListSerializer(CustomModelSerializer):
+    category_name = serializers.CharField(
+        source="category.name", read_only=True, default=""
+    )
+    publish_at = serializers.DateTimeField(
+        format="%Y-%m-%d %H:%M:%S", read_only=True, allow_null=True
+    )
+    expire_at = serializers.DateTimeField(
+        format="%Y-%m-%d %H:%M:%S", read_only=True, allow_null=True
+    )
+    cover_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BulletinItem
+        fields = [
+            "id",
+            "title",
+            "summary",
+            "category",
+            "category_name",
+            "status",
+            "publish_at",
+            "expire_at",
+            "weight",
+            "show_on_home",
+            "link_url",
+            "cover",
+            "cover_url",
+            "creator_name",
+            "create_datetime",
+            "update_datetime",
+        ]
+        read_only_fields = ["id"]
+
+    def get_cover_url(self, obj):
+        return _cover_display_url(obj)
+
+
+class BulletinAdminDetailSerializer(BulletinAdminListSerializer):
+    content = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BulletinItem
+        fields = BulletinAdminListSerializer.Meta.fields + ["content", "description"]
+        read_only_fields = ["id"]
+
+    def get_content(self, obj):
+        engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+        if engine == "minio":
+            return _rewrite_minio_urls_in_html(obj.content)
+        return obj.content
+
+
+class BulletinAdminWriteSerializer(CustomModelSerializer):
+    """新建 / 编辑草稿与下架稿（不含发布态全量改）。"""
+
+    class Meta:
+        model = BulletinItem
+        fields = "__all__"
+        read_only_fields = [
+            "id",
+            "status",
+            "publish_at",
+            "creator",
+            "modifier",
+            "create_datetime",
+            "update_datetime",
+            "is_deleted",
+        ]
+
+    def validate_link_url(self, value):
+        v = (value or "").strip()
+        if v and not (v.startswith("http://") or v.startswith("https://")):
+            raise serializers.ValidationError("外链须以 http:// 或 https:// 开头")
+        return v
+
+    def validate_cover(self, value):
+        v = (value or "").strip()
+        if not v:
+            return ""
+        engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+        if engine == "minio" and v.startswith(("http://", "https://")):
+            key = (minio_object_name_from_url(v) or "").strip()
+            return key or v
+        return v

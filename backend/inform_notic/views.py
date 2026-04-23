@@ -292,7 +292,7 @@ class InboxViewSet(SoftDeleteViewSet):
                 recipient=self.request.user,
                 notice__status="published",
             )
-            .select_related("notice")
+            .select_related("notice", "notice__creator")
             .prefetch_related("notice__attachments")
             .order_by("-notice__publish_at", "-id")
         )

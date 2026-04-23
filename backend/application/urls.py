@@ -147,6 +147,7 @@ My_Urls = (
         path('', include('ai_knowledge.urls')),
         path('', include('tool_software.urls')),
         path('', include('inform_notic.urls')),
+        path('', include('inform_bulletin.urls')),
         ]
 )
 

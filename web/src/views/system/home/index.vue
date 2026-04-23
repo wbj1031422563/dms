@@ -27,7 +27,175 @@
 				</el-scrollbar>
 			</el-card>
 
-			<!-- 2 通知公告 -->
+			<!-- 2 内部宣传栏 -->
+			<el-card class="column-card bulletin-column-card" shadow="hover">
+				<template #header>
+					<div class="card-header card-header--split">
+						<span class="card-title">
+							<el-icon class="title-icon"><Flag /></el-icon>
+							资讯快报
+						</span>
+						<div class="header-actions">
+							<el-button text type="primary" size="small" @click="goPath(bulletinPublicPath)">更多</el-button>
+						</div>
+					</div>
+				</template>
+				<div class="bulletin-card-body" v-loading="bulletinHomeLoading">
+					<div
+						v-if="bulletinHomeRows.length"
+						ref="bulletinMarqueeOuterRef"
+						class="bulletin-cover-marquee-outer"
+						@mouseenter="bulletinMarqueePaused = true"
+						@mouseleave="bulletinMarqueePaused = false"
+					>
+						<template v-if="bulletinHomeRows.length > 1">
+							<el-button
+								class="bulletin-cover-nav bulletin-cover-nav--prev"
+								circle
+								type="primary"
+								aria-label="上一张"
+								@click.stop="bulletinMarqueePrev"
+							>
+								<el-icon><ArrowLeft /></el-icon>
+							</el-button>
+							<el-button
+								class="bulletin-cover-nav bulletin-cover-nav--next"
+								circle
+								type="primary"
+								aria-label="下一张"
+								@click.stop="bulletinMarqueeNext"
+							>
+								<el-icon><ArrowRight /></el-icon>
+							</el-button>
+						</template>
+						<div class="bulletin-cover-viewport">
+							<div ref="bulletinMarqueeTrackRef" class="bulletin-cover-marquee-track" :style="bulletinMarqueeTrackStyle">
+								<ul class="bulletin-cover-marquee-segment">
+									<li
+										v-for="(row, idx) in bulletinHomeRows"
+										:key="'b1-' + (row.id ?? idx)"
+										class="bulletin-cover-slide"
+										:style="bulletinSlideItemStyle"
+										role="button"
+										tabindex="0"
+										:title="row.summary || row.title"
+										@click="openBulletinDetail(row)"
+										@keyup.enter="openBulletinDetail(row)"
+									>
+										<div class="bulletin-cover-slide-media">
+											<el-image
+												v-if="row.cover"
+												:src="bulletinCoverSrc(row)"
+												fit="contain"
+												class="bulletin-cover-slide-img"
+											/>
+											<div v-else class="bulletin-cover-slide-placeholder" />
+											<el-tag
+												v-if="row.category_name"
+												type="warning"
+												size="small"
+												effect="dark"
+												class="bulletin-cover-slide-cat"
+											>
+												{{ row.category_name }}
+											</el-tag>
+										</div>
+										<div class="bulletin-cover-slide-cap">
+											<span class="bulletin-cover-slide-title">{{ row.title }}</span>
+											<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
+										</div>
+									</li>
+								</ul>
+								<ul v-if="bulletinHomeRows.length > 1" class="bulletin-cover-marquee-segment" aria-hidden="true">
+									<li
+										v-for="(row, idx) in bulletinHomeRows"
+										:key="'b2-' + (row.id ?? idx)"
+										class="bulletin-cover-slide"
+										:style="bulletinSlideItemStyle"
+										role="button"
+										tabindex="-1"
+										:title="row.summary || row.title"
+										@click="openBulletinDetail(row)"
+									>
+										<div class="bulletin-cover-slide-media">
+											<el-image
+												v-if="row.cover"
+												:src="bulletinCoverSrc(row)"
+												fit="contain"
+												class="bulletin-cover-slide-img"
+											/>
+											<div v-else class="bulletin-cover-slide-placeholder" />
+											<el-tag
+												v-if="row.category_name"
+												type="warning"
+												size="small"
+												effect="dark"
+												class="bulletin-cover-slide-cat"
+											>
+												{{ row.category_name }}
+											</el-tag>
+										</div>
+										<div class="bulletin-cover-slide-cap">
+											<span class="bulletin-cover-slide-title">{{ row.title }}</span>
+											<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
+										</div>
+									</li>
+								</ul>
+							</div>
+						</div>
+					</div>
+					<div v-else-if="!bulletinHomeLoading" class="bulletin-empty">
+						<el-text type="info" size="small">暂无展示中的宣传内容</el-text>
+						<el-button text type="primary" size="small" @click="goPath(bulletinPublicPath)">进入宣传栏</el-button>
+					</div>
+				</div>
+			</el-card>
+
+			<!-- 3 流程中心 -->
+			<el-card class="column-card" shadow="hover">
+				<template #header>
+					<div class="card-header">
+						<span class="card-title">
+							<el-icon class="title-icon"><Share /></el-icon>
+							流程中心
+						</span>
+					</div>
+				</template>
+				<el-scrollbar class="column-scroll">
+					<div class="placeholder-body">
+						<el-text type="info" size="small">流程发起、抄送与已办。</el-text>
+						<ul class="placeholder-list">
+							<li>我的发起 3</li>
+							<li>抄送我的 1</li>
+							<li>办结归档</li>
+						</ul>
+					</div>
+				</el-scrollbar>
+			</el-card>
+
+			<!-- 4 快捷导航 -->
+			<el-card class="column-card" shadow="hover">
+				<template #header>
+					<div class="card-header">
+						<span class="card-title">
+							<el-icon class="title-icon"><Grid /></el-icon>
+							{{ $t('message.home.quickNavigationTool') }}
+						</span>
+					</div>
+				</template>
+				<el-scrollbar class="column-scroll">
+					<div class="quick-nav quick-nav--stack">
+						<div v-for="(v, k) in homeThree" :key="k" class="quick-nav-item" @click="onNavClick(v.url)">
+							<div class="quick-nav-icon-wrap" :style="{ color: v.iconColor }">
+								<i :class="['quick-nav-icon', v.icon]"></i>
+							</div>
+							<span class="quick-nav-label">{{ $t(v.label) }}</span>
+						</div>
+					</div>
+				</el-scrollbar>
+			</el-card>
+
+			<!-- 5 通知公告 -->
 			<el-card class="column-card notice-column-card" shadow="hover">
 				<template #header>
 					<div class="card-header card-header--split">
@@ -61,7 +229,16 @@
 											<el-tag type="danger" size="small" effect="plain" class="notice-type-tag">紧急</el-tag>
 											<div class="notice-item-main">
 												<span class="notice-title" :title="row.notice_title">{{ row.notice_title }}</span>
-												<span class="notice-time">{{ row.publish_at }}</span>
+												<div class="notice-meta">
+													<span v-if="row.notice_creator_name" class="notice-meta-line">
+														<span class="notice-meta-label">创建人</span>
+														<span class="notice-meta-value" :title="row.notice_creator_name">{{ row.notice_creator_name }}</span>
+													</span>
+													<span v-if="row.publish_at" class="notice-meta-line">
+														<span class="notice-meta-label">发布时间</span>
+														<span class="notice-meta-value">{{ row.publish_at }}</span>
+													</span>
+												</div>
 											</div>
 										</li>
 									</ul>
@@ -90,7 +267,16 @@
 											<el-tag type="info" size="small" effect="plain" class="notice-type-tag">普通</el-tag>
 											<div class="notice-item-main">
 												<span class="notice-title" :title="row.notice_title">{{ row.notice_title }}</span>
-												<span class="notice-time">{{ row.publish_at }}</span>
+												<div class="notice-meta">
+													<span v-if="row.notice_creator_name" class="notice-meta-line">
+														<span class="notice-meta-label">创建人</span>
+														<span class="notice-meta-value" :title="row.notice_creator_name">{{ row.notice_creator_name }}</span>
+													</span>
+													<span v-if="row.publish_at" class="notice-meta-line">
+														<span class="notice-meta-label">发布时间</span>
+														<span class="notice-meta-value">{{ row.publish_at }}</span>
+													</span>
+												</div>
 											</div>
 										</li>
 									</ul>
@@ -119,7 +305,16 @@
 											<el-tag type="success" size="small" effect="plain" class="notice-type-tag">已读</el-tag>
 											<div class="notice-item-main">
 												<span class="notice-title" :title="row.notice_title">{{ row.notice_title }}</span>
-												<span class="notice-time">{{ row.publish_at }}</span>
+												<div class="notice-meta">
+													<span v-if="row.notice_creator_name" class="notice-meta-line">
+														<span class="notice-meta-label">创建人</span>
+														<span class="notice-meta-value" :title="row.notice_creator_name">{{ row.notice_creator_name }}</span>
+													</span>
+													<span v-if="row.publish_at" class="notice-meta-line">
+														<span class="notice-meta-label">发布时间</span>
+														<span class="notice-meta-value">{{ row.publish_at }}</span>
+													</span>
+												</div>
 											</div>
 										</li>
 									</ul>
@@ -133,29 +328,7 @@
 				</div>
 			</el-card>
 
-			<!-- 3 快捷导航 -->
-			<el-card class="column-card" shadow="hover">
-				<template #header>
-					<div class="card-header">
-						<span class="card-title">
-							<el-icon class="title-icon"><Grid /></el-icon>
-							{{ $t('message.home.quickNavigationTool') }}
-						</span>
-					</div>
-				</template>
-				<el-scrollbar class="column-scroll">
-					<div class="quick-nav quick-nav--stack">
-						<div v-for="(v, k) in homeThree" :key="k" class="quick-nav-item" @click="onNavClick(v.url)">
-							<div class="quick-nav-icon-wrap" :style="{ color: v.iconColor }">
-								<i :class="['quick-nav-icon', v.icon]"></i>
-							</div>
-							<span class="quick-nav-label">{{ $t(v.label) }}</span>
-						</div>
-					</div>
-				</el-scrollbar>
-			</el-card>
-
-    			<!-- 4–9 演示分栏（同样式平铺） -->
+			<!-- 6 演示分栏（同样式平铺） -->
 			<el-card v-for="col in extraColumns" :key="col.id" class="column-card" shadow="hover">
 				<template #header>
 					<div class="card-header">
@@ -183,16 +356,31 @@
 
 <script lang="ts">
 import type { Component } from 'vue';
-import { toRefs, reactive, defineComponent, onMounted, onActivated } from 'vue';
+import { toRefs, reactive, defineComponent, ref, computed, watch, nextTick, onMounted, onActivated, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { Key, Bell, Grid, Document, Share, Calendar, DataAnalysis, Reading, QuestionFilled } from '@element-plus/icons-vue';
+import { Key, Bell, Grid, Share, Calendar, DataAnalysis, Reading, QuestionFilled, Flag, ArrowLeft, ArrowRight } from '@element-plus/icons-vue';
 import * as loginApi from '/@/views/system/login/api';
 import * as noticeApi from '/@/views/inform_notic/api';
+import * as bulletinApi from '/@/views/inform_bulletin/api';
 import { NOTICE_INBOX_PATH, NOTICE_INBOX_DETAIL_NAME } from '/@/views/inform_notic/routes';
+import { BULLETIN_PUBLIC_PATH, BULLETIN_PUBLIC_DETAIL_NAME } from '/@/views/inform_bulletin/routes';
+import { getBaseURL } from '/@/utils/baseUrl';
 
 /** 首页通知栏每类固定条数与列表可视行数 */
 const NOTICE_HOME_PREVIEW_LIMIT = 8;
+
+/** 首页宣传跑马灯条数（与后端 home 接口一致量级） */
+const BULLETIN_HOME_LIMIT = 18;
+
+/** 静默刷新宣传数据间隔（毫秒），非实时推送 */
+const BULLETIN_HOME_POLL_MS = 10 * 60 * 1000;
+
+/** 封面轮播：每张静止展示时长（毫秒），再滑到下一张 */
+const BULLETIN_MARQUEE_DWELL_MS = 2000;
+
+/** 封面轮播：横向切换动画时长（毫秒） */
+const BULLETIN_MARQUEE_MOVE_MS = 480;
 
 interface ExtraColumn {
 	id: string;
@@ -203,41 +391,27 @@ interface ExtraColumn {
 }
 
 const EXTRA_COLUMNS: ExtraColumn[] = [
-	{
-		id: 'c4',
-		title: '待办事项',
-		icon: Document,
-		hint: '演示分栏，可对接待办任务接口。',
-		lines: ['审批单 #1024', '用印申请', '请假单（2）'],
-	},
-	{
-		id: 'c5',
-		title: '流程中心',
-		icon: Share,
-		hint: '流程发起、抄送与已办。',
-		lines: ['我的发起 3', '抄送我的 1', '办结归档'],
-	},
-	{
-		id: 'c6',
-		title: '会议预定',
-		icon: Calendar,
-		hint: '会议室与日程安排。',
-		lines: ['今日 0 场', '本周已订 2'],
-	},
-	{
-		id: 'c7',
-		title: '数据看板',
-		icon: DataAnalysis,
-		hint: '指标与统计入口。',
-		lines: ['访问量', '业务量', '待对接图表'],
-	},
-	{
-		id: 'c8',
-		title: '知识库',
-		icon: Reading,
-		hint: '制度、规范与模板。',
-		lines: ['行政制度', 'IT 手册', '安全规范'],
-	},
+	// {
+	// 	id: 'c6',
+	// 	title: '会议预定',
+	// 	icon: Calendar,
+	// 	hint: '会议室与日程安排。',
+	// 	lines: ['今日 0 场', '本周已订 2'],
+	// },
+	// {
+	// 	id: 'c7',
+	// 	title: '数据看板',
+	// 	icon: DataAnalysis,
+	// 	hint: '指标与统计入口。',
+	// 	lines: ['访问量', '业务量', '待对接图表'],
+	// },
+	// {
+	// 	id: 'c8',
+	// 	title: '知识库',
+	// 	icon: Reading,
+	// 	hint: '制度、规范与模板。',
+	// 	lines: ['行政制度', 'IT 手册', '安全规范'],
+	// },
 	{
 		id: 'c9',
 		title: '帮助中心',
@@ -253,16 +427,45 @@ export default defineComponent({
 		Key,
 		Bell,
 		Grid,
-		Document,
 		Share,
 		Calendar,
 		DataAnalysis,
 		Reading,
 		QuestionFilled,
+		Flag,
+		ArrowLeft,
+		ArrowRight,
 	},
 	setup() {
 		const router = useRouter();
 		const route = useRoute();
+		let bulletinPollTimer: ReturnType<typeof setInterval> | null = null;
+		let bulletinMarqueeDwellTimer: ReturnType<typeof setTimeout> | null = null;
+		let bulletinMarqueeTransitionCleanup: (() => void) | null = null;
+		let bulletinMarqueeResizeObserver: ResizeObserver | null = null;
+
+		const bulletinMarqueeOuterRef = ref<HTMLElement | null>(null);
+		const bulletinMarqueeTrackRef = ref<HTMLElement | null>(null);
+		const bulletinMarqueeTranslate = ref(0);
+		const bulletinMarqueeNoTransition = ref(false);
+		const bulletinMarqueeStepPx = ref(0);
+		const bulletinMarqueeLoopWidth = ref(0);
+
+		const bulletinMarqueeTrackStyle = computed(() => ({
+			transform: `translate3d(${bulletinMarqueeTranslate.value}px,0,0)`,
+			transition: bulletinMarqueeNoTransition.value ? 'none' : `transform ${BULLETIN_MARQUEE_MOVE_MS}ms ease`,
+		}));
+
+		/** 每张占满视口宽度（像素），避免 max-content 轨道下 percentage 无法解析 */
+		const bulletinSlideItemStyle = computed(() => {
+			const w = bulletinMarqueeStepPx.value;
+			if (w <= 0) return {};
+			return {
+				flex: `0 0 ${w}px`,
+				width: `${w}px`,
+				minWidth: `${w}px`,
+			};
+		});
 
 		const state = reactive({
 			iamConfig: {
@@ -284,6 +487,10 @@ export default defineComponent({
 				{ icon: 'iconfont icon-dict', label: 'message.router.configDict', iconColor: '#909399', url: '/dictionary' },
 				{ icon: 'iconfont icon-Area', label: 'message.router.configArea', iconColor: '#409eff', url: '/areas' },
 			],
+			bulletinHomeRows: [] as any[],
+			bulletinHomeLoading: false,
+			bulletinMarqueePaused: false,
+			bulletinPublicPath: BULLETIN_PUBLIC_PATH,
 		});
 
 		const loadIAMConfig = async () => {
@@ -366,23 +573,268 @@ export default defineComponent({
 				.catch(() => {});
 		};
 
+		const fetchBulletinHome = async () => {
+			state.bulletinHomeLoading = true;
+			try {
+				const res: any = await bulletinApi.bulletinPublicHome({ limit: BULLETIN_HOME_LIMIT });
+				state.bulletinHomeRows = Array.isArray(res?.data) ? res.data : [];
+			} catch {
+				state.bulletinHomeRows = [];
+			} finally {
+				state.bulletinHomeLoading = false;
+			}
+		};
+
+		const openBulletinDetail = (row: any) => {
+			if (row?.id == null) return;
+			router
+				.push({
+					name: BULLETIN_PUBLIC_DETAIL_NAME,
+					params: { bulletinId: String(row.id) },
+					query: { from: encodeURIComponent(route.fullPath) },
+				})
+				.catch(() => {});
+		};
+
+		const bulletinCoverSrc = (row: any) => {
+			const u = (row?.cover || '').trim();
+			if (!u) return '';
+			return getBaseURL(u);
+		};
+
+		const clearBulletinMarqueeDwell = () => {
+			if (bulletinMarqueeDwellTimer != null) {
+				clearTimeout(bulletinMarqueeDwellTimer);
+				bulletinMarqueeDwellTimer = null;
+			}
+		};
+
+		const clearBulletinMarqueeTransition = () => {
+			if (bulletinMarqueeTransitionCleanup) {
+				bulletinMarqueeTransitionCleanup();
+				bulletinMarqueeTransitionCleanup = null;
+			}
+		};
+
+		const measureBulletinMarqueeStep = () => {
+			const outer = bulletinMarqueeOuterRef.value;
+			if (!outer) {
+				bulletinMarqueeStepPx.value = 0;
+				bulletinMarqueeLoopWidth.value = 0;
+				return;
+			}
+			const w = Math.max(0, Math.round(outer.clientWidth));
+			const n = state.bulletinHomeRows.length;
+			bulletinMarqueeStepPx.value = w;
+			bulletinMarqueeLoopWidth.value = n > 0 ? n * w : 0;
+		};
+
+		const scheduleBulletinMarqueeDwell = () => {
+			clearBulletinMarqueeDwell();
+			if (state.bulletinHomeRows.length <= 1 || state.bulletinMarqueePaused || state.bulletinHomeLoading) return;
+			bulletinMarqueeDwellTimer = setTimeout(() => {
+				bulletinMarqueeDwellTimer = null;
+				if (state.bulletinHomeRows.length <= 1 || state.bulletinMarqueePaused) return;
+				moveBulletinMarqueeByDirection(1);
+			}, BULLETIN_MARQUEE_DWELL_MS);
+		};
+
+		const runBulletinMarqueeAnimatedMove = (target: number, willSnapLoop: boolean) => {
+			const track = bulletinMarqueeTrackRef.value;
+			if (!track) return;
+
+			clearBulletinMarqueeTransition();
+
+			let settled = false;
+			let moveFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+			const finish = () => {
+				if (settled) return;
+				settled = true;
+				if (moveFallbackTimer != null) {
+					clearTimeout(moveFallbackTimer);
+					moveFallbackTimer = null;
+				}
+				track.removeEventListener('transitionend', onEnd);
+				bulletinMarqueeTransitionCleanup = null;
+				if (willSnapLoop) {
+					bulletinMarqueeNoTransition.value = true;
+					bulletinMarqueeTranslate.value = 0;
+					requestAnimationFrame(() => {
+						bulletinMarqueeNoTransition.value = false;
+						scheduleBulletinMarqueeDwell();
+					});
+				} else {
+					scheduleBulletinMarqueeDwell();
+				}
+			};
+
+			const onEnd = (e: TransitionEvent) => {
+				if (e.propertyName !== 'transform' || e.target !== track) return;
+				finish();
+			};
+
+			track.addEventListener('transitionend', onEnd);
+			bulletinMarqueeTransitionCleanup = () => {
+				track.removeEventListener('transitionend', onEnd);
+				if (moveFallbackTimer != null) {
+					clearTimeout(moveFallbackTimer);
+					moveFallbackTimer = null;
+				}
+			};
+
+			moveFallbackTimer = setTimeout(() => {
+				moveFallbackTimer = null;
+				finish();
+			}, BULLETIN_MARQUEE_MOVE_MS + 80);
+
+			bulletinMarqueeTranslate.value = target;
+		};
+
+		/** dir 1 = 下一张（向左），-1 = 上一张（向右） */
+		const moveBulletinMarqueeByDirection = (dir: 1 | -1) => {
+			if (state.bulletinHomeRows.length <= 1) return;
+			const step = bulletinMarqueeStepPx.value;
+			const loopW = bulletinMarqueeLoopWidth.value;
+			if (step <= 0 || loopW <= 0) {
+				measureBulletinMarqueeStep();
+				scheduleBulletinMarqueeDwell();
+				return;
+			}
+
+			clearBulletinMarqueeTransition();
+
+			let target = bulletinMarqueeTranslate.value - dir * step;
+
+			if (dir === -1 && target > 0) {
+				bulletinMarqueeNoTransition.value = true;
+				bulletinMarqueeTranslate.value = -loopW + step;
+				requestAnimationFrame(() => {
+					bulletinMarqueeNoTransition.value = false;
+					scheduleBulletinMarqueeDwell();
+				});
+				return;
+			}
+
+			if (dir === 1 && Math.abs(target) >= loopW) {
+				target = -loopW;
+			}
+
+			const willSnapLoop = dir === 1 && Math.abs(target) >= loopW - 1;
+
+			runBulletinMarqueeAnimatedMove(target, willSnapLoop);
+		};
+
+		const advanceBulletinMarquee = () => moveBulletinMarqueeByDirection(1);
+
+		const bulletinMarqueeNext = () => {
+			clearBulletinMarqueeDwell();
+			clearBulletinMarqueeTransition();
+			moveBulletinMarqueeByDirection(1);
+		};
+
+		const bulletinMarqueePrev = () => {
+			clearBulletinMarqueeDwell();
+			clearBulletinMarqueeTransition();
+			moveBulletinMarqueeByDirection(-1);
+		};
+
+		watch(
+			() => [state.bulletinHomeLoading, state.bulletinHomeRows.length] as const,
+			([loading, len], prev) => {
+				if (loading) return;
+				const prevLen = prev?.[1];
+				if (prevLen != null && len !== prevLen) {
+					bulletinMarqueeTranslate.value = 0;
+					bulletinMarqueeNoTransition.value = true;
+				}
+				nextTick(() => {
+					measureBulletinMarqueeStep();
+					if (prevLen != null && len !== prevLen) {
+						requestAnimationFrame(() => {
+							bulletinMarqueeNoTransition.value = false;
+						});
+					}
+					clearBulletinMarqueeDwell();
+					clearBulletinMarqueeTransition();
+					if (len > 1 && !state.bulletinMarqueePaused) {
+						scheduleBulletinMarqueeDwell();
+					}
+				});
+			},
+			{ flush: 'post' },
+		);
+
+		watch(
+			() => state.bulletinMarqueePaused,
+			(paused) => {
+				if (paused) {
+					clearBulletinMarqueeDwell();
+					clearBulletinMarqueeTransition();
+				} else if (state.bulletinHomeRows.length > 1 && !state.bulletinHomeLoading) {
+					scheduleBulletinMarqueeDwell();
+				}
+			},
+		);
+
 		onMounted(() => {
 			loadIAMConfig();
 			fetchInboxPreview();
+			fetchBulletinHome();
+			bulletinPollTimer = setInterval(fetchBulletinHome, BULLETIN_HOME_POLL_MS);
+			nextTick(() => {
+				const el = bulletinMarqueeOuterRef.value;
+				if (el && typeof ResizeObserver !== 'undefined') {
+					bulletinMarqueeResizeObserver = new ResizeObserver(() => {
+						measureBulletinMarqueeStep();
+						const loopW = bulletinMarqueeLoopWidth.value;
+						if (loopW > 0 && Math.abs(bulletinMarqueeTranslate.value) >= loopW) {
+							bulletinMarqueeNoTransition.value = true;
+							bulletinMarqueeTranslate.value = 0;
+							requestAnimationFrame(() => {
+								bulletinMarqueeNoTransition.value = false;
+							});
+						}
+					});
+					bulletinMarqueeResizeObserver.observe(el);
+				}
+			});
 		});
 
 		onActivated(() => {
 			fetchInboxPreview();
+			fetchBulletinHome();
+		});
+
+		onBeforeUnmount(() => {
+			if (bulletinPollTimer != null) {
+				clearInterval(bulletinPollTimer);
+				bulletinPollTimer = null;
+			}
+			clearBulletinMarqueeDwell();
+			clearBulletinMarqueeTransition();
+			if (bulletinMarqueeResizeObserver != null) {
+				bulletinMarqueeResizeObserver.disconnect();
+				bulletinMarqueeResizeObserver = null;
+			}
 		});
 
 		return {
 			...toRefs(state),
 			extraColumns: EXTRA_COLUMNS,
+			bulletinMarqueeOuterRef,
+			bulletinMarqueeTrackRef,
+			bulletinMarqueeTrackStyle,
+			bulletinSlideItemStyle,
+			bulletinMarqueeNext,
+			bulletinMarqueePrev,
 			openIamPortal,
 			copyIamHost,
 			goPath,
 			onNavClick,
 			openInboxDetail,
+			openBulletinDetail,
+			bulletinCoverSrc,
 		};
 	},
 });
@@ -396,11 +848,11 @@ export default defineComponent({
 	background: var(--el-bg-color-page);
 }
 
-/* 3×3 分栏铺满主区域 */
+/* 3×2 六栏分栏；三列宽 1:2:1（中间列加宽） */
 .home-columns-grid {
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
-	grid-template-rows: repeat(3, minmax(220px, 1fr));
+	grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+	grid-template-rows: repeat(2, minmax(220px, 1fr));
 	gap: 12px;
 	align-items: stretch;
 	min-height: calc(100vh - 88px);
@@ -505,7 +957,7 @@ export default defineComponent({
 }
 
 .notice-card-body {
-	--notice-row-h: 56px;
+	--notice-row-h: 72px;
 	--notice-list-8-h: calc(8 * var(--notice-row-h));
 	flex: 0 0 auto;
 	position: relative;
@@ -605,7 +1057,7 @@ export default defineComponent({
 .notice-card-body .notice-item {
 	display: flex;
 	flex-direction: row;
-	align-items: center;
+	align-items: flex-start;
 	gap: 8px;
 	min-height: var(--notice-row-h);
 	box-sizing: border-box;
@@ -633,6 +1085,7 @@ export default defineComponent({
 
 .notice-type-tag {
 	flex-shrink: 0;
+	margin-top: 2px;
 }
 
 .notice-card-body .notice-title {
@@ -647,9 +1100,33 @@ export default defineComponent({
 	word-break: break-all;
 }
 
-.notice-time {
+.notice-meta {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	margin-top: 2px;
+}
+
+.notice-meta-line {
+	display: flex;
+	align-items: baseline;
+	gap: 4px;
 	font-size: 11px;
+	line-height: 1.35;
+	min-width: 0;
+}
+
+.notice-meta-label {
+	flex-shrink: 0;
+	color: var(--el-text-color-placeholder);
+}
+
+.notice-meta-value {
 	color: var(--el-text-color-secondary);
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .quick-nav {
@@ -721,6 +1198,224 @@ export default defineComponent({
 	font-size: 12px;
 	color: var(--el-text-color-regular);
 	line-height: 1.55;
+}
+
+/* ---------- 内部宣传栏（单屏全幅封面 + 左右切换，悬停暂停自动播） ---------- */
+.bulletin-column-card :deep(.el-card__body) {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	padding: 8px;
+}
+
+.bulletin-card-body {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+	position: relative;
+}
+
+.bulletin-cover-marquee-outer {
+	position: relative;
+	flex: 1;
+	min-height: 100px;
+	overflow: hidden;
+	border-radius: 10px;
+	background: var(--el-fill-color-blank);
+	border: 1px solid var(--el-border-color-lighter);
+}
+
+.bulletin-cover-viewport {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+}
+
+.bulletin-cover-nav {
+	position: absolute;
+	top: 50%;
+	z-index: 4;
+	transform: translateY(-50%);
+	opacity: 0.92;
+	box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+
+.bulletin-cover-nav--prev {
+	left: 8px;
+}
+
+.bulletin-cover-nav--next {
+	right: 8px;
+}
+
+.bulletin-cover-marquee-track {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
+	width: max-content;
+	height: 100%;
+	align-items: stretch;
+	align-self: stretch;
+	will-change: transform;
+}
+
+.bulletin-cover-marquee-segment {
+	display: flex;
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: stretch;
+	height: 100%;
+	gap: 0;
+	padding: 0;
+	margin: 0;
+	list-style: none;
+	flex-shrink: 0;
+	box-sizing: border-box;
+}
+
+.bulletin-cover-slide {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	flex-shrink: 0;
+	box-sizing: border-box;
+	min-width: 0;
+	height: 100%;
+	border-radius: 0;
+	overflow: hidden;
+	cursor: pointer;
+	box-shadow: none;
+	border: none;
+	transition: opacity 0.2s ease;
+
+	&:hover {
+		opacity: 0.97;
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--el-color-primary);
+		outline-offset: -2px;
+		z-index: 1;
+	}
+}
+
+.bulletin-cover-slide-media {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	/* 留白区：浅底微渐变，避免整块死灰 */
+	background: radial-gradient(ellipse 120% 100% at 50% 20%, var(--el-fill-color-lighter) 0%, var(--el-fill-color-blank) 52%, var(--el-bg-color-page) 100%);
+}
+
+.bulletin-cover-slide-img {
+	width: 100%;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.bulletin-cover-slide-img :deep(.el-image__wrapper) {
+	width: 100% !important;
+	height: 100% !important;
+	display: flex !important;
+	align-items: center;
+	justify-content: center;
+}
+
+.bulletin-cover-slide-img :deep(.el-image__inner) {
+	max-width: 100%;
+	max-height: 100%;
+	width: auto !important;
+	height: auto !important;
+	object-fit: contain;
+}
+
+.bulletin-cover-slide-placeholder {
+	width: 100%;
+	height: 100%;
+	background: linear-gradient(
+		145deg,
+		var(--el-color-primary-light-5) 0%,
+		var(--el-color-primary-light-7) 45%,
+		var(--el-fill-color-dark) 100%
+	);
+}
+
+.bulletin-cover-slide-cat {
+	position: absolute;
+	top: 6px;
+	left: 6px;
+	z-index: 1;
+	max-width: calc(100% - 12px);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.bulletin-cover-slide-cap {
+	position: relative;
+	flex-shrink: 0;
+	z-index: 1;
+	padding: 8px 10px 9px;
+	/* 底栏：浅底 + 极淡主色条，与页面卡片风格统一 */
+	background: linear-gradient(
+		180deg,
+		var(--el-color-primary-light-9) 0%,
+		var(--el-fill-color-blank) 38%,
+		var(--el-bg-color) 100%
+	);
+	border-top: 1px solid var(--el-color-primary-light-7);
+	box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.04);
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	pointer-events: none;
+}
+
+.bulletin-cover-slide-title {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--el-text-color-primary);
+	line-height: 1.25;
+	display: -webkit-box;
+	line-clamp: 1;
+	-webkit-line-clamp: 1;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	word-break: break-all;
+}
+
+.bulletin-cover-slide-sum {
+	font-size: 11px;
+	line-height: 1.35;
+	color: var(--el-text-color-secondary);
+	display: -webkit-box;
+	line-clamp: 2;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	word-break: break-word;
+}
+
+.bulletin-empty {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	padding: 12px;
+	border-radius: 8px;
+	background: var(--el-fill-color-blank);
+	border: 1px dashed var(--el-border-color);
 }
 
 @media (max-width: 900px) {

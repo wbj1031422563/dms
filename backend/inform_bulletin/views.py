@@ -1,0 +1,372 @@
+from django.core.files.storage import default_storage
+from django.db import transaction
+from django.db.models import Q
+from django.utils.text import get_valid_filename
+from django.utils import timezone
+from drf_yasg.utils import swagger_auto_schema
+from rest_framework import mixins, viewsets
+from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
+
+from application import dispatch
+from django.conf import settings
+from dvadmin.utils.aliyunoss import ali_oss_upload
+from dvadmin.utils.json_response import DetailResponse, ErrorResponse, SuccessResponse
+from dvadmin.utils.minio_storage import minio_upload, minio_build_url
+from dvadmin.utils.pagination import CustomPagination
+from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
+from dvadmin.utils.tencentcos import tencent_cos_upload
+from inform_bulletin.models import BulletinAttachment, BulletinCategory, BulletinItem
+from inform_bulletin.services import (
+    delete_bulletin_minio_objects,
+    purge_bulletin_attachments,
+)
+from inform_bulletin.serializers import (
+    BulletinAdminDetailSerializer,
+    BulletinAdminListSerializer,
+    BulletinAdminWriteSerializer,
+    BulletinCategorySerializer,
+    bulletin_has_readable_body,
+    BulletinPublicDetailSerializer,
+    BulletinPublicListSerializer,
+)
+
+
+def _published_visible_qs():
+    now = timezone.now()
+    return (
+        BulletinItem.objects.filter(
+            status="published",
+            is_deleted=False,
+        )
+        .filter(Q(expire_at__isnull=True) | Q(expire_at__gt=now))
+        .select_related("category")
+    )
+
+
+def _filter_bulletins_by_category_param(qs, request):
+    """查询参数 category 或 category_id：分类主键；category_code：分类编码。"""
+    raw_id = (request.query_params.get("category_id") or "").strip()
+    raw = (request.query_params.get("category") or "").strip()
+    if raw_id.isdigit():
+        return qs.filter(category_id=int(raw_id))
+    if raw.isdigit():
+        return qs.filter(category_id=int(raw))
+    code = (request.query_params.get("category_code") or "").strip()
+    if code:
+        return qs.filter(category__code=code)
+    return qs
+
+
+class BulletinPublicViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
+    """
+    全员可读业务接口（需登录）：首页跑马灯、列表、详情。
+    """
+
+    permission_classes = [IsAuthenticated]
+    pagination_class = CustomPagination
+    serializer_class = BulletinPublicDetailSerializer
+    lookup_field = "pk"
+
+    def get_queryset(self):
+        return _published_visible_qs()
+
+    @swagger_auto_schema(operation_summary="首页跑马灯")
+    @action(detail=False, methods=["get"], url_path="home")
+    def home(self, request):
+        try:
+            limit = int(request.query_params.get("limit", 15))
+        except ValueError:
+            limit = 15
+        limit = max(1, min(limit, 50))
+        qs = (
+            _published_visible_qs()
+            .select_related("category")
+            .filter(show_on_home=True)
+            .order_by("-weight", "-publish_at", "-id")[:limit]
+        )
+        ser = BulletinPublicListSerializer(qs, many=True, request=request)
+        return DetailResponse(data=ser.data, msg="获取成功")
+
+    @swagger_auto_schema(operation_summary="宣传栏列表（分页）")
+    @action(detail=False, methods=["get"], url_path="list")
+    def bulletin_list(self, request):
+        qs = _published_visible_qs().order_by("-weight", "-publish_at", "-id")
+        qs = _filter_bulletins_by_category_param(qs, request)
+        title = (request.query_params.get("title") or "").strip()
+        if title:
+            qs = qs.filter(title__icontains=title)
+        page = self.paginate_queryset(qs)
+        if page is not None:
+            ser = BulletinPublicListSerializer(page, many=True, request=request)
+            return self.get_paginated_response(ser.data)
+        ser = BulletinPublicListSerializer(qs, many=True, request=request)
+        return SuccessResponse(data=ser.data, msg="获取成功")
+
+    def retrieve(self, request, *args, **kwargs):
+        instance = self.get_object()
+        serializer = self.get_serializer(instance)
+        return DetailResponse(data=serializer.data, msg="获取成功")
+
+
+class BulletinAdminViewSet(SoftDeleteViewSet):
+    """宣传栏维护（编辑端）：草稿、发布、下架、归档。"""
+
+    queryset = BulletinItem.objects.all()
+    serializer_class = BulletinAdminListSerializer
+    create_serializer_class = BulletinAdminWriteSerializer
+    update_serializer_class = BulletinAdminWriteSerializer
+    retrieve_serializer_class = BulletinAdminDetailSerializer
+
+    def get_queryset(self):
+        qs = BulletinItem.objects.filter(is_deleted=False)
+        user = self.request.user
+        if not getattr(user, "is_superuser", False):
+            qs = qs.filter(creator=user)
+        status = self.request.query_params.get("status")
+        title = (self.request.query_params.get("title") or "").strip()
+        if status:
+            qs = qs.filter(status=status)
+        qs = _filter_bulletins_by_category_param(qs, self.request)
+        if title:
+            qs = qs.filter(title__icontains=title)
+        return qs.select_related("category").order_by(
+            "-weight", "-update_datetime", "-id"
+        )
+
+    def perform_create(self, serializer):
+        super().perform_create(serializer)
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        if instance.status == "published":
+            allowed = {
+                "summary",
+                "weight",
+                "show_on_home",
+                "expire_at",
+                "description",
+                "category",
+                "cover",
+            }
+            data = (
+                {k: v for k, v in request.data.items() if k in allowed}
+                if not partial
+                else {k: v for k, v in request.data.items() if k in allowed}
+            )
+            if not data:
+                return ErrorResponse(
+                    msg="已发布条目仅允许修改摘要、分类、权重、首页展示、过期时间、封面图与描述"
+                )
+            serializer = self.get_serializer(
+                instance, data=data, request=request, partial=True
+            )
+            serializer.is_valid(raise_exception=True)
+            self.perform_update(serializer)
+            return DetailResponse(data=serializer.data, msg="更新成功")
+        if instance.status == "archived":
+            return ErrorResponse(msg="已归档条目不可编辑")
+        return super().update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        modifier = str(request.user.id)
+        dept_belong = str(getattr(request.user, "dept_id", "") or "")
+        minio_urls: list[str] = []
+        with transaction.atomic():
+            instance.is_deleted = True
+            instance.save(update_fields=["is_deleted"])
+            minio_urls = purge_bulletin_attachments(
+                [instance.id], modifier, dept_belong
+            )
+        delete_bulletin_minio_objects(minio_urls)
+        return DetailResponse(data=[], msg="删除成功")
+
+    @swagger_auto_schema(operation_summary="批量删除")
+    @action(methods=["delete"], detail=False)
+    def multiple_delete(self, request, *args, **kwargs):
+        keys = request.data.get("keys", None)
+        if not keys:
+            return ErrorResponse(msg="未获取到keys字段")
+        qs = self.get_queryset().filter(id__in=keys)
+        bulletin_ids = list(qs.values_list("id", flat=True))
+        modifier = str(request.user.id)
+        dept_belong = str(getattr(request.user, "dept_id", "") or "")
+        minio_urls: list[str] = []
+        with transaction.atomic():
+            qs.update(is_deleted=True)
+            minio_urls = purge_bulletin_attachments(
+                bulletin_ids, modifier, dept_belong
+            )
+        delete_bulletin_minio_objects(minio_urls)
+        return SuccessResponse(data=[], msg="删除成功")
+
+    @action(methods=["post"], detail=True, permission_classes=[IsAuthenticated])
+    def publish(self, request, pk=None):
+        instance = self.get_object()
+        if instance.status not in {"draft", "offline"}:
+            return ErrorResponse(msg="仅草稿或已下架状态可发布")
+        if not (instance.title or "").strip():
+            return ErrorResponse(msg="标题不能为空")
+        if not bulletin_has_readable_body(instance):
+            return ErrorResponse(msg="发布需填写正文、外链或封面图至少其一")
+        instance.status = "published"
+        instance.publish_at = timezone.now()
+        instance.save(update_fields=["status", "publish_at"])
+        ser = BulletinAdminDetailSerializer(instance, request=request)
+        return DetailResponse(data=ser.data, msg="发布成功")
+
+    @action(methods=["post"], detail=True, permission_classes=[IsAuthenticated])
+    def offline(self, request, pk=None):
+        instance = self.get_object()
+        if instance.status != "published":
+            return ErrorResponse(msg="仅已发布状态可下架")
+        instance.status = "offline"
+        instance.save(update_fields=["status"])
+        return DetailResponse(msg="下架成功")
+
+    @action(methods=["post"], detail=True, permission_classes=[IsAuthenticated])
+    def archive(self, request, pk=None):
+        instance = self.get_object()
+        if instance.status not in {"published", "offline"}:
+            return ErrorResponse(msg="仅已发布或已下架状态可归档")
+        instance.status = "archived"
+        instance.save(update_fields=["status"])
+        return DetailResponse(msg="归档成功")
+
+    @action(methods=["post"], detail=False, permission_classes=[IsAuthenticated])
+    def upload_editor_image(self, request):
+        file = request.FILES.get("file")
+        if not file:
+            return ErrorResponse(msg="请上传图片文件")
+        bulletin_id = request.data.get("bulletin_id")
+        bulletin = None
+        if bulletin_id:
+            bulletin = BulletinItem.objects.filter(
+                id=bulletin_id, creator=request.user, is_deleted=False
+            ).first()
+            if not bulletin:
+                return ErrorResponse(msg="宣传条目不存在或无权限")
+        else:
+            bulletin = BulletinItem.objects.create(
+                title="",
+                summary="",
+                content="",
+                status="draft",
+                creator=request.user,
+                modifier=str(request.user.id),
+                dept_belong_id=str(getattr(request.user, "dept_id", "") or ""),
+            )
+
+        file_engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+        safe_name = get_valid_filename(file.name or "image")
+        try:
+            if file_engine == "oss":
+                file_url = ali_oss_upload(file, file_name=safe_name)
+            elif file_engine == "cos":
+                file_url = tencent_cos_upload(file, file_name=safe_name)
+            elif file_engine == "minio":
+                file_url = minio_upload(file, file_name=safe_name)
+            else:
+                path = default_storage.save(f"bulletin_editor/{safe_name}", file)
+                file_url = f"{settings.MEDIA_URL}{path}".replace("//", "/")
+        except Exception:
+            return ErrorResponse(msg="图片上传失败")
+
+        attachment = BulletinAttachment.objects.create(
+            bulletin=bulletin,
+            file_name=safe_name,
+            file_url=file_url,
+            file_size=getattr(file, "size", None),
+            creator=request.user,
+            modifier=str(request.user.id),
+            dept_belong_id=str(getattr(request.user, "dept_id", "") or ""),
+        )
+        display_url = minio_build_url(file_url) if file_engine == "minio" else file_url
+        return DetailResponse(
+            data={
+                "id": attachment.id,
+                "file_url": file_url,
+                "url": display_url,
+                "bulletin_id": bulletin.id,
+            },
+            msg="上传成功",
+        )
+
+    @swagger_auto_schema(operation_summary="封面图上传（写入附件表，删除时可清理 MinIO）")
+    @action(methods=["post"], detail=False, permission_classes=[IsAuthenticated])
+    def upload_cover_image(self, request):
+        """编辑上传封面：走与正文插图相同存储引擎，避免用户手写图片 URL。"""
+        file = request.FILES.get("file")
+        if not file:
+            return ErrorResponse(msg="请上传图片文件")
+        bulletin_id = request.data.get("bulletin_id")
+        bulletin = None
+        if bulletin_id:
+            bulletin = BulletinItem.objects.filter(
+                id=bulletin_id, creator=request.user, is_deleted=False
+            ).first()
+            if not bulletin:
+                return ErrorResponse(msg="宣传条目不存在或无权限")
+        else:
+            bulletin = BulletinItem.objects.create(
+                title="",
+                summary="",
+                content="",
+                status="draft",
+                creator=request.user,
+                modifier=str(request.user.id),
+                dept_belong_id=str(getattr(request.user, "dept_id", "") or ""),
+            )
+
+        file_engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+        safe_name = get_valid_filename(file.name or "image")
+        try:
+            if file_engine == "oss":
+                file_url = ali_oss_upload(file, file_name=safe_name)
+            elif file_engine == "cos":
+                file_url = tencent_cos_upload(file, file_name=safe_name)
+            elif file_engine == "minio":
+                file_url = minio_upload(file, file_name=safe_name)
+            else:
+                path = default_storage.save(f"bulletin_cover/{safe_name}", file)
+                file_url = f"{settings.MEDIA_URL}{path}".replace("//", "/")
+        except Exception:
+            return ErrorResponse(msg="图片上传失败")
+
+        attachment = BulletinAttachment.objects.create(
+            bulletin=bulletin,
+            file_name=safe_name,
+            file_url=file_url,
+            file_size=getattr(file, "size", None),
+            creator=request.user,
+            modifier=str(request.user.id),
+            dept_belong_id=str(getattr(request.user, "dept_id", "") or ""),
+        )
+        display_url = minio_build_url(file_url) if file_engine == "minio" else file_url
+        return DetailResponse(
+            data={
+                "id": attachment.id,
+                "file_url": file_url,
+                "url": display_url,
+                "bulletin_id": bulletin.id,
+            },
+            msg="上传成功",
+        )
+
+
+class BulletinCategoryViewSet(SoftDeleteViewSet):
+    """宣传栏分类维护。"""
+
+    queryset = BulletinCategory.objects.all()
+    serializer_class = BulletinCategorySerializer
+    create_serializer_class = BulletinCategorySerializer
+    update_serializer_class = BulletinCategorySerializer
+
+    def get_queryset(self):
+        qs = BulletinCategory.objects.filter(is_deleted=False)
+        keyword = (self.request.query_params.get("keyword") or "").strip()
+        if keyword:
+            qs = qs.filter(Q(name__icontains=keyword) | Q(code__icontains=keyword))
+        return qs.order_by("sort", "id")
