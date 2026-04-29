@@ -6,7 +6,7 @@ from dvadmin.utils.soft_delete_model import SoftDeleteCoreModel
 
 
 class AiAssistant(SoftDeleteCoreModel):
-    """第三方 AI 助手链接，支持按用户/角色/部门/全员授权。"""
+    """第三方 AI 助手链接，支持按用户/角色/部门混合授权（OR 逻辑）。"""
 
     STATUS_DISABLED = 0
     STATUS_ENABLED = 1
@@ -25,12 +25,14 @@ class AiAssistant(SoftDeleteCoreModel):
         help_text="状态",
     )
     memo = models.TextField(blank=True, null=True, verbose_name="备注", help_text="备注")
-    target_type = models.IntegerField(default=0, verbose_name="目标类型", help_text="目标类型")
+    is_all = models.BooleanField(
+        default=False,
+        verbose_name="全员可见",
+        help_text="开启后所有用户均可使用此助手",
+    )
     target_user = models.ManyToManyField(
         to=Users,
         related_name="ai_assistant_targets",
-        through="AiAssistantTargetUser",
-        through_fields=("ai_assistant", "users"),
         blank=True,
         verbose_name="目标用户",
         help_text="目标用户",
@@ -56,34 +58,3 @@ class AiAssistant(SoftDeleteCoreModel):
         verbose_name = "AI助手"
         verbose_name_plural = verbose_name
         ordering = ("sort", "id")
-
-    def delete(self, using=None, *args, **kwargs):
-        """逻辑删除助手时，同步逻辑删除中间表 AiAssistantTargetUser。"""
-        pk = self.pk
-        if pk:
-            AiAssistantTargetUser.objects.filter(ai_assistant_id=pk).update(is_deleted=True)
-        super().delete(using=using, *args, **kwargs)
-
-
-class AiAssistantTargetUser(SoftDeleteCoreModel):
-    users = models.ForeignKey(
-        Users,
-        related_name="ai_assistant_target_user_rows",
-        on_delete=models.CASCADE,
-        db_constraint=False,
-        verbose_name="关联用户",
-        help_text="关联用户",
-    )
-    ai_assistant = models.ForeignKey(
-        AiAssistant,
-        on_delete=models.CASCADE,
-        db_constraint=False,
-        verbose_name="关联AI助手",
-        help_text="关联AI助手",
-    )
-
-    class Meta:
-        app_label = "ai_knowledge"
-        db_table = table_prefix + "ai_assistant_target_user"
-        verbose_name = "AI助手授权用户"
-        verbose_name_plural = verbose_name

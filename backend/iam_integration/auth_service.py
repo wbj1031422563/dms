@@ -184,6 +184,24 @@ class IAMAuthService:
             logger.error(f"获取IAM票据异常: {str(e)}")
             return False, {'message': str(e)}
     
+    def get_set_cookie_url(self, token_id: str, remote_ip: str) -> str:
+        """
+        生成 setIDPCookie URL，供前端调用以写入SSO Cookie到浏览器。
+        :param token_id: 认证后获取的票据
+        :param remote_ip: 客户端IP
+        :return: setIDPCookie 完整URL
+        """
+        url = self._get_url('set_idp_cookie')
+        
+        params = {
+            'appId': self.app_id,
+            'tokenId': token_id,
+            'jsonpCallback': 'Token',
+            'remoteIp': remote_ip,
+        }
+        
+        return f"{url}?{urlencode(params)}"
+    
     def get_logout_url(self, redirect_url: str, redirect_to_login: bool = True) -> str:
         """
         获取全局登出URL

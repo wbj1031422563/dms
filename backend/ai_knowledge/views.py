@@ -1,20 +1,17 @@
 # -*- coding: utf-8 -*-
-from django.core.paginator import Paginator
-from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, F, Value, CharField
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 
-from ai_knowledge.models import AiAssistant, AiAssistantTargetUser
+from ai_knowledge.models import AiAssistant
 from ai_knowledge.serializers import (
     AiAssistantAuthorizedSerializer,
     AiAssistantSerializer,
     AiAssistantWriteSerializer,
-    rebuild_ai_assistant_target_users,
 )
-from dvadmin.system.models import Users
+from dvadmin.system.models import Dept, Role, RoleMenuButtonPermission, Users
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse, SuccessResponse
 from dvadmin.utils.viewset import CustomModelViewSet
 
@@ -28,10 +25,25 @@ def _user_sees_all_enabled_assistants(user) -> bool:
     return False
 
 
+def _user_can_manage_ai_auth(user) -> bool:
+    """是否具备 AI 助手授权相关权限（超管放行，其他用户需具备 aiAssistantManage 接口权限）。"""
+    if not getattr(user, "is_authenticated", False):
+        return False
+    if getattr(user, "is_superuser", False):
+        return True
+    if not hasattr(user, "role"):
+        return False
+    role_ids = user.role.values_list("id", flat=True)
+    return RoleMenuButtonPermission.objects.filter(
+        role_id__in=role_ids,
+        menu_button__api__startswith="/api/aiAssistantManage/",
+    ).exists()
+
+
 class AiAssistantViewSet(CustomModelViewSet):
     """
     AI 助手管理：列表/详情/改删等数据范围由菜单按钮「数据权限」与 DataLevelPermissionMargeFilter 控制。
-    authorized_list：对话页下拉，仍按授权用户 + 超管/admin 可见规则。
+    authorized_list：对话页下拉，按 is_all / 用户 / 角色 / 部门动态判定可见性。
     """
 
     queryset = AiAssistant.objects.all().order_by("sort", "id")
@@ -54,6 +66,11 @@ class AiAssistantViewSet(CustomModelViewSet):
             base = base.prefetch_related("target_user", "target_role", "target_dept")
         return base.order_by("sort", "id")
 
+    def _deny_when_no_auth_manage_permission(self, request):
+        if not _user_can_manage_ai_auth(request.user):
+            return ErrorResponse(msg="无权限访问授权候选项")
+        return None
+
     _multiple_delete_keys = openapi.Schema(
         description="主键列表",
         type=openapi.TYPE_ARRAY,
@@ -70,78 +87,95 @@ class AiAssistantViewSet(CustomModelViewSet):
     )
     @action(methods=["delete"], detail=False)
     def multiple_delete(self, request, *args, **kwargs):
-        """
-        软删除助手，并同步软删中间表（勿用父类 QuerySet.delete，否则会物理删库）。
-        """
         keys = request.data.get("keys", None)
         if not keys:
             return ErrorResponse(msg="未获取到keys字段")
         qs = self.filter_queryset(self.get_queryset()).filter(id__in=keys)
-        assistant_ids = list(qs.values_list("pk", flat=True))
-        if assistant_ids:
-            AiAssistantTargetUser.objects.filter(ai_assistant_id__in=assistant_ids).update(
-                is_deleted=True
-            )
-            qs.update(is_deleted=True)
+        qs.update(is_deleted=True)
         return SuccessResponse(data=[], msg="删除成功")
 
     @action(methods=["get"], detail=True, url_path="auth_scope")
     def auth_scope(self, request, pk=None):
-        """
-        查询授权详情：已选角色、部门，以及中间表中展开的用户（分页）。
-        """
+        """查询授权详情：已选角色、部门、用户。"""
         assistant = self.get_object()
         from dvadmin.system.views.dept import DeptSerializer
         from dvadmin.system.views.role import RoleSerializer
         from dvadmin.system.views.user import UserSerializer
 
-        page = max(1, int(request.query_params.get("page", 1)))
-        limit = min(max(1, int(request.query_params.get("limit", 20))), 200)
-
         roles = assistant.target_role.all()
         depts = assistant.target_dept.all()
+        users = assistant.target_user.all().order_by("id")
+
         role_data = RoleSerializer(roles, many=True, request=request).data
         dept_data = DeptSerializer(depts, many=True, request=request).data
-
-        user_ids = list(
-            assistant.target_user.all().order_by("id").values_list("pk", flat=True)
-        )
-        total = len(user_ids)
-        if total == 0:
-            slice_ids = []
-            page = 1
-        else:
-            paginator = Paginator(user_ids, limit)
-            safe_page = min(page, paginator.num_pages)
-            safe_page = max(1, safe_page)
-            page_obj = paginator.page(safe_page)
-            page = page_obj.number
-            slice_ids = list(page_obj.object_list)
-        users_qs = Users.objects.filter(pk__in=slice_ids).order_by("id")
-        user_data = UserSerializer(users_qs, many=True, request=request).data
+        user_data = UserSerializer(users, many=True, request=request).data
 
         return DetailResponse(
             data={
                 "assistant_id": assistant.id,
                 "assistant_name": assistant.name,
-                "target_type": assistant.target_type,
+                "is_all": assistant.is_all,
                 "roles": role_data,
                 "depts": dept_data,
                 "users": user_data,
-                "user_total": total,
-                "user_page": page,
-                "user_limit": limit,
             },
             msg="获取成功",
         )
+
+    @action(methods=["post"], detail=True, url_path="grant_auth")
+    def grant_auth(self, request, pk=None):
+        """
+        新增授权：
+          grant_type = user | role | dept → ids 为主键列表，追加到对应 M2M 字段。
+          grant_type = is_all            → is_all 为 bool，切换全员可见开关。
+        仅持有 aiAssistantManage 接口权限的用户可调用。
+        """
+        deny = self._deny_when_no_auth_manage_permission(request)
+        if deny:
+            return deny
+
+        assistant = self.get_object()
+        grant_type = (request.data.get("grant_type") or "").strip().lower()
+
+        if grant_type == "is_all":
+            is_all = request.data.get("is_all")
+            if not isinstance(is_all, bool):
+                return ErrorResponse(msg="is_all 须为布尔值")
+            assistant.is_all = is_all
+            assistant.save(update_fields=["is_all"])
+            return SuccessResponse(data=[], msg="设置成功")
+
+        if grant_type not in ("user", "role", "dept"):
+            return ErrorResponse(msg="grant_type 须为 user、role、dept 或 is_all")
+
+        ids = request.data.get("ids")
+        if not isinstance(ids, list) or not ids:
+            return ErrorResponse(msg="请提供非空的 ids 数组")
+        try:
+            ids = [int(x) for x in ids]
+        except (TypeError, ValueError):
+            return ErrorResponse(msg="ids 须为整数列表")
+
+        if grant_type == "user":
+            assistant.target_user.add(*ids)
+        elif grant_type == "role":
+            assistant.target_role.add(*ids)
+        else:
+            assistant.target_dept.add(*ids)
+
+        return SuccessResponse(data=[], msg="授权成功")
 
     @action(methods=["post"], detail=True, url_path="revoke_auth")
     def revoke_auth(self, request, pk=None):
         """
         撤销授权：revoke_type = user | role | dept，ids 为对应主键列表。
-        - user：从中间表移除（任意 target_type 均有效）。
-        - role / dept：仅从 M2M 移除并重新展开用户（需与 target_type 一致）。
+        三种类型可独立撤销，互不影响。
+        仅持有 aiAssistantManage 接口权限的用户可调用。
         """
+        deny = self._deny_when_no_auth_manage_permission(request)
+        if deny:
+            return deny
+
         assistant = self.get_object()
         revoke_type = (request.data.get("revoke_type") or "").strip().lower()
         ids = request.data.get("ids")
@@ -152,26 +186,15 @@ class AiAssistantViewSet(CustomModelViewSet):
         except (TypeError, ValueError):
             return ErrorResponse(msg="ids 须为整数列表")
 
-        t = int(assistant.target_type or 0)
-
         if revoke_type not in ("user", "role", "dept"):
             return ErrorResponse(msg="revoke_type 须为 user、role 或 dept")
-        if revoke_type == "role" and t != 1:
-            return ErrorResponse(msg="仅「按角色」授权时可撤销角色")
-        if revoke_type == "dept" and t != 2:
-            return ErrorResponse(msg="仅「按部门」授权时可撤销部门")
 
-        with transaction.atomic():
-            if revoke_type == "user":
-                AiAssistantTargetUser.objects.filter(
-                    ai_assistant_id=assistant.id, users_id__in=ids
-                ).delete()
-            elif revoke_type == "role":
-                assistant.target_role.remove(*ids)
-                rebuild_ai_assistant_target_users(assistant, request=request)
-            else:
-                assistant.target_dept.remove(*ids)
-                rebuild_ai_assistant_target_users(assistant, request=request)
+        if revoke_type == "user":
+            assistant.target_user.remove(*ids)
+        elif revoke_type == "role":
+            assistant.target_role.remove(*ids)
+        else:
+            assistant.target_dept.remove(*ids)
 
         return SuccessResponse(data=[], msg="撤销成功")
 
@@ -183,20 +206,77 @@ class AiAssistantViewSet(CustomModelViewSet):
     def authorized_list(self, request):
         """
         下拉数据：仅「启用」的助手。
-        - Django 超级管理员：可见全部已启用（与是否写入 target_user 无关）。
-        - 其他用户：在中间表 target_user 中，或为创建人（避免配置者选了角色/部门却未包含自己时看不到）。
+        - 超管 / admin 角色：全部已启用。
+        - 其他用户：is_all=True 或在 target_user / target_role / target_dept 中匹配（OR 逻辑）。
         """
         user = request.user
         enabled = AiAssistant.objects.filter(status=AiAssistant.STATUS_ENABLED)
         if _user_sees_all_enabled_assistants(user):
-            qs = enabled.order_by("sort", "id")
+            qs = enabled
         else:
-            qs = (
-                enabled.filter(
-                    Q(target_user__id=user.id) | Q(creator_id=user.id)
-                )
-                .distinct()
-                .order_by("sort", "id")
-            )
+            qs = enabled.filter(
+                Q(is_all=True)
+                | Q(target_user__id=user.id)
+                | Q(target_role__in=user.role.all())
+                | Q(target_dept=user.dept)
+            ).distinct()
+        qs = qs.order_by("sort", "id")
         ser = AiAssistantAuthorizedSerializer(qs, many=True, request=request)
         return SuccessResponse(data=ser.data, msg="获取成功")
+
+    @action(methods=["GET"], detail=False, url_path="auth_options/users", permission_classes=[IsAuthenticated])
+    def auth_option_users(self, request):
+        deny = self._deny_when_no_auth_manage_permission(request)
+        if deny:
+            return deny
+        search = (request.query_params.get("search") or "").strip()
+        queryset = (
+            Users.objects.exclude(is_superuser=True)
+            .annotate(dept_name=F("dept__name"))
+            .order_by("id")
+        )
+        if search:
+            queryset = queryset.filter(
+                Q(name__icontains=search)
+                | Q(username__icontains=search)
+                | Q(mobile__icontains=search)
+                | Q(dept__name__icontains=search)
+            )
+        queryset = queryset.values("id", "name", "mobile", "username", "dept_name")
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            return self.get_paginated_response(page)
+        return SuccessResponse(data=list(queryset), msg="获取成功")
+
+    @action(methods=["GET"], detail=False, url_path="auth_options/roles", permission_classes=[IsAuthenticated])
+    def auth_option_roles(self, request):
+        deny = self._deny_when_no_auth_manage_permission(request)
+        if deny:
+            return deny
+        search = (request.query_params.get("search") or "").strip()
+        queryset = Role.objects.filter(status=True).all().order_by("sort", "id")
+        if search:
+            queryset = queryset.filter(Q(name__icontains=search) | Q(key__icontains=search))
+        queryset = queryset.values("id", "name", "key")
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            return self.get_paginated_response(page)
+        return SuccessResponse(data=list(queryset), msg="获取成功")
+
+    @action(methods=["GET"], detail=False, url_path="auth_options/depts", permission_classes=[IsAuthenticated])
+    def auth_option_depts(self, request):
+        deny = self._deny_when_no_auth_manage_permission(request)
+        if deny:
+            return deny
+        search = (request.query_params.get("search") or "").strip()
+        queryset = Dept.objects.filter(status=True).annotate(
+            parent_name=F("parent__name"),
+            status_label=Value("启用", output_field=CharField()),
+        ).order_by("sort", "id")
+        if search:
+            queryset = queryset.filter(Q(name__icontains=search) | Q(parent__name__icontains=search))
+        queryset = queryset.values("id", "name", "parent", "parent_name", "status_label")
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            return self.get_paginated_response(page)
+        return SuccessResponse(data=list(queryset), msg="获取成功")

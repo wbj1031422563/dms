@@ -64,3 +64,27 @@ export function RevokeAuth(
 		data,
 	});
 }
+
+export function GrantAuth(
+	id: number,
+	data:
+		| { grant_type: 'user' | 'role' | 'dept'; ids: number[] }
+		| { grant_type: 'is_all'; is_all: boolean }
+) {
+	return request({
+		url: `${apiPrefix}${id}/grant_auth/`,
+		method: 'post',
+		data,
+	});
+}
+
+export function GetAuthOptions(
+	type: 'users' | 'roles' | 'depts',
+	params: { search?: string; page?: number; limit?: number } = {}
+) {
+	return request({
+		url: `${apiPrefix}auth_options/${type}/`,
+		method: 'get',
+		params,
+	});
+}

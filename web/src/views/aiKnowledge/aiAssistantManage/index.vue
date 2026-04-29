@@ -35,8 +35,8 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* 编辑弹窗：标签与开关/单选垂直居中；开关轨道加描边，避免「悬浮无框」观感 */
-.ai-assistant-manage-page :deep(.ai-asst-form-control .el-form-item__content) {
+/* 编辑弹窗：仅开关表单项垂直居中（类挂在 el-form-item 上，勿用过于宽泛的后代选择器，以免 tableSelector 等错位） */
+.ai-assistant-manage-page :deep(.el-form-item.ai-asst-form-switch .el-form-item__content) {
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
@@ -51,5 +51,27 @@ onMounted(() => {
 }
 .ai-assistant-manage-page :deep(.ai-asst-form-switch .el-switch__core) {
 	border: 1px solid var(--el-border-color);
+}
+</style>
+
+<!-- 弹窗常 teleport 到 body，与 .ai-assistant-manage-page 无 DOM 父子关系，需单独写 -->
+<style>
+.el-form-item.ai-asst-form-switch .el-form-item__content {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	min-height: 32px;
+	line-height: 1;
+}
+.el-form-item.ai-asst-form-switch .el-switch__core {
+	border: 1px solid var(--el-border-color);
+}
+.el-form-item.ai-asst-form-table-selector .el-form-item__content {
+	display: block;
+	width: 100%;
+}
+.el-form-item.ai-asst-form-table-selector .el-form-item__content > .tableSelector {
+	width: 100%;
+	max-width: 100%;
 }
 </style>

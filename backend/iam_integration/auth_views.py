@@ -3,17 +3,14 @@ IAM 认证视图
 处理登录、登出、SSO等认证请求
 """
 import logging
-from django.views import View
-from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.utils.decorators import method_decorator
-from django.contrib.auth import login, logout
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 
-from dvadmin.system.models import Users
+from dvadmin.system.models import Users, Role
 from .auth_service import iam_auth_service
 from .config import get_iam_config
 
@@ -28,6 +25,58 @@ def get_client_ip(request):
     else:
         ip = request.META.get('REMOTE_ADDR', '127.0.0.1')
     return ip
+
+
+def parse_iam_error_message(result):
+    """
+    解析IAM错误返回中的message字段。
+    IAM错误格式: {"message": {"name": "...", "content": "001", "count": "8"}}
+    """
+    error_info = result.get('message', {})
+    if isinstance(error_info, dict):
+        error_code = error_info.get('content', '')
+        mapped_msg = get_iam_config(f'ERROR_CODES.{error_code}')
+        if mapped_msg:
+            return mapped_msg
+        return error_info.get('name', '认证失败')
+    if isinstance(error_info, str) and error_info:
+        return error_info
+    return '认证失败'
+
+
+def sync_or_create_iam_user(iam_username, iam_display_name='', iam_email='', iam_mobile=''):
+    """
+    同步或创建IAM用户，首次创建时分配默认角色。
+    :return: (user, created)
+    """
+    user, created = Users.objects.get_or_create(
+        username=iam_username,
+        defaults={
+            'name': iam_display_name or iam_username,
+            'email': iam_email or None,
+            'mobile': iam_mobile or None,
+            'is_active': True,
+            'user_type': 0,
+        }
+    )
+
+    if created:
+        default_role_name = get_iam_config('DEFAULT_ROLE_NAME', '普通用户')
+        try:
+            default_role = Role.objects.get(name=default_role_name)
+            user.role.add(default_role)
+            logger.info(f"IAM新用户 {iam_username} 已分配默认角色: {default_role_name}")
+        except Role.DoesNotExist:
+            logger.error(f"默认角色 '{default_role_name}' 不存在，用户 {iam_username} 没有角色!")
+    else:
+        user.name = iam_display_name or user.name
+        if iam_email:
+            user.email = iam_email
+        if iam_mobile:
+            user.mobile = iam_mobile
+        user.save()
+
+    return user, created
 
 
 @method_decorator(csrf_exempt, name='dispatch')
@@ -62,7 +111,7 @@ class IAMLoginView(APIView):
         success, result = iam_auth_service.full_authenticate(username, password, remote_ip)
         
         if not success:
-            error_msg = result.get('message', '认证失败')
+            error_msg = parse_iam_error_message(result)
             logger.warning(f"IAM登录失败: username={username}, error={error_msg}")
             return Response({
                 'code': 4001,
@@ -79,30 +128,11 @@ class IAMLoginView(APIView):
         iam_email = attributes.get('mail', '')
         iam_mobile = attributes.get('mobile', '')
         
-        # 同步/更新本地用户
         try:
-            user, created = Users.objects.get_or_create(
-                username=iam_username,
-                defaults={
-                    'name': iam_display_name or iam_username,
-                    'email': iam_email or None,
-                    'mobile': iam_mobile or None,
-                    'is_active': True,
-                    'user_type': 0,
-                }
+            user, created = sync_or_create_iam_user(
+                iam_username, iam_display_name, iam_email, iam_mobile
             )
-            
-            # 更新用户信息
-            if not created:
-                user.name = iam_display_name or user.name
-                if iam_email:
-                    user.email = iam_email
-                if iam_mobile:
-                    user.mobile = iam_mobile
-                user.save()
-            
             logger.info(f"IAM登录成功: username={iam_username}, created={created}")
-            
         except Exception as e:
             logger.error(f"同步IAM用户失败: {str(e)}")
             return Response({
@@ -111,8 +141,10 @@ class IAMLoginView(APIView):
                 'data': None
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
-        # 生成JWT token
         refresh = RefreshToken.for_user(user)
+        
+        # 生成 setIDPCookie URL 供前端调用写入SSO Cookie
+        set_cookie_url = iam_auth_service.get_set_cookie_url(token_id, remote_ip)
         
         return Response({
             'code': 2000,
@@ -121,6 +153,7 @@ class IAMLoginView(APIView):
                 'access': str(refresh.access_token),
                 'refresh': str(refresh),
                 'tokenId': token_id,
+                'setCookieUrl': set_cookie_url,
                 'user': {
                     'id': user.id,
                     'username': user.username,
@@ -254,29 +287,11 @@ class IAMTokenLoginView(APIView):
                 'data': None
             }, status=status.HTTP_401_UNAUTHORIZED)
         
-        # 同步/更新本地用户
         try:
-            user, created = Users.objects.get_or_create(
-                username=iam_username,
-                defaults={
-                    'name': iam_display_name or iam_username,
-                    'email': iam_email or None,
-                    'mobile': iam_mobile or None,
-                    'is_active': True,
-                    'user_type': 0,
-                }
+            user, created = sync_or_create_iam_user(
+                iam_username, iam_display_name, iam_email, iam_mobile
             )
-            
-            if not created:
-                user.name = iam_display_name or user.name
-                if iam_email:
-                    user.email = iam_email
-                if iam_mobile:
-                    user.mobile = iam_mobile
-                user.save()
-            
-            logger.info(f"IAM Token登录成功: username={iam_username}")
-            
+            logger.info(f"IAM Token登录成功: username={iam_username}, created={created}")
         except Exception as e:
             logger.error(f"同步IAM用户失败: {str(e)}")
             return Response({
@@ -285,8 +300,10 @@ class IAMTokenLoginView(APIView):
                 'data': None
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
         
-        # 生成JWT token
         refresh = RefreshToken.for_user(user)
+        
+        # 生成 setIDPCookie URL 供前端调用写入SSO Cookie
+        set_cookie_url = iam_auth_service.get_set_cookie_url(token_id, remote_ip)
         
         return Response({
             'code': 2000,
@@ -294,6 +311,8 @@ class IAMTokenLoginView(APIView):
             'data': {
                 'access': str(refresh.access_token),
                 'refresh': str(refresh),
+                'tokenId': token_id,
+                'setCookieUrl': set_cookie_url,
                 'user': {
                     'id': user.id,
                     'username': user.username,

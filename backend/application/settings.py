@@ -72,6 +72,7 @@ My_APPS = [
     "tool_software",
     "inform_notic",
     "inform_bulletin",
+    "business_flow",
 ]
 
 INSTALLED_APPS += My_APPS
@@ -172,7 +173,7 @@ MEDIA_URL = "/media/"  # 跟STATIC_URL类似，指定用户可以通过这个url
 # ================================================= #
 # ***************** MinIO 配置  ******************* #
 # ================================================= #
-_MINIO_HOST = locals().get("MINIO_HOST", "127.0.0.1")
+_MINIO_HOST = locals().get("MINIO_HOST", "192.168.8.222")
 _MINIO_PORT = locals().get("MINIO_PORT", 9000)
 MINIO_ENDPOINT = f"{_MINIO_HOST}:{_MINIO_PORT}"
 MINIO_ACCESS_KEY = locals().get("MINIO_ACCESS_KEY", "minioadmin")

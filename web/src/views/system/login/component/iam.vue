@@ -96,6 +96,36 @@ export default defineComponent({
 			return formatAxis(new Date());
 		});
 
+		/**
+		 * 通过 JSONP 调用 IAM 的 setIDPCookie 接口，
+		 * 让浏览器在 IAM 域名下写入 session cookie，实现出站 SSO。
+		 */
+		const setIAMCookie = (setCookieUrl: string): Promise<void> => {
+			return new Promise((resolve) => {
+				const callbackName = 'Token';
+				(window as any)[callbackName] = () => {
+					delete (window as any)[callbackName];
+					resolve();
+				};
+				const script = document.createElement('script');
+				script.src = setCookieUrl;
+				script.onerror = () => {
+					delete (window as any)[callbackName];
+					console.warn('setIDPCookie JSONP 调用失败，SSO cookie 未写入');
+					resolve();
+				};
+				document.head.appendChild(script);
+				script.onload = () => {
+					document.head.removeChild(script);
+				};
+				// 超时兜底，避免无限等待
+				setTimeout(() => {
+					delete (window as any)[callbackName];
+					resolve();
+				}, 5000);
+			});
+		};
+
 		// 获取IAM配置
 		const loadIAMConfig = async () => {
 			try {
@@ -120,20 +150,25 @@ export default defineComponent({
 							password: state.ruleForm.password,
 						});
 						
-						if (res.code === 2000) {
-							const { data } = res;
-							Cookies.set('username', data.user.username);
-							Session.set('token', data.access);
-							Session.set('iamTokenId', data.tokenId);
-							
-							if (!themeConfig.value.isRequestRoutes) {
-								await initFrontEndControlRoutes();
-								loginSuccess();
-							} else {
-								await initBackEndControlRoutes();
-								loginSuccess();
-							}
+					if (res.code === 2000) {
+						const { data } = res;
+						Cookies.set('username', data.user.username);
+						Session.set('token', data.access);
+						Session.set('iamTokenId', data.tokenId);
+						
+						// 写入 IAM SSO Cookie，使跳转其他系统时免登
+						if (data.setCookieUrl) {
+							await setIAMCookie(data.setCookieUrl);
 						}
+						
+						if (!themeConfig.value.isRequestRoutes) {
+							await initFrontEndControlRoutes();
+							loginSuccess();
+						} else {
+							await initBackEndControlRoutes();
+							loginSuccess();
+						}
+					}
 					} catch (err: any) {
 						ElMessage.error(err.msg || 'IAM认证失败');
 					} finally {
@@ -173,18 +208,22 @@ export default defineComponent({
 						tokenId: res.data.tokenId,
 					});
 					
-					if (tokenRes.code === 2000) {
-						const { data } = tokenRes;
-						Cookies.set('username', data.user.username);
-						Session.set('token', data.access);
-						
-						if (!themeConfig.value.isRequestRoutes) {
-							await initFrontEndControlRoutes();
-						} else {
-							await initBackEndControlRoutes();
-						}
-						loginSuccess();
+				if (tokenRes.code === 2000) {
+					const { data } = tokenRes;
+					Cookies.set('username', data.user.username);
+					Session.set('token', data.access);
+					
+					if (data.setCookieUrl) {
+						await setIAMCookie(data.setCookieUrl);
 					}
+					
+					if (!themeConfig.value.isRequestRoutes) {
+						await initFrontEndControlRoutes();
+					} else {
+						await initBackEndControlRoutes();
+					}
+					loginSuccess();
+				}
 				}
 			} catch (error) {
 				console.log('SSO检查完成，无有效会话');

@@ -1,7 +1,9 @@
 <template>
 	<el-select
-		popper-class="popperClass"
+		popper-class="table-selector-popper popperClass"
 		class="tableSelector"
+		style="width: 100%"
+		:fit-input-width="false"
 		multiple
     :collapseTags="props.tableConfig.collapseTags"
 		v-model="data"
@@ -21,10 +23,14 @@
 					:size="props.tableConfig.size"
 					border
 					row-key="id"
-					:lazy="props.tableConfig.lazy"
-					:load="props.tableConfig.load"
-					:tree-props="props.tableConfig.treeProps"
-					style="width: 600px"
+					native-scrollbar
+					flexible
+					:scrollbar-always-on="true"
+					:lazy="!!props.tableConfig.isTree && props.tableConfig.lazy !== false"
+					:load="props.tableConfig.isTree ? props.tableConfig.load : undefined"
+					:tree-props="props.tableConfig.isTree ? props.tableConfig.treeProps : undefined"
+					class="table-selector-table"
+					style="width: 100%"
 					max-height="200"
 					height="200"
 					:highlight-current-row="!props.tableConfig.isMultiple"
@@ -33,14 +39,21 @@
 					@selectAll="handleSelectionChange"
 					@current-change="handleCurrentChange"
 				>
-					<el-table-column v-if="props.tableConfig.isMultiple" fixed type="selection" reserve-selection width="55" />
-					<el-table-column fixed type="index" label="#" width="50" />
+					<!-- 勿在下拉层内对多列使用 fixed：会与表头布局不同步，出现表体相对表头右移错位 -->
+					<el-table-column
+						v-if="props.tableConfig.isMultiple"
+						type="selection"
+						reserve-selection
+						width="48"
+						align="center"
+					/>
+					<el-table-column type="index" label="#" width="44" align="center" />
 					<el-table-column
 						:prop="item.prop"
 						:label="item.label"
 						:width="item.width"
 						v-for="(item, index) in props.tableConfig.columns"
-						:key="index"
+						:key="item.prop ?? index"
 					/>
 				</el-table>
 				<el-pagination
@@ -58,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineProps, onMounted, reactive, ref, watch } from 'vue';
+import { nextTick, onMounted, reactive, ref } from 'vue';
 import XEUtils from 'xe-utils';
 import { request } from '/@/utils/service';
 
@@ -86,7 +99,6 @@ const props = defineProps({
 	},
 	displayLabel: {},
 } as any);
-console.log(props.tableConfig);
 
 const emit = defineEmits(['update:modelValue']);
 // tableRef
@@ -136,9 +148,18 @@ const handleCurrentChange = (val: any) => {
 /**
  * 获取字典值
  */
+const scheduleTableLayout = () => {
+	nextTick(() => {
+		tableRef.value?.doLayout?.();
+		requestAnimationFrame(() => {
+			tableRef.value?.doLayout?.();
+			setTimeout(() => tableRef.value?.doLayout?.(), 80);
+		});
+	});
+};
+
 const getDict = async () => {
 	const url = props.tableConfig.url;
-	console.log(url);
 
 	const params = {
 		page: pageConfig.page,
@@ -161,12 +182,11 @@ const getDict = async () => {
 	} else {
 		tableData.value = props.tableConfig.data;
 	}
+	scheduleTableLayout();
 };
 
 // 获取节点值
 const getNodeValues = () => {
-	console.log(props.tableConfig.url);
-	
 	request({
 		url: props.tableConfig.url,
 		method: 'post',
@@ -191,7 +211,7 @@ const getNodeValues = () => {
  */
 const visibleChange = (bool: any) => {
 	if (bool) {
-		getDict();
+		void getDict().then(() => scheduleTableLayout());
 	}
 };
 
@@ -222,6 +242,15 @@ onMounted(() => {
 <style lang="scss">
 .popperClass {
 	height: 320px;
+}
+
+/* popper-class 挂在 el-select-dropdown 根节点上；限制最大宽度避免超出视口 */
+.table-selector-popper {
+	max-width: min(96vw, 720px);
+}
+.table-selector-popper .el-select-dropdown__empty {
+	padding: 8px;
+	max-width: none;
 }
 
 .el-select-dropdown__wrap {

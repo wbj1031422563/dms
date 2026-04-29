@@ -1,0 +1,6 @@
+1、在app应用的根目录下，创建一个文件夹modules（其它的APP都是参考这个目录构架方法）
+2、根据某一张较大逻辑表建立一个modules目录，比如产品基础数据有关的表都应该放在productBasic目录内
+3、比如当前的productBasic目录内要包含models.py、serializers.py、modelFiter.py、views.py,urls.py等跟当前表有关所有配置
+4、而针对当前app的路由就全部配置在当前根目录内进行配置，并且也配置加载每个目录的路由
+5、信号器也是做个分级目录，总目录下的signals.py只是做一个入口的作用，其它文件夹需要使用信号器必须在当前app的根目录进行引用
+6、URL路由也是做了分级的处理
