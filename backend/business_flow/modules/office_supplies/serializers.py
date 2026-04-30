@@ -1,0 +1,210 @@
+from django.contrib.auth import get_user_model
+from rest_framework import serializers
+
+from business_flow.modules.office_supplies.models import (
+    OfficeSupply,
+    OfficeSupplyRequisition,
+    OfficeSupplyRequisitionLine,
+    RequisitionStatus,
+)
+from business_flow.modules.office_supplies.services import generate_requisition_no
+from dvadmin.utils.serializers import CustomModelSerializer
+
+User = get_user_model()
+
+
+class OfficeSupplySerializer(CustomModelSerializer):
+    category_display = serializers.CharField(
+        source="get_category_display", read_only=True
+    )
+
+    class Meta:
+        model = OfficeSupply
+        fields = "__all__"
+        read_only_fields = ("id", "create_datetime", "update_datetime")
+
+
+class OfficeSupplyOptionSerializer(serializers.ModelSerializer):
+    """领用单下拉：仅必要字段，供任意登录用户查询。"""
+
+    category_display = serializers.CharField(
+        source="get_category_display", read_only=True
+    )
+
+    class Meta:
+        model = OfficeSupply
+        fields = (
+            "id",
+            "category",
+            "category_display",
+            "name",
+            "brand",
+            "spec",
+            "quantity",
+            "unit",
+        )
+
+
+class OfficeSupplyRequisitionLineSerializer(CustomModelSerializer):
+    supply_name = serializers.CharField(source="supply.name", read_only=True)
+    category_snapshot_display = serializers.CharField(
+        source="get_category_snapshot_display", read_only=True
+    )
+
+    class Meta:
+        model = OfficeSupplyRequisitionLine
+        fields = "__all__"
+        read_only_fields = ("id", "requisition", "create_datetime", "update_datetime")
+
+
+class OfficeSupplyRequisitionLineWriteSerializer(serializers.ModelSerializer):
+    """创建/更新明细：外键 supply + 数量。"""
+
+    supply = serializers.PrimaryKeyRelatedField(
+        queryset=OfficeSupply.objects.filter(is_deleted=False)
+    )
+
+    class Meta:
+        model = OfficeSupplyRequisitionLine
+        fields = ("supply", "qty", "remark")
+
+
+class OfficeSupplyRequisitionListSerializer(CustomModelSerializer):
+    applicant_name = serializers.CharField(source="applicant.name", read_only=True)
+    dept_name = serializers.CharField(source="dept.name", read_only=True, default=None)
+    status_display = serializers.CharField(source="get_status_display", read_only=True)
+    flow_data_status = serializers.IntegerField(
+        source="flow_data.status", read_only=True, allow_null=True
+    )
+
+    class Meta:
+        model = OfficeSupplyRequisition
+        fields = [
+            "id",
+            "requisition_no",
+            "applicant",
+            "applicant_name",
+            "dept",
+            "dept_name",
+            "purpose",
+            "status",
+            "status_display",
+            "stock_deducted",
+            "deducted_at",
+            "flow_data",
+            "flow_data_status",
+            "create_datetime",
+            "update_datetime",
+        ]
+
+
+class OfficeSupplyRequisitionDetailSerializer(OfficeSupplyRequisitionListSerializer):
+    lines = OfficeSupplyRequisitionLineSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = OfficeSupplyRequisition
+        fields = OfficeSupplyRequisitionListSerializer.Meta.fields + [
+            "lines",
+            "description",
+        ]
+
+
+class OfficeSupplyRequisitionCreateUpdateSerializer(CustomModelSerializer):
+    lines = OfficeSupplyRequisitionLineWriteSerializer(many=True)
+    applicant = serializers.PrimaryKeyRelatedField(
+        queryset=User.objects.filter(is_active=True),
+        required=False,
+    )
+
+    class Meta:
+        model = OfficeSupplyRequisition
+        fields = ["applicant", "dept", "purpose", "description", "lines"]
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        u = request.user if request else None
+        if u and not getattr(u, "is_superuser", False):
+            ap = attrs.get("applicant")
+            if ap is not None and ap != u:
+                raise serializers.ValidationError(
+                    {"applicant": "非超级管理员时，领用人仅可为当前登录用户。"}
+                )
+        return attrs
+
+    def validate_lines(self, value):
+        if not value:
+            raise serializers.ValidationError("请至少添加一行明细")
+        seen = set()
+        for row in value:
+            sid = row.get("supply")
+            if sid is None:
+                continue
+            pk = getattr(sid, "pk", sid)
+            if pk in seen:
+                raise serializers.ValidationError("同一申请内不能重复选择同一种耗材")
+            seen.add(pk)
+        return value
+
+    def create(self, validated_data):
+        lines_data = validated_data.pop("lines")
+        request = self.context.get("request")
+        user = request.user if request else None
+        applicant = validated_data.pop("applicant", None) or user
+        requisition = OfficeSupplyRequisition(
+            requisition_no=generate_requisition_no(),
+            applicant=applicant,
+            dept=validated_data.get("dept") or (getattr(user, "dept", None) if user else None),
+            purpose=validated_data.get("purpose"),
+            description=validated_data.get("description"),
+            status=RequisitionStatus.DRAFT,
+        )
+        if user:
+            requisition.creator = user
+            requisition.modifier = str(user.id)
+            if getattr(user, "dept_id", None):
+                requisition.dept_belong_id = str(user.dept_id)
+        requisition.save()
+        for row in lines_data:
+            supply = row["supply"]
+            if supply.is_deleted:
+                raise serializers.ValidationError(f"耗材「{supply.name}」已停用或删除")
+            OfficeSupplyRequisitionLine.objects.create(
+                requisition=requisition,
+                supply=supply,
+                category_snapshot=supply.category,
+                qty=row["qty"],
+                remark=row.get("remark"),
+                creator=user,
+                modifier=str(user.id) if user else None,
+                dept_belong_id=str(user.dept_id) if user and user.dept_id else None,
+            )
+        return requisition
+
+    def update(self, instance, validated_data):
+        if instance.status != RequisitionStatus.DRAFT:
+            raise serializers.ValidationError("仅待提交状态可编辑")
+        lines_data = validated_data.pop("lines", None)
+        for attr, val in validated_data.items():
+            setattr(instance, attr, val)
+        request = self.context.get("request")
+        user = request.user if request else None
+        if user:
+            instance.modifier = str(user.id)
+        instance.save()
+        if lines_data is not None:
+            instance.lines.all().delete()
+            for row in lines_data:
+                supply = row["supply"]
+                if supply.is_deleted:
+                    raise serializers.ValidationError(f"耗材「{supply.name}」已停用或删除")
+                OfficeSupplyRequisitionLine.objects.create(
+                    requisition=instance,
+                    supply=supply,
+                    category_snapshot=supply.category,
+                    qty=row["qty"],
+                    remark=row.get("remark"),
+                    creator=user,
+                    modifier=str(user.id) if user else None,
+                    dept_belong_id=str(user.dept_id) if user and user.dept_id else None,
+                )
+        return instance

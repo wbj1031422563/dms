@@ -124,6 +124,11 @@ DATABASES = {
         "PORT": DATABASE_PORT,
     }
 }
+# MySQL：连接参数（避免部分环境下默认超时过短；具体仍依赖服务端 wait_timeout 等）
+if DATABASE_ENGINE == "django.db.backends.mysql":
+    _mysql_opts = DATABASES["default"].setdefault("OPTIONS", {})
+    _mysql_opts.setdefault("charset", "utf8mb4")
+    _mysql_opts.setdefault("connect_timeout", 15)
 AUTH_USER_MODEL = "system.Users"
 USERNAME_FIELD = "username"
 

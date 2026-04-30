@@ -2,8 +2,10 @@
 	.el-table thead {
 		color: #606266;
 	}
-	.el-input__inner::placeholder {
-		color: #dcdfe6;
+	// 原 #dcdfe6 在白色背景上几乎不可见，导致查询区「名称/品牌」等 input 像空白
+	.el-input__inner::placeholder,
+	.el-input__wrapper input::placeholder {
+		color: var(--el-text-color-placeholder, #a8abb2);
 		font-size: 12px;
 	}
 }

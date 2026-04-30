@@ -16,6 +16,14 @@ import {
 	bulletinPublicDetailRoute,
 	bulletinPublicListFallbackRoute,
 } from '/@/views/inform_bulletin/routes';
+import {
+	OFFICE_SUPPLY_CATALOG_PATH,
+	OFFICE_SUPPLY_HUB_PATH,
+	OFFICE_SUPPLY_REQUISITION_PATH,
+	officeSupplyCatalogFallbackRoute,
+	officeSupplyHubFallbackRoute,
+	officeSupplyRequisitionFallbackRoute,
+} from '/@/views/business_flow/office_supplies/routes';
 import { formatTwoStageRoutes, formatFlatteningRoutes, router } from '/@/router/index';
 import { useRoutesList } from '/@/stores/routesList';
 import { useTagsViewRoutes } from '/@/stores/tagsViewRoutes';
@@ -92,7 +100,22 @@ export async function initBackEndControlRoutes() {
 	}
 	informBulletinExtras.push(bulletinPublicDetailRoute);
 	informBulletinExtras.push(bulletinManageDetailRoute);
-	dynamicRoutes[0].children = [...frameInRoutes, ...informNoticExtras, ...informBulletinExtras];
+	const officeSuppliesExtras: RouteRecordRaw[] = [];
+	if (!menuHasRoutePath(frameInRoutes, OFFICE_SUPPLY_HUB_PATH)) {
+		officeSuppliesExtras.push(officeSupplyHubFallbackRoute);
+	}
+	if (!menuHasRoutePath(frameInRoutes, OFFICE_SUPPLY_CATALOG_PATH)) {
+		officeSuppliesExtras.push(officeSupplyCatalogFallbackRoute);
+	}
+	if (!menuHasRoutePath(frameInRoutes, OFFICE_SUPPLY_REQUISITION_PATH)) {
+		officeSuppliesExtras.push(officeSupplyRequisitionFallbackRoute);
+	}
+	dynamicRoutes[0].children = [
+		...frameInRoutes,
+		...informNoticExtras,
+		...informBulletinExtras,
+		...officeSuppliesExtras,
+	];
 	// 添加动态路由
 	await setAddRoute();
 	// 设置路由到 vuex routesList 中（已处理成多级嵌套路由）及缓存多级嵌套数组处理后的一维数组

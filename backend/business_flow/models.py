@@ -1,3 +1,7 @@
 from django.db import models
 
-# Create your models here.
+from business_flow.modules.office_supplies.models import (  # noqa: F401
+    OfficeSupply,
+    OfficeSupplyRequisition,
+    OfficeSupplyRequisitionLine,
+)

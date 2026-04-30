@@ -3,7 +3,7 @@
 		<div class="home-columns-grid">
     
 			<!-- 1 单点登录 -->
-			<el-card class="column-card" shadow="hover">
+			<el-card class="column-card column-card--sso" shadow="hover">
 				<template #header>
 					<div class="card-header">
 						<span class="card-title">
@@ -22,6 +22,27 @@
 						<div class="sso-actions">
 							<el-button type="primary" size="small" :disabled="!iamConfig.iamHost" @click="openIamPortal">打开认证门户</el-button>
 							<el-button v-if="iamConfig.iamHost" text type="primary" size="small" @click="copyIamHost">复制地址</el-button>
+						</div>
+						<div class="sso-apps-wrap">
+							<el-text type="info" size="small" class="sso-apps-label">常用业务系统</el-text>
+							<el-scrollbar class="sso-apps-scrollbar">
+								<ul class="sso-app-grid" aria-label="业务系统快捷入口">
+									<li v-for="(app, idx) in ssoAppLinks" :key="idx">
+										<a
+											:href="app.url"
+											class="sso-app-tile"
+											target="_blank"
+											rel="noopener noreferrer"
+											:title="app.name"
+										>
+											<span class="sso-app-tile-icon" aria-hidden="true">
+												<el-icon><Link /></el-icon>
+											</span>
+											<span class="sso-app-tile-name">{{ app.name }}</span>
+										</a>
+									</li>
+								</ul>
+							</el-scrollbar>
 						</div>
 					</div>
 				</el-scrollbar>
@@ -151,26 +172,137 @@
 				</div>
 			</el-card>
 
-			<!-- 3 流程中心 -->
-			<el-card class="column-card" shadow="hover">
+			<!-- 3 流程中心（与通知公告相同的 Tab + 列表预览） -->
+			<el-card class="column-card notice-column-card" shadow="hover">
 				<template #header>
-					<div class="card-header">
+					<div class="card-header card-header--split">
 						<span class="card-title">
 							<el-icon class="title-icon"><Share /></el-icon>
 							流程中心
 						</span>
+						<div class="header-actions">
+							<el-button text type="primary" size="small" @click="goFlowCenterMore">更多</el-button>
+						</div>
 					</div>
 				</template>
-				<el-scrollbar class="column-scroll">
-					<div class="placeholder-body">
-						<el-text type="info" size="small">流程发起、抄送与已办。</el-text>
-						<ul class="placeholder-list">
-							<li>我的发起 3</li>
-							<li>抄送我的 1</li>
-							<li>办结归档</li>
-						</ul>
-					</div>
-				</el-scrollbar>
+				<div class="notice-card-body" v-loading="flowCenterLoading">
+					<el-tabs v-model="flowCenterTab" class="notice-home-tabs">
+						<el-tab-pane name="todo">
+							<template #label>
+								<span class="notice-tab-label">
+									待我处理
+									<sup v-if="flowTodoTotal > 0" class="notice-tab-count">{{ flowTodoTotal }}</sup>
+								</span>
+							</template>
+							<div class="notice-tab-pane-body">
+								<el-scrollbar class="notice-tab-scroll">
+									<ul v-if="flowTodoRows.length" class="notice-list">
+										<li
+											v-for="(row, idx) in flowTodoRows"
+											:key="'ft-' + (row.id ?? idx)"
+											class="notice-item"
+											@click="openFlowCenterList('todo')"
+										>
+											<el-tag type="warning" size="small" effect="plain" class="notice-type-tag">待办</el-tag>
+											<div class="notice-item-main">
+												<span class="notice-title" :title="row.name">{{ row.name || '—' }}</span>
+												<div class="notice-meta">
+													<span v-if="flowCurrentNodeName(row)" class="notice-meta-line">
+														<span class="notice-meta-label">当前节点</span>
+														<span class="notice-meta-value">{{ flowCurrentNodeName(row) }}</span>
+													</span>
+													<span v-if="row.create_datetime" class="notice-meta-line">
+														<span class="notice-meta-label">创建时间</span>
+														<span class="notice-meta-value">{{ row.create_datetime }}</span>
+													</span>
+												</div>
+											</div>
+										</li>
+									</ul>
+									<div v-else class="notice-tab-empty">
+										<el-empty description="暂无待办流程" :image-size="48" />
+									</div>
+								</el-scrollbar>
+							</div>
+						</el-tab-pane>
+						<el-tab-pane name="submitted">
+							<template #label>
+								<span class="notice-tab-label">
+									我发起的
+									<sup v-if="flowSubmittedTotal > 0" class="notice-tab-count">{{ flowSubmittedTotal }}</sup>
+								</span>
+							</template>
+							<div class="notice-tab-pane-body">
+								<el-scrollbar class="notice-tab-scroll">
+									<ul v-if="flowSubmittedRows.length" class="notice-list">
+										<li
+											v-for="(row, idx) in flowSubmittedRows"
+											:key="'fs-' + (row.id ?? idx)"
+											class="notice-item"
+											@click="openFlowCenterList('submitted')"
+										>
+											<el-tag type="primary" size="small" effect="plain" class="notice-type-tag">发起</el-tag>
+											<div class="notice-item-main">
+												<span class="notice-title" :title="row.name">{{ row.name || '—' }}</span>
+												<div class="notice-meta">
+													<span v-if="row.models_name" class="notice-meta-line">
+														<span class="notice-meta-label">业务</span>
+														<span class="notice-meta-value" :title="String(row.models_name)">{{ row.models_name }}</span>
+													</span>
+													<span v-if="row.create_datetime" class="notice-meta-line">
+														<span class="notice-meta-label">创建时间</span>
+														<span class="notice-meta-value">{{ row.create_datetime }}</span>
+													</span>
+												</div>
+											</div>
+										</li>
+									</ul>
+									<div v-else class="notice-tab-empty">
+										<el-empty description="暂无我发起的流程" :image-size="48" />
+									</div>
+								</el-scrollbar>
+							</div>
+						</el-tab-pane>
+						<el-tab-pane name="cc">
+							<template #label>
+								<span class="notice-tab-label">
+									抄送我的
+									<sup v-if="flowCcTotal > 0" class="notice-tab-count">{{ flowCcTotal }}</sup>
+								</span>
+							</template>
+							<div class="notice-tab-pane-body">
+								<el-scrollbar class="notice-tab-scroll">
+									<ul v-if="flowCcRows.length" class="notice-list">
+										<li
+											v-for="(row, idx) in flowCcRows"
+											:key="'fc-' + (row.id ?? idx)"
+											class="notice-item"
+											@click="openFlowCenterList('cc')"
+										>
+											<el-tag type="info" size="small" effect="plain" class="notice-type-tag">抄送</el-tag>
+											<div class="notice-item-main">
+												<span class="notice-title" :title="row.name">{{ row.name || '—' }}</span>
+												<div class="notice-meta">
+													<span v-if="row.start_user_name" class="notice-meta-line">
+														<span class="notice-meta-label">发起人</span>
+														<span class="notice-meta-value" :title="String(row.start_user_name)">{{ row.start_user_name }}</span>
+													</span>
+													<span v-if="row.create_datetime" class="notice-meta-line">
+														<span class="notice-meta-label">创建时间</span>
+														<span class="notice-meta-value">{{ row.create_datetime }}</span>
+													</span>
+												</div>
+											</div>
+										</li>
+									</ul>
+									<div v-else class="notice-tab-empty">
+										<el-empty description="暂无抄送记录" :image-size="48" />
+									</div>
+								</el-scrollbar>
+							</div>
+						</el-tab-pane>
+					</el-tabs>
+				</div>
 			</el-card>
 
 			<!-- 4 快捷导航 -->
@@ -358,17 +490,35 @@
 import type { Component } from 'vue';
 import { toRefs, reactive, defineComponent, ref, computed, watch, nextTick, onMounted, onActivated, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import type { RouteRecordName, RouteRecordNormalized } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { Key, Bell, Grid, Share, Calendar, DataAnalysis, Reading, QuestionFilled, Flag, ArrowLeft, ArrowRight } from '@element-plus/icons-vue';
+import {
+	Key,
+	Bell,
+	Grid,
+	Share,
+	Calendar,
+	DataAnalysis,
+	Reading,
+	QuestionFilled,
+	Flag,
+	ArrowLeft,
+	ArrowRight,
+	Link,
+} from '@element-plus/icons-vue';
 import * as loginApi from '/@/views/system/login/api';
 import * as noticeApi from '/@/views/inform_notic/api';
 import * as bulletinApi from '/@/views/inform_bulletin/api';
 import { NOTICE_INBOX_PATH, NOTICE_INBOX_DETAIL_NAME } from '/@/views/inform_notic/routes';
 import { BULLETIN_PUBLIC_PATH, BULLETIN_PUBLIC_DETAIL_NAME } from '/@/views/inform_bulletin/routes';
 import { getBaseURL } from '/@/utils/baseUrl';
+import { request } from '/@/utils/service';
 
 /** 首页通知栏每类固定条数与列表可视行数 */
 const NOTICE_HOME_PREVIEW_LIMIT = 8;
+
+/** 流程首页预览（与 dvadmin3-flow 插件 flowTodo / flowSubmitted / flowCC 同源接口） */
+const FLOW_MY_PENDING_HANDLE_API = '/api/dvadmin3_flow/flow_data/my_pending_handle/';
 
 /** 首页宣传跑马灯条数（与后端 home 接口一致量级） */
 const BULLETIN_HOME_LIMIT = 18;
@@ -389,6 +539,21 @@ interface ExtraColumn {
 	icon?: Component;
 	lines?: string[];
 }
+
+/** 单点登录卡片：外部业务系统快捷入口（新窗口打开） */
+const SSO_APP_LINKS: { url: string; name: string }[] = [
+	{ url: 'http://10.4.1.28/', name: '标准全文信息检索' },
+	{ url: 'http://oa.lovol.com/', name: 'OA系统' },
+	{ url: 'https://auth.lovol.com/', name: '车联网平台' },
+	{ url: 'http://172.16.100.197:8080/oauth/login', name: 'PMS系统' },
+	{ url: 'https://lcrm.lovol.com/#/login', name: 'CRM系统' },
+	{ url: 'http://172.16.60.13/#/', name: 'FMEA系统' },
+	{ url: 'http://172.16.70.85/', name: '电子报账系统' },
+	{ url: 'https://erp.lovol.com/', name: 'ERP系统' },
+	{ url: 'https://bi.lovol.com/webroot/decision/', name: '数据决策平台' },
+	{ url: 'https://qms.lovol.com:8443/a/login', name: 'PRTS系统' },
+	{ url: 'https://weilearning.weichai.com', name: 'WeiLearning系统' },
+];
 
 const EXTRA_COLUMNS: ExtraColumn[] = [
 	// {
@@ -435,6 +600,7 @@ export default defineComponent({
 		Flag,
 		ArrowLeft,
 		ArrowRight,
+		Link,
 	},
 	setup() {
 		const router = useRouter();
@@ -491,6 +657,14 @@ export default defineComponent({
 			bulletinHomeLoading: false,
 			bulletinMarqueePaused: false,
 			bulletinPublicPath: BULLETIN_PUBLIC_PATH,
+			flowCenterTab: 'todo' as 'todo' | 'submitted' | 'cc',
+			flowCenterLoading: false,
+			flowTodoRows: [] as any[],
+			flowSubmittedRows: [] as any[],
+			flowCcRows: [] as any[],
+			flowTodoTotal: 0,
+			flowSubmittedTotal: 0,
+			flowCcTotal: 0,
 		});
 
 		const loadIAMConfig = async () => {
@@ -538,6 +712,43 @@ export default defineComponent({
 			}
 		};
 
+		const unwrapFlowList = (res: any) => {
+			const rows = Array.isArray(res?.data) ? res.data : [];
+			const total = typeof res?.total === 'number' ? res.total : rows.length;
+			return { rows, total };
+		};
+
+		const fetchFlowCenterPreview = async () => {
+			state.flowCenterLoading = true;
+			try {
+				const lim = NOTICE_HOME_PREVIEW_LIMIT;
+				const base = { page: 1, limit: lim };
+				const [r0, r2, r3] = await Promise.all([
+					request({ url: FLOW_MY_PENDING_HANDLE_API, method: 'get', params: { ...base, handle_status: 0 } }),
+					request({ url: FLOW_MY_PENDING_HANDLE_API, method: 'get', params: { ...base, handle_status: 2 } }),
+					request({ url: FLOW_MY_PENDING_HANDLE_API, method: 'get', params: { ...base, handle_status: 3 } }),
+				]);
+				const a = unwrapFlowList(r0);
+				const b = unwrapFlowList(r2);
+				const c = unwrapFlowList(r3);
+				state.flowTodoRows = a.rows;
+				state.flowTodoTotal = a.total;
+				state.flowSubmittedRows = b.rows;
+				state.flowSubmittedTotal = b.total;
+				state.flowCcRows = c.rows;
+				state.flowCcTotal = c.total;
+			} catch {
+				state.flowTodoRows = [];
+				state.flowSubmittedRows = [];
+				state.flowCcRows = [];
+				state.flowTodoTotal = 0;
+				state.flowSubmittedTotal = 0;
+				state.flowCcTotal = 0;
+			} finally {
+				state.flowCenterLoading = false;
+			}
+		};
+
 		const openIamPortal = () => {
 			if (state.iamConfig.iamHost) {
 				window.open(state.iamConfig.iamHost, '_blank', 'noopener,noreferrer');
@@ -556,6 +767,92 @@ export default defineComponent({
 
 		const goPath = (path: string) => {
 			router.push({ path }).catch(() => {});
+		};
+
+		/** 动态菜单把 component 换成了 import 函数，meta 中无原路径，只能按 name / path / title 匹配 */
+		const findFlowTarget = (tab: 'todo' | 'submitted' | 'cc'): { name?: RouteRecordName; path: string } | null => {
+			const scoreRoute = (r: RouteRecordNormalized, hay: string): number => {
+				let s = 0;
+				if (tab === 'todo') {
+					if (/flowTodo|flow-todo|flow_todo/i.test(hay)) s = 100;
+					else if (/待我处理|流程待办|待办/.test(hay)) s = 72;
+				} else if (tab === 'submitted') {
+					if (/flowSubmitted|flow-submitted|flow_submitted/i.test(hay)) s = 100;
+					else if (/我发起的|我已提交|我的发起/.test(hay)) s = 72;
+				} else {
+					if (/flowCC|flowCc|flow-cc|flow_cc/i.test(hay)) s = 100;
+					else if (/抄送我的|抄送/.test(hay)) s = 70;
+				}
+				if (s === 0) return 0;
+				if (r.redirect != null) s -= 15;
+				const n = r.name != null && String(r.name) !== '' ? String(r.name) : '';
+				if (n) s += 3;
+				return s;
+			};
+
+			let best: { r: RouteRecordNormalized; score: number } | null = null;
+			for (const r of router.getRoutes()) {
+				const name = String(r.name ?? '');
+				let fullPath = '';
+				try {
+					if (r.name != null && String(r.name) !== '') {
+						fullPath = router.resolve({ name: r.name as RouteRecordName }).path;
+					}
+				} catch {
+					fullPath = '';
+				}
+				if (!fullPath) {
+					const p = r.path || '';
+					fullPath = p.startsWith('/') ? p : p ? `/${p}` : '';
+				}
+				const title = String((r.meta as { title?: string })?.title ?? '');
+				const hay = `${name}\n${fullPath}\n${title}`;
+				const sc = scoreRoute(r, hay);
+				if (sc <= 0) continue;
+				if (!best || sc > best.score) best = { r, score: sc };
+			}
+			if (!best) return null;
+			const r = best.r;
+			let path = '';
+			try {
+				if (r.name != null && String(r.name) !== '') {
+					path = router.resolve({ name: r.name as RouteRecordName }).path;
+				}
+			} catch {
+				path = '';
+			}
+			if (!path) {
+				const p = r.path || '';
+				path = p.startsWith('/') ? p : p ? `/${p}` : '';
+			}
+			return { name: r.name, path };
+		};
+
+		const pathNonEmpty = (p: string) => !!p && p !== '/';
+
+		const openFlowCenterList = (tab: 'todo' | 'submitted' | 'cc') => {
+			const t = findFlowTarget(tab);
+			if (!t || (!t.name && !pathNonEmpty(t.path))) {
+				ElMessage.warning('未找到流程列表菜单路由，请在后台配置审批流插件菜单后再跳转');
+				return;
+			}
+			if (t.name != null && String(t.name) !== '') {
+				router.push({ name: t.name as RouteRecordName }).catch(() => {});
+				return;
+			}
+			goPath(t.path);
+		};
+
+		const goFlowCenterMore = () => {
+			openFlowCenterList(state.flowCenterTab);
+		};
+
+		const flowCurrentNodeName = (row: any): string => {
+			const n = row?.current_node;
+			if (n == null) return '';
+			if (typeof n === 'string') return n;
+			if (typeof n === 'object' && n?.name != null) return String(n.name);
+			return '';
 		};
 
 		const onNavClick = (url: string) => {
@@ -780,6 +1077,7 @@ export default defineComponent({
 		onMounted(() => {
 			loadIAMConfig();
 			fetchInboxPreview();
+			fetchFlowCenterPreview();
 			fetchBulletinHome();
 			bulletinPollTimer = setInterval(fetchBulletinHome, BULLETIN_HOME_POLL_MS);
 			nextTick(() => {
@@ -803,6 +1101,7 @@ export default defineComponent({
 
 		onActivated(() => {
 			fetchInboxPreview();
+			fetchFlowCenterPreview();
 			fetchBulletinHome();
 		});
 
@@ -835,6 +1134,10 @@ export default defineComponent({
 			openInboxDetail,
 			openBulletinDetail,
 			bulletinCoverSrc,
+			flowCurrentNodeName,
+			goFlowCenterMore,
+			openFlowCenterList,
+			ssoAppLinks: SSO_APP_LINKS,
 		};
 	},
 });
@@ -848,14 +1151,20 @@ export default defineComponent({
 	background: var(--el-bg-color-page);
 }
 
-/* 3×2 六栏分栏；三列宽 1:2:1（中间列加宽） */
+/* 3×2 六栏分栏；三列宽 1:2:1（中间列加宽）
+ * 行轨道用 minmax(0,1fr)，避免某一格内容把整行撑高导致同行卡片变形 */
 .home-columns-grid {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
-	grid-template-rows: repeat(2, minmax(220px, 1fr));
+	grid-template-rows: repeat(2, minmax(0, 1fr));
 	gap: 12px;
 	align-items: stretch;
 	min-height: calc(100vh - 88px);
+}
+
+.home-columns-grid > .column-card {
+	min-height: 0;
+	min-width: 0;
 }
 
 .column-card {
@@ -937,6 +1246,29 @@ export default defineComponent({
 	padding-bottom: 4px;
 }
 
+/* 单点登录：正文占满卡片，下方应用区单独滚动，不把网格行撑开 */
+.column-card--sso :deep(.el-card__body) {
+	min-height: 0;
+}
+
+.column-card--sso .column-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.column-card--sso .card-body-flex {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+	gap: 6px;
+}
+
+.column-card--sso .card-body-flex > .sso-desc,
+.column-card--sso .card-body-flex > .sso-tags,
+.column-card--sso .card-body-flex > .sso-actions {
+	flex-shrink: 0;
+}
+
 .sso-desc {
 	line-height: 1.5;
 	font-size: 12px;
@@ -954,6 +1286,179 @@ export default defineComponent({
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
+}
+
+.sso-apps-wrap {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	gap: 4px;
+	padding-top: 4px;
+	border-top: 1px dashed var(--el-border-color-lighter);
+	margin-top: 2px;
+}
+
+.sso-apps-label {
+	display: block;
+	font-size: 13px;
+	line-height: 1.35;
+	flex-shrink: 0;
+}
+
+.sso-apps-scrollbar {
+	flex: 1 1 auto;
+	min-height: 0;
+	height: auto;
+	width: 100%;
+	align-self: stretch;
+}
+
+.sso-apps-scrollbar :deep(.el-scrollbar__wrap) {
+	max-height: 100%;
+	overflow-x: hidden;
+}
+
+.sso-apps-scrollbar :deep(.el-scrollbar__view) {
+	min-height: min-content;
+}
+
+.sso-app-grid {
+	list-style: none;
+	margin: 0;
+	padding: 0 2px 4px 0;
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 10px;
+}
+
+.sso-app-grid li {
+	margin: 0;
+	padding: 0;
+	min-width: 0;
+	display: flex;
+	justify-content: center;
+	/* 浅色底与边框，支持深色主题略透明叠底 */
+	--sso-tile-bg: rgba(144, 147, 153, 0.1);
+	--sso-tile-border: rgba(144, 147, 153, 0.22);
+	--sso-tile-hover-bg: rgba(144, 147, 153, 0.16);
+	--sso-icon-bg: rgba(255, 255, 255, 0.55);
+	--sso-icon-color: var(--el-color-primary);
+
+	&:nth-child(8n + 1) {
+		--sso-tile-bg: rgba(64, 158, 255, 0.13);
+		--sso-tile-border: rgba(64, 158, 255, 0.28);
+		--sso-tile-hover-bg: rgba(64, 158, 255, 0.22);
+		--sso-icon-color: var(--el-color-primary);
+	}
+	&:nth-child(8n + 2) {
+		--sso-tile-bg: rgba(103, 194, 58, 0.13);
+		--sso-tile-border: rgba(103, 194, 58, 0.28);
+		--sso-tile-hover-bg: rgba(103, 194, 58, 0.22);
+		--sso-icon-color: var(--el-color-success);
+	}
+	&:nth-child(8n + 3) {
+		--sso-tile-bg: rgba(230, 162, 60, 0.14);
+		--sso-tile-border: rgba(230, 162, 60, 0.3);
+		--sso-tile-hover-bg: rgba(230, 162, 60, 0.24);
+		--sso-icon-color: var(--el-color-warning);
+	}
+	&:nth-child(8n + 4) {
+		--sso-tile-bg: rgba(245, 108, 108, 0.12);
+		--sso-tile-border: rgba(245, 108, 108, 0.26);
+		--sso-tile-hover-bg: rgba(245, 108, 108, 0.2);
+		--sso-icon-color: var(--el-color-danger);
+	}
+	&:nth-child(8n + 5) {
+		--sso-tile-bg: rgba(144, 147, 153, 0.12);
+		--sso-tile-border: rgba(144, 147, 153, 0.26);
+		--sso-tile-hover-bg: rgba(144, 147, 153, 0.18);
+		--sso-icon-color: var(--el-color-info);
+	}
+	&:nth-child(8n + 6) {
+		--sso-tile-bg: rgba(121, 187, 255, 0.14);
+		--sso-tile-border: rgba(83, 155, 245, 0.28);
+		--sso-tile-hover-bg: rgba(121, 187, 255, 0.24);
+		--sso-icon-color: #409eff;
+	}
+	&:nth-child(8n + 7) {
+		--sso-tile-bg: rgba(132, 211, 186, 0.14);
+		--sso-tile-border: rgba(82, 183, 152, 0.28);
+		--sso-tile-hover-bg: rgba(132, 211, 186, 0.24);
+		--sso-icon-color: var(--el-color-success);
+	}
+	&:nth-child(8n + 8) {
+		--sso-tile-bg: rgba(194, 164, 252, 0.14);
+		--sso-tile-border: rgba(159, 122, 234, 0.28);
+		--sso-tile-hover-bg: rgba(194, 164, 252, 0.26);
+		--sso-icon-color: #8b5cf6;
+	}
+}
+
+.sso-app-tile {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	width: 100%;
+	max-width: 102px;
+	height: 102px;
+	box-sizing: border-box;
+	padding: 10px 6px;
+	border-radius: 12px;
+	background: var(--sso-tile-bg);
+	border: 1px solid var(--sso-tile-border);
+	text-decoration: none;
+	color: var(--el-text-color-primary);
+	transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+	cursor: pointer;
+
+	&:hover {
+		border-color: var(--sso-tile-border);
+		background: var(--sso-tile-hover-bg);
+		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--el-color-primary);
+		outline-offset: 2px;
+	}
+}
+
+.sso-app-tile-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	border-radius: 8px;
+	background: var(--sso-icon-bg);
+	color: var(--sso-icon-color);
+	flex-shrink: 0;
+
+	.el-icon {
+		font-size: 18px;
+	}
+}
+
+.sso-app-tile-name {
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 1.2;
+	text-align: center;
+	display: -webkit-box;
+	line-clamp: 3;
+	-webkit-line-clamp: 3;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	word-break: break-all;
+}
+
+@media (max-width: 900px) {
+	.sso-app-grid {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
 }
 
 .notice-card-body {

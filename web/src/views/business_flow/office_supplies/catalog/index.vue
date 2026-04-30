@@ -1,0 +1,47 @@
+<template>
+	<fs-page>
+		<fs-crud ref="crudRef" v-bind="crudBinding">
+			<template #actionbar-right>
+				<el-button
+					type="danger"
+					v-auth="'OfficeSupplyCatalog:Delete'"
+					:icon="Delete"
+					:disabled="selectedRowsCount === 0"
+					@click="handleBatchDelete"
+				>
+					批量删除{{ selectedRowsCount > 0 ? `(${selectedRowsCount})` : '' }}
+				</el-button>
+			</template>
+		</fs-crud>
+	</fs-page>
+</template>
+
+<script lang="ts" setup name="OfficeSupplyCatalog">
+import { computed, onMounted } from 'vue';
+import { useFs } from '@fast-crud/fast-crud';
+import { createCrudOptions } from './crud';
+import { BatchDelete } from './api';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { Delete } from '@element-plus/icons-vue';
+import XEUtils from 'xe-utils';
+
+const { crudBinding, crudRef, crudExpose, selectedRows } = useFs({ createCrudOptions });
+
+const selectedRowsCount = computed(() => selectedRows.value.length);
+
+const handleBatchDelete = async () => {
+	await ElMessageBox.confirm(`确定要批量删除这${selectedRows.value.length}条记录吗？`, '确认', {
+		confirmButtonText: '确定',
+		cancelButtonText: '取消',
+		type: 'warning',
+	});
+	await BatchDelete(XEUtils.pluck(selectedRows.value, 'id'));
+	ElMessage.success('批量删除成功');
+	selectedRows.value = [];
+	await crudExpose.doRefresh();
+};
+
+onMounted(() => {
+	crudExpose.doRefresh();
+});
+</script>
