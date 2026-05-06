@@ -1,5 +1,5 @@
-import { request } from '/@/utils/service';
-import type { PageQuery } from '@fast-crud/fast-crud';
+import { request, downloadFile } from '/@/utils/service';
+import type { PageQuery, UserPageQuery } from '@fast-crud/fast-crud';
 
 export const apiPrefix = '/api/office-supplies/catalog/';
 
@@ -47,5 +47,13 @@ export function BatchDelete(keys: (number | string)[]) {
 		url: apiPrefix + 'multiple_delete/',
 		method: 'delete',
 		data: { keys },
+	});
+}
+
+export function exportData(params: UserPageQuery) {
+	return downloadFile({
+		url: apiPrefix + 'export_data/',
+		params,
+		method: 'get',
 	});
 }

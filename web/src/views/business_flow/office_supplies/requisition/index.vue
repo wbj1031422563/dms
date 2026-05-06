@@ -17,6 +17,7 @@
 				</el-col>
 				<el-col :span="8">
 					<el-button type="primary" v-auth="'OfficeSupplyRequisition:Create'" @click="openCreate">新建领用单</el-button>
+					<el-button type="success" plain v-auth="'OfficeSupplyRequisition:Export'" @click="onExport">导出</el-button>
 					<el-button @click="onSearch">查询</el-button>
 				</el-col>
 			</el-row>
@@ -122,7 +123,7 @@
 									style="width: 100%"
 									@change="onCategoryChange($index)"
 								>
-									<el-option v-for="c in CATEGORY_OPTIONS" :key="c.value" :label="c.label" :value="c.value" />
+									<el-option v-for="c in categorySelectOptions" :key="c.value" :label="c.label" :value="c.value" />
 								</el-select>
 							</template>
 						</el-table-column>
@@ -279,6 +280,9 @@ import * as api from './api';
 import type { CatalogOptionParams } from './api';
 import { useDeptInfoStore } from '/@/stores/modules/dept';
 import { useUserInfo } from '/@/stores/userInfo';
+import { dictionary } from '/@/utils/dictionary';
+
+const OFFICE_SUPPLY_CATEGORY_DICT_KEY = 'office_supply_category';
 
 const STATUS_OPTIONS = [
 	{ value: 0, label: '待提交' },
@@ -288,16 +292,15 @@ const STATUS_OPTIONS = [
 	{ value: 4, label: '已撤销' },
 ];
 
-/** 与后端 OfficeSupplyCategory 一致 */
-const CATEGORY_OPTIONS = [
-	{ value: 10, label: '笔类' },
-	{ value: 20, label: '本类' },
-	{ value: 30, label: '桌面用品' },
-	{ value: 40, label: '辅助用品' },
-	{ value: 50, label: '财务用品' },
-	{ value: 60, label: '文件档案管理类' },
-	{ value: 70, label: '办公低耗品类' },
-];
+/** 耗材分类：系统字典 office_supply_category */
+const categorySelectOptions = computed(() => {
+	const data = dictionary(OFFICE_SUPPLY_CATEGORY_DICT_KEY);
+	const arr = Array.isArray(data) ? data : [];
+	return arr.map((c: { value: unknown; label: string }) => ({
+		label: c.label,
+		value: String(c.value),
+	}));
+});
 
 const FLOW_STATUS_MAP: Record<number, string> = {
 	0: '进行中',
@@ -346,7 +349,7 @@ const filters = reactive({
 });
 
 type LineRow = {
-	category: number | null;
+	category: string | null;
 	supply: number | null;
 	qty: number;
 	remark: string;
@@ -410,7 +413,7 @@ const formRules: FormRules = {
 					return;
 				}
 				for (const line of v as LineRow[]) {
-					if (line.category == null) {
+					if (line.category == null || line.category === '') {
 						cb(new Error('每行请先选择耗材分类'));
 						return;
 					}
@@ -502,7 +505,7 @@ function clearLineOptionCache() {
 
 async function loadLineSupplyOptions(index: number, query: string, ensureSupplyId?: number | null) {
 	const line = form.lines[index];
-	if (!line || line.category == null) {
+	if (!line || line.category == null || line.category === '') {
 		supplyOptionsByIndex[index] = [];
 		return;
 	}
@@ -510,7 +513,7 @@ async function loadLineSupplyOptions(index: number, query: string, ensureSupplyI
 	try {
 		const params: CatalogOptionParams = {
 			limit: 80,
-			category: line.category,
+			category: line.category ?? undefined,
 			search: query?.trim() || undefined,
 		};
 		if (ensureSupplyId) params.ids = String(ensureSupplyId);
@@ -596,6 +599,13 @@ function onSearch() {
 	void fetchList();
 }
 
+function onExport() {
+	const params: Record<string, unknown> = {};
+	if (filters.search?.trim()) params.search = filters.search.trim();
+	if (filters.status !== '' && filters.status !== null) params.status = filters.status;
+	void api.exportRequisitions(params);
+}
+
 function openCreate() {
 	editingId.value = null;
 	formTitle.value = '新建领用单';
@@ -635,7 +645,7 @@ async function openEdit(row: any) {
 	form.lines = (d.lines || []).map((x: any) => ({
 		category:
 			x.category_snapshot != null && x.category_snapshot !== ''
-				? Number(x.category_snapshot)
+				? String(x.category_snapshot)
 				: null,
 		supply: normalizeSupplyId(x.supply),
 		qty: x.qty,

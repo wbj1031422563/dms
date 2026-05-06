@@ -2,6 +2,7 @@
 	<fs-page>
 		<fs-crud ref="crudRef" v-bind="crudBinding">
 			<template #actionbar-right>
+				<importExcel api="api/office-supplies/catalog/" v-auth="'OfficeSupplyCatalog:Import'">导入</importExcel>
 				<el-button
 					type="danger"
 					v-auth="'OfficeSupplyCatalog:Delete'"
@@ -24,6 +25,7 @@ import { BatchDelete } from './api';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Delete } from '@element-plus/icons-vue';
 import XEUtils from 'xe-utils';
+import importExcel from '/@/components/importExcel/index.vue';
 
 const { crudBinding, crudRef, crudExpose, selectedRows } = useFs({ createCrudOptions });
 

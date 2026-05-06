@@ -1,0 +1,64 @@
+from rest_framework import serializers
+from django_restql.fields import DynamicSerializerMethodField
+
+from bi_report.models import BiReport
+from dvadmin.utils.serializers import CustomModelSerializer
+
+class BiReportSerializer(CustomModelSerializer):
+    role_info = DynamicSerializerMethodField()
+    user_info = DynamicSerializerMethodField()
+    dept_info = DynamicSerializerMethodField()
+    auth_scope_summary = serializers.SerializerMethodField(read_only=True)
+
+    def get_auth_scope_summary(self, obj: BiReport):
+        if obj.is_all:
+            return "全员可见"
+        parts = []
+        role_names = list(obj.target_role.all().values_list("name", flat=True))
+        if role_names:
+            parts.append("角色：" + "、".join(role_names))
+        dept_names = list(obj.target_dept.all().values_list("name", flat=True))
+        if dept_names:
+            parts.append("部门：" + "、".join(dept_names))
+        user_names = list(obj.target_user.all().values_list("name", flat=True)[:50])
+        if user_names:
+            suffix = " …" if obj.target_user.count() > 50 else ""
+            parts.append("用户：" + "、".join(user_names) + suffix)
+        return "；".join(parts) if parts else "（未授权）"
+    
+    def get_role_info(self, instance, parsed_query):
+        roles = instance.target_role.all()
+        from dvadmin.system.views.role import RoleSerializer
+        return RoleSerializer(roles, many=True, parsed_query=parsed_query).data
+    
+    def get_user_info(self, instance, parsed_query):
+        users = instance.target_user.all()
+        from dvadmin.system.views.user import UserSerializer
+        return UserSerializer(users, many=True, parsed_query=parsed_query).data
+
+    def get_dept_info(self, instance, parsed_query):
+        dept = instance.target_dept.all()
+        from dvadmin.system.views.dept import DeptSerializer
+        return DeptSerializer(dept, many=True, parsed_query=parsed_query).data
+
+    class Meta:
+        model = BiReport
+        fields = "__all__"
+        read_only_fields = ["id"]
+
+class BiReportAuthorizedSerializer(CustomModelSerializer):
+    """当前用户可见的报表（下拉 / iframe）"""
+    class Meta:
+        model = BiReport
+        fields = ("id", "name", "iframe_url", "sort")
+
+class BiReportWriteSerializer(CustomModelSerializer):
+    """创建/更新基础信息：授权字段（target_user/target_role/target_dept/is_all）
+    通过专用 grant_auth / revoke_auth 端点管理，在此处为只读以防普通编辑操作越权。"""
+    class Meta:
+        model = BiReport
+        fields = ("id", "name", "iframe_url", "sort", "status", "memo")
+        read_only_fields = ["id"]
+
+
+

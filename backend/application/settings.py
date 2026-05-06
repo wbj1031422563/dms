@@ -73,6 +73,7 @@ My_APPS = [
     "inform_notic",
     "inform_bulletin",
     "business_flow",
+    "bi_report",
 ]
 
 INSTALLED_APPS += My_APPS

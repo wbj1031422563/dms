@@ -4,7 +4,7 @@ from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSup
 
 
 class OfficeSupplyFilter(django_filters.FilterSet):
-    category = django_filters.NumberFilter(field_name="category")
+    category = django_filters.CharFilter(field_name="category")
     name = django_filters.CharFilter(field_name="name", lookup_expr="icontains")
     brand = django_filters.CharFilter(field_name="brand", lookup_expr="icontains")
 

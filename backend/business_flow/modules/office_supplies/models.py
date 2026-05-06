@@ -5,26 +5,18 @@ from django.db.models import Q
 from dvadmin.utils.models import table_prefix
 from dvadmin.utils.soft_delete_model import SoftDeleteCoreModel
 
-
-class OfficeSupplyCategory(models.IntegerChoices):
-    """耗材类别（可控枚举）"""
-
-    PEN = 10, "笔类"
-    NOTEBOOK = 20, "本类"
-    DESKTOP = 30, "桌面用品"
-    AUX = 40, "辅助用品"
-    FINANCE = 50, "财务用品"
-    ARCHIVE = 60, "文件档案管理类"
-    LOW_CONSUME = 70, "办公低耗品类"
+from business_flow.modules.office_supplies.dict_category import (
+    OFFICE_SUPPLY_CATEGORY_DICT_CODE,
+)
 
 
 class OfficeSupply(SoftDeleteCoreModel):
     """办公耗材台账"""
 
-    category = models.PositiveSmallIntegerField(
-        choices=OfficeSupplyCategory.choices,
+    category = models.CharField(
+        max_length=64,
         verbose_name="类别",
-        help_text="类别",
+        help_text=f"系统字典「{OFFICE_SUPPLY_CATEGORY_DICT_CODE}」子项的 value",
     )
     name = models.CharField(max_length=128, verbose_name="名称", help_text="名称")
     brand = models.CharField(
@@ -146,10 +138,10 @@ class OfficeSupplyRequisitionLine(SoftDeleteCoreModel):
         db_constraint=False,
         related_name="requisition_lines",
     )
-    category_snapshot = models.PositiveSmallIntegerField(
-        choices=OfficeSupplyCategory.choices,
+    category_snapshot = models.CharField(
+        max_length=64,
         verbose_name="类别快照",
-        help_text="提交时类别快照",
+        help_text="提交时类别（字典 value）快照",
     )
     qty = models.IntegerField(verbose_name="申领数量", help_text="申领数量")
     remark = models.CharField(

@@ -149,6 +149,7 @@ My_Urls = (
         path('', include('inform_notic.urls')),
         path('', include('inform_bulletin.urls')),
         path('', include('business_flow.urls')),
+        path('', include('bi_report.urls')),
         ]
 )
 

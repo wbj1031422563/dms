@@ -17,12 +17,8 @@ from dvadmin.utils.viewset import CustomModelViewSet
 
 
 def _user_sees_all_enabled_assistants(user) -> bool:
-    """Django 超级用户，或 dvadmin 默认「管理员」角色（key=admin）可看全部已启用助手。"""
-    if getattr(user, "is_superuser", False):
-        return True
-    if hasattr(user, "role"):
-        return user.role.filter(key="admin").exists()
-    return False
+    """仅 Django 超级用户可在 authorized_list 中看到全部已启用助手。"""
+    return bool(getattr(user, "is_superuser", False))
 
 
 def _user_can_manage_ai_auth(user) -> bool:
@@ -43,7 +39,7 @@ def _user_can_manage_ai_auth(user) -> bool:
 class AiAssistantViewSet(CustomModelViewSet):
     """
     AI 助手管理：列表/详情/改删等数据范围由菜单按钮「数据权限」与 DataLevelPermissionMargeFilter 控制。
-    authorized_list：对话页下拉，按 is_all / 用户 / 角色 / 部门动态判定可见性。
+    authorized_list：对话页下拉；仅超管见全部已启用，其余按 is_all / 用户 / 角色 / 部门。
     """
 
     queryset = AiAssistant.objects.all().order_by("sort", "id")
@@ -206,7 +202,7 @@ class AiAssistantViewSet(CustomModelViewSet):
     def authorized_list(self, request):
         """
         下拉数据：仅「启用」的助手。
-        - 超管 / admin 角色：全部已启用。
+        - 仅 Django 超级用户：全部已启用。
         - 其他用户：is_all=True 或在 target_user / target_role / target_dept 中匹配（OR 逻辑）。
         """
         user = request.user

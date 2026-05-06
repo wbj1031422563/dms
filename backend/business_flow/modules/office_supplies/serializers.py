@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
+from business_flow.modules.office_supplies.dict_category import office_supply_category_label
 from business_flow.modules.office_supplies.models import (
     OfficeSupply,
     OfficeSupplyRequisition,
@@ -14,9 +15,10 @@ User = get_user_model()
 
 
 class OfficeSupplySerializer(CustomModelSerializer):
-    category_display = serializers.CharField(
-        source="get_category_display", read_only=True
-    )
+    category_display = serializers.SerializerMethodField(read_only=True)
+
+    def get_category_display(self, obj: OfficeSupply) -> str:
+        return office_supply_category_label(obj.category)
 
     class Meta:
         model = OfficeSupply
@@ -24,12 +26,109 @@ class OfficeSupplySerializer(CustomModelSerializer):
         read_only_fields = ("id", "create_datetime", "update_datetime")
 
 
+class OfficeSupplyExportSerializer(CustomModelSerializer):
+    """台账导出：表头与 export_field_label 的 key 一致。"""
+
+    category_display = serializers.SerializerMethodField(read_only=True)
+
+    def get_category_display(self, obj: OfficeSupply) -> str:
+        return office_supply_category_label(obj.category)
+
+    class Meta:
+        model = OfficeSupply
+        fields = (
+            "category_display",
+            "name",
+            "brand",
+            "spec",
+            "quantity",
+            "unit",
+            "safety_stock",
+            "remark",
+        )
+
+
+class OfficeSupplyImportSerializer(CustomModelSerializer):
+    """台账导入（新增/更新）；类别列为中文，由 import_field_dict 映射为字典 value。"""
+
+    class Meta:
+        model = OfficeSupply
+        fields = (
+            "id",
+            "category",
+            "name",
+            "brand",
+            "spec",
+            "quantity",
+            "unit",
+            "safety_stock",
+            "remark",
+        )
+        read_only_fields = ("id", "create_datetime", "update_datetime")
+
+    def _blank_to_none(self, value):
+        if value is None or value == "":
+            return None
+        return value
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if "category" in attrs and attrs["category"] is not None and attrs["category"] != "":
+            attrs["category"] = str(attrs["category"]).strip()
+        for key in ("brand", "spec", "remark"):
+            if key in attrs:
+                attrs[key] = self._blank_to_none(attrs.get(key))
+        if "safety_stock" in attrs and (
+            attrs["safety_stock"] == "" or attrs["safety_stock"] is None
+        ):
+            attrs["safety_stock"] = None
+
+        category = attrs.get(
+            "category", getattr(self.instance, "category", None) if self.instance else None
+        )
+        name = attrs.get(
+            "name", getattr(self.instance, "name", None) if self.instance else None
+        )
+        brand = attrs.get(
+            "brand",
+            getattr(self.instance, "brand", None) if self.instance else None,
+        )
+        spec = attrs.get(
+            "spec", getattr(self.instance, "spec", None) if self.instance else None
+        )
+        if category is None or not name:
+            return attrs
+
+        qs = OfficeSupply.objects.filter(
+            category=category,
+            name=name,
+            brand=brand,
+            spec=spec,
+            is_deleted=False,
+        )
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError(
+                "已存在相同类别、名称、品牌、规格且在用的台账记录，请勿重复导入。"
+            )
+        return attrs
+
+    def update(self, instance, validated_data):
+        if instance.is_deleted:
+            raise serializers.ValidationError(
+                "该记录已删除，不能通过导入更新，请使用新增模板或恢复记录后再试。"
+            )
+        return super().update(instance, validated_data)
+
+
 class OfficeSupplyOptionSerializer(serializers.ModelSerializer):
     """领用单下拉：仅必要字段，供任意登录用户查询。"""
 
-    category_display = serializers.CharField(
-        source="get_category_display", read_only=True
-    )
+    category_display = serializers.SerializerMethodField(read_only=True)
+
+    def get_category_display(self, obj: OfficeSupply) -> str:
+        return office_supply_category_label(obj.category)
 
     class Meta:
         model = OfficeSupply
@@ -47,9 +146,10 @@ class OfficeSupplyOptionSerializer(serializers.ModelSerializer):
 
 class OfficeSupplyRequisitionLineSerializer(CustomModelSerializer):
     supply_name = serializers.CharField(source="supply.name", read_only=True)
-    category_snapshot_display = serializers.CharField(
-        source="get_category_snapshot_display", read_only=True
-    )
+    category_snapshot_display = serializers.SerializerMethodField(read_only=True)
+
+    def get_category_snapshot_display(self, obj: OfficeSupplyRequisitionLine) -> str:
+        return office_supply_category_label(obj.category_snapshot)
 
     class Meta:
         model = OfficeSupplyRequisitionLine

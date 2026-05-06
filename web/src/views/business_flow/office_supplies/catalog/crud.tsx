@@ -5,21 +5,24 @@ import {
 	CreateCrudOptionsProps,
 	CreateCrudOptionsRet,
 	dict,
+	UserPageQuery,
 } from '@fast-crud/fast-crud';
 import { nextTick, ref } from 'vue';
 import XEUtils from 'xe-utils';
 import * as api from './api';
 import { auth } from '/@/utils/authFunction';
+import { dictionary } from '/@/utils/dictionary';
 
-const CATEGORY_DICT = [
-	{ value: 10, label: '笔类' },
-	{ value: 20, label: '本类' },
-	{ value: 30, label: '桌面用品' },
-	{ value: 40, label: '辅助用品' },
-	{ value: 50, label: '财务用品' },
-	{ value: 60, label: '文件档案管理类' },
-	{ value: 70, label: '办公低耗品类' },
-];
+const OFFICE_SUPPLY_CATEGORY_DICT_KEY = 'office_supply_category';
+
+function officeSupplyCategoryDictRows() {
+	const data = dictionary(OFFICE_SUPPLY_CATEGORY_DICT_KEY);
+	const arr = Array.isArray(data) ? data : [];
+	return arr.map((c: { value: unknown; label: string }) => ({
+		label: c.label,
+		value: String(c.value),
+	}));
+}
 
 export const createCrudOptions = function ({
 	crudExpose,
@@ -36,6 +39,10 @@ export const createCrudOptions = function ({
 	};
 	const addRequest = async ({ form }: AddReq) => {
 		return await api.AddObj(form);
+	};
+
+	const exportRequest = async (query: UserPageQuery) => {
+		return await api.exportData(query);
 	};
 
 	const selectedRows = ref<any[]>([]);
@@ -77,6 +84,14 @@ export const createCrudOptions = function ({
 			},
 			actionbar: {
 				buttons: {
+					export: {
+						show: auth('OfficeSupplyCatalog:Export'),
+						text: '导出',
+						title: '导出当前筛选条件下的台账',
+						click() {
+							return exportRequest(crudExpose.getSearchFormData());
+						},
+					},
 					add: {
 						show: auth('OfficeSupplyCatalog:Create'),
 					},
@@ -121,7 +136,11 @@ export const createCrudOptions = function ({
 				category: {
 					title: '类别',
 					type: 'dict-select',
-					dict: dict({ data: CATEGORY_DICT }),
+					dict: dict({
+						getData() {
+							return officeSupplyCategoryDictRows();
+						},
+					}),
 					search: { show: true },
 					column: { minWidth: 120 },
 					form: {
