@@ -5,7 +5,7 @@
 				<importExcel api="api/office-supplies/catalog/" v-auth="'OfficeSupplyCatalog:Import'">导入</importExcel>
 				<el-button
 					type="danger"
-					v-auth="'OfficeSupplyCatalog:Delete'"
+					v-auth="'OfficeSupplyCatalog:BatchDelete'"
 					:icon="Delete"
 					:disabled="selectedRowsCount === 0"
 					@click="handleBatchDelete"

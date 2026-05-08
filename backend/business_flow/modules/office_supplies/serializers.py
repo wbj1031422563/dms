@@ -193,6 +193,7 @@ class OfficeSupplyRequisitionListSerializer(CustomModelSerializer):
             "deducted_at",
             "flow_data",
             "flow_data_status",
+            "creator_name",
             "create_datetime",
             "update_datetime",
         ]
@@ -219,17 +220,6 @@ class OfficeSupplyRequisitionCreateUpdateSerializer(CustomModelSerializer):
     class Meta:
         model = OfficeSupplyRequisition
         fields = ["applicant", "dept", "purpose", "description", "lines"]
-
-    def validate(self, attrs):
-        request = self.context.get("request")
-        u = request.user if request else None
-        if u and not getattr(u, "is_superuser", False):
-            ap = attrs.get("applicant")
-            if ap is not None and ap != u:
-                raise serializers.ValidationError(
-                    {"applicant": "非超级管理员时，领用人仅可为当前登录用户。"}
-                )
-        return attrs
 
     def validate_lines(self, value):
         if not value:

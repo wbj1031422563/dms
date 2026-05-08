@@ -48,7 +48,7 @@ export const createCrudOptions = function ({
 					text: '授权管理',
 					type: 'text',
 					order: 2,
-					show: auth('aiAssistantManage:Update'),
+					show: auth('aiAssistantManage:AuthScope'),
 					click: ({ row }: any) => context?.openAuthManage?.(row),
 				},
 					edit: {

@@ -8,7 +8,7 @@
 
 	<div class="toolbar">
 		<el-button type="primary" v-auth="'noticeManage:Create'" @click="$emit('create')">新建通知</el-button>
-		<el-button type="danger" :disabled="!selectedCount" v-auth="'noticeManage:Delete'" @click="$emit('batch-delete')">
+		<el-button type="danger" :disabled="!selectedCount" v-auth="'noticeManage:BatchDelete'"  @click="$emit('batch-delete')">
 			批量删除
 		</el-button>
 		<el-button @click="$emit('refresh')">刷新</el-button>

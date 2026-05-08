@@ -6,7 +6,7 @@
 					<el-input
 						v-model="filters.search"
 						clearable
-						placeholder="单号、领用人、部门、用途、描述"
+						placeholder="单号、领用人、部门、创建人、用途、描述"
 						@keyup.enter="onSearch"
 					/>
 				</el-col>
@@ -32,6 +32,11 @@
 					<template #default="{ row }">
 						<span v-if="row.flow_data_status === null">—</span>
 						<el-tag v-else size="small" type="info">{{ flowStatusText(row.flow_data_status) }}</el-tag>
+					</template>
+				</el-table-column>
+				<el-table-column label="创建人" width="100" show-overflow-tooltip>
+					<template #default="{ row }">
+						{{ row.creator_name || '—' }}
 					</template>
 				</el-table-column>
 				<el-table-column prop="create_datetime" label="创建时间" width="170" />
@@ -80,23 +85,23 @@
 		>
 			<el-form ref="formRef" :model="form" :rules="formRules" label-width="100px">
 				<el-form-item label="领用人" prop="applicant">
-					<template v-if="isSuperuser">
-						<div class="applicant-picker-row">
-							<el-input
-								:model-value="applicantFieldDisplay"
-								readonly
-								:clearable="canClearApplicant"
-								placeholder="请点击选择；选后可用退格/Delete 或右侧图标清空"
-								class="applicant-input-clearable"
-								style="flex: 1; min-width: 0"
-								@clear="clearApplicantSelection"
-								@keydown="onApplicantDisplayKeydown"
-							/>
-							<el-button type="primary" @click="openApplicantPicker">选择</el-button>
-						</div>
-						<p class="form-hint">在弹窗中按关键词搜索，每页 10 人。选好后可聚焦本框，按退格/Delete 清空，或点框内清除图标（无单独清空按钮）。</p>
-					</template>
-					<el-input v-else :model-value="currentUserName" disabled style="width: 100%" />
+					<div class="applicant-picker-row">
+						<el-input
+							:model-value="applicantFieldDisplay"
+							readonly
+							:clearable="canClearApplicant"
+							placeholder="请点击选择；选后可用退格/Delete 或右侧图标清空"
+							class="applicant-input-clearable"
+							style="flex: 1; min-width: 0"
+							@clear="clearApplicantSelection"
+							@keydown="onApplicantDisplayKeydown"
+						/>
+						<el-button type="primary" @click="openApplicantPicker">选择</el-button>
+					</div>
+					<p class="form-hint">在弹窗中按关键词搜索，每页 10 人。选好后可聚焦本框，按退格/Delete 清空，或点框内清除图标（无单独清空按钮）。</p>
+				</el-form-item>
+				<el-form-item label="创建人">
+					<el-input :model-value="formCreatorDisplay" disabled style="width: 100%" />
 				</el-form-item>
 				<el-form-item label="申领部门" prop="dept">
 					<el-select v-model="form.dept" clearable filterable placeholder="可选，默认本人部门" style="width: 100%">
@@ -233,6 +238,7 @@
 				<el-descriptions-item label="申请单号">{{ detail.requisition_no }}</el-descriptions-item>
 				<el-descriptions-item label="领用人">{{ detail.applicant_name }}</el-descriptions-item>
 				<el-descriptions-item label="部门">{{ detail.dept_name || '—' }}</el-descriptions-item>
+				<el-descriptions-item label="创建人">{{ detail.creator_name || '—' }}</el-descriptions-item>
 				<el-descriptions-item label="状态">{{ detail.status_display }}</el-descriptions-item>
 				<el-descriptions-item label="用途">{{ detail.purpose || '—' }}</el-descriptions-item>
 				<el-descriptions-item label="描述">{{ detail.description || '—' }}</el-descriptions-item>
@@ -328,10 +334,19 @@ function normalizeSupplyId(v: unknown): number | null {
 const deptStore = useDeptInfoStore();
 const userInfoStore = useUserInfo();
 const deptFlat = computed(() => (deptStore.list || []) as { id: number; name: string }[]);
-const isSuperuser = computed(() => !!userInfoStore.userInfos?.is_superuser);
 const currentUserName = computed(
 	() => userInfoStore.userInfos?.name || userInfoStore.userInfos?.username || '—'
 );
+
+/** 编辑时从详情接口回填；新建为当前登录人（与保存时后端 creator 一致） */
+const editCreatorName = ref<string | null>(null);
+const formCreatorDisplay = computed(() => {
+	if (editingId.value != null) {
+		const n = editCreatorName.value?.trim();
+		return n || '—';
+	}
+	return currentUserName.value;
+});
 
 function currentUserId(): number | null {
 	const n = Number(userInfoStore.userInfos?.id);
@@ -380,7 +395,7 @@ const applicantFieldDisplay = computed(() => {
 	);
 });
 
-const canClearApplicant = computed(() => isSuperuser.value && form.applicant != null);
+const canClearApplicant = computed(() => form.applicant != null);
 
 function clearApplicantSelection() {
 	form.applicant = null;
@@ -389,7 +404,6 @@ function clearApplicantSelection() {
 }
 
 function onApplicantDisplayKeydown(e: KeyboardEvent) {
-	if (!isSuperuser.value) return;
 	if (form.applicant == null) return;
 	if (e.key === 'Backspace' || e.key === 'Delete') {
 		e.preventDefault();
@@ -608,6 +622,7 @@ function onExport() {
 
 function openCreate() {
 	editingId.value = null;
+	editCreatorName.value = null;
 	formTitle.value = '新建领用单';
 	applicantLabelFallback.value = currentUserName.value;
 	form.applicant = currentUserId();
@@ -622,6 +637,7 @@ function openCreate() {
 
 function onFormDialogClosed() {
 	editingId.value = null;
+	editCreatorName.value = null;
 	form.lines = [];
 	clearLineOptionCache();
 	debouncers.clear();
@@ -635,6 +651,7 @@ async function openEdit(row: any) {
 	const res: any = await api.GetDetail(row.id);
 	const d = res.data;
 	editingId.value = d.id;
+	editCreatorName.value = d.creator_name != null && d.creator_name !== '' ? String(d.creator_name) : null;
 	formTitle.value = '编辑领用单';
 	const ap = d.applicant != null && d.applicant !== '' ? Number(d.applicant) : null;
 	form.applicant = Number.isFinite(ap as number) && (ap as number) > 0 ? (ap as number) : currentUserId();

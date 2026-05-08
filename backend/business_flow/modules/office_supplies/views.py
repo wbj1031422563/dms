@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import re
 from urllib.parse import quote
 
 from django.contrib.contenttypes.models import ContentType
@@ -45,7 +46,7 @@ from business_flow.modules.office_supplies.services import (
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse, SuccessResponse
 from dvadmin.utils.request_util import get_verbose_name
 from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
-from dvadmin.system.models import DownloadCenter
+from dvadmin.system.models import DownloadCenter, MenuButton, RoleMenuButtonPermission
 from dvadmin.system.tasks import async_export_data
 from dvadmin3_flow.base_model import FlowBaseModel
 from dvadmin3_flow.models import FlowAuditUsers, FlowData, FlowInfo, FlowNode, FlowRecord
@@ -325,6 +326,38 @@ class OfficeSupplyViewSet(SoftDeleteViewSet):
         return DetailResponse(data=ser.data, msg="获取成功")
 
 
+def _requisition_request_has_full_data_scope(request: Request) -> bool:
+    """
+    与 DataLevelPermissionsFilter 一致：当前请求路径、方法对应的菜单按钮上，
+    用户角色是否配置了「全部数据权限」(data_range=3)。
+    """
+    user = request.user
+    if not getattr(user, "is_authenticated", False) or not hasattr(user, "role"):
+        return False
+    api = request.path
+    method_list = ["GET", "POST", "PUT", "DELETE", "OPTIONS"]
+    try:
+        method_idx = method_list.index(request.method)
+    except ValueError:
+        method_idx = 0
+    _pk = request.parser_context.get("kwargs", {}).get("pk")
+    re_api = api
+    if _pk:
+        re_api = re.sub(str(_pk), "{id}", api)
+    role_id_list = user.role.values_list("id", flat=True)
+    menu_button_ids = MenuButton.objects.filter(api=re_api, method=method_idx).values_list(
+        "id", flat=True
+    )
+    if not menu_button_ids:
+        return False
+    return RoleMenuButtonPermission.objects.filter(
+        role__in=role_id_list,
+        role__status=1,
+        menu_button_id__in=menu_button_ids,
+        data_range=3,
+    ).exists()
+
+
 class OfficeSupplyRequisitionViewSet(SoftDeleteViewSet):
     """耗材领用申请。"""
 
@@ -341,6 +374,8 @@ class OfficeSupplyRequisitionViewSet(SoftDeleteViewSet):
         "applicant__name",
         "applicant__username",
         "dept__name",
+        "creator__name",
+        "creator__username",
     )
 
     export_field_label = {
@@ -365,13 +400,16 @@ class OfficeSupplyRequisitionViewSet(SoftDeleteViewSet):
 
     def get_queryset(self):
         qs = super().get_queryset()
-        if getattr(self.request.user, "is_superuser", False):
-            return qs.select_related("applicant", "dept", "flow_data").prefetch_related(
+        if getattr(self.request.user, "is_superuser", False) or _requisition_request_has_full_data_scope(
+            self.request
+        ):
+            return qs.select_related("applicant", "dept", "flow_data", "creator").prefetch_related(
                 "lines__supply"
             )
+        user = self.request.user
         return (
-            qs.filter(applicant=self.request.user)
-            .select_related("applicant", "dept", "flow_data")
+            qs.filter(Q(applicant=user) | Q(creator=user))
+            .select_related("applicant", "dept", "flow_data", "creator")
             .prefetch_related("lines__supply")
         )
 

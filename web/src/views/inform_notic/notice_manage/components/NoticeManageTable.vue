@@ -67,7 +67,7 @@
 						v-if="row.status === 'published'"
 						type="primary"
 						link
-						v-auth="'noticeManage:Retrieve'"
+						v-auth="'noticeManage:ReadStats'"
 						@click="$emit('stats', row)"
 					>
 						阅读统计

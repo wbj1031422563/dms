@@ -305,26 +305,47 @@
 				</div>
 			</el-card>
 
-			<!-- 4 快捷导航 -->
-			<el-card class="column-card" shadow="hover">
+			<!-- 4 工具软件下载（与工具软件管理同源数据） -->
+			<el-card class="column-card tool-software-home-card" shadow="hover">
 				<template #header>
-					<div class="card-header">
+					<div class="card-header card-header--split">
 						<span class="card-title">
-							<el-icon class="title-icon"><Grid /></el-icon>
-							{{ $t('message.home.quickNavigationTool') }}
+							<el-icon class="title-icon"><Download /></el-icon>
+							工具软件下载
 						</span>
-					</div>
-				</template>
-				<el-scrollbar class="column-scroll">
-					<div class="quick-nav quick-nav--stack">
-						<div v-for="(v, k) in homeThree" :key="k" class="quick-nav-item" @click="onNavClick(v.url)">
-							<div class="quick-nav-icon-wrap" :style="{ color: v.iconColor }">
-								<i :class="['quick-nav-icon', v.icon]"></i>
-							</div>
-							<span class="quick-nav-label">{{ $t(v.label) }}</span>
+						<div class="header-actions">
+							<el-button text type="primary" size="small" @click="goToolSoftwareManage">更多</el-button>
 						</div>
 					</div>
-				</el-scrollbar>
+				</template>
+				<div class="tool-sw-home-body" v-loading="toolSoftwareHomeLoading">
+					<el-scrollbar class="column-scroll tool-sw-home-scroll">
+						<ul v-if="toolSoftwareHomeRows.length" class="tool-sw-home-list">
+							<li
+								v-for="(row, idx) in toolSoftwareHomeRows"
+								:key="'ts-' + (row.id ?? idx)"
+								class="tool-sw-home-item"
+							>
+								<div class="tool-sw-home-main">
+									<span class="tool-sw-home-name" :title="row.name">{{ row.name || '—' }}</span>
+									<span v-if="row.version" class="tool-sw-home-meta">版本 {{ row.version }}</span>
+								</div>
+								<el-button
+									type="primary"
+									link
+									size="small"
+									:disabled="!toolRowDownloadable(row)"
+									@click.stop="onToolSoftwareDownload(row)"
+								>
+									下载
+								</el-button>
+							</li>
+						</ul>
+						<div v-else-if="!toolSoftwareHomeLoading" class="tool-sw-home-empty">
+							<el-text type="info" size="small">暂无可下载的工具软件</el-text>
+						</div>
+					</el-scrollbar>
+				</div>
 			</el-card>
 
 			<!-- 5 通知公告 -->
@@ -460,22 +481,36 @@
 				</div>
 			</el-card>
 
-			<!-- 6 演示分栏（同样式平铺） -->
-			<el-card v-for="col in extraColumns" :key="col.id" class="column-card" shadow="hover">
+			<!-- 6 日历（公历 + 农历） -->
+			<el-card class="column-card column-card--home-calendar" shadow="hover">
 				<template #header>
 					<div class="card-header">
 						<span class="card-title">
-							<el-icon v-if="col.icon" class="title-icon"><component :is="col.icon" /></el-icon>
-							{{ col.title }}
+							<el-icon class="title-icon"><Calendar /></el-icon>
+							日历
 						</span>
 					</div>
 				</template>
 				<el-scrollbar class="column-scroll">
-					<div class="placeholder-body">
-						<el-text type="info" size="small">{{ col.hint }}</el-text>
-						<ul v-if="col.lines?.length" class="placeholder-list">
-							<li v-for="(line, i) in col.lines" :key="i">{{ line }}</li>
-						</ul>
+					<div class="home-calendar-inner">
+						<div class="home-calendar-today">
+							<el-text type="primary" size="small" tag="div" class="home-calendar-today-g">{{ homeTodayGregorian }}</el-text>
+							<el-text type="info" size="small" tag="div" class="home-calendar-today-l">{{ homeTodayLunar }}</el-text>
+						</div>
+						<el-calendar v-model="homeCalendarDate" class="home-el-calendar">
+							<template #date-cell="{ data }">
+								<div
+									class="home-cal-cell"
+									:class="{
+										'is-today': isCalendarToday(data.day),
+										'is-other-month': data.type !== 'current-month',
+									}"
+								>
+									<span class="home-cal-day">{{ cellDayNumber(data.day) }}</span>
+									<span class="home-cal-lunar">{{ lunarTextForDay(data.day) }}</span>
+								</div>
+							</template>
+						</el-calendar>
 					</div>
 				</el-scrollbar>
 			</el-card>
@@ -487,7 +522,6 @@
 </template>
 
 <script lang="ts">
-import type { Component } from 'vue';
 import { toRefs, reactive, defineComponent, ref, computed, watch, nextTick, onMounted, onActivated, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { RouteRecordName, RouteRecordNormalized } from 'vue-router';
@@ -495,12 +529,9 @@ import { ElMessage } from 'element-plus';
 import {
 	Key,
 	Bell,
-	Grid,
+	Download,
 	Share,
 	Calendar,
-	DataAnalysis,
-	Reading,
-	QuestionFilled,
 	Flag,
 	ArrowLeft,
 	ArrowRight,
@@ -513,9 +544,57 @@ import { NOTICE_INBOX_PATH, NOTICE_INBOX_DETAIL_NAME } from '/@/views/inform_not
 import { BULLETIN_PUBLIC_PATH, BULLETIN_PUBLIC_DETAIL_NAME } from '/@/views/inform_bulletin/routes';
 import { getBaseURL } from '/@/utils/baseUrl';
 import { request } from '/@/utils/service';
+import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/tool_software/api';
+// @ts-ignore 无类型声明
+import LunarJs from 'lunar-javascript';
+
+const Solar = LunarJs.Solar;
+
+function pad2(n: number): string {
+	return String(n).padStart(2, '0');
+}
+
+function dateToYmd(d: Date): string {
+	return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function formatGregorianFull(d: Date): string {
+	const wk = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()];
+	return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${wk}`;
+}
+
+function lunarLineForDate(d: Date): string {
+	try {
+		const lu = Solar.fromDate(d).getLunar();
+		return `农历${lu.getMonthInChinese()}月${lu.getDayInChinese()}`;
+	} catch {
+		return '';
+	}
+}
+
+function lunarShortForYmd(ymd: string): string {
+	const p = ymd.split('-').map((x) => parseInt(x, 10));
+	if (p.length !== 3 || p.some((n) => Number.isNaN(n))) return '';
+	try {
+		const lu = Solar.fromYmd(p[0], p[1], p[2]).getLunar();
+		return `${lu.getMonthInChinese()}月${lu.getDayInChinese()}`;
+	} catch {
+		return '';
+	}
+}
+
+function ymdSolarDayNum(ymd: string): string {
+	const tail = ymd.split('-')[2];
+	if (!tail) return '';
+	const n = parseInt(tail, 10);
+	return Number.isNaN(n) ? '' : String(n);
+}
 
 /** 首页通知栏每类固定条数与列表可视行数 */
 const NOTICE_HOME_PREVIEW_LIMIT = 8;
+
+/** 首页工具软件下载预览条数（与通知栏可视行数一致） */
+const TOOL_SOFTWARE_HOME_LIMIT = 8;
 
 /** 流程首页预览（与 dvadmin3-flow 插件 flowTodo / flowSubmitted / flowCC 同源接口） */
 const FLOW_MY_PENDING_HANDLE_API = '/api/dvadmin3_flow/flow_data/my_pending_handle/';
@@ -532,14 +611,6 @@ const BULLETIN_MARQUEE_DWELL_MS = 2000;
 /** 封面轮播：横向切换动画时长（毫秒） */
 const BULLETIN_MARQUEE_MOVE_MS = 480;
 
-interface ExtraColumn {
-	id: string;
-	title: string;
-	hint: string;
-	icon?: Component;
-	lines?: string[];
-}
-
 /** 单点登录卡片：外部业务系统快捷入口（新窗口打开） */
 const SSO_APP_LINKS: { url: string; name: string }[] = [
 	{ url: 'http://10.4.1.28/', name: '标准全文信息检索' },
@@ -555,48 +626,14 @@ const SSO_APP_LINKS: { url: string; name: string }[] = [
 	{ url: 'https://weilearning.weichai.com', name: 'WeiLearning系统' },
 ];
 
-const EXTRA_COLUMNS: ExtraColumn[] = [
-	// {
-	// 	id: 'c6',
-	// 	title: '会议预定',
-	// 	icon: Calendar,
-	// 	hint: '会议室与日程安排。',
-	// 	lines: ['今日 0 场', '本周已订 2'],
-	// },
-	// {
-	// 	id: 'c7',
-	// 	title: '数据看板',
-	// 	icon: DataAnalysis,
-	// 	hint: '指标与统计入口。',
-	// 	lines: ['访问量', '业务量', '待对接图表'],
-	// },
-	// {
-	// 	id: 'c8',
-	// 	title: '知识库',
-	// 	icon: Reading,
-	// 	hint: '制度、规范与模板。',
-	// 	lines: ['行政制度', 'IT 手册', '安全规范'],
-	// },
-	{
-		id: 'c9',
-		title: '帮助中心',
-		icon: QuestionFilled,
-		hint: '常见问题与工单指引。',
-		lines: ['快速上手', '权限说明', '联系管理员'],
-	},
-];
-
 export default defineComponent({
 	name: 'home',
 	components: {
 		Key,
 		Bell,
-		Grid,
+		Download,
 		Share,
 		Calendar,
-		DataAnalysis,
-		Reading,
-		QuestionFilled,
 		Flag,
 		ArrowLeft,
 		ArrowRight,
@@ -605,6 +642,15 @@ export default defineComponent({
 	setup() {
 		const router = useRouter();
 		const route = useRoute();
+
+		const homeCalendarDate = ref(new Date());
+		const homeTodayYmd = dateToYmd(new Date());
+		const homeTodayGregorian = formatGregorianFull(new Date());
+		const homeTodayLunar = lunarLineForDate(new Date());
+		const isCalendarToday = (ymd: string) => ymd === homeTodayYmd;
+		const lunarTextForDay = (ymd: string) => lunarShortForYmd(ymd);
+		const cellDayNumber = (ymd: string) => ymdSolarDayNum(ymd);
+
 		let bulletinPollTimer: ReturnType<typeof setInterval> | null = null;
 		let bulletinMarqueeDwellTimer: ReturnType<typeof setTimeout> | null = null;
 		let bulletinMarqueeTransitionCleanup: (() => void) | null = null;
@@ -645,14 +691,8 @@ export default defineComponent({
 			inboxLoading: false,
 			noticeInboxTab: 'urgent' as 'urgent' | 'normal_unread' | 'read',
 			noticeInboxPath: NOTICE_INBOX_PATH,
-			homeThree: [
-				{ icon: 'fa fa-user-o', label: 'message.router.systemRole', iconColor: 'var(--el-color-primary)', url: '/role' },
-				{ icon: 'fa fa-sitemap', label: 'message.router.systemDept', iconColor: 'var(--el-color-success)', url: '/dept' },
-				{ icon: 'iconfont icon-system', label: 'message.router.configSystem', iconColor: 'var(--el-color-warning)', url: '/config' },
-				{ icon: 'iconfont icon-xiaoxizhongxin', label: 'message.router.systemNotice1', iconColor: 'var(--el-color-danger)', url: '/messageCenter' },
-				{ icon: 'iconfont icon-dict', label: 'message.router.configDict', iconColor: '#909399', url: '/dictionary' },
-				{ icon: 'iconfont icon-Area', label: 'message.router.configArea', iconColor: '#409eff', url: '/areas' },
-			],
+			toolSoftwareHomeRows: [] as any[],
+			toolSoftwareHomeLoading: false,
 			bulletinHomeRows: [] as any[],
 			bulletinHomeLoading: false,
 			bulletinMarqueePaused: false,
@@ -855,10 +895,6 @@ export default defineComponent({
 			return '';
 		};
 
-		const onNavClick = (url: string) => {
-			router.push({ path: url }).catch(() => {});
-		};
-
 		const openInboxDetail = (row: any) => {
 			if (row?.notice == null) return;
 			router
@@ -879,6 +915,143 @@ export default defineComponent({
 				state.bulletinHomeRows = [];
 			} finally {
 				state.bulletinHomeLoading = false;
+			}
+		};
+
+		const fetchToolSoftwareHome = async () => {
+			state.toolSoftwareHomeLoading = true;
+			try {
+				const res: any = await toolSoftwareGetList({
+					page: 1,
+					limit: TOOL_SOFTWARE_HOME_LIMIT,
+					status: 1,
+				} as Record<string, unknown>);
+				state.toolSoftwareHomeRows = Array.isArray(res?.data) ? res.data : [];
+			} catch {
+				state.toolSoftwareHomeRows = [];
+			} finally {
+				state.toolSoftwareHomeLoading = false;
+			}
+		};
+
+		const findToolSoftwareManageTarget = (): { name?: RouteRecordName; path: string } | null => {
+			let best: { r: RouteRecordNormalized; score: number } | null = null;
+			for (const r of router.getRoutes()) {
+				const name = String(r.name ?? '');
+				let fullPath = '';
+				try {
+					if (r.name != null && String(r.name) !== '') {
+						fullPath = router.resolve({ name: r.name as RouteRecordName }).path;
+					}
+				} catch {
+					fullPath = '';
+				}
+				if (!fullPath) {
+					const p = r.path || '';
+					fullPath = p.startsWith('/') ? p : p ? `/${p}` : '';
+				}
+				const title = String((r.meta as { title?: string })?.title ?? '');
+				const hay = `${name}\n${fullPath}\n${title}`;
+				let sc = 0;
+				if (/toolSoftwareManage/i.test(hay) || /tool_software\/index/i.test(hay)) sc = 100;
+				else if (/toolSoftware|工具软件/i.test(hay)) sc = 72;
+				if (sc === 0) continue;
+				if (r.redirect != null) sc -= 12;
+				if (!best || sc > best.score) best = { r, score: sc };
+			}
+			if (!best) return null;
+			const r = best.r;
+			let path = '';
+			try {
+				if (r.name != null && String(r.name) !== '') {
+					path = router.resolve({ name: r.name as RouteRecordName }).path;
+				}
+			} catch {
+				path = '';
+			}
+			if (!path) {
+				const p = r.path || '';
+				path = p.startsWith('/') ? p : p ? `/${p}` : '';
+			}
+			return { name: r.name, path };
+		};
+
+		const goToolSoftwareManage = () => {
+			const t = findToolSoftwareManageTarget();
+			if (!t || (!t.name && !pathNonEmpty(t.path))) {
+				ElMessage.warning('未找到工具软件管理菜单，请在后台配置菜单与权限');
+				return;
+			}
+			if (t.name != null && String(t.name) !== '') {
+				router.push({ name: t.name as RouteRecordName }).catch(() => {});
+				return;
+			}
+			goPath(t.path);
+		};
+
+		const toolRowDownloadable = (row: any): boolean =>
+			!!(row?.download_url || (Array.isArray(row?.files) && row.files.length > 0));
+
+		const onToolSoftwareDownload = async (row: any) => {
+			const files = row?.files || [];
+			if (files.length <= 1) {
+				const u = row?.download_url || files[0]?.file_url || files[0]?.download_url;
+				if (u) {
+					window.open(u, '_blank', 'noopener,noreferrer');
+					return;
+				}
+				ElMessage.warning('暂无可下载文件');
+				return;
+			}
+			try {
+				const res = await DownloadToolAllBundle(row.id);
+				const ct = (res.headers['content-type'] || '').toLowerCase();
+				if (ct.includes('application/json')) {
+					const text = await (res.data as Blob).text();
+					let msg = '下载失败';
+					try {
+						const j = JSON.parse(text);
+						msg = j.msg || msg;
+					} catch {
+						/* ignore */
+					}
+					ElMessage.error(msg);
+					return;
+				}
+				let fileName = `${row.name || 'tool'}_${row.version || ''}_all.zip`.replace(/\s+/g, '_');
+				const cd = res.headers['content-disposition'];
+				if (cd) {
+					const m = cd.match(/filename\*=UTF-8''([^;\s]+)|filename="?([^";]+)"?/i);
+					if (m) {
+						try {
+							fileName = decodeURIComponent((m[1] || m[2] || fileName).replace(/['"]/g, ''));
+						} catch {
+							fileName = (m[2] || fileName).replace(/['"]/g, '');
+						}
+					}
+				}
+				const blob = new Blob([res.data]);
+				const elink = document.createElement('a');
+				elink.download = fileName;
+				elink.style.display = 'none';
+				elink.href = URL.createObjectURL(blob);
+				document.body.appendChild(elink);
+				elink.click();
+				URL.revokeObjectURL(elink.href);
+				document.body.removeChild(elink);
+			} catch (e: any) {
+				const resp = e?.response;
+				if (resp?.data instanceof Blob) {
+					try {
+						const text = await resp.data.text();
+						const j = JSON.parse(text);
+						ElMessage.error(j.msg || '下载失败');
+						return;
+					} catch {
+						/* ignore */
+					}
+				}
+				ElMessage.error(e?.message || '下载失败');
 			}
 		};
 
@@ -1079,6 +1252,7 @@ export default defineComponent({
 			fetchInboxPreview();
 			fetchFlowCenterPreview();
 			fetchBulletinHome();
+			fetchToolSoftwareHome();
 			bulletinPollTimer = setInterval(fetchBulletinHome, BULLETIN_HOME_POLL_MS);
 			nextTick(() => {
 				const el = bulletinMarqueeOuterRef.value;
@@ -1103,6 +1277,7 @@ export default defineComponent({
 			fetchInboxPreview();
 			fetchFlowCenterPreview();
 			fetchBulletinHome();
+			fetchToolSoftwareHome();
 		});
 
 		onBeforeUnmount(() => {
@@ -1120,7 +1295,12 @@ export default defineComponent({
 
 		return {
 			...toRefs(state),
-			extraColumns: EXTRA_COLUMNS,
+			homeCalendarDate,
+			homeTodayGregorian,
+			homeTodayLunar,
+			isCalendarToday,
+			lunarTextForDay,
+			cellDayNumber,
 			bulletinMarqueeOuterRef,
 			bulletinMarqueeTrackRef,
 			bulletinMarqueeTrackStyle,
@@ -1130,7 +1310,9 @@ export default defineComponent({
 			openIamPortal,
 			copyIamHost,
 			goPath,
-			onNavClick,
+			goToolSoftwareManage,
+			toolRowDownloadable,
+			onToolSoftwareDownload,
 			openInboxDetail,
 			openBulletinDetail,
 			bulletinCoverSrc,
@@ -1193,6 +1375,11 @@ export default defineComponent({
 /* 通知栏：内容高度按 8 行固定，不随数据撑开整卡 */
 .notice-column-card :deep(.el-card__body) {
 	justify-content: flex-start;
+}
+
+.tool-software-home-card :deep(.el-card__body) {
+	justify-content: flex-start;
+	min-height: 0;
 }
 
 .card-header {
@@ -1634,75 +1821,201 @@ export default defineComponent({
 	white-space: nowrap;
 }
 
-.quick-nav {
-	display: grid;
-	gap: 8px;
-	align-content: start;
-	padding-bottom: 4px;
+.tool-software-home-card .tool-sw-home-body {
+	--tool-sw-row-h: 52px;
+	--tool-sw-list-h: calc(8 * var(--tool-sw-row-h));
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	position: relative;
+	width: 100%;
 }
 
-.quick-nav--stack {
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+.tool-software-home-card .tool-sw-home-scroll {
+	flex: 1;
+	min-height: 0;
+	height: var(--tool-sw-list-h);
+	max-height: var(--tool-sw-list-h);
 }
 
-.quick-nav-item {
+.tool-sw-home-list {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	min-height: var(--tool-sw-list-h);
+	box-sizing: border-box;
+}
+
+.tool-sw-home-item {
 	display: flex;
 	flex-direction: row;
 	align-items: center;
-	justify-content: flex-start;
+	justify-content: space-between;
 	gap: 8px;
+	min-height: var(--tool-sw-row-h);
+	box-sizing: border-box;
 	padding: 8px 6px;
-	border-radius: 8px;
-	background: var(--el-fill-color-blank);
-	border: 1px solid var(--el-border-color-lighter);
-	cursor: pointer;
-	transition: all 0.2s ease;
+	border-radius: 6px;
+	transition: background 0.2s ease;
 
 	&:hover {
-		border-color: var(--el-color-primary-light-5);
-		background: var(--el-color-primary-light-9);
+		background: var(--el-fill-color-light);
+	}
+
+	& + & {
+		border-top: 1px solid var(--el-border-color-extra-light);
 	}
 }
 
-.quick-nav-icon-wrap {
-	width: 32px;
-	height: 32px;
-	min-width: 32px;
-	border-radius: 8px;
+.tool-sw-home-main {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+	flex: 1;
+}
+
+.tool-sw-home-name {
+	font-size: 12px;
+	color: var(--el-text-color-primary);
+	line-height: 1.35;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+	-webkit-box-orient: vertical;
+	word-break: break-all;
+}
+
+.tool-sw-home-meta {
+	font-size: 11px;
+	color: var(--el-text-color-secondary);
+	line-height: 1.3;
+}
+
+.tool-sw-home-empty {
+	min-height: var(--tool-sw-list-h);
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	background: var(--el-bg-color);
-	margin-bottom: 0;
+	padding: 8px 0;
+	box-sizing: border-box;
 }
 
-.quick-nav-icon {
-	font-size: 16px;
-}
-
-.quick-nav-label {
-	font-size: 11px;
-	text-align: left;
-	color: var(--el-text-color-regular);
-	line-height: 1.3;
-	word-break: break-all;
+/* ---------- 首页日历（公历 + 农历） ---------- */
+.column-card--home-calendar :deep(.el-card__body) {
 	flex: 1;
-	min-width: 0;
-}
-
-.placeholder-body {
+	min-height: 0;
 	display: flex;
 	flex-direction: column;
-	gap: 10px;
-	padding-bottom: 4px;
+	padding: 6px 8px 8px;
 }
 
-.placeholder-list {
-	margin: 0;
-	padding-left: 1.1em;
+.home-calendar-inner {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	flex: 1;
+	gap: 6px;
+}
+
+.home-calendar-today {
+	flex-shrink: 0;
+	padding: 0 4px 2px;
+	line-height: 1.45;
+}
+
+.home-calendar-today-g {
+	font-weight: 600;
+	display: block;
+}
+
+.home-calendar-today-l {
+	display: block;
+	margin-top: 2px;
+}
+
+.home-el-calendar {
+	--el-calendar-cell-width: auto;
+	flex: 1;
+	min-height: 0;
+	border: none;
+}
+
+.column-card--home-calendar :deep(.home-el-calendar .el-calendar__header) {
+	padding: 4px 0;
+	justify-content: center;
+	gap: 6px;
+	border-bottom: 1px solid var(--el-border-color-lighter);
+}
+
+.column-card--home-calendar :deep(.home-el-calendar .el-calendar__title),
+.column-card--home-calendar :deep(.home-el-calendar .el-button-group .el-button) {
 	font-size: 12px;
-	color: var(--el-text-color-regular);
-	line-height: 1.55;
+	padding: 4px 8px;
+}
+
+.column-card--home-calendar :deep(.home-el-calendar .el-calendar__body) {
+	padding: 0;
+}
+
+.column-card--home-calendar :deep(.home-el-calendar .el-calendar-table thead th) {
+	padding: 4px 0;
+	font-size: 11px;
+}
+
+.column-card--home-calendar :deep(.home-el-calendar .el-calendar-table .el-calendar-day) {
+	height: auto;
+	min-height: 52px;
+	padding: 2px;
+	box-sizing: border-box;
+}
+
+.column-card--home-calendar :deep(.home-el-calendar .el-calendar-day .el-calendar-day__content) {
+	height: 100%;
+}
+
+.home-cal-cell {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	width: 100%;
+	min-height: 44px;
+	padding: 2px 0;
+	border-radius: 4px;
+	box-sizing: border-box;
+}
+
+.home-cal-day {
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.1;
+}
+
+.home-cal-lunar {
+	font-size: 10px;
+	color: var(--el-text-color-secondary);
+	line-height: 1.15;
+	text-align: center;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 100%;
+	padding: 0 1px;
+}
+
+.home-cal-cell.is-today {
+	background: var(--el-color-primary-light-9);
+	outline: 1px solid var(--el-color-primary-light-5);
+}
+
+.home-cal-cell.is-other-month .home-cal-day,
+.home-cal-cell.is-other-month .home-cal-lunar {
+	opacity: 0.45;
 }
 
 /* ---------- 内部宣传栏（单屏全幅封面 + 左右切换，悬停暂停自动播） ---------- */
@@ -1929,10 +2242,6 @@ export default defineComponent({
 		grid-template-rows: none;
 		grid-auto-rows: minmax(200px, auto);
 		min-height: auto;
-	}
-
-	.quick-nav--stack {
-		grid-template-columns: 1fr;
 	}
 
 	/* 通知栏保持单行布局，保证 8 行固定高度 */

@@ -178,6 +178,7 @@ export const createCrudOptions = function ({
 						order: 0,
 						show: compute(
 							(ctx) =>
+								auth('toolSoftwareManage:DownloadAll') &&
 								!!(ctx.row?.download_url || (ctx.row?.files && ctx.row.files.length))
 						) as any,
 						click: async ({ row }: any) => {
