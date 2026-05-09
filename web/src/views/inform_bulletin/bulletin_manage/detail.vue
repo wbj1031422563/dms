@@ -9,7 +9,7 @@
 				<div class="detail-head">
 					<h2 class="detail-title">{{ detail.title }}</h2>
 					<div class="detail-meta">
-						<el-tag type="info" size="small">{{ statusLabel(detail.status) }}</el-tag>
+						<el-tag :type="detailStatusTagType" size="small">{{ detailStatusLabel }}</el-tag>
 						<el-tag v-if="detail.category_name" type="success" size="small">{{ detail.category_name }}</el-tag>
 						<span class="meta-item">发布时间：{{ detail.publish_at || '—' }}</span>
 						<span v-if="detail.expire_at" class="meta-item">过期：{{ detail.expire_at }}</span>
@@ -32,10 +32,11 @@
 </template>
 
 <script lang="ts" setup name="bulletinManageDetail">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import * as api from '/@/views/inform_bulletin/api';
+import { displayBulletinManageStatus } from '/@/views/inform_bulletin/bulletinStatusDisplay';
 import NoticeHtmlContent from '/@/views/inform_notic/components/NoticeHtmlContent.vue';
 import { BULLETIN_MANAGE_PATH } from '/@/views/inform_bulletin/routes';
 
@@ -54,6 +55,14 @@ function statusLabel(s: string) {
 	};
 	return m[s] || s;
 }
+
+const detailStatusLabel = computed(() => {
+	const d = detail.value;
+	if (!d) return '';
+	return displayBulletinManageStatus(d, statusLabel);
+});
+
+const detailStatusTagType = computed(() => (detailStatusLabel.value === '已过期' ? 'warning' : 'info'));
 
 function navigateBack(mode: 'push' | 'replace' = 'push') {
 	const nav = mode === 'replace' ? router.replace.bind(router) : router.push.bind(router);

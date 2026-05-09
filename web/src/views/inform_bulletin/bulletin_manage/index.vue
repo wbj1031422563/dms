@@ -9,7 +9,7 @@
 			@update:filters="onFiltersUpdate"
 			@create="openCreate"
 			@batch-delete="batchDel"
-			@refresh="fetchList"
+			@refresh="onToolbarRefresh"
 			@search="onSearch"
 			@reset="onResetSearch"
 		/>
@@ -20,7 +20,7 @@
 			:page="page"
 			:limit="limit"
 			:total="total"
-			:status-label="statusLabel"
+			:row-status-label="rowStatusLabel"
 			@selection-change="onSel"
 			@row-click="onRowClick"
 			@edit="openEdit"
@@ -58,6 +58,9 @@
 						<el-upload :show-file-list="false" accept="image/*" :http-request="onCoverHttpRequest" :disabled="coverUploading">
 							<el-button type="primary" plain :loading="coverUploading">上传图片</el-button>
 						</el-upload>
+						<el-text type="danger" size="small" class="cover-size-tip">
+							建议宽度 1280～1920 像素、横构图。首页栏为扁宽区域，封面会裁切铺满（上下或两侧可能略裁），重要信息请居中、远离边缘。
+						</el-text>
 						<div v-if="form.cover" class="cover-preview-wrap">
 							<el-image :src="coverPreviewSrc" fit="cover" class="cover-thumb" :preview-src-list="[coverPreviewSrc]" />
 							<el-button text type="danger" size="small" @click="clearCover">移除</el-button>
@@ -112,6 +115,7 @@ import * as api from '/@/views/inform_bulletin/api';
 import { bulletinManageDetailPath } from '/@/views/inform_bulletin/routes';
 import BulletinWangEditor5 from '/@/views/inform_bulletin/components/BulletinWangEditor5.vue';
 import '/@/views/inform_notic/styles/wang-editor-drawer.scss';
+import { displayBulletinManageStatus } from '/@/views/inform_bulletin/bulletinStatusDisplay';
 import BulletinManageQueryPanel from './components/BulletinManageQueryPanel.vue';
 import BulletinManageTable from './components/BulletinManageTable.vue';
 
@@ -265,6 +269,10 @@ function statusLabel(s: string) {
 	return m[s] || s;
 }
 
+function rowStatusLabel(row: any) {
+	return displayBulletinManageStatus(row, statusLabel);
+}
+
 async function loadCategoryOptions() {
 	const res: any = await api.bulletinCategoryGetList({ page: 1, limit: 200 });
 	categoryOptions.value = res.data || [];
@@ -288,6 +296,11 @@ async function fetchList() {
 	} finally {
 		loading.value = false;
 	}
+}
+
+/** 列表与查询区分类下拉一并刷新（分类原仅在打开编辑抽屉时加载，导致下拉为空） */
+async function onToolbarRefresh() {
+	await Promise.all([loadCategoryOptions(), fetchList()]);
 }
 
 function onSearch() {
@@ -461,11 +474,11 @@ async function batchDel() {
 }
 
 onMounted(() => {
-	fetchList();
+	void Promise.all([loadCategoryOptions(), fetchList()]);
 });
 
 onActivated(() => {
-	fetchList();
+	void Promise.all([loadCategoryOptions(), fetchList()]);
 });
 
 watch(statusTab, () => {
@@ -489,6 +502,11 @@ watch(statusTab, () => {
 	flex-direction: column;
 	align-items: flex-start;
 	gap: 10px;
+	width: 100%;
+}
+.cover-size-tip {
+	display: block;
+	line-height: 1.45;
 	width: 100%;
 }
 .cover-hint {

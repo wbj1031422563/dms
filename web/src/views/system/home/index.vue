@@ -107,7 +107,7 @@
 											<el-image
 												v-if="row.cover"
 												:src="bulletinCoverSrc(row)"
-												fit="contain"
+												fit="cover"
 												class="bulletin-cover-slide-img"
 											/>
 											<div v-else class="bulletin-cover-slide-placeholder" />
@@ -142,7 +142,7 @@
 											<el-image
 												v-if="row.cover"
 												:src="bulletinCoverSrc(row)"
-												fit="contain"
+												fit="cover"
 												class="bulletin-cover-slide-img"
 											/>
 											<div v-else class="bulletin-cover-slide-placeholder" />
@@ -599,7 +599,7 @@ const TOOL_SOFTWARE_HOME_LIMIT = 8;
 /** 流程首页预览（与 dvadmin3-flow 插件 flowTodo / flowSubmitted / flowCC 同源接口） */
 const FLOW_MY_PENDING_HANDLE_API = '/api/dvadmin3_flow/flow_data/my_pending_handle/';
 
-/** 首页宣传跑马灯条数（与后端 home 接口一致量级） */
+/** 首页宣传跑马灯条数(与后端home接口一致量级) */
 const BULLETIN_HOME_LIMIT = 18;
 
 /** 静默刷新宣传数据间隔（毫秒），非实时推送 */
@@ -2148,11 +2148,10 @@ export default defineComponent({
 }
 
 .bulletin-cover-slide-img :deep(.el-image__inner) {
-	max-width: 100%;
-	max-height: 100%;
-	width: auto !important;
-	height: auto !important;
-	object-fit: contain;
+	width: 100% !important;
+	height: 100% !important;
+	object-fit: cover;
+	object-position: center;
 }
 
 .bulletin-cover-slide-placeholder {

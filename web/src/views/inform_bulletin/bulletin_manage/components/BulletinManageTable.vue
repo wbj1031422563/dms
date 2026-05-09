@@ -26,8 +26,8 @@
 		</el-table-column>
 		<el-table-column prop="title" label="标题" min-width="160" show-overflow-tooltip />
 		<el-table-column prop="category_name" label="分类" width="100" show-overflow-tooltip />
-		<el-table-column prop="status" label="状态" width="90">
-			<template #default="{ row }">{{ statusLabel(row.status) }}</template>
+		<el-table-column prop="status" label="状态" width="96">
+			<template #default="{ row }">{{ rowStatusLabel(row) }}</template>
 		</el-table-column>
 		<el-table-column prop="show_on_home" label="首页" width="72">
 			<template #default="{ row }">
@@ -110,7 +110,7 @@ const props = defineProps<{
 	page: number;
 	limit: number;
 	total: number;
-	statusLabel: (status: string) => string;
+	rowStatusLabel: (row: any) => string;
 }>();
 
 const emit = defineEmits<{
