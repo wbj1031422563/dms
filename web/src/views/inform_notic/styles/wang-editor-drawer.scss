@@ -1,14 +1,34 @@
 /**
- * inform_notic / 通知管理抽屉内 wangEditor v5：
- * 避免 el-drawer__body 默认 overflow:auto 裁切工具栏下拉、对齐/颜色面板等。
+ * inform_notic / 通知、资讯快报：抽屉内 wangEditor v5
+ *
+ * 原先整段 body 使用 overflow:visible，避免工具栏下拉被裁切，但在笔记本等小屏上
+ * 表单总高度超过视口时无法滚动，标题栏关闭按钮、底部保存等会「出屏」看不到。
+ *
+ * 改为：抽屉面板纵向 flex + body 可滚动（min-height:0 参与 flex 收缩），
+ * 仍通过提高 w-e 浮层 z-index 尽量盖在抽屉之上；若个别菜单仍被裁切可再针对性调整。
  *
  * - `body-class`：Element Plus ≥2.9.3 时作用在抽屉 body 上。
- * - `.el-drawer.inform-notic-notice-drawer .el-drawer__body`：兼容 2.8 等未支持 body-class 的版本。
+ * - `.el-drawer.inform-notic-notice-drawer .el-drawer__body`：兼容未支持 body-class 的版本。
  */
+
+.el-drawer.inform-notic-notice-drawer {
+	display: flex;
+	flex-direction: column;
+	max-height: 100vh;
+	max-height: 100dvh;
+
+	.el-drawer__header {
+		flex-shrink: 0;
+	}
+}
 
 .inform-notic-notice-drawer-body,
 .el-drawer.inform-notic-notice-drawer .el-drawer__body {
-	overflow: visible !important;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-x: hidden;
+	overflow-y: auto !important;
+	box-sizing: border-box;
 	/* 独立层叠上下文，减轻 Chromium 系在部分版本下点击/浮层命中与 Edge 不一致的问题 */
 	isolation: isolate;
 }
@@ -22,7 +42,8 @@
 		z-index: 10050 !important;
 	}
 
-	.notice-wang5-editor {
+	.notice-wang5-editor,
+	.bulletin-wang5-editor {
 		position: relative;
 		z-index: 1;
 		/* 提示合成层，避免 Chrome 下父级 transform/overflow 与命中区域不同步 */
