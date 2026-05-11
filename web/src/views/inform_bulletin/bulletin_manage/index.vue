@@ -204,6 +204,7 @@ const selectedIds = ref<number[]>([]);
 const filters = reactive({
 	title: '',
 	categoryId: '' as number | '' | null,
+	lifecycle: 'all' as 'all' | 'active' | 'expired',
 });
 
 const drawerVisible = ref(false);
@@ -287,6 +288,9 @@ async function fetchList() {
 			status: statusTab.value,
 			title: filters.title?.trim() || undefined,
 		};
+		if (statusTab.value === 'published' && filters.lifecycle !== 'all') {
+			q.lifecycle = filters.lifecycle;
+		}
 		if (filters.categoryId !== '' && filters.categoryId != null) {
 			q.category = filters.categoryId;
 		}
@@ -311,6 +315,7 @@ function onSearch() {
 function onResetSearch() {
 	filters.title = '';
 	filters.categoryId = '';
+	filters.lifecycle = 'all';
 	page.value = 1;
 	fetchList();
 }
@@ -321,11 +326,15 @@ function onSel(sel: any[]) {
 
 function onStatusTabUpdate(value: typeof statusTab.value) {
 	statusTab.value = value;
+	if (value !== 'published') {
+		filters.lifecycle = 'all';
+	}
 }
 
-function onFiltersUpdate(value: { title: string; categoryId: number | '' | null }) {
+function onFiltersUpdate(value: { title: string; categoryId: number | '' | null; lifecycle: 'all' | 'active' | 'expired' }) {
 	filters.title = value.title || '';
 	filters.categoryId = value.categoryId === undefined ? '' : value.categoryId;
+	filters.lifecycle = value.lifecycle || 'all';
 }
 
 function onPageUpdate(value: number) {

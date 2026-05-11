@@ -11,9 +11,22 @@ export function isExpireAtPast(expireAt: unknown): boolean {
 
 /** 已发布且设置了过期时间且已到期 → 管理界面显示「已过期」 */
 export function displayBulletinManageStatus(
-	row: { status?: string; expire_at?: string | null } | null | undefined,
+	row:
+		| {
+				status?: string;
+				expire_at?: string | null;
+				display_status?: string;
+		  }
+		| null
+		| undefined,
 	statusToLabel: (status: string) => string
 ): string {
+	if (row?.display_status === 'expired') {
+		return '已过期';
+	}
+	if (row?.display_status) {
+		return statusToLabel(row.display_status);
+	}
 	if (row?.status === 'published' && isExpireAtPast(row.expire_at)) {
 		return '已过期';
 	}

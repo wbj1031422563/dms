@@ -2,6 +2,7 @@
 import re
 
 from django.conf import settings
+from django.utils import timezone
 from django.utils.html import strip_tags
 from rest_framework import serializers
 
@@ -36,6 +37,20 @@ def _cover_display_url(obj: BulletinItem) -> str:
     if engine == "minio":
         return minio_build_url(raw)
     return raw
+
+
+def _is_bulletin_expired(obj: BulletinItem) -> bool:
+    """派生状态：仅已发布且过期时间已到才视为已过期。"""
+    if getattr(obj, "status", "") != "published":
+        return False
+    expire_at = getattr(obj, "expire_at", None)
+    if not expire_at:
+        return False
+    return expire_at <= timezone.now()
+
+
+def _display_status(obj: BulletinItem) -> str:
+    return "expired" if _is_bulletin_expired(obj) else (getattr(obj, "status", "") or "")
 
 
 class BulletinCategorySerializer(CustomModelSerializer):
@@ -132,6 +147,8 @@ class BulletinAdminListSerializer(CustomModelSerializer):
         format="%Y-%m-%d %H:%M:%S", read_only=True, allow_null=True
     )
     cover_url = serializers.SerializerMethodField()
+    is_expired = serializers.SerializerMethodField()
+    display_status = serializers.SerializerMethodField()
 
     class Meta:
         model = BulletinItem
@@ -144,6 +161,8 @@ class BulletinAdminListSerializer(CustomModelSerializer):
             "status",
             "publish_at",
             "expire_at",
+            "is_expired",
+            "display_status",
             "weight",
             "show_on_home",
             "link_url",
@@ -157,6 +176,12 @@ class BulletinAdminListSerializer(CustomModelSerializer):
 
     def get_cover_url(self, obj):
         return _cover_display_url(obj)
+
+    def get_is_expired(self, obj):
+        return _is_bulletin_expired(obj)
+
+    def get_display_status(self, obj):
+        return _display_status(obj)
 
 
 class BulletinAdminDetailSerializer(BulletinAdminListSerializer):

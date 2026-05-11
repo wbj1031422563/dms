@@ -36,6 +36,19 @@
 				<el-option v-for="c in categoryOptions" :key="c.id" :label="c.name" :value="c.id" />
 			</el-select>
 		</el-form-item>
+		<el-form-item label="发布状态">
+			<el-select
+				:model-value="filters.lifecycle"
+				:disabled="statusTab !== 'published'"
+				placeholder="全部"
+				style="width: 180px"
+				@update:model-value="onLifecycleChange"
+			>
+				<el-option label="全部" value="all" />
+				<el-option label="有效（未过期）" value="active" />
+				<el-option label="已过期" value="expired" />
+			</el-select>
+		</el-form-item>
 		<el-form-item>
 			<el-button type="primary" @click="$emit('search')">查询</el-button>
 			<el-button @click="$emit('reset')">重置</el-button>
@@ -49,6 +62,7 @@ type StatusTab = 'draft' | 'published' | 'offline' | 'archived';
 type QueryFilters = {
 	title: string;
 	categoryId: number | '' | null;
+	lifecycle: 'all' | 'active' | 'expired';
 };
 
 const props = defineProps<{
@@ -78,6 +92,10 @@ function onTitleChange(value: string) {
 
 function onCategoryChange(value: number | '' | null | undefined) {
 	emit('update:filters', { ...props.filters, categoryId: value === undefined ? '' : value });
+}
+
+function onLifecycleChange(value: 'all' | 'active' | 'expired' | undefined) {
+	emit('update:filters', { ...props.filters, lifecycle: value || 'all' });
 }
 </script>
 

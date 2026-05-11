@@ -124,9 +124,17 @@ class BulletinAdminViewSet(SoftDeleteViewSet):
         if not getattr(user, "is_superuser", False):
             qs = qs.filter(creator=user)
         status = self.request.query_params.get("status")
+        lifecycle = (self.request.query_params.get("lifecycle") or "").strip()
         title = (self.request.query_params.get("title") or "").strip()
         if status:
             qs = qs.filter(status=status)
+        if lifecycle in {"active", "expired"}:
+            now = timezone.now()
+            qs = qs.filter(status="published")
+            if lifecycle == "active":
+                qs = qs.filter(Q(expire_at__isnull=True) | Q(expire_at__gt=now))
+            else:
+                qs = qs.filter(expire_at__isnull=False, expire_at__lte=now)
         qs = _filter_bulletins_by_category_param(qs, self.request)
         if title:
             qs = qs.filter(title__icontains=title)
