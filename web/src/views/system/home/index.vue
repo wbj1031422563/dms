@@ -189,10 +189,7 @@
 					<el-tabs v-model="flowCenterTab" class="notice-home-tabs">
 						<el-tab-pane name="todo">
 							<template #label>
-								<span class="notice-tab-label">
-									待我处理
-									<sup v-if="flowTodoTotal > 0" class="notice-tab-count">{{ flowTodoTotal }}</sup>
-								</span>
+								<span class="notice-tab-label">待我处理</span>
 							</template>
 							<div class="notice-tab-pane-body">
 								<el-scrollbar class="notice-tab-scroll">
@@ -227,10 +224,7 @@
 						</el-tab-pane>
 						<el-tab-pane name="submitted">
 							<template #label>
-								<span class="notice-tab-label">
-									我发起的
-									<sup v-if="flowSubmittedTotal > 0" class="notice-tab-count">{{ flowSubmittedTotal }}</sup>
-								</span>
+								<span class="notice-tab-label">我发起的</span>
 							</template>
 							<div class="notice-tab-pane-body">
 								<el-scrollbar class="notice-tab-scroll">
@@ -265,10 +259,7 @@
 						</el-tab-pane>
 						<el-tab-pane name="cc">
 							<template #label>
-								<span class="notice-tab-label">
-									抄送我的
-									<sup v-if="flowCcTotal > 0" class="notice-tab-count">{{ flowCcTotal }}</sup>
-								</span>
+								<span class="notice-tab-label">抄送我的</span>
 							</template>
 							<div class="notice-tab-pane-body">
 								<el-scrollbar class="notice-tab-scroll">
@@ -702,9 +693,6 @@ export default defineComponent({
 			flowTodoRows: [] as any[],
 			flowSubmittedRows: [] as any[],
 			flowCcRows: [] as any[],
-			flowTodoTotal: 0,
-			flowSubmittedTotal: 0,
-			flowCcTotal: 0,
 		});
 
 		const loadIAMConfig = async () => {
@@ -753,9 +741,7 @@ export default defineComponent({
 		};
 
 		const unwrapFlowList = (res: any) => {
-			const rows = Array.isArray(res?.data) ? res.data : [];
-			const total = typeof res?.total === 'number' ? res.total : rows.length;
-			return { rows, total };
+			return Array.isArray(res?.data) ? res.data : [];
 		};
 
 		const fetchFlowCenterPreview = async () => {
@@ -768,22 +754,13 @@ export default defineComponent({
 					request({ url: FLOW_MY_PENDING_HANDLE_API, method: 'get', params: { ...base, handle_status: 2 } }),
 					request({ url: FLOW_MY_PENDING_HANDLE_API, method: 'get', params: { ...base, handle_status: 3 } }),
 				]);
-				const a = unwrapFlowList(r0);
-				const b = unwrapFlowList(r2);
-				const c = unwrapFlowList(r3);
-				state.flowTodoRows = a.rows;
-				state.flowTodoTotal = a.total;
-				state.flowSubmittedRows = b.rows;
-				state.flowSubmittedTotal = b.total;
-				state.flowCcRows = c.rows;
-				state.flowCcTotal = c.total;
+				state.flowTodoRows = unwrapFlowList(r0);
+				state.flowSubmittedRows = unwrapFlowList(r2);
+				state.flowCcRows = unwrapFlowList(r3);
 			} catch {
 				state.flowTodoRows = [];
 				state.flowSubmittedRows = [];
 				state.flowCcRows = [];
-				state.flowTodoTotal = 0;
-				state.flowSubmittedTotal = 0;
-				state.flowCcTotal = 0;
 			} finally {
 				state.flowCenterLoading = false;
 			}

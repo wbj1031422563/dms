@@ -59,9 +59,20 @@ class AiAssistantAuthorizedSerializer(CustomModelSerializer):
 
 class AiAssistantWriteSerializer(CustomModelSerializer):
     """创建/更新基础信息：授权字段（target_user/target_role/target_dept/is_all）
-    通过专用 grant_auth / revoke_auth 端点管理，在此处为只读以防普通编辑操作越权。"""
+    通过专用 grant_auth / revoke_auth 端点管理，在此处为只读以防普通编辑操作越权。
+    须将 creator / dept_belong_id 纳入 fields（只读），以便 CustomModelSerializer.create
+    写入审计与归属字段；否则「仅本人数据权限」下列表无法匹配到新建记录。"""
 
     class Meta:
         model = AiAssistant
-        fields = ("id", "name", "iframe_url", "sort", "status", "memo")
-        read_only_fields = ["id"]
+        fields = (
+            "id",
+            "name",
+            "iframe_url",
+            "sort",
+            "status",
+            "memo",
+            "creator",
+            "dept_belong_id",
+        )
+        read_only_fields = ("id", "creator", "dept_belong_id")

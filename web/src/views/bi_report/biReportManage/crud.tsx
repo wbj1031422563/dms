@@ -164,6 +164,18 @@ export const createCrudOptions = function ({
 					},
 					form: { show: false },
 				},
+				creator_name: {
+					title: '创建人',
+					type: 'text',
+					column: { minWidth: 100 },
+					form: { show: false },
+				},
+				create_datetime: {
+					title: '创建时间',
+					type: 'datetime',
+					column: { width: 170 },
+					form: { show: false },
+				},
 				target_user: {
 					title: '目标用户',
 					column: { show: false },
