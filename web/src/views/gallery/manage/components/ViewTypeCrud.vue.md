@@ -1,0 +1,18 @@
+<template>
+  <div class="crud-tab-wrap">
+    <fs-crud ref="crudRef" v-bind="crudBinding" />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { onMounted } from 'vue';
+import { useFs } from '@fast-crud/fast-crud';
+import { createCrudOptions } from '../../viewType/crud';
+
+const { crudBinding, crudRef, crudExpose } = useFs({ createCrudOptions });
+onMounted(() => { crudExpose.doRefresh(); });
+</script>
+
+<style scoped>
+.crud-tab-wrap { padding: 8px 0; }
+</style>

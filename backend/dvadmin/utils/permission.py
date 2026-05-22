@@ -88,41 +88,47 @@ def ReUUID(api):
         return None
 
 
+def _normalize_method(method):
+    method_str = (method or "").upper()
+    method_map = {"GET": 0, "POST": 1, "PUT": 2, "PATCH": 2, "DELETE": 3}
+    return method_map.get(method_str)
+
+
+def _build_permission_patterns(queryset):
+    return [
+        str(item.get('permission__api').replace('{id}', '([a-zA-Z0-9-]+)')) + ":" + str(item.get('permission__method')) + '$'
+        for item in queryset
+        if item.get('permission__api')
+    ]
+
+
+def has_api_permission(user, api, method):
+    if isinstance(user, AnonymousUser):
+        return False
+    if getattr(user, "is_superuser", False):
+        return True
+
+    method_index = _normalize_method(method)
+    if method_index is None or not hasattr(user, "role"):
+        return False
+
+    api_white_list = ApiWhiteList.objects.values(permission__api=F('url'), permission__method=F('method'))
+    role_id_list = user.role.values_list('id', flat=True)
+    user_api_list = RoleMenuButtonPermission.objects.filter(role__in=role_id_list).values(
+        permission__api=F('menu_button__api'),
+        permission__method=F('menu_button__method'),
+    )
+
+    permission_patterns = _build_permission_patterns(api_white_list) + _build_permission_patterns(user_api_list)
+    request_api = f"{api}:{method_index}"
+    for item in permission_patterns:
+        if re.match(item, request_api, re.M | re.I):
+            return True
+    return False
+
+
 class CustomPermission(BasePermission):
     """自定义权限"""
 
     def has_permission(self, request, view):
-        if isinstance(request.user, AnonymousUser):
-            return False
-        # 判断是否是超级管理员
-        if request.user.is_superuser:
-            return True
-        else:
-            api = request.path  # 当前请求接口
-            method = request.method  # 当前请求方法
-            methodList = ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH']
-            method = methodList.index(method)
-            # ***接口白名单***
-            api_white_list = ApiWhiteList.objects.values(permission__api=F('url'), permission__method=F('method'))
-            api_white_list = [
-                str(item.get('permission__api').replace('{id}', '([a-zA-Z0-9-]+)')) + ":" + str(
-                    item.get('permission__method')) + '$' for item in api_white_list if item.get('permission__api')]
-            # ********#
-            if not hasattr(request.user, "role"):
-                return False
-            role_id_list = request.user.role.values_list('id', flat=True)
-            userApiList = RoleMenuButtonPermission.objects.filter(role__in=role_id_list).values(
-                permission__api=F('menu_button__api'), permission__method=F('menu_button__method'))  # 获取当前用户的角色拥有的所有接口
-            ApiList = [
-                str(item.get('permission__api').replace('{id}', '([a-zA-Z0-9-]+)')) + ":" + str(
-                    item.get('permission__method')) + '$' for item in userApiList if item.get('permission__api')]
-            new_api_ist = api_white_list + ApiList
-            new_api = api + ":" + str(method)
-            for item in new_api_ist:
-                matchObj = re.match(item, new_api, re.M | re.I)
-                if matchObj is None:
-                    continue
-                else:
-                    return True
-            else:
-                return False
+        return has_api_permission(request.user, request.path, request.method)

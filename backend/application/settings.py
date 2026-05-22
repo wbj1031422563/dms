@@ -74,6 +74,8 @@ My_APPS = [
     "inform_bulletin",
     "business_flow",
     "bi_report",
+    "dvadmin.gallery",
+    "dvadmin.product",
 ]
 
 INSTALLED_APPS += My_APPS
@@ -173,8 +175,8 @@ STATICFILES_DIRS = [
     os.path.join(BASE_DIR, "static"),
 ]
 
-MEDIA_ROOT = "media"  # 项目下的目录
-MEDIA_URL = "/media/"  # 跟STATIC_URL类似，指定用户可以通过这个url找到文件
+MEDIA_ROOT = os.path.join(BASE_DIR, "media")  # backend/media，与 django-vue3-admin 一致使用绝对路径
+MEDIA_URL = "/media/"  # 访问示例：/media/gallery/original/xxx.jpg
 
 # ================================================= #
 # ***************** MinIO 配置  ******************* #
