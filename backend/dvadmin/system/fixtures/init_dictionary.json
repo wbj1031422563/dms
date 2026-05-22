@@ -550,6 +550,7 @@
     {
         "label": "文件存储引擎",
         "value": "file_engine",
+        "parent": null,
         "type": 0,
         "color": null,
         "is_value": false,
@@ -560,6 +561,7 @@
             {
                 "label": "本地",
                 "value": "local",
+                "parent": 46,
                 "type": 0,
                 "color": "primary",
                 "is_value": true,
@@ -571,6 +573,7 @@
             {
                 "label": "阿里云oss",
                 "value": "oss",
+                "parent": 46,
                 "type": 0,
                 "color": "success",
                 "is_value": true,
@@ -582,6 +585,7 @@
             {
                 "label": "腾讯cos",
                 "value": "cos",
+                "parent": 46,
                 "type": 0,
                 "color": "warning",
                 "is_value": true,
@@ -593,11 +597,109 @@
             {
                 "label": "MinIO",
                 "value": "minio",
+                "parent": 46,
                 "type": 0,
                 "color": "info",
                 "is_value": true,
                 "status": true,
                 "sort": 4,
+                "remark": null,
+                "children": []
+            }
+        ]
+    },
+    {
+        "label": "办公消耗品分类",
+        "value": "office_supply_category",
+        "parent": null,
+        "type": 0,
+        "color": null,
+        "is_value": false,
+        "status": true,
+        "sort": 10,
+        "remark": null,
+        "children": [
+            {
+                "label": "笔类",
+                "value": "笔类",
+                "parent": 51,
+                "type": 0,
+                "color": null,
+                "is_value": true,
+                "status": true,
+                "sort": 1,
+                "remark": null,
+                "children": []
+            },
+            {
+                "label": "本类",
+                "value": "本类",
+                "parent": 51,
+                "type": 0,
+                "color": null,
+                "is_value": true,
+                "status": true,
+                "sort": 2,
+                "remark": null,
+                "children": []
+            },
+            {
+                "label": "桌面用品",
+                "value": "桌面用品",
+                "parent": 51,
+                "type": 0,
+                "color": null,
+                "is_value": true,
+                "status": true,
+                "sort": 3,
+                "remark": null,
+                "children": []
+            },
+            {
+                "label": "辅助用品",
+                "value": "辅助用品",
+                "parent": 51,
+                "type": 0,
+                "color": null,
+                "is_value": true,
+                "status": true,
+                "sort": 4,
+                "remark": null,
+                "children": []
+            },
+            {
+                "label": "财务用品",
+                "value": "财务用品",
+                "parent": 51,
+                "type": 0,
+                "color": null,
+                "is_value": true,
+                "status": true,
+                "sort": 5,
+                "remark": null,
+                "children": []
+            },
+            {
+                "label": "文件档案管理类",
+                "value": "文件档案管理类",
+                "parent": 51,
+                "type": 0,
+                "color": null,
+                "is_value": true,
+                "status": true,
+                "sort": 6,
+                "remark": null,
+                "children": []
+            },
+            {
+                "label": "办公低耗品类",
+                "value": "办公低耗品类",
+                "parent": 51,
+                "type": 0,
+                "color": null,
+                "is_value": true,
+                "status": true,
+                "sort": 7,
                 "remark": null,
                 "children": []
             }

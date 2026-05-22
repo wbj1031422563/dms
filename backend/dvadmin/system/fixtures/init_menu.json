@@ -11,6 +11,7 @@
         "status": true,
         "cache": false,
         "visible": true,
+        "parent": null,
         "children": [
             {
                 "name": "用户管理",
@@ -24,6 +25,7 @@
                 "status": true,
                 "cache": false,
                 "visible": true,
+                "parent": 1,
                 "children": [],
                 "menu_button": [
                     {
@@ -31,36 +33,6 @@
                         "value": "user:Search",
                         "api": "/api/system/user/",
                         "method": 0
-                    },
-                    {
-                        "name": "新增",
-                        "value": "user:Create",
-                        "api": "/api/system/user/",
-                        "method": 1
-                    },
-                    {
-                        "name": "编辑",
-                        "value": "user:Update",
-                        "api": "/api/system/user/{id}/",
-                        "method": 2
-                    },
-                    {
-                        "name": "删除",
-                        "value": "user:Delete",
-                        "api": "/api/system/user/{id}/",
-                        "method": 3
-                    },
-                    {
-                        "name": "导出",
-                        "value": "user:Export",
-                        "api": "/api/system/user/export/",
-                        "method": 1
-                    },
-                    {
-                        "name": "导入",
-                        "value": "user:Import",
-                        "api": "/api/system/user/import/",
-                        "method": 1
                     },
                     {
                         "name": "获取导入模板",
@@ -75,6 +47,30 @@
                         "method": 0
                     },
                     {
+                        "name": "新增",
+                        "value": "user:Create",
+                        "api": "/api/system/user/",
+                        "method": 1
+                    },
+                    {
+                        "name": "导出",
+                        "value": "user:Export",
+                        "api": "/api/system/user/export/",
+                        "method": 1
+                    },
+                    {
+                        "name": "导入",
+                        "value": "user:Import",
+                        "api": "/api/system/user/import/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "user:Update",
+                        "api": "/api/system/user/{id}/",
+                        "method": 2
+                    },
+                    {
                         "name": "重设密码",
                         "value": "user:ResetPassword",
                         "api": "/api/system/user/{id}/reset_password/",
@@ -85,6 +81,12 @@
                         "value": "user:ResetDefaultPassword",
                         "api": "/api/system/user/{id}/reset_to_default_password/",
                         "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "user:Delete",
+                        "api": "/api/system/user/{id}/",
+                        "method": 3
                     }
                 ],
                 "menu_field": [
@@ -154,13 +156,13 @@
                         "model": "Users"
                     },
                     {
-                        "field_name": "username",
-                        "title": "用户账号",
+                        "field_name": "user_type",
+                        "title": "用户类型",
                         "model": "Users"
                     },
                     {
-                        "field_name": "user_type",
-                        "title": "用户类型",
+                        "field_name": "username",
+                        "title": "用户账号",
                         "model": "Users"
                     }
                 ]
@@ -177,14 +179,9 @@
                 "status": true,
                 "cache": false,
                 "visible": true,
+                "parent": 1,
                 "children": [],
                 "menu_button": [
-                    {
-                        "name": "查询",
-                        "value": "menu:Search",
-                        "api": "/api/system/menu/",
-                        "method": 0
-                    },
                     {
                         "name": "单例",
                         "value": "menu:Retrieve",
@@ -192,22 +189,16 @@
                         "method": 0
                     },
                     {
-                        "name": "新增",
-                        "value": "menu:Create",
+                        "name": "查询",
+                        "value": "menu:Search",
                         "api": "/api/system/menu/",
-                        "method": 1
+                        "method": 0
                     },
                     {
-                        "name": "编辑",
-                        "value": "menu:Update",
-                        "api": "/api/system/menu/{id}/",
-                        "method": 2
-                    },
-                    {
-                        "name": "删除",
-                        "value": "menu:Delete",
-                        "api": "/api/system/menu/{id}/",
-                        "method": 3
+                        "name": "查询列权限",
+                        "value": "column:Search",
+                        "api": "/api/system/column/",
+                        "method": 0
                     },
                     {
                         "name": "查询所有",
@@ -228,27 +219,15 @@
                         "method": 0
                     },
                     {
-                        "name": "新增按钮",
-                        "value": "menu:CreateButton",
-                        "api": "/api/system/menu_button/",
+                        "name": "自动匹配列权限",
+                        "value": "column:Match",
+                        "api": "/api/system/column/auto_match_fields/",
                         "method": 1
                     },
                     {
-                        "name": "编辑按钮",
-                        "value": "menu:UpdateButton",
-                        "api": "/api/system/menu_button/{id}/",
-                        "method": 2
-                    },
-                    {
-                        "name": "删除按钮",
-                        "value": "menu:DeleteButton",
-                        "api": "/api/system/menu_button/{id}/",
-                        "method": 3
-                    },
-                    {
-                        "name": "上移",
-                        "value": "menu:MoveUp",
-                        "api": "/api/system/menu/mode_up/",
+                        "name": "新增列权限",
+                        "value": "column:Create",
+                        "api": "/api/system/column/",
                         "method": 1
                     },
                     {
@@ -258,16 +237,34 @@
                         "method": 1
                     },
                     {
-                        "name": "查询列权限",
-                        "value": "column:Search",
-                        "api": "/api/system/column/",
-                        "method": 0
+                        "name": "上移",
+                        "value": "menu:MoveUp",
+                        "api": "/api/system/menu/mode_up/",
+                        "method": 1
                     },
                     {
-                        "name": "新增列权限",
-                        "value": "column:Create",
-                        "api": "/api/system/column/",
+                        "name": "新增按钮",
+                        "value": "menu:CreateButton",
+                        "api": "/api/system/menu_button/",
                         "method": 1
+                    },
+                    {
+                        "name": "新增",
+                        "value": "menu:Create",
+                        "api": "/api/system/menu/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑按钮",
+                        "value": "menu:UpdateButton",
+                        "api": "/api/system/menu_button/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "menu:Update",
+                        "api": "/api/system/menu/{id}/",
+                        "method": 2
                     },
                     {
                         "name": "编辑列权限",
@@ -276,16 +273,22 @@
                         "method": 2
                     },
                     {
+                        "name": "删除按钮",
+                        "value": "menu:DeleteButton",
+                        "api": "/api/system/menu_button/{id}/",
+                        "method": 3
+                    },
+                    {
+                        "name": "删除",
+                        "value": "menu:Delete",
+                        "api": "/api/system/menu/{id}/",
+                        "method": 3
+                    },
+                    {
                         "name": "删除列权限",
                         "value": "column:Delete",
                         "api": "/api/system/column/{id}/",
                         "method": 3
-                    },
-                    {
-                        "name": "自动匹配列权限",
-                        "value": "column:Match",
-                        "api": "/api/system/column/auto_match_fields/",
-                        "method": 1
                     }
                 ],
                 "menu_field": []
@@ -302,6 +305,7 @@
                 "status": true,
                 "cache": false,
                 "visible": true,
+                "parent": 1,
                 "children": [],
                 "menu_button": [
                     {
@@ -373,6 +377,7 @@
                 "status": true,
                 "cache": false,
                 "visible": true,
+                "parent": 1,
                 "children": [],
                 "menu_button": [
                     {
@@ -386,24 +391,6 @@
                         "value": "role:Retrieve",
                         "api": "/api/system/role/{id}/",
                         "method": 0
-                    },
-                    {
-                        "name": "新增",
-                        "value": "role:Create",
-                        "api": "/api/system/role/",
-                        "method": 1
-                    },
-                    {
-                        "name": "编辑",
-                        "value": "role:Update",
-                        "api": "/api/system/role/{id}/",
-                        "method": 2
-                    },
-                    {
-                        "name": "删除",
-                        "value": "role:Delete",
-                        "api": "/api/system/role/{id}/",
-                        "method": 3
                     },
                     {
                         "name": "获取所有可授权数据范围的部门",
@@ -430,6 +417,24 @@
                         "method": 0
                     },
                     {
+                        "name": "获取所有用户",
+                        "value": "role:AllUser",
+                        "api": "/api/system/user/",
+                        "method": 0
+                    },
+                    {
+                        "name": "新增",
+                        "value": "role:Create",
+                        "api": "/api/system/role/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "role:Update",
+                        "api": "/api/system/role/{id}/",
+                        "method": 2
+                    },
+                    {
                         "name": "授权菜单",
                         "value": "role:SetMenu",
                         "api": "/api/system/role_menu_button_permision/set_role_menu/",
@@ -448,16 +453,16 @@
                         "method": 2
                     },
                     {
-                        "name": "获取所有用户",
-                        "value": "role:AllUser",
-                        "api": "/api/system/user/",
-                        "method": 0
-                    },
-                    {
                         "name": "授权用户予角色",
                         "value": "role:SetUserRole",
                         "api": "/api/system/role/{id}/set_role_users/",
                         "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "role:Delete",
+                        "api": "/api/system/role/{id}/",
+                        "method": 3
                     }
                 ],
                 "menu_field": [
@@ -728,13 +733,26 @@
                 "status": true,
                 "cache": false,
                 "visible": true,
-                "parent": 277,
+                "parent": 1,
                 "children": [],
                 "menu_button": [
                     {
                         "name": "查询",
                         "value": "downloadCenter:Search",
-                        "api": "/api/system/download_center/"
+                        "api": "/api/system/download_center/",
+                        "method": 0
+                    },
+                    {
+                        "name": "删除",
+                        "value": "downloadCenter:Delete",
+                        "api": "/api/system/download_center/{id}/",
+                        "method": 3
+                    },
+                    {
+                        "name": "批量删除",
+                        "value": "downloadCenter:BatchDelete",
+                        "api": "/api/system/download_center/multiple_delete/",
+                        "method": 3
                     }
                 ],
                 "menu_field": []
@@ -769,7 +787,7 @@
                 "status": true,
                 "cache": false,
                 "visible": true,
-                "parent": 10,
+                "parent": 9,
                 "children": [],
                 "menu_button": [
                     {
@@ -817,7 +835,7 @@
                 "status": true,
                 "cache": false,
                 "visible": true,
-                "parent": 10,
+                "parent": 9,
                 "children": [],
                 "menu_button": [
                     {
@@ -946,7 +964,7 @@
                 "status": true,
                 "cache": false,
                 "visible": true,
-                "parent": 10,
+                "parent": 9,
                 "children": [],
                 "menu_button": [
                     {
@@ -1065,7 +1083,7 @@
                 "status": true,
                 "cache": false,
                 "visible": true,
-                "parent": 10,
+                "parent": 9,
                 "children": [],
                 "menu_button": [
                     {
@@ -1090,6 +1108,12 @@
                         "name": "删除",
                         "value": "file:Delete",
                         "api": "/api/system/file/{id}/",
+                        "method": 3
+                    },
+                    {
+                        "name": "批量删除",
+                        "value": "file:BatchDelete",
+                        "api": "/api/system/file/multiple_delete/",
                         "method": 3
                     }
                 ],
@@ -1196,7 +1220,7 @@
                 "status": true,
                 "cache": false,
                 "visible": true,
-                "parent": 15,
+                "parent": 14,
                 "children": [],
                 "menu_button": [
                     {
@@ -1347,7 +1371,7 @@
                 "status": true,
                 "cache": false,
                 "visible": true,
-                "parent": 15,
+                "parent": 14,
                 "children": [],
                 "menu_button": [
                     {
@@ -1455,6 +1479,1223 @@
                         "model": "OperationLog"
                     }
                 ]
+            }
+        ],
+        "menu_button": [],
+        "menu_field": []
+    },
+    {
+        "name": "定时任务",
+        "icon": "iconfont icon-caijian",
+        "sort": 6,
+        "is_link": false,
+        "is_catalog": true,
+        "web_path": "/celeryManage",
+        "component": "",
+        "component_name": "",
+        "status": true,
+        "cache": true,
+        "visible": true,
+        "parent": null,
+        "children": [
+            {
+                "name": "任务管理",
+                "icon": "iconfont icon-caijian",
+                "sort": 1,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/taskManage",
+                "component": "plugins/dvadmin3-celery-web/src/taskManage/index",
+                "component_name": "taskManage",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 17,
+                "children": [],
+                "menu_button": [],
+                "menu_field": []
+            },
+            {
+                "name": "任务日志",
+                "icon": "iconfont icon--chaifenhang",
+                "sort": 2,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/taskLog",
+                "component": "plugins/dvadmin3-celery-web/src/taskManage/component/taskLog/index",
+                "component_name": "taskLog",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 17,
+                "children": [],
+                "menu_button": [],
+                "menu_field": []
+            }
+        ],
+        "menu_button": [],
+        "menu_field": []
+    },
+    {
+        "name": "BI报表",
+        "icon": "ele-TrendCharts",
+        "sort": 7,
+        "is_link": false,
+        "is_catalog": true,
+        "web_path": "/bi_report",
+        "component": "",
+        "component_name": "",
+        "status": true,
+        "cache": true,
+        "visible": true,
+        "parent": null,
+        "children": [
+            {
+                "name": "报表",
+                "icon": "ele-Aim",
+                "sort": 1,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/bi_report/bi_search",
+                "component": "bi_report/biReportViewer/index",
+                "component_name": "biReportViewer",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 49,
+                "children": [],
+                "menu_button": [],
+                "menu_field": []
+            },
+            {
+                "name": "报表管理",
+                "icon": "ele-Finished",
+                "sort": 2,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/bi_report/bi_report_manage",
+                "component": "bi_report/biReportManage/index",
+                "component_name": "biReportManage",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 49,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "biReportManage:Search",
+                        "api": "/api/biReportManage/",
+                        "method": 0
+                    },
+                    {
+                        "name": "详情",
+                        "value": "biReportManage:Retrieve",
+                        "api": "/api/biReportManage/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "导出",
+                        "value": "biReportManage:Export",
+                        "api": "/api/biReportManage/export_data/",
+                        "method": 0
+                    },
+                    {
+                        "name": "授权范围查询",
+                        "value": "biReportManage:AuthScope",
+                        "api": "/api/biReportManage/{id}/auth_scope/",
+                        "method": 0
+                    },
+                    {
+                        "name": "新增",
+                        "value": "biReportManage:Create",
+                        "api": "/api/biReportManage/",
+                        "method": 1
+                    },
+                    {
+                        "name": "导入",
+                        "value": "biReportManage:Import",
+                        "api": "/api/biReportManage/import_data/",
+                        "method": 1
+                    },
+                    {
+                        "name": "授权发放",
+                        "value": "biReportManage:GrantAuth",
+                        "api": "/api/biReportManage/{id}/grant_auth/",
+                        "method": 1
+                    },
+                    {
+                        "name": "撤销授权",
+                        "value": "biReportManage:RevokeAuth",
+                        "api": "/api/biReportManage/{id}/revoke_auth/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "biReportManage:Update",
+                        "api": "/api/biReportManage/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "biReportManage:Delete",
+                        "api": "/api/biReportManage/{id}/",
+                        "method": 3
+                    },
+                    {
+                        "name": "批量删除",
+                        "value": "biReportManage:MultipleDelete",
+                        "api": "/api/biReportManage/multiple_delete/",
+                        "method": 3
+                    }
+                ],
+                "menu_field": []
+            }
+        ],
+        "menu_button": [],
+        "menu_field": []
+    },
+    {
+        "name": "测试demo",
+        "icon": "ele-Aim",
+        "sort": 8,
+        "is_link": false,
+        "is_catalog": true,
+        "web_path": "/crud_demo",
+        "component": "",
+        "component_name": "",
+        "status": true,
+        "cache": true,
+        "visible": true,
+        "parent": null,
+        "children": [
+            {
+                "name": "商品管理",
+                "icon": "ele-AddLocation",
+                "sort": 1,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/crud_demo/CrudDemoModelViewSet",
+                "component": "crud_demo/CrudDemoModelViewSet/index",
+                "component_name": "CrudDemoModelViewSet",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 20,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "CrudDemoModelViewSet:Search",
+                        "api": "/api/CrudDemoModelViewSet/",
+                        "method": 0
+                    },
+                    {
+                        "name": "详情",
+                        "value": "CrudDemoModelViewSet:Retrieve",
+                        "api": "/api/CrudDemoModelViewSet/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "导出",
+                        "value": "CrudDemoModelViewSet:Export",
+                        "api": "/api/CrudDemoModelViewSet/export_data/",
+                        "method": 0
+                    },
+                    {
+                        "name": "新增",
+                        "value": "CrudDemoModelViewSet:Create",
+                        "api": "/api/CrudDemoModelViewSet/",
+                        "method": 1
+                    },
+                    {
+                        "name": "复制",
+                        "value": "CrudDemoModelViewSet:Copy",
+                        "api": "/api/CrudDemoModelViewSet/",
+                        "method": 1
+                    },
+                    {
+                        "name": "导入",
+                        "value": "CrudDemoModelViewSet:Import",
+                        "api": "/api/CrudDemoModelViewSet/import_data/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "CrudDemoModelViewSet:Update",
+                        "api": "/api/CrudDemoModelViewSet/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "CrudDemoModelViewSet:Delete",
+                        "api": "/api/CrudDemoModelViewSet/{id}/",
+                        "method": 3
+                    }
+                ],
+                "menu_field": []
+            }
+        ],
+        "menu_button": [],
+        "menu_field": []
+    },
+    {
+        "name": "AI知识问答",
+        "icon": "ele-Memo",
+        "sort": 9,
+        "is_link": false,
+        "is_catalog": true,
+        "web_path": "/ai_knowledge",
+        "component": "",
+        "component_name": "",
+        "status": true,
+        "cache": true,
+        "visible": true,
+        "parent": null,
+        "children": [
+            {
+                "name": "AI问答",
+                "icon": "fa fa-database",
+                "sort": 1,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/ai_knowledge/ai_chat",
+                "component": "aiKnowledge/aiChat/index",
+                "component_name": "aiChat",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 25,
+                "children": [],
+                "menu_button": [],
+                "menu_field": []
+            },
+            {
+                "name": "AI助手授权管理",
+                "icon": "ele-Reading",
+                "sort": 2,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/ai_knowledge/ai_assisantManage",
+                "component": "aiKnowledge/aiAssistantManage/index",
+                "component_name": "aiAssistantManage",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 25,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "aiAssistantManage:Search",
+                        "api": "/api/aiAssistantManage/",
+                        "method": 0
+                    },
+                    {
+                        "name": "详情",
+                        "value": "aiAssistantManage:Retrieve",
+                        "api": "/api/aiAssistantManage/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "导出",
+                        "value": "aiAssistantManage:Export",
+                        "api": "/api/aiAssistantManage/export_data/",
+                        "method": 0
+                    },
+                    {
+                        "name": "授权范围查询",
+                        "value": "aiAssistantManage:AuthScope",
+                        "api": "/api/aiAssistantManage/{id}/auth_scope/",
+                        "method": 0
+                    },
+                    {
+                        "name": "新增",
+                        "value": "aiAssistantManage:Create",
+                        "api": "/api/aiAssistantManage/",
+                        "method": 1
+                    },
+                    {
+                        "name": "复制",
+                        "value": "aiAssistantManage:Copy",
+                        "api": "/api/aiAssistantManage/",
+                        "method": 1
+                    },
+                    {
+                        "name": "导入",
+                        "value": "aiAssistantManage:Import",
+                        "api": "/api/aiAssistantManage/import_data/",
+                        "method": 1
+                    },
+                    {
+                        "name": "授权",
+                        "value": "aiAssistantManage:GrantAuth",
+                        "api": "/api/aiAssistantManage/{id}/grant_auth/",
+                        "method": 1
+                    },
+                    {
+                        "name": "撤销授权",
+                        "value": "aiAssistantManage:RevokeAuth",
+                        "api": "/api/aiAssistantManage/{id}/revoke_auth/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "aiAssistantManage:Update",
+                        "api": "/api/aiAssistantManage/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "aiAssistantManage:Delete",
+                        "api": "/api/aiAssistantManage/{id}/",
+                        "method": 3
+                    },
+                    {
+                        "name": "批量删除",
+                        "value": "aiAssistantManage:MultipleDelete",
+                        "api": "/api/aiAssistantManage/multiple_delete/",
+                        "method": 3
+                    }
+                ],
+                "menu_field": []
+            }
+        ],
+        "menu_button": [],
+        "menu_field": []
+    },
+    {
+        "name": "审批流程",
+        "icon": "iconfont icon-xitongshezhi",
+        "sort": 9,
+        "is_link": false,
+        "is_catalog": true,
+        "web_path": "/workflow",
+        "component": "",
+        "component_name": "",
+        "status": true,
+        "cache": false,
+        "visible": true,
+        "parent": null,
+        "children": [
+            {
+                "name": "流程管理",
+                "icon": "iconfont icon-caidan",
+                "sort": 1,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/flowManagement",
+                "component": "plugins/dvadmin3-flow-web/src/flowManagement/index",
+                "component_name": "flowManagement",
+                "status": true,
+                "cache": false,
+                "visible": true,
+                "parent": 38,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "flowInfo:Search",
+                        "api": "/api/dvadmin3_flow/flow_info/",
+                        "method": 0
+                    },
+                    {
+                        "name": "详情",
+                        "value": "flowInfo:Retrieve",
+                        "api": "/api/dvadmin3_flow/flow_info/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "新增",
+                        "value": "flowInfo:Create",
+                        "api": "/api/dvadmin3_flow/flow_info/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "flowInfo:Update",
+                        "api": "/api/dvadmin3_flow/flow_info/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "flowInfo:Delete",
+                        "api": "/api/dvadmin3_flow/flow_info/{id}/",
+                        "method": 3
+                    }
+                ],
+                "menu_field": []
+            },
+            {
+                "name": "全部审批",
+                "icon": "ele-OfficeBuilding",
+                "sort": 3,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/flowData",
+                "component": "plugins/dvadmin3-flow-web/src/flowData/index",
+                "component_name": "flowData",
+                "status": true,
+                "cache": false,
+                "visible": true,
+                "parent": 38,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "flowData:Search",
+                        "api": "/api/dvadmin3_flow/flow_data/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "详情",
+                        "value": "flowData:Retrieve",
+                        "api": "/api/dvadmin3_flow/flow_data/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "新增",
+                        "value": "flowData:Create",
+                        "api": "/api/dvadmin3_flow/flow_data/{id}/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "flowData:Update",
+                        "api": "/api/dvadmin3_flow/flow_data/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "flowData:Delete",
+                        "api": "/api/dvadmin3_flow/flow_data/{id}/",
+                        "method": 3
+                    }
+                ],
+                "menu_field": []
+            },
+            {
+                "name": "待我处理",
+                "icon": "ele-ColdDrink",
+                "sort": 4,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/flowTodo",
+                "component": "plugins/dvadmin3-flow-web/src/flowTodo/index",
+                "component_name": "flowTodo",
+                "status": true,
+                "cache": false,
+                "visible": true,
+                "parent": 38,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "flowTodo:Search",
+                        "api": "/api/dvadmin3_flow/flow_data/{id}/",
+                        "method": 0
+                    }
+                ],
+                "menu_field": []
+            },
+            {
+                "name": "已处理的",
+                "icon": "ele-ColdDrink",
+                "sort": 5,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/flowIdo",
+                "component": "plugins/dvadmin3-flow-web/src/flowIdo/index",
+                "component_name": "flowIdo",
+                "status": true,
+                "cache": false,
+                "visible": true,
+                "parent": 38,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "flowIdo:Search",
+                        "api": "/api/dvadmin3_flow/flow_data/{id}/",
+                        "method": 0
+                    }
+                ],
+                "menu_field": []
+            },
+            {
+                "name": "我发起的",
+                "icon": "ele-ColdDrink",
+                "sort": 6,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/flowSubmitted",
+                "component": "plugins/dvadmin3-flow-web/src/flowSubmitted/index",
+                "component_name": "flowSubmitted",
+                "status": true,
+                "cache": false,
+                "visible": true,
+                "parent": 38,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "flowSubmitted:Search",
+                        "api": "/api/dvadmin3_flow/flow_data/{id}/",
+                        "method": 0
+                    }
+                ],
+                "menu_field": []
+            },
+            {
+                "name": "抄送我的",
+                "icon": "ele-ColdDrink",
+                "sort": 7,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/flowCC",
+                "component": "plugins/dvadmin3-flow-web/src/flowCC/index",
+                "component_name": "flowCC",
+                "status": true,
+                "cache": false,
+                "visible": true,
+                "parent": 38,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "flowCC:Search",
+                        "api": "/api/dvadmin3_flow/flow_data/{id}/",
+                        "method": 0
+                    }
+                ],
+                "menu_field": []
+            }
+        ],
+        "menu_button": [],
+        "menu_field": []
+    },
+    {
+        "name": "工具软件",
+        "icon": "ele-Setting",
+        "sort": 10,
+        "is_link": false,
+        "is_catalog": false,
+        "web_path": "/tool_software",
+        "component": "tool_software/index",
+        "component_name": "toolSoftwareManage",
+        "status": true,
+        "cache": true,
+        "visible": true,
+        "parent": null,
+        "children": [],
+        "menu_button": [
+            {
+                "name": "查询",
+                "value": "toolSoftwareManage:Search",
+                "api": "/api/toolSoftwareManage/",
+                "method": 0
+            },
+            {
+                "name": "详情",
+                "value": "toolSoftwareManage:Retrieve",
+                "api": "/api/toolSoftwareManage/{id}/",
+                "method": 0
+            },
+            {
+                "name": "下载全部",
+                "value": "toolSoftwareManage:DownloadAll",
+                "api": "/api/toolSoftwareManage/{id}/download/",
+                "method": 0
+            },
+            {
+                "name": "新增",
+                "value": "toolSoftwareManage:Create",
+                "api": "/api/toolSoftwareManage/",
+                "method": 1
+            },
+            {
+                "name": "分片上传初始化",
+                "value": "toolSoftwareManage:ChunkInit",
+                "api": "/api/toolSoftwareManage/chunk_upload/init/",
+                "method": 1
+            },
+            {
+                "name": "分片上传预签名",
+                "value": "toolSoftwareManage:ChunkPresign",
+                "api": "/api/toolSoftwareManage/chunk_upload/presign/",
+                "method": 1
+            },
+            {
+                "name": "分片上传已传分片查询",
+                "value": "toolSoftwareManage:ChunkUploadedParts",
+                "api": "/api/toolSoftwareManage/chunk_upload/uploaded_parts/",
+                "method": 1
+            },
+            {
+                "name": "分片上传完成合并",
+                "value": "toolSoftwareManage:ChunkComplete",
+                "api": "/api/toolSoftwareManage/chunk_upload/complete/",
+                "method": 1
+            },
+            {
+                "name": "分片上传终止",
+                "value": "toolSoftwareManage:ChunkAbort",
+                "api": "/api/toolSoftwareManage/chunk_upload/abort/",
+                "method": 1
+            },
+            {
+                "name": "编辑",
+                "value": "toolSoftwareManage:Update",
+                "api": "/api/toolSoftwareManage/{id}/",
+                "method": 2
+            },
+            {
+                "name": "删除",
+                "value": "toolSoftwareManage:Delete",
+                "api": "/api/toolSoftwareManage/{id}/",
+                "method": 3
+            },
+            {
+                "name": "批量删除",
+                "value": "toolSoftwareManage:BatchDelete",
+                "api": "/api/toolSoftwareManage/multiple_delete/",
+                "method": 3
+            }
+        ],
+        "menu_field": []
+    },
+    {
+        "name": "通知公告",
+        "icon": "ele-ChatDotRound",
+        "sort": 11,
+        "is_link": false,
+        "is_catalog": true,
+        "web_path": "/inform_notic",
+        "component": "",
+        "component_name": "",
+        "status": true,
+        "cache": true,
+        "visible": true,
+        "parent": null,
+        "children": [
+            {
+                "name": "通知公告管理",
+                "icon": "ele-CameraFilled",
+                "sort": 1,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/inform_notic/informNoticManage",
+                "component": "inform_notic/notice_manage/index",
+                "component_name": "noticeManage",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 29,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "noticeManage:Search",
+                        "api": "/api/notice/notices/",
+                        "method": 0
+                    },
+                    {
+                        "name": "详情",
+                        "value": "noticeManage:Retrieve",
+                        "api": "/api/notice/notices/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "阅读统计",
+                        "value": "noticeManage:ReadStats",
+                        "api": "/api/notice/notices/{id}/read_stats/",
+                        "method": 0
+                    },
+                    {
+                        "name": "新增",
+                        "value": "noticeManage:Create",
+                        "api": "/api/notice/notices/",
+                        "method": 1
+                    },
+                    {
+                        "name": "发布",
+                        "value": "noticeManage:Publish",
+                        "api": "/api/notice/notices/{id}/publish/",
+                        "method": 1
+                    },
+                    {
+                        "name": "撤回",
+                        "value": "noticeManage:Revoke",
+                        "api": "/api/notice/notices/{id}/revoke/",
+                        "method": 1
+                    },
+                    {
+                        "name": "归档",
+                        "value": "noticeManage:Archive",
+                        "api": "/api/notice/notices/{id}/archive/",
+                        "method": 1
+                    },
+                    {
+                        "name": "正文图片上传",
+                        "value": "noticeManage:UploadImage",
+                        "api": "/api/notice/notices/upload_editor_image/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "noticeManage:Update",
+                        "api": "/api/notice/notices/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "noticeManage:Delete",
+                        "api": "/api/notice/notices/{id}/",
+                        "method": 3
+                    },
+                    {
+                        "name": "批量删除",
+                        "value": "noticeManage:BatchDelete",
+                        "api": "/api/notice/notices/multiple_delete/",
+                        "method": 3
+                    }
+                ],
+                "menu_field": []
+            },
+            {
+                "name": "通知分类",
+                "icon": "ele-Cherry",
+                "sort": 3,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/inform_notic/informNoticCateory",
+                "component": "inform_notic/notice_category/index",
+                "component_name": "noticeCategory",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 29,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "noticeCategory:Search",
+                        "api": "/api/notice/categories/",
+                        "method": 0
+                    },
+                    {
+                        "name": "详情",
+                        "value": "noticeCategory:Retrieve",
+                        "api": "/api/notice/categories/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "新增",
+                        "value": "noticeCategory:Create",
+                        "api": "/api/notice/categories/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "noticeCategory:Update",
+                        "api": "/api/notice/categories/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "noticeCategory:Delete",
+                        "api": "/api/notice/categories/{id}/",
+                        "method": 3
+                    },
+                    {
+                        "name": "批量删除",
+                        "value": "noticeCategory:BatchDelete",
+                        "api": "/api/notice/categories/multiple_delete/",
+                        "method": 3
+                    }
+                ],
+                "menu_field": []
+            },
+            {
+                "name": "通知消息",
+                "icon": "ele-Camera",
+                "sort": 4,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/inform_notic/informNoticMessage",
+                "component": "inform_notic/notice_inbox/index",
+                "component_name": "noticeInbox",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 29,
+                "children": [],
+                "menu_button": [],
+                "menu_field": []
+            },
+            {
+                "name": "通知审计",
+                "icon": "ele-DataBoard",
+                "sort": 5,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/inform_notic/inform_notic_audit_log",
+                "component": "inform_notic/notice_audit_log/index",
+                "component_name": "noticeAuditLog",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 29,
+                "children": [],
+                "menu_button": [],
+                "menu_field": []
+            }
+        ],
+        "menu_button": [],
+        "menu_field": []
+    },
+    {
+        "name": "资讯快报",
+        "icon": "ele-Dish",
+        "sort": 12,
+        "is_link": false,
+        "is_catalog": true,
+        "web_path": "/inform_bulletin",
+        "component": "",
+        "component_name": "",
+        "status": true,
+        "cache": true,
+        "visible": true,
+        "parent": null,
+        "children": [
+            {
+                "name": "资讯管理",
+                "icon": "ele-ForkSpoon",
+                "sort": 1,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/inform_bulletin/informBulletinManage",
+                "component": "inform_bulletin/bulletin_manage/index",
+                "component_name": "bulletinManage",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 34,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "bulletinManage:Search",
+                        "api": "/api/bulletin/admin/items/",
+                        "method": 0
+                    },
+                    {
+                        "name": "详情",
+                        "value": "bulletinManage:Retrieve",
+                        "api": "/api/bulletin/admin/items/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "新增",
+                        "value": "bulletinManage:Create",
+                        "api": "/api/bulletin/admin/items/",
+                        "method": 1
+                    },
+                    {
+                        "name": "发布",
+                        "value": "bulletinManage:Publish",
+                        "api": "/api/bulletin/admin/items/{id}/publish/",
+                        "method": 1
+                    },
+                    {
+                        "name": "下架",
+                        "value": "bulletinManage:Offline",
+                        "api": "/api/bulletin/admin/items/{id}/offline/",
+                        "method": 1
+                    },
+                    {
+                        "name": "归档",
+                        "value": "bulletinManage:Archive",
+                        "api": "/api/bulletin/admin/items/{id}/archive/",
+                        "method": 1
+                    },
+                    {
+                        "name": "正文图片上传",
+                        "value": "bulletinManage:UploadImage",
+                        "api": "/api/bulletin/admin/items/upload_editor_image/",
+                        "method": 1
+                    },
+                    {
+                        "name": "封面上传",
+                        "value": "bulletinManage:UploadCover",
+                        "api": "/api/bulletin/admin/items/upload_cover_image/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "bulletinManage:Update",
+                        "api": "/api/bulletin/admin/items/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "bulletinManage:Delete",
+                        "api": "/api/bulletin/admin/items/{id}/",
+                        "method": 3
+                    },
+                    {
+                        "name": "批量删除",
+                        "value": "bulletinManage:BatchDelete",
+                        "api": "/api/bulletin/admin/items/multiple_delete/",
+                        "method": 3
+                    }
+                ],
+                "menu_field": []
+            },
+            {
+                "name": "资讯分类",
+                "icon": "fa fa-superpowers",
+                "sort": 2,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/infrom_bulletin/informBulletinCategory",
+                "component": "inform_bulletin/bulletin_category/index",
+                "component_name": "bulletinCategory",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 34,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "bulletinCategory:Search",
+                        "api": "/api/bulletin/admin/categories/",
+                        "method": 0
+                    },
+                    {
+                        "name": "详情",
+                        "value": "bulletinCategory:Retrieve",
+                        "api": "/api/bulletinCategory/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "新增",
+                        "value": "bulletinCategory:Create",
+                        "api": "/api/bulletin/admin/categories/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "bulletinCategory:Update",
+                        "api": "/api/bulletin/admin/categories/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "bulletinCategory:Delete",
+                        "api": "/api/bulletin/admin/categories/{id}/",
+                        "method": 3
+                    },
+                    {
+                        "name": "批量删除",
+                        "value": "bulletinCategory:BatchDelete",
+                        "api": "/api/bulletin/admin/categories/multiple_delete/",
+                        "method": 3
+                    }
+                ],
+                "menu_field": []
+            },
+            {
+                "name": "资讯信息",
+                "icon": "fa fa-wpexplorer",
+                "sort": 3,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/inform_bulletin/informBulletinPublic",
+                "component": "inform_bulletin/bulletin_public/index",
+                "component_name": "bulletinPublic",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 34,
+                "children": [],
+                "menu_button": [],
+                "menu_field": []
+            }
+        ],
+        "menu_button": [],
+        "menu_field": []
+    },
+    {
+        "name": "业务流程",
+        "icon": "ele-Guide",
+        "sort": 13,
+        "is_link": false,
+        "is_catalog": true,
+        "web_path": "/business_flow",
+        "component": "",
+        "component_name": "",
+        "status": true,
+        "cache": true,
+        "visible": true,
+        "parent": null,
+        "children": [
+            {
+                "name": "办公用品",
+                "icon": "ele-Platform",
+                "sort": 1,
+                "is_link": false,
+                "is_catalog": true,
+                "web_path": "/office_business",
+                "component": "",
+                "component_name": "",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 45,
+                "children": [
+                    {
+                        "name": "办公用品台账",
+                        "icon": "ele-Check",
+                        "sort": 1,
+                        "is_link": false,
+                        "is_catalog": false,
+                        "web_path": "/office_bussiness/office_supply_catalog",
+                        "component": "business_flow/office_supplies/catalog/index",
+                        "component_name": "OfficeSupplyCatalog",
+                        "status": true,
+                        "cache": true,
+                        "visible": true,
+                        "parent": 46,
+                        "children": [],
+                        "menu_button": [
+                            {
+                                "name": "查询",
+                                "value": "OfficeSupplyCatalog:Search",
+                                "api": "/api/office-supplies/catalog/",
+                                "method": 0
+                            },
+                            {
+                                "name": "详情",
+                                "value": "OfficeSupplyCatalog:Retrieve",
+                                "api": "/api/OfficeSupplyCatalog/{id}/",
+                                "method": 0
+                            },
+                            {
+                                "name": "导出",
+                                "value": "OfficeSupplyCatalog:Export",
+                                "api": "/api/office-supplies/catalog/export_data/",
+                                "method": 0
+                            },
+                            {
+                                "name": "下载模板",
+                                "value": "OfficeSupplyCatalog:DownImport",
+                                "api": "/api/office-supplies/catalog/import_data/",
+                                "method": 0
+                            },
+                            {
+                                "name": "新增",
+                                "value": "OfficeSupplyCatalog:Create",
+                                "api": "/api/office-supplies/catalog/",
+                                "method": 1
+                            },
+                            {
+                                "name": "导入",
+                                "value": "OfficeSupplyCatalog:Import",
+                                "api": "/api/office-supplies/catalog/import_data/",
+                                "method": 1
+                            },
+                            {
+                                "name": "编辑",
+                                "value": "OfficeSupplyCatalog:Update",
+                                "api": "/api/office-supplies/catalog/{id}/",
+                                "method": 2
+                            },
+                            {
+                                "name": "删除",
+                                "value": "OfficeSupplyCatalog:Delete",
+                                "api": "/api/office-supplies/catalog/{id}/",
+                                "method": 3
+                            },
+                            {
+                                "name": "批量删除",
+                                "value": "OfficeSupplyCatalog:BatchDelete",
+                                "api": "/api/office-supplies/catalog/multiple_delete/",
+                                "method": 3
+                            }
+                        ],
+                        "menu_field": []
+                    },
+                    {
+                        "name": "办公用品申请",
+                        "icon": "ele-CircleCheckFilled",
+                        "sort": 2,
+                        "is_link": false,
+                        "is_catalog": false,
+                        "web_path": "/office_business/office_supply_requisition",
+                        "component": "business_flow/office_supplies/requisition/index",
+                        "component_name": "OfficeSupplyRequisition",
+                        "status": true,
+                        "cache": true,
+                        "visible": true,
+                        "parent": 46,
+                        "children": [],
+                        "menu_button": [
+                            {
+                                "name": "查询",
+                                "value": "OfficeSupplyRequisition:Search",
+                                "api": "/api/office-supplies/requisitions/",
+                                "method": 0
+                            },
+                            {
+                                "name": "详情",
+                                "value": "OfficeSupplyRequisition:Retrieve",
+                                "api": "/api/office-supplies/requisitions/{id}/",
+                                "method": 0
+                            },
+                            {
+                                "name": "导出",
+                                "value": "OfficeSupplyRequisition:Export",
+                                "api": "/api/office-supplies/requisitions/export_data/",
+                                "method": 0
+                            },
+                            {
+                                "name": "新增",
+                                "value": "OfficeSupplyRequisition:Create",
+                                "api": "/api/office-supplies/requisitions/",
+                                "method": 1
+                            },
+                            {
+                                "name": "提交申请",
+                                "value": "OfficeSupplyRequisition:Submit",
+                                "api": "/api/office-supplies/requisitions/{id}/submit/",
+                                "method": 1
+                            },
+                            {
+                                "name": "撤销",
+                                "value": "OfficeSupplyRequisition:Cancel",
+                                "api": "/api/office-supplies/requisitions/{id}/cancel/",
+                                "method": 1
+                            },
+                            {
+                                "name": "编辑",
+                                "value": "OfficeSupplyRequisition:Update",
+                                "api": "/api/office-supplies/requisitions/{id}/",
+                                "method": 2
+                            },
+                            {
+                                "name": "删除",
+                                "value": "OfficeSupplyRequisition:Delete",
+                                "api": "/api/office-supplies/requisitions/{id}/",
+                                "method": 3
+                            }
+                        ],
+                        "menu_field": []
+                    }
+                ],
+                "menu_button": [],
+                "menu_field": []
             }
         ],
         "menu_button": [],
