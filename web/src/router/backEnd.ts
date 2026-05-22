@@ -24,6 +24,12 @@ import {
 	officeSupplyHubFallbackRoute,
 	officeSupplyRequisitionFallbackRoute,
 } from '/@/views/business_flow/office_supplies/routes';
+import {
+	GALLERY_MANAGE_PATH,
+	GALLERY_PUBLIC_PATH,
+	galleryManageFallbackRoute,
+	galleryPublicFallbackRoute,
+} from '/@/views/gallery/routes';
 import { formatTwoStageRoutes, formatFlatteningRoutes, router } from '/@/router/index';
 import { useRoutesList } from '/@/stores/routesList';
 import { useTagsViewRoutes } from '/@/stores/tagsViewRoutes';
@@ -110,11 +116,19 @@ export async function initBackEndControlRoutes() {
 	if (!menuHasRoutePath(frameInRoutes, OFFICE_SUPPLY_REQUISITION_PATH)) {
 		officeSuppliesExtras.push(officeSupplyRequisitionFallbackRoute);
 	}
+	const galleryExtras: RouteRecordRaw[] = [];
+	if (!menuHasRoutePath(frameInRoutes, GALLERY_PUBLIC_PATH)) {
+		galleryExtras.push(galleryPublicFallbackRoute);
+	}
+	if (!menuHasRoutePath(frameInRoutes, GALLERY_MANAGE_PATH)) {
+		galleryExtras.push(galleryManageFallbackRoute);
+	}
 	dynamicRoutes[0].children = [
 		...frameInRoutes,
 		...informNoticExtras,
 		...informBulletinExtras,
 		...officeSuppliesExtras,
+		...galleryExtras,
 	];
 	// 添加动态路由
 	await setAddRoute();
@@ -271,6 +285,17 @@ export function dynamicImport(dynamicViewsModules: Record<string, Function>, com
 		return dynamicViewsModules[matchKey];
 	}
 	if (matchKeys?.length > 1) {
+		const normalized = component.replace('plugins/', '').replace(/^\//, '');
+		const prefer = matchKeys.find((key) => {
+			const k = key.replace(/..\/views|../, '').replace('ode_modules/@great-dream/', '').replace('/plugins', '');
+			const k1 = (k.startsWith('/') ? k : `/${k}`).replace(/\\/g, '/');
+			return (
+				k1 === `/${normalized}.vue` ||
+				k1 === `/${normalized}/index.vue` ||
+				k1.endsWith(`/${normalized}/index.vue`)
+			);
+		});
+		if (prefer) return dynamicViewsModules[prefer];
 		return false;
 	}
 }

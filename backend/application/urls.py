@@ -150,6 +150,8 @@ My_Urls = (
         path('', include('inform_bulletin.urls')),
         path('', include('business_flow.urls')),
         path('', include('bi_report.urls')),
+        path('api/gallery/', include('dvadmin.gallery.urls')),
+        path('api/product/', include('dvadmin.product.urls')),
         ]
 )
 

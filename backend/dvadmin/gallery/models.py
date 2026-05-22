@@ -1,0 +1,423 @@
+import os
+import uuid
+from io import BytesIO
+from typing import Optional
+
+from django.core.files.base import ContentFile
+from django.db import models
+from PIL import Image, ImageDraw, ImageFont
+
+import shutil
+
+from dvadmin.gallery.storage import (
+    ENGINE_MINIO,
+    delete_gallery_file,
+    gallery_db_path_to_abs,
+    gallery_default_media_abs,
+    get_gallery_storage_engine,
+    upload_gallery_bytes,
+    uses_custom_local_gallery_root,
+)
+from dvadmin.utils.models import CoreModel, table_prefix
+
+
+def gallery_image_path(instance, filename: str) -> str:
+    """
+    原图存储路径：gallery/original/uuid.ext
+    """
+    ext = os.path.splitext(filename)[1].lower() or ".jpg"
+    return os.path.join("gallery", "original", f"{uuid.uuid4().hex}{ext}")
+
+
+def gallery_thumb_path(instance, filename: str) -> str:
+    """
+    缩略图存储路径：gallery/thumb/uuid.ext
+    """
+    ext = os.path.splitext(filename)[1].lower() or ".jpg"
+    return os.path.join("gallery", "thumb", f"{uuid.uuid4().hex}{ext}")
+
+
+class GalleryEnterprise(CoreModel):
+    """
+    图库企业维度（用于产品展示层级：企业 → 业务 → 平台 → 机型）
+    """
+
+    name = models.CharField(max_length=100, unique=True, verbose_name="企业名称", help_text="企业名称")
+    sort = models.IntegerField(default=1, verbose_name="排序", help_text="排序")
+    status = models.BooleanField(default=True, verbose_name="是否启用", help_text="是否启用")
+
+    class Meta:
+        db_table = table_prefix + "gallery_enterprise"
+        verbose_name = "图库企业"
+        verbose_name_plural = verbose_name
+        ordering = ("sort", "id")
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class GalleryMachineType(CoreModel):
+    """
+    图库业务类型（可维护选项；图片 machine_type 字段存其名称）
+    可选归属某企业，用于与平台/机型形成层级。
+    """
+
+    name = models.CharField(max_length=50, unique=True, verbose_name="业务名称", help_text="业务名称")
+    enterprise = models.ForeignKey(
+        GalleryEnterprise,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_constraint=False,
+        related_name="business_lines",
+        verbose_name="所属企业",
+        help_text="为空表示不限定企业（兼容历史数据）",
+    )
+    sort = models.IntegerField(default=1, verbose_name="排序", help_text="排序")
+    status = models.BooleanField(default=True, verbose_name="是否启用", help_text="是否启用")
+
+    class Meta:
+        db_table = table_prefix + "gallery_machine_type"
+        verbose_name = "图库机型"
+        verbose_name_plural = verbose_name
+        ordering = ("sort", "id")
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class GalleryPlatform(CoreModel):
+    """
+    图库平台/渠道（可维护选项；图片 platform 字段存其名称）
+    可选归属某业务，用于级联筛选。
+    """
+
+    name = models.CharField(max_length=50, unique=True, verbose_name="平台名称", help_text="平台名称")
+    business = models.ForeignKey(
+        GalleryMachineType,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_constraint=False,
+        related_name="platforms",
+        verbose_name="所属业务",
+        help_text="为空表示不限定业务（兼容历史数据）",
+    )
+    sort = models.IntegerField(default=1, verbose_name="排序", help_text="排序")
+    status = models.BooleanField(default=True, verbose_name="是否启用", help_text="是否启用")
+
+    class Meta:
+        db_table = table_prefix + "gallery_platform"
+        verbose_name = "图库平台"
+        verbose_name_plural = verbose_name
+        ordering = ("sort", "id")
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class GalleryTheme(CoreModel):
+    """
+    图库机型/场景（可维护选项；图片 scene 字段存其名称）
+    可选归属某平台，用于级联筛选。
+    """
+
+    name = models.CharField(max_length=80, unique=True, verbose_name="机型名称", help_text="机型名称")
+    parent_platform = models.ForeignKey(
+        GalleryPlatform,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_constraint=False,
+        related_name="machine_models",
+        verbose_name="所属平台",
+        help_text="为空表示不限定平台（兼容历史数据）",
+    )
+    sort = models.IntegerField(default=1, verbose_name="排序", help_text="排序")
+    status = models.BooleanField(default=True, verbose_name="是否启用", help_text="是否启用")
+
+    class Meta:
+        db_table = table_prefix + "gallery_theme"
+        verbose_name = "图库主题"
+        verbose_name_plural = verbose_name
+        ordering = ("sort", "id")
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class GalleryAlbum(CoreModel):
+    """
+    图片相册（画廊分组）
+    """
+
+    name = models.CharField(max_length=180, unique=True, verbose_name="相册名称", help_text="相册名称")
+    slug = models.SlugField(max_length=180, unique=True, verbose_name="相册编码", help_text="相册编码")
+    description = models.TextField(blank=True, verbose_name="相册描述", help_text="相册描述")
+    is_public = models.BooleanField(default=True, verbose_name="是否公开", help_text="是否公开")
+    sort = models.IntegerField(default=1, verbose_name="排序", help_text="排序")
+    status = models.BooleanField(default=True, verbose_name="是否启用", help_text="是否启用")
+    cover_image = models.ForeignKey(
+        "GalleryImage",
+        related_name="cover_for_albums",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_constraint=False,
+        verbose_name="封面图片",
+        help_text="封面图片",
+    )
+
+    class Meta:
+        db_table = table_prefix + "gallery_album"
+        verbose_name = "图片相册"
+        verbose_name_plural = verbose_name
+        ordering = ("sort", "id")
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class GalleryImage(CoreModel):
+    """
+    相册图片，带缩略图与基础元数据
+    """
+
+    album = models.ForeignKey(
+        GalleryAlbum,
+        related_name="images",
+        on_delete=models.CASCADE,
+        db_constraint=False,
+        verbose_name="所属相册",
+        help_text="所属相册",
+    )
+    title = models.CharField(max_length=180, blank=True, verbose_name="图片标题", help_text="图片标题")
+    caption = models.TextField(blank=True, verbose_name="图片描述", help_text="图片描述")
+    alt_text = models.CharField(max_length=255, blank=True, verbose_name="可访问性描述", help_text="可访问性描述")
+    tags = models.CharField(max_length=255, blank=True, verbose_name="标签", help_text="标签（逗号分隔）")
+    machine_type = models.CharField(
+        max_length=50,
+        blank=True,
+        db_index=True,
+        verbose_name="业务类型",
+        help_text="业务类型（用于筛选，与业务管理字典一致）",
+    )
+    platform = models.CharField(
+        max_length=50,
+        blank=True,
+        db_index=True,
+        verbose_name="平台/渠道",
+        help_text="平台/渠道（用于筛选，如官网PC/大屏/APP/H5/小程序，由平台管理维护）",
+    )
+    scene = models.CharField(
+        max_length=100,
+        blank=True,
+        db_index=True,
+        verbose_name="机型/场景",
+        help_text="机型或场景（用于筛选，与机型管理字典一致）",
+    )
+    image = models.ImageField(upload_to=gallery_image_path, verbose_name="原图", help_text="原图")
+    thumbnail = models.ImageField(
+        upload_to=gallery_thumb_path, null=True, blank=True, verbose_name="缩略图", help_text="缩略图"
+    )
+    width = models.IntegerField(default=0, verbose_name="宽度", help_text="宽度")
+    height = models.IntegerField(default=0, verbose_name="高度", help_text="高度")
+    file_size = models.BigIntegerField(default=0, verbose_name="文件大小", help_text="文件大小")
+    mime_type = models.CharField(max_length=100, blank=True, verbose_name="Mime类型", help_text="Mime类型")
+    dominant_color = models.CharField(max_length=32, blank=True, verbose_name="主色调", help_text="主色调")
+    processing_info = models.JSONField(default=dict, blank=True, verbose_name="处理信息", help_text="处理信息")
+    is_cover = models.BooleanField(default=False, verbose_name="作为相册封面", help_text="作为相册封面")
+
+    class Meta:
+        db_table = table_prefix + "gallery_image"
+        verbose_name = "相册图片"
+        verbose_name_plural = verbose_name
+        ordering = ("-is_cover", "-create_datetime", "id")
+
+    def __str__(self) -> str:
+        return self.title or f"Image #{self.pk}"
+
+    # ---- 图片处理能力 ----
+    def _build_watermark(self, image: Image.Image, watermark_text: str) -> Image.Image:
+        """
+        为图片添加简单的文字水印
+        """
+        if not watermark_text:
+            return image
+        watermark_img = image.copy()
+        draw = ImageDraw.Draw(watermark_img)
+        font = ImageFont.load_default()
+        bbox = draw.textbbox((0, 0), watermark_text, font=font)
+        text_width = bbox[2] - bbox[0]
+        text_height = bbox[3] - bbox[1]
+        padding = 8
+        position = (watermark_img.width - text_width - padding, watermark_img.height - text_height - padding)
+        draw.rectangle(
+            (
+                position[0] - padding,
+                position[1] - padding // 2,
+                position[0] + text_width + padding,
+                position[1] + text_height + padding // 2,
+            ),
+            fill=(0, 0, 0),
+        )
+        draw.text(position, watermark_text, font=font, fill=(255, 255, 255))
+        return watermark_img
+
+    def _save_variant(self, image_obj: Image.Image, path_func, quality: int = 88):
+        """
+        将处理后的图片写入缩略图字段
+        """
+        buffer = BytesIO()
+        image_obj.save(buffer, format="JPEG", quality=quality)
+        filename = path_func(self, "thumb.jpg")
+        self.thumbnail.save(filename, ContentFile(buffer.getvalue()), save=False)
+
+    def _extract_color(self, image_obj: Image.Image) -> str:
+        """
+        计算主色调（简单平均值）
+        """
+        img = image_obj.convert("RGB").resize((50, 50))
+        pixels = list(img.getdata())
+        if not pixels:
+            return ""
+        r = sum([p[0] for p in pixels]) // len(pixels)
+        g = sum([p[1] for p in pixels]) // len(pixels)
+        b = sum([p[2] for p in pixels]) // len(pixels)
+        return f"rgb({r},{g},{b})"
+
+    def refresh_metadata(self, image_obj: Image.Image):
+        """
+        更新图片元数据
+        """
+        self.width, self.height = image_obj.size
+        self.mime_type = Image.MIME.get(image_obj.format) or "image/jpeg"
+        self.file_size = getattr(self.image, "size", 0) or 0
+        self.dominant_color = self._extract_color(image_obj)
+
+    def process_and_save(
+        self,
+        thumbnail_size=(720, 720),
+        quality: int = 88,
+        watermark_text: Optional[str] = None,
+    ):
+        """
+        创建缩略图、更新元数据
+        """
+        if not self.image:
+            return
+        self.image.open()
+        image_obj = Image.open(self.image)
+        origin_format = image_obj.format or "JPEG"
+        image_obj = image_obj.convert("RGB")
+        origin_info = {"format": origin_format}
+        # 生成缩略图
+        thumb = image_obj.copy()
+        thumb.thumbnail(thumbnail_size)
+        thumb = self._build_watermark(thumb, watermark_text)
+        self._save_variant(thumb, gallery_thumb_path, quality=quality)
+        # 元数据
+        self.refresh_metadata(image_obj)
+        self.processing_info = {
+            "thumbnail": {"size": thumbnail_size, "quality": quality},
+            "watermark": bool(watermark_text),
+            **origin_info,
+        }
+
+    def _relocate_file_to_custom_local_root(self, field_name: str) -> None:
+        """自定义本地目录时，将 ImageField 默认落在 MEDIA_ROOT/gallery/ 的文件移到配置目录。"""
+        if not uses_custom_local_gallery_root():
+            return
+        field = getattr(self, field_name, None)
+        if not field or not field.name:
+            return
+        rel = field.name.replace("\\", "/")
+        src = gallery_default_media_abs(rel)
+        dest = gallery_db_path_to_abs(rel)
+        if not src or not dest or src == dest or not os.path.isfile(src):
+            return
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        if os.path.isfile(dest):
+            try:
+                os.remove(src)
+            except OSError:
+                pass
+            return
+        try:
+            shutil.move(src, dest)
+        except OSError:
+            try:
+                shutil.copy2(src, dest)
+                os.remove(src)
+            except OSError:
+                pass
+
+    def _sync_file_field_to_configured_storage(self, field_name: str) -> None:
+        """MinIO 模式下将 ImageField 已写入本地的文件同步到对象存储。"""
+        field = getattr(self, field_name, None)
+        if not field or not field.name:
+            return
+        try:
+            local_path = field.path
+        except (ValueError, NotImplementedError, AttributeError):
+            return
+        if not local_path or not os.path.isfile(local_path):
+            return
+        rel = field.name.replace("\\", "/")
+        with open(local_path, "rb") as f:
+            content = f.read()
+        mime = self.mime_type or "image/jpeg"
+        new_rel = upload_gallery_bytes(content, rel, content_type=mime)
+        field.name = new_rel
+        try:
+            os.remove(local_path)
+        except OSError:
+            pass
+
+    def save(self, *args, **kwargs):
+        """
+        保存时自动生成缩略图与元数据
+        """
+        if self.image and not self.thumbnail:
+            self.process_and_save()
+        use_minio = get_gallery_storage_engine() == ENGINE_MINIO
+        super().save(*args, **kwargs)
+        if use_minio:
+            self._sync_file_field_to_configured_storage("image")
+            self._sync_file_field_to_configured_storage("thumbnail")
+            info = dict(self.processing_info or {})
+            info["storage_engine"] = ENGINE_MINIO
+            if info != self.processing_info:
+                GalleryImage.objects.filter(pk=self.pk).update(processing_info=info)
+                self.processing_info = info
+            super().save(update_fields=["image", "thumbnail", "processing_info"])
+        elif uses_custom_local_gallery_root():
+            self._relocate_file_to_custom_local_root("image")
+            self._relocate_file_to_custom_local_root("thumbnail")
+        # 将封面同步到相册
+        if self.is_cover and self.album_id:
+            self.album.cover_image = self
+            self.album.save(update_fields=["cover_image"])
+
+    def delete(self, using=None, keep_parents=False):
+        """
+        删除时同时删除存储中的原图与缩略图
+        """
+        _remove_gallery_image_files(self)
+        super().delete(using=using, keep_parents=keep_parents)
+
+
+def _remove_gallery_image_files(instance: GalleryImage) -> None:
+    """删除原图与缩略图（本地或 MinIO，优先按记录上的 storage_engine）。"""
+    stored_engine = (instance.processing_info or {}).get("storage_engine")
+    for field in [instance.image, instance.thumbnail]:
+        if not field or not field.name:
+            continue
+        delete_gallery_file(field.name, storage_engine=stored_engine)
+        try:
+            local_path = field.path
+            if local_path and os.path.isfile(local_path):
+                os.remove(local_path)
+        except (ValueError, NotImplementedError, AttributeError, OSError):
+            pass
+
