@@ -86,6 +86,9 @@ class Command(BaseCommand):
             {"name": "绑定记录删除", "value": "galleryManage:AssetDelete", "api": "/api/product/assets/{id}/", "method": 3},
             {"name": "存储配置查询", "value": "galleryManage:StorageConfigGet", "api": "/api/gallery/storage-config/", "method": 0},
             {"name": "存储配置修改", "value": "galleryManage:StorageConfigUpdate", "api": "/api/gallery/storage-config/", "method": 2},
+            {"name": "视频元信息", "value": "galleryManage:VideoMeta", "api": "/api/gallery/images/{id}/video-meta/", "method": 0},
+            {"name": "抽帧预览", "value": "galleryManage:ExtractFramesPreview", "api": "/api/gallery/images/{id}/extract-frames/preview/", "method": 1},
+            {"name": "抽帧保存", "value": "galleryManage:ExtractFramesSave", "api": "/api/gallery/images/{id}/extract-frames/save/", "method": 1},
         ]
 
         with transaction.atomic():

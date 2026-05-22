@@ -7,13 +7,24 @@ from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
+from django.core.files.base import ContentFile
+
 from dvadmin.gallery.models import (
+    MEDIA_TYPE_IMAGE,
+    MEDIA_TYPE_VIDEO,
     GalleryAlbum,
     GalleryEnterprise,
     GalleryImage,
     GalleryMachineType,
     GalleryPlatform,
     GalleryTheme,
+)
+from dvadmin.gallery.video_utils import (
+    build_timestamps_for_range,
+    ffmpeg_available,
+    is_video_upload,
+    preview_frames_base64,
+    probe_video,
 )
 from dvadmin.gallery.serializers import (
     GalleryAlbumSerializer,
@@ -23,6 +34,7 @@ from dvadmin.gallery.serializers import (
     GalleryPlatformSerializer,
     GalleryThemeSerializer,
 )
+
 from dvadmin.gallery.storage import (
     gallery_db_path_to_abs,
     gallery_default_media_abs,
@@ -186,9 +198,11 @@ class GalleryImageFilter(django_filters.FilterSet):
     # 兼容前端使用“theme”参数（实际存储在 scene 字段里）
     theme = django_filters.CharFilter(lookup_expr="icontains", field_name="scene")
 
+    media_type = django_filters.CharFilter(field_name="media_type")
+
     class Meta:
         model = GalleryImage
-        fields = ["album", "is_cover", "tags", "machine_type", "platform", "scene", "theme"]
+        fields = ["album", "is_cover", "media_type", "tags", "machine_type", "platform", "scene", "theme"]
 
 
 class GalleryImageViewSet(CustomModelViewSet):
@@ -205,7 +219,7 @@ class GalleryImageViewSet(CustomModelViewSet):
         """
         图片列表/详情允许公开访问，其余操作需要登录。
         """
-        if self.action in ["list", "retrieve", "prev_next"]:
+        if self.action in ["list", "retrieve", "prev_next", "video_meta"]:
             return [AllowAny()]
         return [CustomPermission()]
 
@@ -293,9 +307,9 @@ class GalleryImageViewSet(CustomModelViewSet):
             album = GalleryAlbum.objects.get(pk=album_id)
         except GalleryAlbum.DoesNotExist:
             return ErrorResponse(msg="相册不存在。")
-        files = request.FILES.getlist("images") or request.FILES.getlist("image")
+        files = request.FILES.getlist("images") or request.FILES.getlist("image") or request.FILES.getlist("videos")
         if not files:
-            return ErrorResponse(msg="请选择至少一张图片（images 或 image）。")
+            return ErrorResponse(msg="请选择至少一个图片或视频文件（images / videos）。")
         # 可选：批量元数据
         machine_type = (request.data.get("machine_type") or "").strip()
         platform = (request.data.get("platform") or "").strip()
@@ -306,22 +320,151 @@ class GalleryImageViewSet(CustomModelViewSet):
             for f in files:
                 if not f or (hasattr(f, "size") and f.size == 0):
                     continue
-                title = getattr(f, "name", None) or "image"
-                obj = GalleryImage(
-                    album=album,
-                    title=title,
-                    alt_text=album.name or title,
-                    image=f,
-                    machine_type=machine_type,
-                    platform=platform,
-                    scene=scene,
-                    tags=tags,
-                )
+                title = getattr(f, "name", None) or "media"
+                fname = getattr(f, "name", "") or ""
+                ctype = getattr(f, "content_type", "") or ""
+                if is_video_upload(fname, ctype):
+                    obj = GalleryImage(
+                        album=album,
+                        title=title,
+                        alt_text=album.name or title,
+                        video=f,
+                        media_type=MEDIA_TYPE_VIDEO,
+                        machine_type=machine_type,
+                        platform=platform,
+                        scene=scene,
+                        tags=tags,
+                    )
+                else:
+                    obj = GalleryImage(
+                        album=album,
+                        title=title,
+                        alt_text=album.name or title,
+                        image=f,
+                        media_type=MEDIA_TYPE_IMAGE,
+                        machine_type=machine_type,
+                        platform=platform,
+                        scene=scene,
+                        tags=tags,
+                    )
                 obj.save()
                 created.append(obj.id)
         return DetailResponse(
             data={"created": len(created), "ids": created},
-            msg=f"成功上传 {len(created)} 张图片。",
+            msg=f"成功上传 {len(created)} 个媒体文件。",
+        )
+
+    @action(methods=["get"], detail=True, url_path="video-meta")
+    def video_meta(self, request, pk=None):
+        """视频元信息（时长、ffmpeg 是否可用）。"""
+        instance: GalleryImage = self.get_object()
+        if instance.media_type != MEDIA_TYPE_VIDEO:
+            return ErrorResponse(msg="该记录不是视频。")
+        path = instance._video_local_path()
+        meta = probe_video(path) if path else {}
+        return DetailResponse(
+            data={
+                "duration_seconds": instance.duration_seconds or meta.get("duration_seconds") or 0,
+                "width": instance.width or meta.get("width") or 0,
+                "height": instance.height or meta.get("height") or 0,
+                "ffmpeg_available": ffmpeg_available(),
+                "video_url": GalleryImageSerializer(instance, context={"request": request}).data.get("video_url"),
+            }
+        )
+
+    @action(methods=["post"], detail=True, url_path="extract-frames/preview")
+    def extract_frames_preview(self, request, pk=None):
+        """
+        按时间范围抽帧预览（返回 base64 缩略图，不写入库）。
+        body: start_time, end_time, fps（默认1）, max_frames（默认30）;
+              或 timestamps: [1.2, 5.0, ...] 指定时刻列表。
+        """
+        instance: GalleryImage = self.get_object()
+        if instance.media_type != MEDIA_TYPE_VIDEO:
+            return ErrorResponse(msg="仅视频支持抽帧预览。")
+        if not ffmpeg_available():
+            return ErrorResponse(msg="服务器未安装 ffmpeg，无法抽帧。请安装 ffmpeg 或配置 GALLERY_FFMPEG_PATH。")
+        path = instance._video_local_path()
+        if not path:
+            return ErrorResponse(msg="视频文件不存在或无法读取。")
+        duration = float(instance.duration_seconds or probe_video(path).get("duration_seconds") or 0)
+        timestamps = request.data.get("timestamps")
+        if isinstance(timestamps, list) and timestamps:
+            try:
+                times = [max(0.0, min(float(t), duration or 99999)) for t in timestamps]
+            except (TypeError, ValueError):
+                return ErrorResponse(msg="timestamps 须为数字数组。")
+            times = times[:60]
+        else:
+            try:
+                start = max(0.0, float(request.data.get("start_time", 0)))
+                end = float(request.data.get("end_time", duration or start))
+                fps = float(request.data.get("fps", 1))
+                max_frames = int(request.data.get("max_frames", 30))
+            except (TypeError, ValueError):
+                return ErrorResponse(msg="start_time / end_time / fps 须为有效数字。")
+            end = max(start, min(end, duration or end))
+            times = build_timestamps_for_range(start, end, fps=fps, max_frames=max(1, min(max_frames, 60)))
+        frames = preview_frames_base64(path, times, thumb_width=360)
+        return DetailResponse(
+            data={
+                "duration_seconds": duration,
+                "frames": frames,
+                "count": len(frames),
+            }
+        )
+
+    @action(methods=["post"], detail=True, url_path="extract-frames/save")
+    def extract_frames_save(self, request, pk=None):
+        """
+        将选定时间点的帧保存为相册内的新图片记录。
+        body: { "times": [1.2, 3.4], "tag_prefix": "抽帧", "title_prefix": "" }
+        """
+        instance: GalleryImage = self.get_object()
+        if instance.media_type != MEDIA_TYPE_VIDEO:
+            return ErrorResponse(msg="仅视频支持抽帧保存。")
+        if not ffmpeg_available():
+            return ErrorResponse(msg="服务器未安装 ffmpeg。")
+        path = instance._video_local_path()
+        if not path:
+            return ErrorResponse(msg="视频文件不存在。")
+        times = request.data.get("times") or []
+        if not isinstance(times, list) or not times:
+            return ErrorResponse(msg="请提供 times（秒）数组。")
+        try:
+            times = [float(t) for t in times]
+        except (TypeError, ValueError):
+            return ErrorResponse(msg="times 须为数字数组。")
+        tag_prefix = (request.data.get("tag_prefix") or "抽帧").strip()
+        title_prefix = (request.data.get("title_prefix") or instance.title or "视频").strip()
+        from dvadmin.gallery.video_utils import extract_frame_jpeg, _format_time_label
+
+        saved = []
+        with transaction.atomic():
+            for ts in times[:30]:
+                jpeg = extract_frame_jpeg(path, ts, max_width=1920, quality=2)
+                title = f"{title_prefix} @{_format_time_label(ts)}"
+                img_obj = GalleryImage(
+                    album=instance.album,
+                    title=title,
+                    alt_text=title,
+                    media_type=MEDIA_TYPE_IMAGE,
+                    machine_type=instance.machine_type,
+                    platform=instance.platform,
+                    scene=instance.scene,
+                    tags=f"{tag_prefix},{_format_time_label(ts)}",
+                    processing_info={"extracted_from_video_id": instance.id, "extracted_at": ts},
+                )
+                img_obj.image.save(
+                    f"frame_{instance.id}_{int(ts * 1000)}.jpg",
+                    ContentFile(jpeg),
+                    save=False,
+                )
+                img_obj.save()
+                saved.append(img_obj.id)
+        return DetailResponse(
+            data={"saved": len(saved), "ids": saved},
+            msg=f"已保存 {len(saved)} 张抽帧图片到相册。",
         )
 
     @action(methods=["post"], detail=False, url_path="bulk-update")

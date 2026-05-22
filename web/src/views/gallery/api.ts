@@ -287,6 +287,41 @@ export function GetGalleryStorageConfig() {
   });
 }
 
+export function GetVideoMeta(imageId: number | string) {
+  return request({
+    url: `${galleryImageApiPrefix}${imageId}/video-meta/`,
+    method: 'get'
+  });
+}
+
+export function ExtractVideoFramesPreview(
+  imageId: number | string,
+  data: {
+    start_time?: number;
+    end_time?: number;
+    fps?: number;
+    max_frames?: number;
+    timestamps?: number[];
+  }
+) {
+  return request({
+    url: `${galleryImageApiPrefix}${imageId}/extract-frames/preview/`,
+    method: 'post',
+    data
+  });
+}
+
+export function ExtractVideoFramesSave(
+  imageId: number | string,
+  data: { times: number[]; tag_prefix?: string; title_prefix?: string }
+) {
+  return request({
+    url: `${galleryImageApiPrefix}${imageId}/extract-frames/save/`,
+    method: 'post',
+    data
+  });
+}
+
 export function UpdateGalleryStorageConfig(data: {
   storage_engine: 'local' | 'minio';
   /** 相对 backend 的路径，如 media/gallery；留空为默认 */

@@ -67,6 +67,7 @@ def _clean_thumb_size(width: Union[int, str, None], height: Union[int, str, None
 class GalleryImageSerializer(CustomModelSerializer):
     image_url = serializers.SerializerMethodField(read_only=True)
     thumbnail_url = serializers.SerializerMethodField(read_only=True)
+    video_url = serializers.SerializerMethodField(read_only=True)
     album_name = serializers.CharField(source="album.name", read_only=True)
     watermark_text = serializers.CharField(write_only=True, required=False, allow_blank=True)
     thumb_width = serializers.IntegerField(write_only=True, required=False)
@@ -96,10 +97,14 @@ class GalleryImageSerializer(CustomModelSerializer):
             "machine_type",
             "platform",
             "scene",
+            "media_type",
             "image",
+            "video",
+            "duration_seconds",
             "thumbnail",
             "image_url",
             "thumbnail_url",
+            "video_url",
             "width",
             "height",
             "file_size",
@@ -123,12 +128,15 @@ class GalleryImageSerializer(CustomModelSerializer):
             "processing_info",
         ]
         extra_kwargs = {
-            # 更新元信息时允许不提交文件；创建时仍会在 create() 内校验 image 必填
             "image": {"required": False, "allow_null": True},
+            "video": {"required": False, "allow_null": True},
             "thumbnail": {"required": False, "allow_null": True},
+            "duration_seconds": {"required": False},
         }
 
     def get_image_url(self, instance):
+        if getattr(instance, "media_type", "image") == "video":
+            return self.get_video_url(instance)
         try:
             path = instance.image.name if instance.image else None
         except Exception:
@@ -144,17 +152,44 @@ class GalleryImageSerializer(CustomModelSerializer):
             return self.get_image_url(instance)
         return _request_media_uri(self.context.get("request"), path)
 
+    def get_video_url(self, instance):
+        if getattr(instance, "media_type", "image") != "video":
+            return None
+        try:
+            path = instance.video.name if instance.video else None
+        except Exception:
+            path = None
+        return _request_media_uri(self.context.get("request"), path)
+
     def create(self, validated_data):
+        from dvadmin.gallery.models import MEDIA_TYPE_IMAGE, MEDIA_TYPE_VIDEO
+        from dvadmin.gallery.video_utils import is_video_upload
+
         img = validated_data.get("image")
-        if not img or (hasattr(img, "size") and img.size == 0):
-            raise serializers.ValidationError({"image": "请选择要上传的图片，不可为空。"})
+        video = validated_data.get("video")
+        if video and (not img or (hasattr(img, "size") and img.size == 0)):
+            name = getattr(video, "name", "") or ""
+            ctype = getattr(video, "content_type", "") or ""
+            if is_video_upload(name, ctype):
+                validated_data["media_type"] = MEDIA_TYPE_VIDEO
+                validated_data["image"] = None
+            else:
+                raise serializers.ValidationError({"video": "请上传有效的视频文件。"})
+        elif img and (hasattr(img, "size") and img.size > 0):
+            validated_data["media_type"] = MEDIA_TYPE_IMAGE
+            validated_data["video"] = None
+        else:
+            raise serializers.ValidationError({"image": "请上传图片或视频文件。"})
         watermark = validated_data.pop("watermark_text", None)
         thumb_width = validated_data.pop("thumb_width", None)
         thumb_height = validated_data.pop("thumb_height", None)
         quality = max(60, min(validated_data.pop("quality", 88) or 88, 100))
         instance = super().create(validated_data)
         thumb_size = _clean_thumb_size(thumb_width, thumb_height)
-        instance.process_and_save(thumbnail_size=thumb_size, quality=quality, watermark_text=watermark)
+        if instance.media_type == MEDIA_TYPE_VIDEO:
+            instance.process_video_and_save(quality=quality)
+        else:
+            instance.process_and_save(thumbnail_size=thumb_size, quality=quality, watermark_text=watermark)
         instance.save()
         # 兜底：若创建时即标记为封面，确保同相册只有一个封面
         if instance.is_cover and instance.album_id:
@@ -178,7 +213,12 @@ class GalleryImageSerializer(CustomModelSerializer):
                     is_cover=False
                 )
                 GalleryAlbum.objects.filter(id=instance.album_id).update(cover_image_id=instance.id)
-        if any([watermark, thumb_width, thumb_height]):
+        from dvadmin.gallery.models import MEDIA_TYPE_VIDEO
+
+        if instance.media_type == MEDIA_TYPE_VIDEO and instance.video:
+            instance.process_video_and_save(quality=quality)
+            instance.save(update_fields=["thumbnail", "width", "height", "file_size", "mime_type", "dominant_color", "processing_info", "duration_seconds"])
+        elif any([watermark, thumb_width, thumb_height]):
             thumb_size = _clean_thumb_size(thumb_width, thumb_height)
             instance.process_and_save(thumbnail_size=thumb_size, quality=quality, watermark_text=watermark)
             instance.save()

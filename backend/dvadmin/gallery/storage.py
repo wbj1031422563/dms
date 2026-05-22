@@ -81,10 +81,12 @@ def uses_custom_local_gallery_root() -> bool:
 
 
 def ensure_local_gallery_dirs(root: Optional[str] = None) -> str:
-    """确保图库 original、thumb 目录存在。"""
+    """确保图库 original、thumb、video 目录存在。"""
     root = root or get_local_gallery_root()
+    media_root = get_media_root()
     for sub in ("original", "thumb"):
         os.makedirs(os.path.join(root, sub), exist_ok=True)
+    os.makedirs(os.path.join(media_root, "gallery", "video"), exist_ok=True)
     return root
 
 

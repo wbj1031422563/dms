@@ -224,16 +224,16 @@
                     :multiple="true"
                     :show-file-list="false"
                     :http-request="handleUploadRequest"
-                    accept="image/*"
+                    accept="image/*,video/*"
                   >
-                    <el-button type="primary">上传图片</el-button>
+                    <el-button type="primary">上传图片/视频</el-button>
                   </el-upload>
                   <el-button v-else type="primary" disabled>请先选择相册</el-button>
                 </div>
               </div>
 
               <el-skeleton v-if="loadingImages" :rows="6" animated />
-              <el-empty v-else-if="!images.length" description="暂无图片" class="main-empty" />
+              <el-empty v-else-if="!images.length" description="暂无图片或视频" class="main-empty" />
               <div v-else class="image-grid">
                 <div v-for="img in images" :key="img.id" class="image-item">
                   <div class="image-item-thumb">
@@ -246,7 +246,20 @@
                     >
                       <span v-if="isSelected(img.id)" class="check-mark">✓</span>
                     </button>
+                    <template v-if="img.media_type === 'video'">
+                      <div class="video-thumb-wrap" @click.stop="openVideoPreview(img)">
+                        <img
+                          v-if="img.thumbnail_url"
+                          :src="img.thumbnail_url"
+                          class="video-poster"
+                          alt=""
+                        />
+                        <div v-else class="image-error"><el-icon><Picture /></el-icon></div>
+                        <span class="video-play-badge">▶</span>
+                      </div>
+                    </template>
                     <el-image
+                      v-else
                       :src="img.thumbnail_url || img.image_url"
                       fit="cover"
                       lazy
@@ -259,10 +272,11 @@
                         </div>
                       </template>
                     </el-image>
+                    <span v-if="img.media_type === 'video'" class="type-badge video-badge">视频</span>
                     <span v-if="img.is_cover" class="cover-badge">封面</span>
                   </div>
                   <div class="image-item-body">
-                    <div class="image-item-title">{{ img.title || '未命名图片' }}</div>
+                    <div class="image-item-title">{{ img.title || (img.media_type === 'video' ? '未命名视频' : '未命名图片') }}</div>
                     <div v-if="img.machine_type || img.platform || img.scene" class="image-item-meta">
                       <el-tag v-if="img.machine_type" size="small" effect="plain">{{ img.machine_type }}</el-tag>
                       <el-tag v-if="img.platform" size="small" effect="plain" type="info">{{ img.platform }}</el-tag>
@@ -272,6 +286,15 @@
                       <span v-for="tag in splitTags(img.tags)" :key="tag" class="mini-tag">{{ tag }}</span>
                     </div>
                     <div class="image-item-actions">
+                      <el-button
+                        v-if="img.media_type === 'video'"
+                        text
+                        size="small"
+                        type="primary"
+                        @click="openFrameExtractor(img)"
+                      >
+                        抽帧
+                      </el-button>
                       <el-button text size="small" @click="setAsCover(img)">封面</el-button>
                       <el-button text size="small" @click="openImageDialog(img)">编辑</el-button>
                       <el-button text type="danger" size="small" @click="confirmDeleteImage(img)">删除</el-button>
@@ -832,16 +855,27 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="videoPreviewVisible" title="视频预览" width="720px" destroy-on-close>
+      <video
+        v-if="videoPreviewRow?.video_url"
+        :src="videoPreviewRow.video_url"
+        controls
+        style="width: 100%; max-height: 400px; background: #000; border-radius: 8px"
+      />
+    </el-dialog>
 
-
-
-    
+    <VideoFrameExtractor
+      v-model="frameExtractorVisible"
+      :video-row="frameExtractorVideo"
+      @saved="loadImages"
+    />
   </div>
 </template>
 
 <script lang="ts" setup>
 import { ref, computed, onMounted, watch } from 'vue';
 import ProductCrud from './components/ProductCrud.vue';
+import VideoFrameExtractor from './components/VideoFrameExtractor.vue';
 import VersionCrud from './components/VersionCrud.vue';
 import ViewTypeCrud from './components/ViewTypeCrud.vue';
 import BindingCrud from './components/BindingCrud.vue';
@@ -1096,9 +1130,25 @@ const imageForm = ref<any>({
 
 const previewImageList = computed(() =>
   images.value
+    .filter((img) => img.media_type !== 'video')
     .map((img) => img.image_url || img.thumbnail_url)
     .filter((url) => !!url)
 );
+
+const frameExtractorVisible = ref(false);
+const frameExtractorVideo = ref<any | null>(null);
+const videoPreviewVisible = ref(false);
+const videoPreviewRow = ref<any | null>(null);
+
+function openFrameExtractor(img: any) {
+  frameExtractorVideo.value = img;
+  frameExtractorVisible.value = true;
+}
+
+function openVideoPreview(img: any) {
+  videoPreviewRow.value = img;
+  videoPreviewVisible.value = true;
+}
 
 const currentAlbumName = computed(() => {
   const a = albums.value.find((item) => item.id === selectedAlbumId.value);
@@ -2304,6 +2354,41 @@ $shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
   border-radius: $radius-sm;
   overflow: hidden;
   background: #fff;
+}
+
+.video-thumb-wrap {
+  position: relative;
+  width: 100%;
+  height: 160px;
+  cursor: pointer;
+  background: #0f172a;
+  .video-poster {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .video-play-badge {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    color: #fff;
+    font-size: 28px;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+  }
+}
+
+.type-badge.video-badge {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  background: rgba(99, 102, 241, 0.9);
+  color: #fff;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  z-index: 2;
 }
 
 .image-item-thumb {

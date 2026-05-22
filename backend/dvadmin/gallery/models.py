@@ -37,6 +37,20 @@ def gallery_thumb_path(instance, filename: str) -> str:
     return os.path.join("gallery", "thumb", f"{uuid.uuid4().hex}{ext}")
 
 
+def gallery_video_path(instance, filename: str) -> str:
+    """视频存储路径：gallery/video/uuid.ext"""
+    ext = os.path.splitext(filename)[1].lower() or ".mp4"
+    return os.path.join("gallery", "video", f"{uuid.uuid4().hex}{ext}")
+
+
+MEDIA_TYPE_IMAGE = "image"
+MEDIA_TYPE_VIDEO = "video"
+MEDIA_TYPE_CHOICES = (
+    (MEDIA_TYPE_IMAGE, "图片"),
+    (MEDIA_TYPE_VIDEO, "视频"),
+)
+
+
 class GalleryEnterprise(CoreModel):
     """
     图库企业维度（用于产品展示层级：企业 → 业务 → 平台 → 机型）
@@ -180,7 +194,7 @@ class GalleryAlbum(CoreModel):
 
 class GalleryImage(CoreModel):
     """
-    相册图片，带缩略图与基础元数据
+    相册媒体（图片或视频），带缩略图/封面与基础元数据
     """
 
     album = models.ForeignKey(
@@ -216,9 +230,31 @@ class GalleryImage(CoreModel):
         verbose_name="机型/场景",
         help_text="机型或场景（用于筛选，与机型管理字典一致）",
     )
-    image = models.ImageField(upload_to=gallery_image_path, verbose_name="原图", help_text="原图")
+    media_type = models.CharField(
+        max_length=16,
+        choices=MEDIA_TYPE_CHOICES,
+        default=MEDIA_TYPE_IMAGE,
+        db_index=True,
+        verbose_name="媒体类型",
+        help_text="媒体类型",
+    )
+    image = models.ImageField(
+        upload_to=gallery_image_path,
+        null=True,
+        blank=True,
+        verbose_name="原图",
+        help_text="原图（图片类型时使用）",
+    )
+    video = models.FileField(
+        upload_to=gallery_video_path,
+        null=True,
+        blank=True,
+        verbose_name="视频",
+        help_text="视频原文件",
+    )
+    duration_seconds = models.FloatField(default=0, verbose_name="时长(秒)", help_text="视频时长（秒）")
     thumbnail = models.ImageField(
-        upload_to=gallery_thumb_path, null=True, blank=True, verbose_name="缩略图", help_text="缩略图"
+        upload_to=gallery_thumb_path, null=True, blank=True, verbose_name="缩略图", help_text="缩略图/视频封面"
     )
     width = models.IntegerField(default=0, verbose_name="宽度", help_text="宽度")
     height = models.IntegerField(default=0, verbose_name="高度", help_text="高度")
@@ -295,6 +331,55 @@ class GalleryImage(CoreModel):
         self.file_size = getattr(self.image, "size", 0) or 0
         self.dominant_color = self._extract_color(image_obj)
 
+    def _video_local_path(self) -> Optional[str]:
+        if not self.video:
+            return None
+        try:
+            path = self.video.path
+            return path if path and os.path.isfile(path) else None
+        except (ValueError, NotImplementedError, AttributeError):
+            return None
+
+    def process_video_and_save(self, poster_time_sec: Optional[float] = None, quality: int = 88):
+        """ffmpeg 生成视频封面缩略图并写入元数据。"""
+        from dvadmin.gallery.video_utils import extract_poster_jpeg, ffmpeg_available, probe_video
+
+        path = self._video_local_path()
+        if not path:
+            return
+        if not ffmpeg_available():
+            self.processing_info = {
+                **(self.processing_info or {}),
+                "video": {"ffmpeg": False, "warning": "未安装 ffmpeg，无法生成封面"},
+            }
+            return
+        meta = probe_video(path)
+        self.duration_seconds = meta.get("duration_seconds") or 0.0
+        if meta.get("width"):
+            self.width = int(meta["width"])
+        if meta.get("height"):
+            self.height = int(meta["height"])
+        try:
+            self.file_size = os.path.getsize(path)
+        except OSError:
+            pass
+        jpeg_bytes = extract_poster_jpeg(path, poster_time_sec)
+        image_obj = Image.open(BytesIO(jpeg_bytes))
+        self.mime_type = "video/mp4"
+        self.dominant_color = self._extract_color(image_obj)
+        thumb = image_obj.copy()
+        thumb.thumbnail((720, 720))
+        self._save_variant(thumb, gallery_thumb_path, quality=quality)
+        self.processing_info = {
+            **(self.processing_info or {}),
+            "media_type": MEDIA_TYPE_VIDEO,
+            "video": {
+                "ffmpeg": True,
+                "poster_time": poster_time_sec,
+                "duration_seconds": self.duration_seconds,
+            },
+        }
+
     def process_and_save(
         self,
         thumbnail_size=(720, 720),
@@ -304,7 +389,7 @@ class GalleryImage(CoreModel):
         """
         创建缩略图、更新元数据
         """
-        if not self.image:
+        if not self.image or self.media_type == MEDIA_TYPE_VIDEO:
             return
         self.image.open()
         image_obj = Image.open(self.image)
@@ -378,21 +463,25 @@ class GalleryImage(CoreModel):
         """
         保存时自动生成缩略图与元数据
         """
-        if self.image and not self.thumbnail:
+        if self.media_type == MEDIA_TYPE_VIDEO and self.video and not self.thumbnail:
+            self.process_video_and_save()
+        elif self.image and not self.thumbnail:
             self.process_and_save()
         use_minio = get_gallery_storage_engine() == ENGINE_MINIO
         super().save(*args, **kwargs)
         if use_minio:
             self._sync_file_field_to_configured_storage("image")
+            self._sync_file_field_to_configured_storage("video")
             self._sync_file_field_to_configured_storage("thumbnail")
             info = dict(self.processing_info or {})
             info["storage_engine"] = ENGINE_MINIO
             if info != self.processing_info:
                 GalleryImage.objects.filter(pk=self.pk).update(processing_info=info)
                 self.processing_info = info
-            super().save(update_fields=["image", "thumbnail", "processing_info"])
+            super().save(update_fields=["image", "video", "thumbnail", "processing_info"])
         elif uses_custom_local_gallery_root():
             self._relocate_file_to_custom_local_root("image")
+            self._relocate_file_to_custom_local_root("video")
             self._relocate_file_to_custom_local_root("thumbnail")
         # 将封面同步到相册
         if self.is_cover and self.album_id:
@@ -410,7 +499,7 @@ class GalleryImage(CoreModel):
 def _remove_gallery_image_files(instance: GalleryImage) -> None:
     """删除原图与缩略图（本地或 MinIO，优先按记录上的 storage_engine）。"""
     stored_engine = (instance.processing_info or {}).get("storage_engine")
-    for field in [instance.image, instance.thumbnail]:
+    for field in [instance.image, instance.video, instance.thumbnail]:
         if not field or not field.name:
             continue
         delete_gallery_file(field.name, storage_engine=stored_engine)

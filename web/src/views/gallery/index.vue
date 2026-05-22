@@ -272,12 +272,13 @@
               下载
             </button>
             <img
-              :src="img.thumbnail_url || img.image_url"
+              :src="img.thumbnail_url || img.image_url || img.video_url"
               :alt="img.title || '图片'"
               class="card-img"
               loading="lazy"
               @error="onImageError"
             />
+            <span v-if="img.media_type === 'video'" class="card-badge video-type-badge">视频</span>
             <div v-if="img.album_name" class="card-badge">{{ img.album_name }}</div>
             <div class="card-overlay">
               <span class="overlay-title">{{ img.title || '未命名图片' }}</span>
@@ -300,6 +301,15 @@
       :initial-index="previewIndex"
       @close="showPreview = false"
     />
+
+    <el-dialog v-model="showVideoPreview" title="视频播放" width="800px" destroy-on-close>
+      <video
+        v-if="videoPreviewUrl"
+        :src="videoPreviewUrl"
+        controls
+        style="width: 100%; max-height: 450px; background: #000"
+      />
+    </el-dialog>
 
     <footer v-if="showAllImages && total > 0" class="gallery-footer">
       <el-pagination
@@ -399,6 +409,7 @@ const previewIndex = ref(0);
 
 const previewImageList = computed(() => {
   return images.value
+    .filter((img) => img.media_type !== 'video')
     .map((img) => img.image_url || img.thumbnail_url)
     .filter((url) => !!url);
 });
@@ -596,7 +607,16 @@ function splitTags(tags: string): string[] {
     .filter((t) => !!t);
 }
 
+const videoPreviewUrl = ref('');
+const showVideoPreview = ref(false);
+
 function openPreview(index: number) {
+  const img = images.value[index];
+  if (img?.media_type === 'video' && img.video_url) {
+    videoPreviewUrl.value = img.video_url;
+    showVideoPreview.value = true;
+    return;
+  }
   previewIndex.value = index;
   showPreview.value = true;
 }
@@ -667,9 +687,9 @@ async function fetchBlob(url: string) {
 }
 
 async function downloadOne(img: any) {
-  const url = img?.image_url || img?.thumbnail_url;
+  const url = img?.image_url || img?.thumbnail_url || img?.video_url;
   if (!url) {
-    ElMessage.warning('图片地址为空');
+    ElMessage.warning('媒体地址为空');
     return;
   }
   try {
@@ -697,7 +717,7 @@ async function downloadImagesAsZip(list: any[], zipName: string) {
     const folder = zip.folder(sanitizeFileName(zipName) || 'gallery')!;
     let ok = 0;
     for (const img of list) {
-      const url = img?.image_url || img?.thumbnail_url;
+      const url = img?.image_url || img?.thumbnail_url || img?.video_url;
       if (!url) continue;
       try {
         const blob = await fetchBlob(url);

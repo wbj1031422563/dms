@@ -75,9 +75,18 @@ class ProductAssetSerializer(CustomModelSerializer):
     def get_image_url(self, obj):
         if not obj.gallery_image_id:
             return ""
-        return self._build_url(getattr(obj.gallery_image, "image", None))
+        gi = obj.gallery_image
+        if getattr(gi, "media_type", "image") == "video":
+            return self._build_url(getattr(gi, "video", None)) or self._build_url(getattr(gi, "thumbnail", None))
+        return self._build_url(getattr(gi, "image", None))
 
     def get_thumbnail_url(self, obj):
         if not obj.gallery_image_id:
             return ""
-        return self._build_url(getattr(obj.gallery_image, "thumbnail", None))
+        gi = obj.gallery_image
+        thumb = self._build_url(getattr(gi, "thumbnail", None))
+        if thumb:
+            return thumb
+        if getattr(gi, "media_type", "image") == "video":
+            return self._build_url(getattr(gi, "video", None))
+        return self._build_url(getattr(gi, "image", None))
