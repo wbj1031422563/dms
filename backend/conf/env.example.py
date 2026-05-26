@@ -45,6 +45,13 @@ ENABLE_LOGIN_ANALYSIS_LOG = True
 # 登录接口 /api/token/ 是否需要验证码认证，用于测试，正式环境建议取消
 LOGIN_NO_CAPTCHA_AUTH = True
 # ================================================= #
+# ****************** 图库 / ffmpeg  **************** #
+# ================================================= #
+# 视频封面与抽帧需要 ffmpeg；留空则使用系统 PATH
+# GALLERY_FFMPEG_PATH = r"C:\envs\ffmpeg-7.1-full_build\ffmpeg-7.1-full_build\bin\ffmpeg.exe"
+# GALLERY_FFPROBE_PATH = r"C:\envs\ffmpeg-7.1-full_build\ffmpeg-7.1-full_build\bin\ffprobe.exe"
+
+# ================================================= #
 # ****************** 其他 配置  ******************* #
 # ================================================= #
 
