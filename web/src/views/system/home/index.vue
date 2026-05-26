@@ -1637,9 +1637,9 @@ export default defineComponent({
 
 .notice-home-tabs {
 	flex: 0 0 auto;
-	display: flex;
-	flex-direction: column;
 	width: 100%;
+	/* Element Plus 2.x top tabs：DOM 为 content → header，靠 column-reverse 把标签栏置顶；勿用 column 覆盖 */
+	flex-direction: column-reverse;
 
 	:deep(.el-tabs__header) {
 		margin: 0 0 6px;

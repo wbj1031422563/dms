@@ -1,7 +1,7 @@
 import type { RouteRecordRaw } from 'vue-router';
 
 /** 与后台菜单 web_path 保持一致（init_gallery_menu / 菜单管理） */
-export const GALLERY_PUBLIC_PATH = '/gallery';
+export const GALLERY_PUBLIC_PATH = '/gallery/index';
 export const GALLERY_MANAGE_PATH = '/gallery/manage';
 
 /** 与菜单 component_name 对齐，便于跳转与兜底路由命名 */
