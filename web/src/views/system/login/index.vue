@@ -127,6 +127,7 @@ const siteBg = computed(() => {
 
 // 页面加载时
 onMounted(() => {
+	systemConfigStore.getSystemConfigs();
 	NextLoading.done();
 });
 </script>
@@ -152,8 +153,10 @@ onMounted(() => {
 			animation: logoAnimation 0.3s ease;
 
 			img {
-				width: 52px;
-				height: 52px;
+				height: 48px;
+				width: auto;
+				max-width: 180px;
+				object-fit: contain;
 			}
 
 			.login-left-logo-text {
@@ -161,8 +164,9 @@ onMounted(() => {
 				flex-direction: column;
 
 				span {
-					margin-left: 10px;
-					font-size: 24px;
+					margin-left: 12px;
+					font-size: 20px;
+					font-weight: 600;
 					color: var(--el-color-primary);
 				}
 

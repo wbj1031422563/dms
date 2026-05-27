@@ -140,6 +140,16 @@
         "menu__component_name": "bulletinPublic"
     },
     {
+        "role__key": "public",
+        "menu__web_path": "/party_committee",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/party_committee/partyCommitteePublic",
+        "menu__component_name": "partyCommitteePublic"
+    },
+    {
         "role__key": "admin",
         "menu__web_path": "/bi_report/bi_search",
         "menu__component_name": "biReportViewer"
@@ -243,6 +253,26 @@
         "role__key": "admin",
         "menu__web_path": "/inform_bulletin/informBulletinPublic",
         "menu__component_name": "bulletinPublic"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/party_committee",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/party_committee/partyCommitteeManage",
+        "menu__component_name": "partyCommitteeManage"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/party_committee/partyCommitteeCategory",
+        "menu__component_name": "partyCommitteeCategory"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/party_committee/partyCommitteePublic",
+        "menu__component_name": "partyCommitteePublic"
     },
     {
         "role__key": "admin",

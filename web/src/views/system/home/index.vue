@@ -129,7 +129,7 @@
 
 			<div class="home-col-stack home-col-stack--middle">
 			<!-- 中1 党委 -->
-			<el-card class="column-card party-bulletin-home-card home-grid-party" shadow="hover">
+			<el-card class="column-card bulletin-column-card party-column-card home-grid-party" shadow="hover">
 				<template #header>
 					<div class="card-header card-header--split">
 						<span class="card-title">
@@ -141,32 +141,114 @@
 						</div>
 					</div>
 				</template>
-				<div class="party-bulletin-home-body party-bulletin-home-body--compact" v-loading="partyBulletinHomeLoading">
-					<el-scrollbar class="column-scroll party-bulletin-home-scroll">
-						<ul v-if="partyBulletinHomeRows.length" class="party-bulletin-home-list">
-							<li
-								v-for="(row, idx) in partyBulletinHomeRows"
-								:key="'pb-' + (row.id ?? idx)"
-								class="party-bulletin-home-item"
-								@click="openBulletinDetail(row)"
+				<div class="bulletin-card-body" v-loading="partyBulletinHomeLoading">
+					<div
+						v-if="partyBulletinHomeRows.length"
+						ref="partyMarqueeOuterRef"
+						class="bulletin-cover-marquee-outer"
+						@mouseenter="partyMarqueePaused = true"
+						@mouseleave="partyMarqueePaused = false"
+					>
+						<template v-if="partyBulletinHomeRows.length > 1">
+							<el-button
+								class="bulletin-cover-nav bulletin-cover-nav--prev"
+								circle
+								type="primary"
+								aria-label="上一张"
+								@click.stop="partyMarqueePrev"
 							>
-								<el-image
-									v-if="row.cover"
-									:src="bulletinCoverSrc(row)"
-									fit="cover"
-									class="party-bulletin-home-cover"
-								/>
-								<div class="party-bulletin-home-main">
-									<span class="party-bulletin-home-title" :title="row.title">{{ row.title || '—' }}</span>
-									<span v-if="row.publish_at" class="party-bulletin-home-meta">{{ row.publish_at }}</span>
-								</div>
-							</li>
-						</ul>
-						<div v-else-if="!partyBulletinHomeLoading" class="party-bulletin-home-empty">
-							<el-text type="info" size="small">暂无党委宣传内容</el-text>
-							<el-button text type="primary" size="small" @click="goPartyBulletinMore">进入宣传栏</el-button>
+								<el-icon><ArrowLeft /></el-icon>
+							</el-button>
+							<el-button
+								class="bulletin-cover-nav bulletin-cover-nav--next"
+								circle
+								type="primary"
+								aria-label="下一张"
+								@click.stop="partyMarqueeNext"
+							>
+								<el-icon><ArrowRight /></el-icon>
+							</el-button>
+						</template>
+						<div class="bulletin-cover-viewport">
+							<div ref="partyMarqueeTrackRef" class="bulletin-cover-marquee-track" :style="partyMarqueeTrackStyle">
+								<ul class="bulletin-cover-marquee-segment">
+									<li
+										v-for="(row, idx) in partyBulletinHomeRows"
+										:key="'pb1-' + (row.id ?? idx)"
+										class="bulletin-cover-slide"
+										:style="partySlideItemStyle"
+										role="button"
+										tabindex="0"
+										:title="row.summary || row.title"
+										@click="openPartyDetail(row)"
+										@keyup.enter="openPartyDetail(row)"
+									>
+										<div class="bulletin-cover-slide-media">
+											<el-image
+												v-if="row.cover"
+												:src="partyCoverSrc(row)"
+												fit="cover"
+												class="bulletin-cover-slide-img"
+											/>
+											<div v-else class="bulletin-cover-slide-placeholder party-cover-slide-placeholder" />
+											<el-tag
+												v-if="row.category_name"
+												type="warning"
+												size="small"
+												effect="dark"
+												class="bulletin-cover-slide-cat"
+											>
+												{{ row.category_name }}
+											</el-tag>
+										</div>
+										<div class="bulletin-cover-slide-cap party-cover-slide-cap">
+											<span class="bulletin-cover-slide-title">{{ row.title }}</span>
+											<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
+										</div>
+									</li>
+								</ul>
+								<ul v-if="partyBulletinHomeRows.length > 1" class="bulletin-cover-marquee-segment" aria-hidden="true">
+									<li
+										v-for="(row, idx) in partyBulletinHomeRows"
+										:key="'pb2-' + (row.id ?? idx)"
+										class="bulletin-cover-slide"
+										:style="partySlideItemStyle"
+										role="button"
+										tabindex="-1"
+										:title="row.summary || row.title"
+										@click="openPartyDetail(row)"
+									>
+										<div class="bulletin-cover-slide-media">
+											<el-image
+												v-if="row.cover"
+												:src="partyCoverSrc(row)"
+												fit="cover"
+												class="bulletin-cover-slide-img"
+											/>
+											<div v-else class="bulletin-cover-slide-placeholder party-cover-slide-placeholder" />
+											<el-tag
+												v-if="row.category_name"
+												type="warning"
+												size="small"
+												effect="dark"
+												class="bulletin-cover-slide-cat"
+											>
+												{{ row.category_name }}
+											</el-tag>
+										</div>
+										<div class="bulletin-cover-slide-cap party-cover-slide-cap">
+											<span class="bulletin-cover-slide-title">{{ row.title }}</span>
+											<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
+										</div>
+									</li>
+								</ul>
+							</div>
 						</div>
-					</el-scrollbar>
+					</div>
+					<div v-else-if="!partyBulletinHomeLoading" class="bulletin-empty">
+						<el-text type="info" size="small">暂无党委宣传内容</el-text>
+						<el-button text type="primary" size="small" @click="goPartyBulletinMore">查看更多</el-button>
+					</div>
 				</div>
 			</el-card>
 
@@ -407,7 +489,7 @@
 												<el-tag type="success" size="small" effect="plain" class="notice-type-tag">已读</el-tag>
 												<el-tag
 													v-if="row.notice_type === 'urgent'"
-													type="danger"
+													type="warning"
 													size="small"
 													effect="plain"
 													class="notice-type-tag"
@@ -531,8 +613,13 @@ import {
 import * as loginApi from '/@/views/system/login/api';
 import * as noticeApi from '/@/views/inform_notic/api';
 import * as bulletinApi from '/@/views/inform_bulletin/api';
+import * as partyCommitteeApi from '/@/views/party_committee/api';
 import { NOTICE_INBOX_PATH, NOTICE_INBOX_DETAIL_NAME } from '/@/views/inform_notic/routes';
 import { BULLETIN_PUBLIC_PATH, BULLETIN_PUBLIC_DETAIL_NAME } from '/@/views/inform_bulletin/routes';
+import {
+	PARTY_COMMITTEE_PUBLIC_PATH,
+	PARTY_COMMITTEE_PUBLIC_DETAIL_NAME,
+} from '/@/views/party_committee/routes';
 import { getBaseURL } from '/@/utils/baseUrl';
 import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/tool_software/api';
 import { GetAuthorizedList as getAiAssistantAuthorizedList } from '/@/views/aiKnowledge/aiChat/api';
@@ -552,11 +639,8 @@ const DAILY_TIPS_DEMO = [
 	{ id: 4, title: '健康提醒', content: '久坐每小时起身活动 3～5 分钟，注意用眼休息。' },
 ] as const;
 
-/** 首页党委信息宣传：分类名称（与宣传栏后台分类一致） */
-const PARTY_BULLETIN_CATEGORY_NAME = '党委信息宣传';
-
-/** 首页党委宣传预览条数 */
-const PARTY_BULLETIN_HOME_LIMIT = 4;
+/** 首页党委宣传预览条数（与资讯快报一致，供封面轮播使用） */
+const PARTY_COMMITTEE_HOME_LIMIT = 18;
 
 /** 首页宣传跑马灯条数(与后端home接口一致量级) */
 const BULLETIN_HOME_LIMIT = 18;
@@ -569,6 +653,252 @@ const BULLETIN_MARQUEE_DWELL_MS = 2000;
 
 /** 封面轮播：横向切换动画时长（毫秒） */
 const BULLETIN_MARQUEE_MOVE_MS = 480;
+
+type HomeCoverMarqueeConfig = {
+	getRows: () => unknown[];
+	getLoading: () => boolean;
+	getPaused: () => boolean;
+};
+
+/** 首页封面轮播（资讯快报 / 党委等复用） */
+function createHomeCoverMarquee(config: HomeCoverMarqueeConfig) {
+	let dwellTimer: ReturnType<typeof setTimeout> | null = null;
+	let transitionCleanup: (() => void) | null = null;
+	let resizeObserver: ResizeObserver | null = null;
+
+	const outerRef = ref<HTMLElement | null>(null);
+	const trackRef = ref<HTMLElement | null>(null);
+	const translate = ref(0);
+	const noTransition = ref(false);
+	const stepPx = ref(0);
+	const loopWidth = ref(0);
+
+	const trackStyle = computed(() => ({
+		transform: `translate3d(${translate.value}px,0,0)`,
+		transition: noTransition.value ? 'none' : `transform ${BULLETIN_MARQUEE_MOVE_MS}ms ease`,
+	}));
+
+	const slideItemStyle = computed(() => {
+		const w = stepPx.value;
+		if (w <= 0) return {};
+		return {
+			flex: `0 0 ${w}px`,
+			width: `${w}px`,
+			minWidth: `${w}px`,
+		};
+	});
+
+	const clearDwell = () => {
+		if (dwellTimer != null) {
+			clearTimeout(dwellTimer);
+			dwellTimer = null;
+		}
+	};
+
+	const clearTransition = () => {
+		if (transitionCleanup) {
+			transitionCleanup();
+			transitionCleanup = null;
+		}
+	};
+
+	const measureStep = () => {
+		const outer = outerRef.value;
+		if (!outer) {
+			stepPx.value = 0;
+			loopWidth.value = 0;
+			return;
+		}
+		const w = Math.max(0, Math.round(outer.clientWidth));
+		const n = config.getRows().length;
+		stepPx.value = w;
+		loopWidth.value = n > 0 ? n * w : 0;
+	};
+
+	const scheduleDwell = () => {
+		clearDwell();
+		if (config.getRows().length <= 1 || config.getPaused() || config.getLoading()) return;
+		dwellTimer = setTimeout(() => {
+			dwellTimer = null;
+			if (config.getRows().length <= 1 || config.getPaused()) return;
+			moveByDirection(1);
+		}, BULLETIN_MARQUEE_DWELL_MS);
+	};
+
+	const runAnimatedMove = (target: number, willSnapLoop: boolean) => {
+		const track = trackRef.value;
+		if (!track) return;
+
+		clearTransition();
+
+		let settled = false;
+		let moveFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+		const finish = () => {
+			if (settled) return;
+			settled = true;
+			if (moveFallbackTimer != null) {
+				clearTimeout(moveFallbackTimer);
+				moveFallbackTimer = null;
+			}
+			track.removeEventListener('transitionend', onEnd);
+			transitionCleanup = null;
+			if (willSnapLoop) {
+				noTransition.value = true;
+				translate.value = 0;
+				requestAnimationFrame(() => {
+					noTransition.value = false;
+					scheduleDwell();
+				});
+			} else {
+				scheduleDwell();
+			}
+		};
+
+		const onEnd = (e: TransitionEvent) => {
+			if (e.propertyName !== 'transform' || e.target !== track) return;
+			finish();
+		};
+
+		track.addEventListener('transitionend', onEnd);
+		transitionCleanup = () => {
+			track.removeEventListener('transitionend', onEnd);
+			if (moveFallbackTimer != null) {
+				clearTimeout(moveFallbackTimer);
+				moveFallbackTimer = null;
+			}
+		};
+
+		moveFallbackTimer = setTimeout(() => {
+			moveFallbackTimer = null;
+			finish();
+		}, BULLETIN_MARQUEE_MOVE_MS + 80);
+
+		translate.value = target;
+	};
+
+	/** dir 1 = 下一张（向左），-1 = 上一张（向右） */
+	const moveByDirection = (dir: 1 | -1) => {
+		if (config.getRows().length <= 1) return;
+		const step = stepPx.value;
+		const loopW = loopWidth.value;
+		if (step <= 0 || loopW <= 0) {
+			measureStep();
+			scheduleDwell();
+			return;
+		}
+
+		clearTransition();
+
+		let target = translate.value - dir * step;
+
+		if (dir === -1 && target > 0) {
+			noTransition.value = true;
+			translate.value = -loopW + step;
+			requestAnimationFrame(() => {
+				noTransition.value = false;
+				scheduleDwell();
+			});
+			return;
+		}
+
+		if (dir === 1 && Math.abs(target) >= loopW) {
+			target = -loopW;
+		}
+
+		const willSnapLoop = dir === 1 && Math.abs(target) >= loopW - 1;
+		runAnimatedMove(target, willSnapLoop);
+	};
+
+	const next = () => {
+		clearDwell();
+		clearTransition();
+		moveByDirection(1);
+	};
+
+	const prev = () => {
+		clearDwell();
+		clearTransition();
+		moveByDirection(-1);
+	};
+
+	watch(
+		() => [config.getLoading(), config.getRows().length] as const,
+		([loading, len], prevState) => {
+			if (loading) return;
+			const prevLen = prevState?.[1];
+			if (prevLen != null && len !== prevLen) {
+				translate.value = 0;
+				noTransition.value = true;
+			}
+			nextTick(() => {
+				measureStep();
+				if (prevLen != null && len !== prevLen) {
+					requestAnimationFrame(() => {
+						noTransition.value = false;
+					});
+				}
+				clearDwell();
+				clearTransition();
+				if (len > 1 && !config.getPaused()) {
+					scheduleDwell();
+				}
+			});
+		},
+		{ flush: 'post' },
+	);
+
+	watch(
+		() => config.getPaused(),
+		(paused) => {
+			if (paused) {
+				clearDwell();
+				clearTransition();
+			} else if (config.getRows().length > 1 && !config.getLoading()) {
+				scheduleDwell();
+			}
+		},
+	);
+
+	const setupResizeObserver = () => {
+		nextTick(() => {
+			const el = outerRef.value;
+			if (!el || typeof ResizeObserver === 'undefined') return;
+			resizeObserver = new ResizeObserver(() => {
+				measureStep();
+				const loopW = loopWidth.value;
+				if (loopW > 0 && Math.abs(translate.value) >= loopW) {
+					noTransition.value = true;
+					translate.value = 0;
+					requestAnimationFrame(() => {
+						noTransition.value = false;
+					});
+				}
+			});
+			resizeObserver.observe(el);
+		});
+	};
+
+	const cleanup = () => {
+		clearDwell();
+		clearTransition();
+		if (resizeObserver != null) {
+			resizeObserver.disconnect();
+			resizeObserver = null;
+		}
+	};
+
+	return {
+		outerRef,
+		trackRef,
+		trackStyle,
+		slideItemStyle,
+		next,
+		prev,
+		setupResizeObserver,
+		cleanup,
+	};
+}
 
 /** 单点登录卡片：外部业务系统快捷入口（新窗口打开） */
 const SSO_APP_LINKS: { url: string; name: string }[] = [
@@ -605,32 +935,6 @@ export default defineComponent({
 		const route = useRoute();
 
 		let bulletinPollTimer: ReturnType<typeof setInterval> | null = null;
-		let bulletinMarqueeDwellTimer: ReturnType<typeof setTimeout> | null = null;
-		let bulletinMarqueeTransitionCleanup: (() => void) | null = null;
-		let bulletinMarqueeResizeObserver: ResizeObserver | null = null;
-
-		const bulletinMarqueeOuterRef = ref<HTMLElement | null>(null);
-		const bulletinMarqueeTrackRef = ref<HTMLElement | null>(null);
-		const bulletinMarqueeTranslate = ref(0);
-		const bulletinMarqueeNoTransition = ref(false);
-		const bulletinMarqueeStepPx = ref(0);
-		const bulletinMarqueeLoopWidth = ref(0);
-
-		const bulletinMarqueeTrackStyle = computed(() => ({
-			transform: `translate3d(${bulletinMarqueeTranslate.value}px,0,0)`,
-			transition: bulletinMarqueeNoTransition.value ? 'none' : `transform ${BULLETIN_MARQUEE_MOVE_MS}ms ease`,
-		}));
-
-		/** 每张占满视口宽度（像素），避免 max-content 轨道下 percentage 无法解析 */
-		const bulletinSlideItemStyle = computed(() => {
-			const w = bulletinMarqueeStepPx.value;
-			if (w <= 0) return {};
-			return {
-				flex: `0 0 ${w}px`,
-				width: `${w}px`,
-				minWidth: `${w}px`,
-			};
-		});
 
 		const state = reactive({
 			iamConfig: {
@@ -652,10 +956,23 @@ export default defineComponent({
 			bulletinPublicPath: BULLETIN_PUBLIC_PATH,
 			partyBulletinHomeRows: [] as any[],
 			partyBulletinHomeLoading: false,
+			partyMarqueePaused: false,
 			aiAssistantHomeRows: [] as { id: number; name: string; iframe_url: string }[],
 			aiAssistantHomeLoading: false,
 			biReportHomeRows: [] as { id: number; name: string; iframe_url: string }[],
 			biReportHomeLoading: false,
+		});
+
+		const bulletinMarquee = createHomeCoverMarquee({
+			getRows: () => state.bulletinHomeRows,
+			getLoading: () => state.bulletinHomeLoading,
+			getPaused: () => state.bulletinMarqueePaused,
+		});
+
+		const partyMarquee = createHomeCoverMarquee({
+			getRows: () => state.partyBulletinHomeRows,
+			getLoading: () => state.partyBulletinHomeLoading,
+			getPaused: () => state.partyMarqueePaused,
 		});
 
 		const loadIAMConfig = async () => {
@@ -868,10 +1185,8 @@ export default defineComponent({
 		const fetchPartyBulletinHome = async () => {
 			state.partyBulletinHomeLoading = true;
 			try {
-				const res: any = await bulletinApi.bulletinPublicList({
-					page: 1,
-					limit: PARTY_BULLETIN_HOME_LIMIT,
-					category_name: PARTY_BULLETIN_CATEGORY_NAME,
+				const res: any = await partyCommitteeApi.partyCommitteePublicHome({
+					limit: PARTY_COMMITTEE_HOME_LIMIT,
 				});
 				state.partyBulletinHomeRows = Array.isArray(res?.data) ? res.data : [];
 			} catch {
@@ -882,12 +1197,24 @@ export default defineComponent({
 		};
 
 		const goPartyBulletinMore = () => {
+			router.push({ path: PARTY_COMMITTEE_PUBLIC_PATH }).catch(() => {});
+		};
+
+		const openPartyDetail = (row: any) => {
+			if (row?.id == null) return;
 			router
 				.push({
-					path: BULLETIN_PUBLIC_PATH,
-					query: { category_name: PARTY_BULLETIN_CATEGORY_NAME },
+					name: PARTY_COMMITTEE_PUBLIC_DETAIL_NAME,
+					params: { itemId: String(row.id) },
+					query: { from: encodeURIComponent(route.fullPath) },
 				})
 				.catch(() => {});
+		};
+
+		const partyCoverSrc = (row: any) => {
+			const u = (row?.cover || '').trim();
+			if (!u) return '';
+			return getBaseURL(u);
 		};
 
 		const fetchToolSoftwareHome = async () => {
@@ -1044,181 +1371,6 @@ export default defineComponent({
 			return getBaseURL(u);
 		};
 
-		const clearBulletinMarqueeDwell = () => {
-			if (bulletinMarqueeDwellTimer != null) {
-				clearTimeout(bulletinMarqueeDwellTimer);
-				bulletinMarqueeDwellTimer = null;
-			}
-		};
-
-		const clearBulletinMarqueeTransition = () => {
-			if (bulletinMarqueeTransitionCleanup) {
-				bulletinMarqueeTransitionCleanup();
-				bulletinMarqueeTransitionCleanup = null;
-			}
-		};
-
-		const measureBulletinMarqueeStep = () => {
-			const outer = bulletinMarqueeOuterRef.value;
-			if (!outer) {
-				bulletinMarqueeStepPx.value = 0;
-				bulletinMarqueeLoopWidth.value = 0;
-				return;
-			}
-			const w = Math.max(0, Math.round(outer.clientWidth));
-			const n = state.bulletinHomeRows.length;
-			bulletinMarqueeStepPx.value = w;
-			bulletinMarqueeLoopWidth.value = n > 0 ? n * w : 0;
-		};
-
-		const scheduleBulletinMarqueeDwell = () => {
-			clearBulletinMarqueeDwell();
-			if (state.bulletinHomeRows.length <= 1 || state.bulletinMarqueePaused || state.bulletinHomeLoading) return;
-			bulletinMarqueeDwellTimer = setTimeout(() => {
-				bulletinMarqueeDwellTimer = null;
-				if (state.bulletinHomeRows.length <= 1 || state.bulletinMarqueePaused) return;
-				moveBulletinMarqueeByDirection(1);
-			}, BULLETIN_MARQUEE_DWELL_MS);
-		};
-
-		const runBulletinMarqueeAnimatedMove = (target: number, willSnapLoop: boolean) => {
-			const track = bulletinMarqueeTrackRef.value;
-			if (!track) return;
-
-			clearBulletinMarqueeTransition();
-
-			let settled = false;
-			let moveFallbackTimer: ReturnType<typeof setTimeout> | null = null;
-
-			const finish = () => {
-				if (settled) return;
-				settled = true;
-				if (moveFallbackTimer != null) {
-					clearTimeout(moveFallbackTimer);
-					moveFallbackTimer = null;
-				}
-				track.removeEventListener('transitionend', onEnd);
-				bulletinMarqueeTransitionCleanup = null;
-				if (willSnapLoop) {
-					bulletinMarqueeNoTransition.value = true;
-					bulletinMarqueeTranslate.value = 0;
-					requestAnimationFrame(() => {
-						bulletinMarqueeNoTransition.value = false;
-						scheduleBulletinMarqueeDwell();
-					});
-				} else {
-					scheduleBulletinMarqueeDwell();
-				}
-			};
-
-			const onEnd = (e: TransitionEvent) => {
-				if (e.propertyName !== 'transform' || e.target !== track) return;
-				finish();
-			};
-
-			track.addEventListener('transitionend', onEnd);
-			bulletinMarqueeTransitionCleanup = () => {
-				track.removeEventListener('transitionend', onEnd);
-				if (moveFallbackTimer != null) {
-					clearTimeout(moveFallbackTimer);
-					moveFallbackTimer = null;
-				}
-			};
-
-			moveFallbackTimer = setTimeout(() => {
-				moveFallbackTimer = null;
-				finish();
-			}, BULLETIN_MARQUEE_MOVE_MS + 80);
-
-			bulletinMarqueeTranslate.value = target;
-		};
-
-		/** dir 1 = 下一张（向左），-1 = 上一张（向右） */
-		const moveBulletinMarqueeByDirection = (dir: 1 | -1) => {
-			if (state.bulletinHomeRows.length <= 1) return;
-			const step = bulletinMarqueeStepPx.value;
-			const loopW = bulletinMarqueeLoopWidth.value;
-			if (step <= 0 || loopW <= 0) {
-				measureBulletinMarqueeStep();
-				scheduleBulletinMarqueeDwell();
-				return;
-			}
-
-			clearBulletinMarqueeTransition();
-
-			let target = bulletinMarqueeTranslate.value - dir * step;
-
-			if (dir === -1 && target > 0) {
-				bulletinMarqueeNoTransition.value = true;
-				bulletinMarqueeTranslate.value = -loopW + step;
-				requestAnimationFrame(() => {
-					bulletinMarqueeNoTransition.value = false;
-					scheduleBulletinMarqueeDwell();
-				});
-				return;
-			}
-
-			if (dir === 1 && Math.abs(target) >= loopW) {
-				target = -loopW;
-			}
-
-			const willSnapLoop = dir === 1 && Math.abs(target) >= loopW - 1;
-
-			runBulletinMarqueeAnimatedMove(target, willSnapLoop);
-		};
-
-		const advanceBulletinMarquee = () => moveBulletinMarqueeByDirection(1);
-
-		const bulletinMarqueeNext = () => {
-			clearBulletinMarqueeDwell();
-			clearBulletinMarqueeTransition();
-			moveBulletinMarqueeByDirection(1);
-		};
-
-		const bulletinMarqueePrev = () => {
-			clearBulletinMarqueeDwell();
-			clearBulletinMarqueeTransition();
-			moveBulletinMarqueeByDirection(-1);
-		};
-
-		watch(
-			() => [state.bulletinHomeLoading, state.bulletinHomeRows.length] as const,
-			([loading, len], prev) => {
-				if (loading) return;
-				const prevLen = prev?.[1];
-				if (prevLen != null && len !== prevLen) {
-					bulletinMarqueeTranslate.value = 0;
-					bulletinMarqueeNoTransition.value = true;
-				}
-				nextTick(() => {
-					measureBulletinMarqueeStep();
-					if (prevLen != null && len !== prevLen) {
-						requestAnimationFrame(() => {
-							bulletinMarqueeNoTransition.value = false;
-						});
-					}
-					clearBulletinMarqueeDwell();
-					clearBulletinMarqueeTransition();
-					if (len > 1 && !state.bulletinMarqueePaused) {
-						scheduleBulletinMarqueeDwell();
-					}
-				});
-			},
-			{ flush: 'post' },
-		);
-
-		watch(
-			() => state.bulletinMarqueePaused,
-			(paused) => {
-				if (paused) {
-					clearBulletinMarqueeDwell();
-					clearBulletinMarqueeTransition();
-				} else if (state.bulletinHomeRows.length > 1 && !state.bulletinHomeLoading) {
-					scheduleBulletinMarqueeDwell();
-				}
-			},
-		);
-
 		onMounted(() => {
 			loadIAMConfig();
 			fetchInboxPreview();
@@ -1231,23 +1383,8 @@ export default defineComponent({
 				fetchBulletinHome();
 				fetchPartyBulletinHome();
 			}, BULLETIN_HOME_POLL_MS);
-			nextTick(() => {
-				const el = bulletinMarqueeOuterRef.value;
-				if (el && typeof ResizeObserver !== 'undefined') {
-					bulletinMarqueeResizeObserver = new ResizeObserver(() => {
-						measureBulletinMarqueeStep();
-						const loopW = bulletinMarqueeLoopWidth.value;
-						if (loopW > 0 && Math.abs(bulletinMarqueeTranslate.value) >= loopW) {
-							bulletinMarqueeNoTransition.value = true;
-							bulletinMarqueeTranslate.value = 0;
-							requestAnimationFrame(() => {
-								bulletinMarqueeNoTransition.value = false;
-							});
-						}
-					});
-					bulletinMarqueeResizeObserver.observe(el);
-				}
-			});
+			bulletinMarquee.setupResizeObserver();
+			partyMarquee.setupResizeObserver();
 		});
 
 		onActivated(() => {
@@ -1264,22 +1401,24 @@ export default defineComponent({
 				clearInterval(bulletinPollTimer);
 				bulletinPollTimer = null;
 			}
-			clearBulletinMarqueeDwell();
-			clearBulletinMarqueeTransition();
-			if (bulletinMarqueeResizeObserver != null) {
-				bulletinMarqueeResizeObserver.disconnect();
-				bulletinMarqueeResizeObserver = null;
-			}
+			bulletinMarquee.cleanup();
+			partyMarquee.cleanup();
 		});
 
 		return {
 			...toRefs(state),
-			bulletinMarqueeOuterRef,
-			bulletinMarqueeTrackRef,
-			bulletinMarqueeTrackStyle,
-			bulletinSlideItemStyle,
-			bulletinMarqueeNext,
-			bulletinMarqueePrev,
+			bulletinMarqueeOuterRef: bulletinMarquee.outerRef,
+			bulletinMarqueeTrackRef: bulletinMarquee.trackRef,
+			bulletinMarqueeTrackStyle: bulletinMarquee.trackStyle,
+			bulletinSlideItemStyle: bulletinMarquee.slideItemStyle,
+			bulletinMarqueeNext: bulletinMarquee.next,
+			bulletinMarqueePrev: bulletinMarquee.prev,
+			partyMarqueeOuterRef: partyMarquee.outerRef,
+			partyMarqueeTrackRef: partyMarquee.trackRef,
+			partyMarqueeTrackStyle: partyMarquee.trackStyle,
+			partySlideItemStyle: partyMarquee.slideItemStyle,
+			partyMarqueeNext: partyMarquee.next,
+			partyMarqueePrev: partyMarquee.prev,
 			openIamPortal,
 			copyIamHost,
 			goPath,
@@ -1290,6 +1429,8 @@ export default defineComponent({
 			openBulletinDetail,
 			bulletinCoverSrc,
 			goPartyBulletinMore,
+			openPartyDetail,
+			partyCoverSrc,
 			openAiAssistantItem,
 			goAiChatMore,
 			openBiReportItem,
@@ -2117,106 +2258,28 @@ export default defineComponent({
 	box-sizing: border-box;
 }
 
-/* ---------- 党委信息宣传（宣传栏「党委信息宣传」分类） ---------- */
+/* ---------- 党委（封面轮播，样式与资讯快报一致，主题色微调） ---------- */
 .title-icon--party {
 	color: var(--el-color-danger);
 }
 
-.party-bulletin-home-card .party-bulletin-home-body {
-	--party-bulletin-row-h: 52px;
-	--party-bulletin-list-h: calc(8 * var(--party-bulletin-row-h));
-	flex: 1;
-	min-height: 0;
-	display: flex;
-	flex-direction: column;
-	position: relative;
-	width: 100%;
+.party-cover-slide-placeholder {
+	background: linear-gradient(
+		145deg,
+		var(--el-color-danger-light-5) 0%,
+		var(--el-color-danger-light-7) 45%,
+		var(--el-fill-color-dark) 100%
+	);
 }
 
-.party-bulletin-home-card .party-bulletin-home-body--compact {
-	--party-bulletin-row-h: 44px;
-	--party-bulletin-list-h: calc(4 * var(--party-bulletin-row-h));
-}
-
-.party-bulletin-home-card .party-bulletin-home-scroll {
-	flex: 1;
-	min-height: 0;
-	height: var(--party-bulletin-list-h);
-	max-height: var(--party-bulletin-list-h);
-}
-
-.party-bulletin-home-list {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-	min-height: var(--party-bulletin-list-h);
-	box-sizing: border-box;
-}
-
-.party-bulletin-home-item {
-	display: flex;
-	flex-direction: row;
-	align-items: center;
-	gap: 8px;
-	min-height: var(--party-bulletin-row-h);
-	box-sizing: border-box;
-	padding: 8px 6px;
-	border-radius: 6px;
-	cursor: pointer;
-	transition: background 0.2s ease;
-
-	&:hover {
-		background: var(--el-fill-color-light);
-	}
-
-	& + & {
-		border-top: 1px solid var(--el-border-color-extra-light);
-	}
-}
-
-.party-bulletin-home-cover {
-	flex-shrink: 0;
-	width: 48px;
-	height: 36px;
-	border-radius: 4px;
-}
-
-.party-bulletin-home-main {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	min-width: 0;
-	flex: 1;
-}
-
-.party-bulletin-home-title {
-	font-size: 12px;
-	color: var(--el-text-color-primary);
-	line-height: 1.35;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	display: -webkit-box;
-	-webkit-line-clamp: 2;
-	line-clamp: 2;
-	-webkit-box-orient: vertical;
-	word-break: break-all;
-}
-
-.party-bulletin-home-meta {
-	font-size: 11px;
-	color: var(--el-text-color-secondary);
-	line-height: 1.3;
-}
-
-.party-bulletin-home-empty {
-	min-height: var(--party-bulletin-list-h);
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	gap: 4px;
-	padding: 8px 0;
-	box-sizing: border-box;
+.party-cover-slide-cap {
+	background: linear-gradient(
+		180deg,
+		var(--el-color-danger-light-9) 0%,
+		var(--el-fill-color-blank) 38%,
+		var(--el-bg-color) 100%
+	);
+	border-top-color: var(--el-color-danger-light-7);
 }
 
 /* ---------- 内部宣传栏（单屏全幅封面 + 左右切换，悬停暂停自动播） ---------- */

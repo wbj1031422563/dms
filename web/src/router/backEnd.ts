@@ -17,6 +17,11 @@ import {
 	bulletinPublicListFallbackRoute,
 } from '/@/views/inform_bulletin/routes';
 import {
+	partyCommitteeManageDetailRoute,
+	partyCommitteePublicDetailRoute,
+	partyCommitteePublicListFallbackRoute,
+} from '/@/views/party_committee/routes';
+import {
 	OFFICE_SUPPLY_CATALOG_PATH,
 	OFFICE_SUPPLY_HUB_PATH,
 	OFFICE_SUPPLY_REQUISITION_PATH,
@@ -106,6 +111,12 @@ export async function initBackEndControlRoutes() {
 	}
 	informBulletinExtras.push(bulletinPublicDetailRoute);
 	informBulletinExtras.push(bulletinManageDetailRoute);
+	const partyCommitteeExtras: RouteRecordRaw[] = [];
+	if (!menuHasRoutePath(frameInRoutes, '/party_committee_public')) {
+		partyCommitteeExtras.push(partyCommitteePublicListFallbackRoute);
+	}
+	partyCommitteeExtras.push(partyCommitteePublicDetailRoute);
+	partyCommitteeExtras.push(partyCommitteeManageDetailRoute);
 	const officeSuppliesExtras: RouteRecordRaw[] = [];
 	if (!menuHasRoutePath(frameInRoutes, OFFICE_SUPPLY_HUB_PATH)) {
 		officeSuppliesExtras.push(officeSupplyHubFallbackRoute);
@@ -127,6 +138,7 @@ export async function initBackEndControlRoutes() {
 		...frameInRoutes,
 		...informNoticExtras,
 		...informBulletinExtras,
+		...partyCommitteeExtras,
 		...officeSuppliesExtras,
 		...galleryExtras,
 	];

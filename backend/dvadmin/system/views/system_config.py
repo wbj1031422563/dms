@@ -136,6 +136,7 @@ class SystemConfigViewSet(CustomModelViewSet):
                 serializer = SystemConfigCreateSerializer(instance_obj, data=data)
             if serializer.is_valid(raise_exception=True):
                 serializer.save()
+        dispatch.refresh_system_config()
         return DetailResponse(msg="保存成功")
 
     def get_association_table(self, request):

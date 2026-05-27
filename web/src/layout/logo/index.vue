@@ -1,7 +1,7 @@
 <template>
 	<div class="layout-logo" v-if="setShowLogo" @click="onThemeConfigChange">
 		<img :src="siteLogo" class="layout-logo-medium-img" />
-		<span style="font-size: x-large; ">{{ getSystemConfig['login.site_title'] || themeConfig.globalTitle }}</span>
+		<span class="layout-logo-title">{{ getSystemConfig['login.site_title'] || themeConfig.globalTitle }}</span>
 	</div>
 	<div class="layout-logo-size" v-else @click="onThemeConfigChange">
 		<img :src="siteLogo" class="layout-logo-size-img" />
@@ -47,31 +47,38 @@ const siteLogo = computed(() => {
 
 <style scoped lang="scss">
 .layout-logo {
-	width: 220px;
+	width: 240px;
 	height: 50px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
+	gap: 8px;
 	box-shadow: rgb(0 21 41 / 2%) 0px 1px 4px;
 	color: var(--el-color-primary);
 	font-size: 16px;
 	cursor: pointer;
 	animation: logoAnimation 0.3s ease-in-out;
 
-	span {
+	.layout-logo-title {
 		white-space: nowrap;
 		display: inline-block;
+		font-size: 17px;
+		font-weight: 600;
+		line-height: 1;
 	}
 
 	&:hover {
-		span {
+		.layout-logo-title {
 			color: var(--color-primary-light-2);
 		}
 	}
 
 	&-medium-img {
-		width: 40px;
-		margin-right: 5px;
+		height: 38px;
+		width: auto;
+		max-width: 150px;
+		object-fit: contain;
+		flex-shrink: 0;
 	}
 }
 
@@ -83,7 +90,10 @@ const siteLogo = computed(() => {
 	animation: logoAnimation 0.3s ease-in-out;
 
 	&-img {
-		width: 40px;
+		height: 38px;
+		width: auto;
+		max-width: 48px;
+		object-fit: contain;
 		margin: auto;
 	}
 
