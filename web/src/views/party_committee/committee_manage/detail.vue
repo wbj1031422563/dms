@@ -24,7 +24,7 @@
 				</div>
 
 				<div v-if="detail.content" class="detail-body">
-					<NoticeHtmlContent :html="detail.content || ''" />
+					<NoticeHtmlContent variant="detail" :html="detail.content || ''" />
 				</div>
 			</article>
 		</div>
@@ -109,6 +109,3 @@ watch(
 );
 </script>
 
-<style scoped lang="scss">
-@use '/@/views/inform_notic/styles/detail-page.scss';
-</style>

@@ -35,7 +35,7 @@
 				</div>
 
 				<div class="detail-body">
-					<NoticeHtmlContent :html="detail.content || ''" />
+					<NoticeHtmlContent variant="detail" :html="detail.content || ''" />
 				</div>
 
 			</article>
@@ -178,8 +178,5 @@ watch(
 
 
 
-<style scoped lang="scss">
-@use '/@/views/inform_notic/styles/detail-page.scss';
-</style>
 
 

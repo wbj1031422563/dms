@@ -19,7 +19,7 @@
 				</div>
 
 				<div v-if="detail.content" class="detail-body">
-					<NoticeHtmlContent :html="detail.content || ''" />
+					<NoticeHtmlContent variant="detail" :html="detail.content || ''" />
 				</div>
 				<div v-else-if="detail.link_url" class="detail-empty">暂无正文，请使用「打开外链」查看。</div>
 				<div v-else class="detail-empty">暂无正文。</div>
@@ -95,8 +95,6 @@ watch(
 </script>
 
 <style scoped lang="scss">
-@use '/@/views/inform_notic/styles/detail-page.scss';
-
 .toolbar {
 	display: flex;
 	gap: 8px;

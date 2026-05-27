@@ -49,7 +49,7 @@
 				</template>
 				<el-scrollbar class="column-scroll">
 					<div class="card-body-flex">
-						<el-text type="info" size="small" class="sso-desc"> 通过统一身份认证（IAM）与院内系统安全对接，一次登录即可访问授权应用。 </el-text>
+						<!-- <el-text type="info" size="small" class="sso-desc"> 通过统一身份认证（IAM）与院内系统安全对接，一次登录即可访问授权应用。 </el-text>
 						<div class="sso-tags">
 							<el-tag v-if="iamConfig.enableIAM" type="success" size="small" effect="light">IAM 已启用</el-tag>
 							<el-tag v-else type="info" size="small" effect="plain">IAM 未配置</el-tag>
@@ -57,9 +57,9 @@
 						<div class="sso-actions">
 							<el-button type="primary" size="small" :disabled="!iamConfig.iamHost" @click="openIamPortal">打开认证门户</el-button>
 							<el-button v-if="iamConfig.iamHost" text type="primary" size="small" @click="copyIamHost">复制地址</el-button>
-						</div>
+						</div> -->
 						<div class="sso-apps-wrap">
-							<el-text type="info" size="small" class="sso-apps-label">常用业务系统</el-text>
+							<!-- <el-text type="info" size="small" class="sso-apps-label">常用业务系统</el-text> -->
 							<el-scrollbar class="sso-apps-scrollbar">
 								<ul class="sso-app-grid" aria-label="业务系统快捷入口">
 									<li v-for="(app, idx) in ssoAppLinks" :key="idx">
@@ -134,7 +134,7 @@
 					<div class="card-header card-header--split">
 						<span class="card-title">
 							<el-icon class="title-icon title-icon--party"><Reading /></el-icon>
-							党委
+							党委信息
 						</span>
 						<div class="header-actions">
 							<el-button text type="primary" size="small" @click="goPartyBulletinMore">更多</el-button>
@@ -529,7 +529,6 @@
 						<span class="card-title">
 							<el-icon class="title-icon"><Sunny /></el-icon>
 							日常贴士
-							<el-tag class="daily-tips-demo-tag" type="info" size="small" effect="plain">Demo</el-tag>
 						</span>
 					</div>
 				</template>
@@ -1448,6 +1447,7 @@ export default defineComponent({
 	min-height: 100%;
 	padding: 10px 12px 16px;
 	background: var(--el-bg-color-page);
+	font-family: 'Microsoft YaHei', '微软雅黑', sans-serif;
 }
 
 /* 左3 + 中2 + 右3 八栏；三列等高；左右各 3 卡均分，中间 2 卡均分 */

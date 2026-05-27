@@ -3,7 +3,7 @@
 		与编辑页共用 wangEditor 的 Editor 实例（只读），排版与编辑态一致，
 		避免手写 CSS 与官方样式冲突、来回修补。
 	-->
-	<div class="notice-html-readonly">
+	<div class="notice-html-readonly" :class="{ 'notice-html-readonly--detail': variant === 'detail' }">
 		<Editor
 			v-model="editorHtml"
 			mode="default"
@@ -22,8 +22,10 @@ import { nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 const props = withDefaults(
 	defineProps<{
 		html?: string;
+		/** detail：详情页阅读，保持与 .detail-body 一致的最小高度 */
+		variant?: 'default' | 'detail';
 	}>(),
-	{ html: '' }
+	{ html: '', variant: 'default' }
 );
 
 const SIZE_STYLE_PROPS = /^(width|height|min-width|max-width|min-height|max-height)$/i;
@@ -182,6 +184,21 @@ onBeforeUnmount(() => {
 	box-sizing: border-box;
 	word-wrap: break-word;
 	overflow-wrap: break-word;
+}
+
+/* 详情页：与 detail-page.scss 中 --notice-detail-min-height 联动，短正文也占满默认高度 */
+.notice-html-readonly--detail {
+	min-height: var(--notice-detail-min-height, 800px);
+	box-sizing: border-box;
+}
+
+.notice-html-readonly--detail :deep(> div),
+.notice-html-readonly--detail :deep(.w-e-text-container),
+.notice-html-readonly--detail :deep(.w-e-scroll),
+.notice-html-readonly--detail :deep([data-slate-editor]) {
+	min-height: var(--notice-detail-min-height, 800px) !important;
+	height: auto !important;
+	box-sizing: border-box;
 }
 
 /* 详情阅读：段落、图片、表格在居中栏内自适应 */

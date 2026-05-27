@@ -1,4 +1,8 @@
-// 通知公告 / 资讯快报详情：居中阅读栏，避免宽屏正文横向铺满
+// 通知公告 / 资讯快报 / 党委宣传详情：居中阅读栏，避免宽屏正文横向铺满
+
+/** 正文区默认高度；内容不足时保持该高度，超出后随内容增高 */
+$detail-body-min-height: 800px;
+$detail-body-min-height-mobile: 600px;
 
 .toolbar {
 	max-width: 800px;
@@ -79,20 +83,41 @@
 }
 
 .detail-body {
+	--notice-detail-min-height: #{$detail-body-min-height};
 	font-size: 15px;
 	line-height: 1.8;
 	color: var(--el-text-color-primary);
-	min-height: 120px;
+	min-height: $detail-body-min-height;
 	min-width: 0;
 	max-width: 100%;
 	word-break: break-word;
 	overflow-wrap: break-word;
 	overflow-x: hidden;
+	overflow-y: visible;
 	box-sizing: border-box;
+	padding: 16px 20px;
+	background: var(--el-fill-color-blank);
+	border: 1px solid var(--el-border-color-lighter);
+	border-radius: 8px;
+
+	@media (max-width: 768px) {
+		--notice-detail-min-height: #{$detail-body-min-height-mobile};
+		min-height: $detail-body-min-height-mobile;
+		padding: 12px 14px;
+	}
 }
 
 .detail-empty {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: $detail-body-min-height;
 	text-align: center;
 	color: var(--el-text-color-secondary);
 	padding: 24px;
+	box-sizing: border-box;
+
+	@media (max-width: 768px) {
+		min-height: $detail-body-min-height-mobile;
+	}
 }
