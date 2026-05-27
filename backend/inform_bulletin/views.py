@@ -55,6 +55,9 @@ def _filter_bulletins_by_category_param(qs, request):
     code = (request.query_params.get("category_code") or "").strip()
     if code:
         return qs.filter(category__code=code)
+    name = (request.query_params.get("category_name") or "").strip()
+    if name:
+        return qs.filter(category__name=name)
     return qs
 
 

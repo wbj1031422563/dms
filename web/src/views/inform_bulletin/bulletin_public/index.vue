@@ -173,12 +173,22 @@ function onRowClick(row: any, column: any) {
 	openDetail(row);
 }
 
-onMounted(() => {
-	loadCategoryOptions();
+function applyCategoryFromRouteQuery() {
+	const qName = String(route.query.category_name || '').trim();
+	if (!qName) return;
+	const opt = categoryOptions.value.find((c) => c.name === qName);
+	if (opt) categoryId.value = opt.id;
+}
+
+onMounted(async () => {
+	await loadCategoryOptions();
+	applyCategoryFromRouteQuery();
 	fetchList();
 });
 
-onActivated(() => {
+onActivated(async () => {
+	await loadCategoryOptions();
+	applyCategoryFromRouteQuery();
 	fetchList();
 });
 </script>

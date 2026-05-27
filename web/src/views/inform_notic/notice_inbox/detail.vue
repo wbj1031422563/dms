@@ -12,7 +12,7 @@
 
 		<div v-loading="loading" class="detail-wrap">
 
-			<template v-if="detail">
+			<article v-if="detail" class="detail-article">
 
 				<div class="detail-head">
 
@@ -38,8 +38,7 @@
 					<NoticeHtmlContent :html="detail.content || ''" />
 				</div>
 
-
-			</template>
+			</article>
 
 		</div>
 
@@ -180,81 +179,7 @@ watch(
 
 
 <style scoped lang="scss">
-
-.toolbar {
-
-	margin-bottom: 16px;
-
-}
-
-.detail-wrap {
-
-	min-height: 200px;
-
-}
-
-.detail-head {
-
-	margin-bottom: 16px;
-
-	padding-bottom: 12px;
-
-	border-bottom: 1px solid var(--el-border-color-lighter);
-
-	text-align: center;
-
-}
-
-.detail-title {
-
-	margin: 0 0 10px;
-
-	font-size: 20px;
-
-	font-weight: 600;
-
-	line-height: 1.35;
-
-	text-align: center;
-
-}
-
-.detail-meta {
-
-	display: flex;
-
-	flex-wrap: wrap;
-
-	align-items: center;
-
-	justify-content: center;
-
-	gap: 12px;
-
-	font-size: 13px;
-
-	color: var(--el-text-color-secondary);
-
-}
-
-.meta-item {
-
-	white-space: nowrap;
-
-}
-
-.detail-body {
-
-	font-size: 14px;
-
-	line-height: 1.7;
-
-	color: var(--el-text-color-primary);
-
-	min-height: 120px;
-
-}
-
+@use '/@/views/inform_notic/styles/detail-page.scss';
 </style>
 
 
