@@ -13,6 +13,9 @@
 	},
 	"dependencies": {
 		"@element-plus/icons-vue": "^2.3.1",
+		"@vue-office/docx": "^1.6.2",
+		"@vue-office/excel": "^1.7.11",
+		"@vue-office/pdf": "^2.0.2",
 		"@fast-crud/fast-crud": "^1.21.2",
 		"@fast-crud/fast-extends": "^1.21.2",
 		"@fast-crud/ui-element": "^1.21.2",
@@ -47,6 +50,7 @@
 		"lunar-javascript": "^1.7.1",
 		"mitt": "^3.0.1",
 		"nprogress": "^0.2.0",
+		"pdfjs-dist": "^4.10.38",
 		"pinia": "^2.0.28",
 		"pinia-plugin-persist": "^1.0.0",
 		"postcss": "^8.4.21",

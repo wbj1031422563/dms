@@ -1,21 +1,23 @@
 <template>
-	<div class="layout-logo" v-if="setShowLogo" @click="onThemeConfigChange">
+	<div class="layout-logo" v-if="setShowLogo" @click="onLogoClick">
 		<img :src="siteLogo" class="layout-logo-medium-img" />
 		<span class="layout-logo-title">{{ getSystemConfig['login.site_title'] || themeConfig.globalTitle }}</span>
 	</div>
-	<div class="layout-logo-size" v-else @click="onThemeConfigChange">
+	<div class="layout-logo-size" v-else @click="onLogoClick">
 		<img :src="siteLogo" class="layout-logo-size-img" />
 	</div>
 </template>
 
 <script setup lang="ts" name="layoutLogo">
 import { computed } from 'vue';
+import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '/@/stores/themeConfig';
 import logoMini from '/@/assets/logo-mini.svg';
 import { SystemConfigStore } from "/@/stores/systemConfig";
 import _ from "lodash-es";
 // 定义变量内容
+const router = useRouter();
 const storesThemeConfig = useThemeConfig();
 const { themeConfig } = storeToRefs(storesThemeConfig);
 
@@ -24,10 +26,9 @@ const setShowLogo = computed(() => {
 	let { isCollapse, layout } = themeConfig.value;
 	return !isCollapse || layout === 'classic' || document.body.clientWidth < 1000;
 });
-// logo 点击实现菜单展开/收起
-const onThemeConfigChange = () => {
-	if (themeConfig.value.layout === 'transverse') return false;
-	themeConfig.value.isCollapse = !themeConfig.value.isCollapse;
+// logo 点击跳转首页
+const onLogoClick = () => {
+	router.push('/home');
 };
 
 const systemConfigStore = SystemConfigStore()

@@ -148,6 +148,7 @@ My_Urls = (
         path('', include('tool_software.urls')),
         path('', include('inform_notic.urls')),
         path('', include('inform_bulletin.urls')),
+        path('', include('daily_tips.urls')),
         path('', include('party_committee.urls')),
         path('', include('business_flow.urls')),
         path('', include('bi_report.urls')),

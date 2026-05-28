@@ -2873,5 +2873,137 @@
         ],
         "menu_button": [],
         "menu_field": []
+    },
+    {
+        "name": "日常贴士",
+        "icon": "ele-Sunny",
+        "sort": 13,
+        "is_link": false,
+        "is_catalog": true,
+        "web_path": "/daily_tips",
+        "component": "",
+        "component_name": "",
+        "status": true,
+        "cache": true,
+        "visible": true,
+        "parent": null,
+        "children": [
+            {
+                "name": "贴士中心",
+                "icon": "ele-Notebook",
+                "sort": 1,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/daily_tips/center",
+                "component": "daily_tips/center/index",
+                "component_name": "dailyTipsCenter",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": null,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "dailyTipsCenter:Search",
+                        "api": "/api/daily_tips/",
+                        "method": 0
+                    },
+                    {
+                        "name": "详情",
+                        "value": "dailyTipsCenter:Retrieve",
+                        "api": "/api/daily_tips/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "首页",
+                        "value": "dailyTipsCenter:Home",
+                        "api": "/api/daily_tips/home/",
+                        "method": 0
+                    },
+                    {
+                        "name": "附件预览",
+                        "value": "dailyTipsCenter:Preview",
+                        "api": "/api/daily_tips/attachments/preview/{id}/",
+                        "method": 0
+                    }
+                ],
+                "menu_field": []
+            },
+            {
+                "name": "后台管理",
+                "icon": "ele-Edit",
+                "sort": 2,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/daily_tips/manage",
+                "component": "daily_tips/manage/index",
+                "component_name": "dailyTipsManage",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": null,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "dailyTipsManage:Search",
+                        "api": "/api/daily_tips/",
+                        "method": 0
+                    },
+                    {
+                        "name": "详情",
+                        "value": "dailyTipsManage:Retrieve",
+                        "api": "/api/daily_tips/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "新增",
+                        "value": "dailyTipsManage:Create",
+                        "api": "/api/daily_tips/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "dailyTipsManage:Update",
+                        "api": "/api/daily_tips/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "dailyTipsManage:Delete",
+                        "api": "/api/daily_tips/{id}/",
+                        "method": 3
+                    },
+                    {
+                        "name": "批量删除",
+                        "value": "dailyTipsManage:BatchDelete",
+                        "api": "/api/daily_tips/multiple_delete/",
+                        "method": 3
+                    },
+                    {
+                        "name": "发布",
+                        "value": "dailyTipsManage:Publish",
+                        "api": "/api/daily_tips/{id}/publish/",
+                        "method": 1
+                    },
+                    {
+                        "name": "下线",
+                        "value": "dailyTipsManage:Offline",
+                        "api": "/api/daily_tips/{id}/offline/",
+                        "method": 1
+                    },
+                    {
+                        "name": "附件上传",
+                        "value": "dailyTipsManage:Upload",
+                        "api": "/api/daily_tips/upload_attachment/",
+                        "method": 1
+                    }
+                ],
+                "menu_field": []
+            }
+        ],
+        "menu_button": [],
+        "menu_field": []
     }
 ]

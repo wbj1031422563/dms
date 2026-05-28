@@ -1,0 +1,25 @@
+# -*- coding: utf-8 -*-
+import os
+
+import django
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "application.settings")
+django.setup()
+
+from dvadmin.system.fixtures.initSerializer import MenuInitSerializer
+from dvadmin.utils.core_initialize import CoreInitialize
+
+
+class Initialize(CoreInitialize):
+    def init_menu(self):
+        self.init_base(
+            MenuInitSerializer,
+            unique_fields=["name", "web_path", "component", "component_name"],
+        )
+
+    def run(self):
+        self.init_menu()
+
+
+if __name__ == "__main__":
+    Initialize(app="daily_tips").run()

@@ -525,28 +525,39 @@
 			<!-- 右2 日常贴士 -->
 			<el-card class="column-card daily-tips-home-card home-grid-tips" shadow="hover">
 				<template #header>
-					<div class="card-header">
+					<div class="card-header card-header--split">
 						<span class="card-title">
 							<el-icon class="title-icon"><Sunny /></el-icon>
 							日常贴士
 						</span>
+						<div class="header-actions">
+							<el-button text type="primary" size="small" @click="goDailyTipsMore">查看全部</el-button>
+						</div>
 					</div>
 				</template>
-				<div class="daily-tips-home-pane daily-tips-home-pane--card">
+				<div class="daily-tips-home-pane daily-tips-home-pane--card" v-loading="dailyTipsHomeLoading">
 					<el-scrollbar class="daily-tips-home-scroll">
-						<ul class="daily-tips-demo-list">
+						<ul v-if="dailyTipsHomeRows.length" class="daily-tips-demo-list">
 							<li
-								v-for="tip in dailyTipsDemo"
+								v-for="tip in dailyTipsHomeRows"
 								:key="tip.id"
 								class="daily-tips-demo-item"
+								role="button"
+								tabindex="0"
+								@click="openDailyTipDetail(tip)"
+								@keyup.enter="openDailyTipDetail(tip)"
 							>
-								<span class="daily-tips-demo-title">{{ tip.title }}</span>
-								<span class="daily-tips-demo-text">{{ tip.content }}</span>
+								<div class="daily-tips-demo-head">
+									<el-tag size="small" type="info" effect="plain">{{ tip.category_label || tip.category }}</el-tag>
+									<el-tag v-if="tip.has_override" size="small" type="warning" effect="plain">临时调整</el-tag>
+									<span class="daily-tips-demo-title">{{ tip.title }}</span>
+								</div>
+								<span v-if="tip.summary" class="daily-tips-demo-text">{{ tip.summary }}</span>
 							</li>
 						</ul>
-						<p class="daily-tips-demo-hint">
-							<el-text type="info" size="small">以上为演示数据，正式功能待规划后接入。</el-text>
-						</p>
+						<div v-else-if="!dailyTipsHomeLoading" class="home-tile-empty">
+							<el-text type="info" size="small">暂无今日贴士</el-text>
+						</div>
 					</el-scrollbar>
 				</div>
 			</el-card>
@@ -623,6 +634,11 @@ import { getBaseURL } from '/@/utils/baseUrl';
 import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/tool_software/api';
 import { GetAuthorizedList as getAiAssistantAuthorizedList } from '/@/views/aiKnowledge/aiChat/api';
 import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_report/biReportViewer/api';
+import * as dailyTipsApi from '/@/views/daily_tips/api';
+import {
+	DAILY_TIPS_CENTER_PATH,
+	DAILY_TIPS_CENTER_DETAIL_NAME,
+} from '/@/views/daily_tips/routes';
 
 /** 首页通知栏每类固定条数与列表可视行数 */
 const NOTICE_HOME_PREVIEW_LIMIT = 8;
@@ -630,13 +646,8 @@ const NOTICE_HOME_PREVIEW_LIMIT = 8;
 /** 首页工具软件下载预览条数（列表区域随栏高滚动展示） */
 const TOOL_SOFTWARE_HOME_LIMIT = 20;
 
-/** 日常贴士 Demo 静态数据（占位，待正式功能开发后替换） */
-const DAILY_TIPS_DEMO = [
-	{ id: 1, title: '就餐信息', content: '今日就餐时间为11:30-12:30，请按时就餐。' },
-	{ id: 2, title: '办公节能', content: '离开工位请关闭显示器；下班后检查空调与照明。' },
-	{ id: 3, title: '文件安全', content: '涉密材料勿通过个人网盘或即时通讯外传。' },
-	{ id: 4, title: '健康提醒', content: '久坐每小时起身活动 3～5 分钟，注意用眼休息。' },
-] as const;
+/** 首页日常贴士条数 */
+const DAILY_TIPS_HOME_LIMIT = 5;
 
 /** 首页党委宣传预览条数（与资讯快报一致，供封面轮播使用） */
 const PARTY_COMMITTEE_HOME_LIMIT = 18;
@@ -960,6 +971,9 @@ export default defineComponent({
 			aiAssistantHomeLoading: false,
 			biReportHomeRows: [] as { id: number; name: string; iframe_url: string }[],
 			biReportHomeLoading: false,
+			dailyTipsHomeRows: [] as any[],
+			dailyTipsHomeLoading: false,
+			dailyTipsCenterPath: DAILY_TIPS_CENTER_PATH,
 		});
 
 		const bulletinMarquee = createHomeCoverMarquee({
@@ -1181,6 +1195,33 @@ export default defineComponent({
 			}
 		};
 
+		const fetchDailyTipsHome = async () => {
+			state.dailyTipsHomeLoading = true;
+			try {
+				const res: any = await dailyTipsApi.dailyTipsHome({ limit: DAILY_TIPS_HOME_LIMIT });
+				state.dailyTipsHomeRows = Array.isArray(res?.data) ? res.data : [];
+			} catch {
+				state.dailyTipsHomeRows = [];
+			} finally {
+				state.dailyTipsHomeLoading = false;
+			}
+		};
+
+		const goDailyTipsMore = () => {
+			goPath(state.dailyTipsCenterPath);
+		};
+
+		const openDailyTipDetail = (tip: any) => {
+			if (tip?.id == null) return;
+			router
+				.push({
+					name: DAILY_TIPS_CENTER_DETAIL_NAME,
+					params: { tipId: String(tip.id) },
+					query: { from: encodeURIComponent(route.fullPath) },
+				})
+				.catch(() => {});
+		};
+
 		const fetchPartyBulletinHome = async () => {
 			state.partyBulletinHomeLoading = true;
 			try {
@@ -1378,9 +1419,11 @@ export default defineComponent({
 			fetchBulletinHome();
 			fetchPartyBulletinHome();
 			fetchToolSoftwareHome();
+			fetchDailyTipsHome();
 			bulletinPollTimer = setInterval(() => {
 				fetchBulletinHome();
 				fetchPartyBulletinHome();
+				fetchDailyTipsHome();
 			}, BULLETIN_HOME_POLL_MS);
 			bulletinMarquee.setupResizeObserver();
 			partyMarquee.setupResizeObserver();
@@ -1393,6 +1436,7 @@ export default defineComponent({
 			fetchBulletinHome();
 			fetchPartyBulletinHome();
 			fetchToolSoftwareHome();
+			fetchDailyTipsHome();
 		});
 
 		onBeforeUnmount(() => {
@@ -1435,7 +1479,9 @@ export default defineComponent({
 			openBiReportItem,
 			goBiReportMore,
 			ssoAppLinks: SSO_APP_LINKS,
-			dailyTipsDemo: DAILY_TIPS_DEMO,
+			goDailyTipsMore,
+			openDailyTipDetail,
+			fetchDailyTipsHome,
 		};
 	},
 });
@@ -2193,6 +2239,13 @@ export default defineComponent({
 		background: var(--el-fill-color-light);
 		border-color: var(--el-border-color);
 	}
+}
+
+.daily-tips-demo-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
 }
 
 .daily-tips-demo-title {

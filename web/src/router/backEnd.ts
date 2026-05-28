@@ -35,6 +35,12 @@ import {
 	galleryManageFallbackRoute,
 	galleryPublicFallbackRoute,
 } from '/@/views/gallery/routes';
+import {
+	DAILY_TIPS_CENTER_PATH,
+	dailyTipsCenterDetailRoute,
+	dailyTipsCenterListFallbackRoute,
+	dailyTipsManageDetailRoute,
+} from '/@/views/daily_tips/routes';
 import { formatTwoStageRoutes, formatFlatteningRoutes, router } from '/@/router/index';
 import { useRoutesList } from '/@/stores/routesList';
 import { useTagsViewRoutes } from '/@/stores/tagsViewRoutes';
@@ -134,6 +140,12 @@ export async function initBackEndControlRoutes() {
 	if (!menuHasRoutePath(frameInRoutes, GALLERY_MANAGE_PATH)) {
 		galleryExtras.push(galleryManageFallbackRoute);
 	}
+	const dailyTipsExtras: RouteRecordRaw[] = [];
+	if (!menuHasRoutePath(frameInRoutes, DAILY_TIPS_CENTER_PATH)) {
+		dailyTipsExtras.push(dailyTipsCenterListFallbackRoute);
+	}
+	dailyTipsExtras.push(dailyTipsCenterDetailRoute);
+	dailyTipsExtras.push(dailyTipsManageDetailRoute);
 	dynamicRoutes[0].children = [
 		...frameInRoutes,
 		...informNoticExtras,
@@ -141,6 +153,7 @@ export async function initBackEndControlRoutes() {
 		...partyCommitteeExtras,
 		...officeSuppliesExtras,
 		...galleryExtras,
+		...dailyTipsExtras,
 	];
 	// 添加动态路由
 	await setAddRoute();
