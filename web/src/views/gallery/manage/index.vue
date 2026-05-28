@@ -112,6 +112,17 @@
                 </div>
                 <div class="main-toolbar">
                   <el-button
+                    v-if="images.length"
+                    :type="isAllSelected ? 'warning' : 'info'"
+                    plain
+                    @click="toggleSelectAll"
+                  >
+                    <el-icon style="margin-right: 4px">
+                      <component :is="isAllSelected ? 'RemoveFilled' : 'CircleCheckFilled'" />
+                    </el-icon>
+                    {{ isAllSelected ? '取消全选' : '全选' }}
+                  </el-button>
+                  <el-button
                     v-if="selectedCount > 0"
                     type="success"
                     plain
@@ -883,7 +894,7 @@ import { useRouter } from 'vue-router';
 import { GALLERY_PUBLIC_PATH } from '../routes';
 import type { FormInstance, FormRules, UploadRequestOptions } from 'element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Search, Picture } from '@element-plus/icons-vue';
+import { Search, Picture, CircleCheckFilled, RemoveFilled } from '@element-plus/icons-vue';
 import * as api from '../api';
 import {
   galleryImageApiPrefix,
@@ -1157,6 +1168,12 @@ const currentAlbumName = computed(() => {
 
 const selectedCount = computed(() => selectedIds.value.length);
 
+// 计算是否全选
+const isAllSelected = computed(() => {
+  if (!images.value.length) return false;
+  return images.value.every((img) => selectedIds.value.includes(Number(img.id)));
+});
+
 function isSelected(id: any) {
   const n = Number(id);
   return selectedIds.value.includes(n);
@@ -1174,6 +1191,19 @@ function toggleSelect(id: any) {
 
 function clearSelection() {
   selectedIds.value = [];
+}
+
+// 全选/取消全选
+function toggleSelectAll() {
+  if (!images.value.length) return;
+  
+  if (isAllSelected.value) {
+    // 取消全选
+    selectedIds.value = [];
+  } else {
+    // 全选
+    selectedIds.value = images.value.map((img) => Number(img.id));
+  }
 }
 
 // ---- 批量编辑/移动/删除 ----
