@@ -75,15 +75,26 @@
           :key="frame.index"
           class="frame-card"
           :class="{ selected: isFrameSelected(frame), error: frame.error }"
-          @click="toggleFrame(frame)"
         >
-          <img
-            v-if="frame.preview_base64"
-            :src="'data:' + (frame.mime_type || 'image/jpeg') + ';base64,' + frame.preview_base64"
-            alt=""
-          />
-          <div v-else class="frame-error">{{ frame.error || '失败' }}</div>
-          <div class="frame-label">{{ frame.time_label }}</div>
+          <div class="frame-image-wrapper" @click="toggleFrame(frame)">
+            <el-image
+              v-if="frame.preview_base64"
+              :src="'data:' + (frame.mime_type || 'image/jpeg') + ';base64,' + frame.preview_base64"
+              :preview-src-list="[
+                'data:' + (frame.mime_type || 'image/jpeg') + ';base64,' + frame.preview_base64
+              ]"
+              :initial-index="0"
+              fit="cover"
+              preview-teleported
+              @click.stop
+            >
+              <template #error>
+                <div class="frame-error">加载失败</div>
+              </template>
+            </el-image>
+            <div v-else class="frame-error">{{ frame.error || '失败' }}</div>
+          </div>
+          <div class="frame-label" @click="toggleFrame(frame)">{{ frame.time_label }}</div>
         </div>
       </div>
       <el-empty v-else-if="previewTried" description="暂无预览，请调整时间范围后点击「生成预览」" />
@@ -296,24 +307,50 @@ watch(
   border: 2px solid #e2e8f0;
   border-radius: 8px;
   overflow: hidden;
-  cursor: pointer;
   &.selected {
     border-color: #0d9488;
   }
   &.error {
     opacity: 0.6;
   }
-  img {
-    width: 100%;
+  .frame-image-wrapper {
+    cursor: pointer;
+    position: relative;
     height: 90px;
-    object-fit: cover;
-    display: block;
+    &:hover::after {
+      content: '🔍';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 24px;
+      background: rgba(0, 0, 0, 0.5);
+      color: white;
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    :deep(.el-image) {
+      width: 100%;
+      height: 100%;
+      display: block;
+      img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+    }
   }
   .frame-label {
     font-size: 11px;
     text-align: center;
     padding: 4px;
     background: #f8fafc;
+    cursor: pointer;
   }
   .frame-error {
     height: 90px;
