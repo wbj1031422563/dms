@@ -83,6 +83,17 @@
           >
             保存选中到相册（{{ selectedTimes.length }}）
           </el-button>
+          <el-button
+            v-if="previewFrames.length"
+            :type="isAllSelected ? 'warning' : 'info'"
+            plain
+            @click="toggleSelectAll"
+          >
+            <el-icon style="margin-right: 4px">
+              <component :is="isAllSelected ? 'RemoveFilled' : 'CircleCheckFilled'" />
+            </el-icon>
+            {{ isAllSelected ? '取消全选' : '全选' }}
+          </el-button>
         </el-form-item>
       </el-form>
 
@@ -122,7 +133,7 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
-import { QuestionFilled } from '@element-plus/icons-vue';
+import { QuestionFilled, CircleCheckFilled, RemoveFilled } from '@element-plus/icons-vue';
 import {
   ExtractVideoFramesPreview,
   ExtractVideoFramesSave,
@@ -165,6 +176,13 @@ const selectedTimes = computed(() =>
     .map((f) => f.time)
 );
 
+// 计算是否全选
+const isAllSelected = computed(() => {
+  const validFrames = previewFrames.value.filter((f) => f.preview_base64);
+  if (!validFrames.length) return false;
+  return validFrames.every((f) => selectedKeys.value.has(frameKey(f)));
+});
+
 function frameKey(f: any) {
   return String(f.index) + '_' + String(f.time);
 }
@@ -186,6 +204,22 @@ function toggleFrame(frame: any) {
   const next = new Set(selectedKeys.value);
   if (next.has(k)) next.delete(k);
   else next.add(k);
+  selectedKeys.value = next;
+}
+
+// 全选/取消全选
+function toggleSelectAll() {
+  const validFrames = previewFrames.value.filter((f) => f.preview_base64);
+  if (!validFrames.length) return;
+  
+  const next = new Set(selectedKeys.value);
+  if (isAllSelected.value) {
+    // 取消全选
+    validFrames.forEach((f) => next.delete(frameKey(f)));
+  } else {
+    // 全选
+    validFrames.forEach((f) => next.add(frameKey(f)));
+  }
   selectedKeys.value = next;
 }
 
