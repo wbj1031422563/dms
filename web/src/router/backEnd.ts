@@ -35,6 +35,12 @@ import {
 	galleryManageFallbackRoute,
 	galleryPublicFallbackRoute,
 } from '/@/views/gallery/routes';
+import {
+	DAILY_TIPS_CENTER_PATH,
+	dailyTipsCenterDetailRoute,
+	dailyTipsCenterListFallbackRoute,
+	dailyTipsManageDetailRoute,
+} from '/@/views/daily_tips/routes';
 import { formatTwoStageRoutes, formatFlatteningRoutes, router } from '/@/router/index';
 import { useRoutesList } from '/@/stores/routesList';
 import { useTagsViewRoutes } from '/@/stores/tagsViewRoutes';

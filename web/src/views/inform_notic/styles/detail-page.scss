@@ -1,126 +1,123 @@
 // 通知公告 / 资讯快报 / 党委宣传详情：居中阅读栏，避免宽屏正文横向铺满
-// 样式限定在 .inform-detail-page，避免全局 .toolbar 影响管理列表等页面
 
 /** 正文区默认高度；内容不足时保持该高度，超出后随内容增高 */
 $detail-body-min-height: 800px;
 $detail-body-min-height-mobile: 600px;
 
-.inform-detail-page {
-	.toolbar {
-		max-width: 800px;
-		margin: 0 auto 16px;
-		padding: 0 16px;
-		box-sizing: border-box;
-	}
+.toolbar {
+	max-width: 800px;
+	margin: 0 auto 16px;
+	padding: 0 16px;
+	box-sizing: border-box;
+}
 
-	.detail-wrap {
-		min-height: 200px;
-		display: flex;
-		justify-content: center;
-		padding: 8px 16px 40px;
-		box-sizing: border-box;
-	}
+.detail-wrap {
+	min-height: 200px;
+	display: flex;
+	justify-content: center;
+	padding: 8px 16px 40px;
+	box-sizing: border-box;
+}
 
-	.detail-article {
-		width: 100%;
-		max-width: 800px;
-		min-width: 0;
-		margin: 0 auto;
-		padding: 28px 36px 36px;
-		background: var(--el-bg-color);
-		border: 1px solid var(--el-border-color-lighter);
-		border-radius: 10px;
-		box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-		box-sizing: border-box;
-		overflow-x: hidden;
+.detail-article {
+	width: 100%;
+	max-width: 800px;
+	min-width: 0;
+	margin: 0 auto;
+	padding: 28px 36px 36px;
+	background: var(--el-bg-color);
+	border: 1px solid var(--el-border-color-lighter);
+	border-radius: 10px;
+	box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+	box-sizing: border-box;
+	overflow-x: hidden;
 
-		@media (max-width: 768px) {
-			padding: 20px 16px 28px;
-			border-radius: 8px;
-		}
-	}
-
-	.detail-head {
-		margin-bottom: 24px;
-		padding-bottom: 16px;
-		border-bottom: 1px solid var(--el-border-color-lighter);
-		text-align: center;
-	}
-
-	.detail-title {
-		margin: 0 0 12px;
-		font-size: 22px;
-		font-weight: 600;
-		line-height: 1.4;
-		letter-spacing: 0.02em;
-		color: var(--el-text-color-primary);
-		text-align: center;
-	}
-
-	.detail-meta {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: center;
-		gap: 12px;
-		font-size: 13px;
-		color: var(--el-text-color-secondary);
-	}
-
-	.meta-item {
-		white-space: nowrap;
-	}
-
-	.detail-summary {
-		margin: 12px 0 0;
-		text-align: center;
-		color: var(--el-text-color-regular);
-		font-size: 14px;
-		line-height: 1.65;
-	}
-
-	.detail-link {
-		margin: 8px 0 0;
-		text-align: center;
-	}
-
-	.detail-body {
-		--notice-detail-min-height: #{$detail-body-min-height};
-		font-size: 15px;
-		line-height: 1.8;
-		color: var(--el-text-color-primary);
-		min-height: $detail-body-min-height;
-		min-width: 0;
-		max-width: 100%;
-		word-break: break-word;
-		overflow-wrap: break-word;
-		overflow-x: hidden;
-		overflow-y: visible;
-		box-sizing: border-box;
-		padding: 16px 20px;
-		background: var(--el-fill-color-blank);
-		border: 1px solid var(--el-border-color-lighter);
+	@media (max-width: 768px) {
+		padding: 20px 16px 28px;
 		border-radius: 8px;
-
-		@media (max-width: 768px) {
-			--notice-detail-min-height: #{$detail-body-min-height-mobile};
-			min-height: $detail-body-min-height-mobile;
-			padding: 12px 14px;
-		}
 	}
+}
 
-	.detail-empty {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		min-height: $detail-body-min-height;
-		text-align: center;
-		color: var(--el-text-color-secondary);
-		padding: 24px;
-		box-sizing: border-box;
+.detail-head {
+	margin-bottom: 24px;
+	padding-bottom: 16px;
+	border-bottom: 1px solid var(--el-border-color-lighter);
+	text-align: center;
+}
 
-		@media (max-width: 768px) {
-			min-height: $detail-body-min-height-mobile;
-		}
+.detail-title {
+	margin: 0 0 12px;
+	font-size: 22px;
+	font-weight: 600;
+	line-height: 1.4;
+	letter-spacing: 0.02em;
+	color: var(--el-text-color-primary);
+	text-align: center;
+}
+
+.detail-meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	font-size: 13px;
+	color: var(--el-text-color-secondary);
+}
+
+.meta-item {
+	white-space: nowrap;
+}
+
+.detail-summary {
+	margin: 12px 0 0;
+	text-align: center;
+	color: var(--el-text-color-regular);
+	font-size: 14px;
+	line-height: 1.65;
+}
+
+.detail-link {
+	margin: 8px 0 0;
+	text-align: center;
+}
+
+.detail-body {
+	--notice-detail-min-height: #{$detail-body-min-height};
+	font-size: 15px;
+	line-height: 1.8;
+	color: var(--el-text-color-primary);
+	min-height: $detail-body-min-height;
+	min-width: 0;
+	max-width: 100%;
+	word-break: break-word;
+	overflow-wrap: break-word;
+	overflow-x: hidden;
+	overflow-y: visible;
+	box-sizing: border-box;
+	padding: 16px 20px;
+	background: var(--el-fill-color-blank);
+	border: 1px solid var(--el-border-color-lighter);
+	border-radius: 8px;
+
+	@media (max-width: 768px) {
+		--notice-detail-min-height: #{$detail-body-min-height-mobile};
+		min-height: $detail-body-min-height-mobile;
+		padding: 12px 14px;
+	}
+}
+
+.detail-empty {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: $detail-body-min-height;
+	text-align: center;
+	color: var(--el-text-color-secondary);
+	padding: 24px;
+	box-sizing: border-box;
+
+	@media (max-width: 768px) {
+		min-height: $detail-body-min-height-mobile;
 	}
 }

@@ -1,6 +1,6 @@
 <template>
 
-	<fs-page class="inform-detail-page">
+	<fs-page>
 
 		<div class="toolbar">
 

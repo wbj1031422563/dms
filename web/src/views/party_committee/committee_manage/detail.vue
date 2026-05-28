@@ -1,5 +1,5 @@
 <template>
-	<fs-page class="inform-detail-page">
+	<fs-page>
 		<div class="toolbar">
 			<el-button @click="navigateBack">返回</el-button>
 		</div>
