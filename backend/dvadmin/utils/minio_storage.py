@@ -282,6 +282,33 @@ def minio_download(object_name):
             response.release_conn()
 
 
+def minio_download_bytes(object_name: str):
+    """
+    从 MinIO 下载文件内容（字节）。
+    兼容完整 URL 和对象键格式。
+    """
+    import logging
+    logger = logging.getLogger(__name__)
+    
+    bucket = settings.MINIO_BUCKET
+    client = _get_minio_client()
+    
+    # 规范化对象名
+    obj_key = minio_object_name_from_url(object_name)
+    
+    response = None
+    try:
+        response = client.get_object(bucket, obj_key)
+        return response.read()
+    except Exception as e:
+        logger.error(f"MinIO 下载失败 {obj_key}: {str(e)}")
+        return None
+    finally:
+        if response:
+            response.close()
+            response.release_conn()
+
+
 def minio_upload_bytes(content: bytes, object_name: str,
                        content_type: str = "application/octet-stream"):
     """

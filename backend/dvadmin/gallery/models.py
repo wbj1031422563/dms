@@ -326,59 +326,214 @@ class GalleryImage(CoreModel):
         """
         更新图片元数据
         """
+        import mimetypes
+        
         self.width, self.height = image_obj.size
-        self.mime_type = Image.MIME.get(image_obj.format) or "image/jpeg"
+        
+        # 优先使用 PIL 的 MIME 类型
+        mime = Image.MIME.get(image_obj.format)
+        
+        # 如果 PIL 无法识别，尝试从文件名推断
+        if not mime and self.image and self.image.name:
+            mime, _ = mimetypes.guess_type(self.image.name)
+        
+        # 最后使用默认值
+        self.mime_type = mime or "image/jpeg"
+        
         self.file_size = getattr(self.image, "size", 0) or 0
         self.dominant_color = self._extract_color(image_obj)
 
-    def _video_local_path(self) -> Optional[str]:
+    def _video_local_path(self, download_if_needed: bool = False) -> Optional[str]:
+        """
+        获取视频本地路径。
+        MinIO 模式下，如果 download_if_needed=True，会下载到临时目录。
+        """
         if not self.video:
             return None
+        
+        # 尝试获取本地路径
         try:
             path = self.video.path
-            return path if path and os.path.isfile(path) else None
+            if path and os.path.isfile(path):
+                return path
         except (ValueError, NotImplementedError, AttributeError):
+            pass
+        
+        # MinIO 模式且需要下载
+        if download_if_needed:
+            engine = get_gallery_storage_engine()
+            if engine == ENGINE_MINIO:
+                return self._download_video_to_temp()
+        
+        return None
+
+    def _download_video_to_temp(self) -> Optional[str]:
+        """从 MinIO 下载视频到临时目录"""
+        import tempfile
+        import logging
+        from dvadmin.utils.minio_storage import minio_download_bytes
+        
+        logger = logging.getLogger(__name__)
+        
+        try:
+            # 获取视频内容
+            video_bytes = minio_download_bytes(self.video.name)
+            if not video_bytes:
+                logger.error(f"从 MinIO 下载视频失败 (ID: {self.pk}): 内容为空")
+                return None
+            
+            # 保存到临时文件
+            ext = os.path.splitext(self.video.name)[1] or '.mp4'
+            temp_file = tempfile.NamedTemporaryFile(
+                delete=False,
+                suffix=ext,
+                prefix=f'video_{self.id}_'
+            )
+            temp_file.write(video_bytes)
+            temp_file.close()
+            
+            # 记录临时文件路径，用于后续清理
+            self._temp_video_path = temp_file.name
+            logger.info(f"视频已下载到临时文件 (ID: {self.pk}): {temp_file.name}")
+            return temp_file.name
+            
+        except Exception as e:
+            logger.error(f"从 MinIO 下载视频失败 (ID: {self.pk}): {str(e)}")
             return None
+
+    def cleanup_temp_video(self):
+        """清理临时视频文件"""
+        if hasattr(self, '_temp_video_path') and self._temp_video_path:
+            try:
+                if os.path.isfile(self._temp_video_path):
+                    os.remove(self._temp_video_path)
+                    import logging
+                    logger = logging.getLogger(__name__)
+                    logger.info(f"已清理临时视频文件 (ID: {self.pk}): {self._temp_video_path}")
+            except OSError as e:
+                import logging
+                logger = logging.getLogger(__name__)
+                logger.warning(f"清理临时视频文件失败 (ID: {self.pk}): {str(e)}")
+            self._temp_video_path = None
+
+    def validate_video_file(self):
+        """验证视频文件"""
+        if not self.video:
+            return False, "视频文件不存在"
+        
+        # 检查文件大小（限制为500MB）
+        max_size = 500 * 1024 * 1024  # 500MB
+        if hasattr(self.video, 'size') and self.video.size > max_size:
+            return False, f"视频文件过大，最大支持 {max_size // (1024*1024)}MB"
+        
+        # 检查文件扩展名
+        if self.video.name:
+            from dvadmin.gallery.video_utils import VIDEO_EXTENSIONS
+            ext = os.path.splitext(self.video.name)[1].lower()
+            if ext and ext not in VIDEO_EXTENSIONS:
+                return False, f"不支持的视频格式: {ext}"
+        
+        return True, ""
+
+    def _generate_default_video_thumbnail(self):
+        """生成默认视频封面"""
+        from PIL import Image, ImageDraw, ImageFont
+        from io import BytesIO
+        from django.core.files.base import ContentFile
+        
+        # 创建一个简单的占位图
+        img = Image.new('RGB', (720, 480), color=(45, 55, 72))
+        draw = ImageDraw.Draw(img)
+        
+        # 添加视频图标或文字
+        text = "视频封面\n处理中..."
+        font = ImageFont.load_default()
+        bbox = draw.textbbox((0, 0), text, font=font)
+        text_width = bbox[2] - bbox[0]
+        text_height = bbox[3] - bbox[1]
+        position = ((720 - text_width) // 2, (480 - text_height) // 2)
+        draw.text(position, text, font=font, fill=(255, 255, 255))
+        
+        buffer = BytesIO()
+        img.save(buffer, format='JPEG', quality=85)
+        filename = gallery_thumb_path(self, "default_thumb.jpg")
+        self.thumbnail.save(filename, ContentFile(buffer.getvalue()), save=False)
 
     def process_video_and_save(self, poster_time_sec: Optional[float] = None, quality: int = 88):
         """ffmpeg 生成视频封面缩略图并写入元数据。"""
-        from dvadmin.gallery.video_utils import extract_poster_jpeg, ffmpeg_available, probe_video
+        import logging
+        from dvadmin.gallery.video_utils import extract_poster_jpeg, ffmpeg_available, probe_video, get_video_mime_type
 
+        logger = logging.getLogger(__name__)
+        
         path = self._video_local_path()
         if not path:
+            self.processing_info = {
+                **(self.processing_info or {}),
+                "video": {"error": "视频文件路径无效"}
+            }
+            logger.warning(f"视频文件路径无效 (ID: {self.pk})")
             return
+        
         if not ffmpeg_available():
             self.processing_info = {
                 **(self.processing_info or {}),
-                "video": {"ffmpeg": False, "warning": "未安装 ffmpeg，无法生成封面"},
+                "video": {
+                    "ffmpeg": False, 
+                    "warning": "未安装 ffmpeg，无法生成封面",
+                    "needs_manual_thumbnail": True
+                }
             }
+            logger.warning(f"FFmpeg 不可用，无法处理视频 (ID: {self.pk})")
+            # 生成默认封面
+            self._generate_default_video_thumbnail()
             return
-        meta = probe_video(path)
-        self.duration_seconds = meta.get("duration_seconds") or 0.0
-        if meta.get("width"):
-            self.width = int(meta["width"])
-        if meta.get("height"):
-            self.height = int(meta["height"])
+        
         try:
-            self.file_size = os.path.getsize(path)
-        except OSError:
-            pass
-        jpeg_bytes = extract_poster_jpeg(path, poster_time_sec)
-        image_obj = Image.open(BytesIO(jpeg_bytes))
-        self.mime_type = "video/mp4"
-        self.dominant_color = self._extract_color(image_obj)
-        thumb = image_obj.copy()
-        thumb.thumbnail((720, 720))
-        self._save_variant(thumb, gallery_thumb_path, quality=quality)
-        self.processing_info = {
-            **(self.processing_info or {}),
-            "media_type": MEDIA_TYPE_VIDEO,
-            "video": {
-                "ffmpeg": True,
-                "poster_time": poster_time_sec,
-                "duration_seconds": self.duration_seconds,
-            },
-        }
+            meta = probe_video(path)
+            self.duration_seconds = meta.get("duration_seconds") or 0.0
+            if meta.get("width"):
+                self.width = int(meta["width"])
+            if meta.get("height"):
+                self.height = int(meta["height"])
+            try:
+                self.file_size = os.path.getsize(path)
+            except OSError:
+                pass
+            
+            # 设置正确的 MIME 类型
+            self.mime_type = get_video_mime_type(self.video.name if self.video else '')
+            
+            jpeg_bytes = extract_poster_jpeg(path, poster_time_sec)
+            image_obj = Image.open(BytesIO(jpeg_bytes))
+            self.dominant_color = self._extract_color(image_obj)
+            thumb = image_obj.copy()
+            thumb.thumbnail((720, 720))
+            self._save_variant(thumb, gallery_thumb_path, quality=quality)
+            
+            self.processing_info = {
+                **(self.processing_info or {}),
+                "media_type": MEDIA_TYPE_VIDEO,
+                "video": {
+                    "ffmpeg": True,
+                    "poster_time": poster_time_sec,
+                    "duration_seconds": self.duration_seconds,
+                },
+            }
+            logger.info(f"视频处理成功 (ID: {self.pk}), 时长: {self.duration_seconds}s")
+            
+        except Exception as e:
+            logger.error(f"视频处理失败 (ID: {self.pk}): {str(e)}", exc_info=True)
+            self.processing_info = {
+                **(self.processing_info or {}),
+                "video": {
+                    "ffmpeg": True,
+                    "error": f"处理失败: {str(e)}",
+                    "needs_retry": True
+                }
+            }
+            # 生成默认封面
+            self._generate_default_video_thumbnail()
 
     def process_and_save(
         self,
@@ -463,10 +618,31 @@ class GalleryImage(CoreModel):
         """
         保存时自动生成缩略图与元数据
         """
+        import logging
+        logger = logging.getLogger(__name__)
+        
         if self.media_type == MEDIA_TYPE_VIDEO and self.video and not self.thumbnail:
-            self.process_video_and_save()
+            # 验证视频文件
+            is_valid, error_msg = self.validate_video_file()
+            if not is_valid:
+                logger.error(f"视频文件验证失败 (ID: {self.pk}): {error_msg}")
+                raise ValueError(error_msg)
+            
+            try:
+                self.process_video_and_save()
+            except Exception as e:
+                logger.error(f"视频处理失败 (ID: {self.pk}): {str(e)}", exc_info=True)
+                # 保存错误信息到 processing_info
+                self.processing_info = {
+                    **(self.processing_info or {}),
+                    "video_processing_error": str(e),
+                    "video_processing_failed": True
+                }
+                # 生成默认封面，允许保存继续
+                self._generate_default_video_thumbnail()
         elif self.image and not self.thumbnail:
             self.process_and_save()
+        
         use_minio = get_gallery_storage_engine() == ENGINE_MINIO
         super().save(*args, **kwargs)
         if use_minio:
@@ -498,15 +674,38 @@ class GalleryImage(CoreModel):
 
 def _remove_gallery_image_files(instance: GalleryImage) -> None:
     """删除原图与缩略图（本地或 MinIO，优先按记录上的 storage_engine）。"""
+    import logging
+    logger = logging.getLogger(__name__)
+    
     stored_engine = (instance.processing_info or {}).get("storage_engine")
+    current_engine = get_gallery_storage_engine()
+    
     for field in [instance.image, instance.video, instance.thumbnail]:
         if not field or not field.name:
             continue
-        delete_gallery_file(field.name, storage_engine=stored_engine)
+        
+        # 尝试从记录的存储引擎删除
+        if stored_engine:
+            try:
+                delete_gallery_file(field.name, storage_engine=stored_engine)
+                logger.info(f"已从 {stored_engine} 删除文件: {field.name}")
+            except Exception as e:
+                logger.warning(f"从 {stored_engine} 删除文件失败 {field.name}: {str(e)}")
+        
+        # 如果当前引擎不同，也尝试删除（处理迁移场景）
+        if current_engine != stored_engine:
+            try:
+                delete_gallery_file(field.name, storage_engine=current_engine)
+                logger.info(f"已从 {current_engine} 删除文件: {field.name}")
+            except Exception as e:
+                logger.warning(f"从 {current_engine} 删除文件失败 {field.name}: {str(e)}")
+        
+        # 清理本地文件
         try:
             local_path = field.path
             if local_path and os.path.isfile(local_path):
                 os.remove(local_path)
-        except (ValueError, NotImplementedError, AttributeError, OSError):
-            pass
+                logger.info(f"已删除本地文件: {local_path}")
+        except (ValueError, NotImplementedError, AttributeError, OSError) as e:
+            logger.debug(f"清理本地文件失败或不存在 {field.name}: {str(e)}")
 

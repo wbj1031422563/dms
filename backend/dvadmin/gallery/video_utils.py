@@ -14,6 +14,26 @@ logger = logging.getLogger(__name__)
 VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov", ".avi", ".mkv", ".m4v", ".flv", ".wmv"}
 VIDEO_MIME_PREFIX = "video/"
 
+# 视频 MIME 类型映射
+VIDEO_MIME_TYPES = {
+    '.mp4': 'video/mp4',
+    '.webm': 'video/webm',
+    '.mov': 'video/quicktime',
+    '.avi': 'video/x-msvideo',
+    '.mkv': 'video/x-matroska',
+    '.m4v': 'video/x-m4v',
+    '.flv': 'video/x-flv',
+    '.wmv': 'video/x-ms-wmv',
+}
+
+
+def get_video_mime_type(filename: str) -> str:
+    """根据文件扩展名获取 MIME 类型"""
+    if not filename:
+        return 'video/mp4'
+    ext = os.path.splitext(filename.lower())[1]
+    return VIDEO_MIME_TYPES.get(ext, 'video/mp4')
+
 
 def resolve_ffmpeg_bin() -> Optional[str]:
     custom = getattr(settings, "GALLERY_FFMPEG_PATH", None) or os.environ.get("FFMPEG_PATH")

@@ -251,6 +251,62 @@ def get_storage_config_payload() -> dict:
     }
 
 
+def ensure_storage_config_initialized():
+    """确保存储配置已初始化"""
+    from dvadmin.system.models import SystemConfig
+    from django.db import transaction
+    import logging
+    
+    logger = logging.getLogger(__name__)
+    
+    parent = SystemConfig.objects.filter(
+        key=GALLERY_CONFIG_PARENT_KEY,
+        parent__isnull=True
+    ).first()
+    
+    if parent:
+        return parent
+    
+    # 自动创建配置
+    try:
+        with transaction.atomic():
+            parent = SystemConfig.objects.create(
+                key=GALLERY_CONFIG_PARENT_KEY,
+                title="图库存储配置",
+                value="",
+                sort=100,
+                status=True
+            )
+            
+            SystemConfig.objects.create(
+                parent=parent,
+                key=GALLERY_ENGINE_KEY,
+                title="存储引擎",
+                value=ENGINE_LOCAL,
+                sort=1,
+                status=True
+            )
+            
+            SystemConfig.objects.create(
+                parent=parent,
+                key=GALLERY_LOCAL_ROOT_KEY,
+                title="本地图库目录",
+                value="",
+                sort=2,
+                status=True
+            )
+            
+            logger.info("图库存储配置已自动初始化")
+            return parent
+            
+    except Exception as e:
+        logger.error(f"图库存储配置初始化失败: {str(e)}")
+        raise ValueError(
+            "图库存储配置未初始化且自动初始化失败。"
+            "请手动执行: python manage.py init_gallery_storage_config"
+        )
+
+
 def set_storage_config(*, storage_engine: str, local_root_path: str = "", local_media_subdir: str = "") -> dict:
     """保存配置；兼容旧参数 local_media_subdir。"""
     from dvadmin.system.models import SystemConfig
@@ -258,9 +314,8 @@ def set_storage_config(*, storage_engine: str, local_root_path: str = "", local_
     if storage_engine not in VALID_ENGINES:
         raise ValueError("storage_engine 须为 local 或 minio")
 
-    parent = SystemConfig.objects.filter(key=GALLERY_CONFIG_PARENT_KEY, parent__isnull=True).first()
-    if not parent:
-        raise ValueError("图库存储配置未初始化，请执行: python manage.py init_gallery_storage_config")
+    # 确保配置已初始化
+    parent = ensure_storage_config_initialized()
 
     root_value = (local_root_path or local_media_subdir or "").strip().strip("/\\")
     if root_value in (DEFAULT_LOCAL_ROOT_REL, "gallery"):

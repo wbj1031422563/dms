@@ -282,13 +282,21 @@ class GalleryImageViewSet(CustomModelViewSet):
         instance: GalleryImage = self.get_object()
         if not instance.album_id:
             return ErrorResponse(msg="图片未绑定相册，无法设置封面。")
+        
         with transaction.atomic():
-            # 关键：同一相册只能有一个封面
+            # 锁定相册记录，防止并发问题
+            album = GalleryAlbum.objects.select_for_update().get(id=instance.album_id)
+            
+            # 清除同相册的其他封面
             GalleryImage.objects.filter(album_id=instance.album_id, is_cover=True).exclude(id=instance.id).update(
                 is_cover=False
             )
+            
+            # 设置新封面
             GalleryImage.objects.filter(id=instance.id).update(is_cover=True)
-            GalleryAlbum.objects.filter(id=instance.album_id).update(cover_image_id=instance.id)
+            album.cover_image_id = instance.id
+            album.save(update_fields=['cover_image'])
+        
         return SuccessResponse(msg="已设为封面")
 
     @action(methods=["post"], detail=False, url_path="bulk-upload")
@@ -296,6 +304,9 @@ class GalleryImageViewSet(CustomModelViewSet):
         """
         一次上传多张图片（multipart/form-data：album=相册id，images=多文件）
         """
+        import logging
+        logger = logging.getLogger(__name__)
+        
         album_id = request.data.get("album")
         if album_id is None or album_id == "":
             return ErrorResponse(msg="请提供 album（相册 id）。")
@@ -307,22 +318,42 @@ class GalleryImageViewSet(CustomModelViewSet):
             album = GalleryAlbum.objects.get(pk=album_id)
         except GalleryAlbum.DoesNotExist:
             return ErrorResponse(msg="相册不存在。")
+        
         files = request.FILES.getlist("images") or request.FILES.getlist("image") or request.FILES.getlist("videos")
         if not files:
             return ErrorResponse(msg="请选择至少一个图片或视频文件（images / videos）。")
+        
         # 可选：批量元数据
         machine_type = (request.data.get("machine_type") or "").strip()
         platform = (request.data.get("platform") or "").strip()
         scene = (request.data.get("scene") or request.data.get("theme") or "").strip()
         tags = (request.data.get("tags") or "").strip()
+        
         created = []
-        with transaction.atomic():
-            for f in files:
-                if not f or (hasattr(f, "size") and f.size == 0):
-                    continue
+        failed = []
+        
+        # 不使用事务，允许部分成功
+        for f in files:
+            if not f or (hasattr(f, "size") and f.size == 0):
+                failed.append({"file": getattr(f, "name", "unknown"), "error": "文件为空"})
+                continue
+            
+            try:
+                # 检查文件大小
+                if hasattr(f, 'size'):
+                    max_size = 500 * 1024 * 1024  # 500MB
+                    if f.size > max_size:
+                        failed.append({
+                            "file": getattr(f, "name", "unknown"),
+                            "error": f"文件过大 ({f.size // (1024*1024)}MB，最大支持500MB)"
+                        })
+                        logger.warning(f"文件过大被拒绝: {getattr(f, 'name', 'unknown')}, 大小: {f.size // (1024*1024)}MB")
+                        continue
+                
                 title = getattr(f, "name", None) or "media"
                 fname = getattr(f, "name", "") or ""
                 ctype = getattr(f, "content_type", "") or ""
+                
                 if is_video_upload(fname, ctype):
                     obj = GalleryImage(
                         album=album,
@@ -347,11 +378,32 @@ class GalleryImageViewSet(CustomModelViewSet):
                         scene=scene,
                         tags=tags,
                     )
+                
                 obj.save()
-                created.append(obj.id)
+                created.append({"id": obj.id, "title": obj.title})
+                logger.info(f"文件上传成功: {title}, ID: {obj.id}, 类型: {obj.media_type}")
+                
+            except Exception as e:
+                error_msg = str(e)
+                logger.error(f"上传文件失败 {getattr(f, 'name', 'unknown')}: {error_msg}", exc_info=True)
+                failed.append({
+                    "file": getattr(f, "name", "unknown"),
+                    "error": error_msg
+                })
+        
+        msg = f"成功上传 {len(created)} 个文件"
+        if failed:
+            msg += f"，失败 {len(failed)} 个"
+        msg += "。"
+        
         return DetailResponse(
-            data={"created": len(created), "ids": created},
-            msg=f"成功上传 {len(created)} 个媒体文件。",
+            data={
+                "created": len(created),
+                "failed": len(failed),
+                "created_items": created,
+                "failed_items": failed
+            },
+            msg=msg,
         )
 
     @action(methods=["get"], detail=True, url_path="video-meta")
@@ -379,40 +431,56 @@ class GalleryImageViewSet(CustomModelViewSet):
         body: start_time, end_time, fps（默认1）, max_frames（默认30）;
               或 timestamps: [1.2, 5.0, ...] 指定时刻列表。
         """
+        import logging
+        logger = logging.getLogger(__name__)
+        
         instance: GalleryImage = self.get_object()
         if instance.media_type != MEDIA_TYPE_VIDEO:
             return ErrorResponse(msg="仅视频支持抽帧预览。")
+        
         if not ffmpeg_available():
             return ErrorResponse(msg="服务器未安装 ffmpeg，无法抽帧。请安装 ffmpeg 或配置 GALLERY_FFMPEG_PATH。")
-        path = instance._video_local_path()
+        
+        # MinIO 模式下下载视频
+        path = instance._video_local_path(download_if_needed=True)
         if not path:
             return ErrorResponse(msg="视频文件不存在或无法读取。")
-        duration = float(instance.duration_seconds or probe_video(path).get("duration_seconds") or 0)
-        timestamps = request.data.get("timestamps")
-        if isinstance(timestamps, list) and timestamps:
-            try:
-                times = [max(0.0, min(float(t), duration or 99999)) for t in timestamps]
-            except (TypeError, ValueError):
-                return ErrorResponse(msg="timestamps 须为数字数组。")
-            times = times[:60]
-        else:
-            try:
-                start = max(0.0, float(request.data.get("start_time", 0)))
-                end = float(request.data.get("end_time", duration or start))
-                fps = float(request.data.get("fps", 1))
-                max_frames = int(request.data.get("max_frames", 30))
-            except (TypeError, ValueError):
-                return ErrorResponse(msg="start_time / end_time / fps 须为有效数字。")
-            end = max(start, min(end, duration or end))
-            times = build_timestamps_for_range(start, end, fps=fps, max_frames=max(1, min(max_frames, 60)))
-        frames = preview_frames_base64(path, times, thumb_width=360)
-        return DetailResponse(
-            data={
-                "duration_seconds": duration,
-                "frames": frames,
-                "count": len(frames),
-            }
-        )
+        
+        try:
+            duration = float(instance.duration_seconds or probe_video(path).get("duration_seconds") or 0)
+            timestamps = request.data.get("timestamps")
+            if isinstance(timestamps, list) and timestamps:
+                try:
+                    times = [max(0.0, min(float(t), duration or 99999)) for t in timestamps]
+                except (TypeError, ValueError):
+                    return ErrorResponse(msg="timestamps 须为数字数组。")
+                times = times[:60]
+            else:
+                try:
+                    start = max(0.0, float(request.data.get("start_time", 0)))
+                    end = float(request.data.get("end_time", duration or start))
+                    fps = float(request.data.get("fps", 1))
+                    max_frames = int(request.data.get("max_frames", 30))
+                except (TypeError, ValueError):
+                    return ErrorResponse(msg="start_time / end_time / fps 须为有效数字。")
+                end = max(start, min(end, duration or end))
+                times = build_timestamps_for_range(start, end, fps=fps, max_frames=max(1, min(max_frames, 60)))
+            
+            frames = preview_frames_base64(path, times, thumb_width=360)
+            
+            return DetailResponse(
+                data={
+                    "duration_seconds": duration,
+                    "frames": frames,
+                    "count": len(frames),
+                }
+            )
+        except Exception as e:
+            logger.error(f"抽帧预览失败 (ID: {pk}): {str(e)}", exc_info=True)
+            return ErrorResponse(msg=f"抽帧预览失败: {str(e)}")
+        finally:
+            # 清理临时文件
+            instance.cleanup_temp_video()
 
     @action(methods=["post"], detail=True, url_path="extract-frames/save")
     def extract_frames_save(self, request, pk=None):
@@ -420,14 +488,21 @@ class GalleryImageViewSet(CustomModelViewSet):
         将选定时间点的帧保存为相册内的新图片记录。
         body: { "times": [1.2, 3.4], "tag_prefix": "抽帧", "title_prefix": "" }
         """
+        import logging
+        logger = logging.getLogger(__name__)
+        
         instance: GalleryImage = self.get_object()
         if instance.media_type != MEDIA_TYPE_VIDEO:
             return ErrorResponse(msg="仅视频支持抽帧保存。")
+        
         if not ffmpeg_available():
             return ErrorResponse(msg="服务器未安装 ffmpeg。")
-        path = instance._video_local_path()
+        
+        # MinIO 模式下下载视频
+        path = instance._video_local_path(download_if_needed=True)
         if not path:
             return ErrorResponse(msg="视频文件不存在。")
+        
         times = request.data.get("times") or []
         if not isinstance(times, list) or not times:
             return ErrorResponse(msg="请提供 times（秒）数组。")
@@ -435,37 +510,58 @@ class GalleryImageViewSet(CustomModelViewSet):
             times = [float(t) for t in times]
         except (TypeError, ValueError):
             return ErrorResponse(msg="times 须为数字数组。")
+        
         tag_prefix = (request.data.get("tag_prefix") or "抽帧").strip()
         title_prefix = (request.data.get("title_prefix") or instance.title or "视频").strip()
+        
         from dvadmin.gallery.video_utils import extract_frame_jpeg, _format_time_label
 
         saved = []
-        with transaction.atomic():
-            for ts in times[:30]:
-                jpeg = extract_frame_jpeg(path, ts, max_width=1920, quality=2)
-                title = f"{title_prefix} @{_format_time_label(ts)}"
-                img_obj = GalleryImage(
-                    album=instance.album,
-                    title=title,
-                    alt_text=title,
-                    media_type=MEDIA_TYPE_IMAGE,
-                    machine_type=instance.machine_type,
-                    platform=instance.platform,
-                    scene=instance.scene,
-                    tags=f"{tag_prefix},{_format_time_label(ts)}",
-                    processing_info={"extracted_from_video_id": instance.id, "extracted_at": ts},
-                )
-                img_obj.image.save(
-                    f"frame_{instance.id}_{int(ts * 1000)}.jpg",
-                    ContentFile(jpeg),
-                    save=False,
-                )
-                img_obj.save()
-                saved.append(img_obj.id)
-        return DetailResponse(
-            data={"saved": len(saved), "ids": saved},
-            msg=f"已保存 {len(saved)} 张抽帧图片到相册。",
-        )
+        failed = []
+        
+        try:
+            with transaction.atomic():
+                for ts in times[:30]:
+                    try:
+                        jpeg = extract_frame_jpeg(path, ts, max_width=1920, quality=2)
+                        title = f"{title_prefix} @{_format_time_label(ts)}"
+                        img_obj = GalleryImage(
+                            album=instance.album,
+                            title=title,
+                            alt_text=title,
+                            media_type=MEDIA_TYPE_IMAGE,
+                            machine_type=instance.machine_type,
+                            platform=instance.platform,
+                            scene=instance.scene,
+                            tags=f"{tag_prefix},{_format_time_label(ts)}",
+                            processing_info={"extracted_from_video_id": instance.id, "extracted_at": ts},
+                        )
+                        img_obj.image.save(
+                            f"frame_{instance.id}_{int(ts * 1000)}.jpg",
+                            ContentFile(jpeg),
+                            save=False,
+                        )
+                        img_obj.save()
+                        saved.append(img_obj.id)
+                        logger.info(f"抽帧保存成功: 视频ID {instance.id}, 时间 {ts}s, 图片ID {img_obj.id}")
+                    except Exception as e:
+                        logger.error(f"抽帧保存失败: 视频ID {instance.id}, 时间 {ts}s, 错误: {str(e)}")
+                        failed.append({"time": ts, "error": str(e)})
+            
+            msg = f"已保存 {len(saved)} 张抽帧图片到相册。"
+            if failed:
+                msg += f" {len(failed)} 张失败。"
+            
+            return DetailResponse(
+                data={"saved": len(saved), "failed": len(failed), "ids": saved, "failed_items": failed},
+                msg=msg,
+            )
+        except Exception as e:
+            logger.error(f"抽帧保存事务失败 (ID: {pk}): {str(e)}", exc_info=True)
+            return ErrorResponse(msg=f"保存失败: {str(e)}")
+        finally:
+            # 清理临时文件
+            instance.cleanup_temp_video()
 
     @action(methods=["post"], detail=False, url_path="bulk-update")
     def bulk_update(self, request):
@@ -606,7 +702,20 @@ class GalleryStorageConfigView(APIView):
         return [CustomPermission()]
 
     def get(self, request):
-        data = get_storage_config_payload()
+        try:
+            data = get_storage_config_payload()
+        except Exception as e:
+            # 配置未初始化，尝试自动初始化
+            try:
+                from dvadmin.gallery.storage import ensure_storage_config_initialized
+                ensure_storage_config_initialized()
+                data = get_storage_config_payload()
+            except Exception as init_error:
+                return ErrorResponse(
+                    msg=f"图库存储配置未初始化: {str(init_error)}",
+                    code=500
+                )
+        
         data["can_manage"] = can_manage_gallery_storage(request)
         return DetailResponse(data=data)
 
