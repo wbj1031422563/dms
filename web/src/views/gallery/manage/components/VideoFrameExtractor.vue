@@ -54,6 +54,23 @@
             {{ formatDuration(t) }}
           </el-tag>
         </el-form-item>
+        <el-form-item label="时间戳标签">
+          <el-switch
+            v-model="addTimestampTag"
+            active-text="开启"
+            inactive-text="关闭"
+            :active-value="true"
+            :inactive-value="false"
+          />
+          <el-tooltip
+            content="开启后，保存的图片会自动添加时间戳标签（如 02:33）到标签和标题中"
+            placement="top"
+          >
+            <el-icon style="margin-left: 6px; cursor: help; color: #909399">
+              <QuestionFilled />
+            </el-icon>
+          </el-tooltip>
+        </el-form-item>
         <el-form-item>
           <el-button type="primary" :loading="previewLoading" :disabled="!ffmpegOk" @click="runPreview">
             生成预览
@@ -105,6 +122,7 @@
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
+import { QuestionFilled } from '@element-plus/icons-vue';
 import {
   ExtractVideoFramesPreview,
   ExtractVideoFramesSave,
@@ -139,6 +157,7 @@ const previewLoading = ref(false);
 const saveLoading = ref(false);
 const previewTried = ref(false);
 const selectedKeys = ref<Set<string>>(new Set());
+const addTimestampTag = ref(false); // 时间戳标签开关
 
 const selectedTimes = computed(() =>
   previewFrames.value
@@ -241,7 +260,8 @@ async function saveSelected() {
     const res: any = await ExtractVideoFramesSave(props.videoRow.id, {
       times: selectedTimes.value,
       tag_prefix: '抽帧',
-      title_prefix: props.videoRow.title || '视频'
+      title_prefix: props.videoRow.title || '视频',
+      add_timestamp_tag: addTimestampTag.value // 传递时间戳标签开关
     });
     ElMessage.success(res?.msg || '已保存到相册');
     emit('saved');
@@ -258,6 +278,7 @@ function handleClosed() {
   customTimestamps.value = [];
   selectedKeys.value = new Set();
   previewTried.value = false;
+  addTimestampTag.value = false; // 重置开关
 }
 
 watch(
@@ -295,6 +316,20 @@ watch(
   margin-left: 8px;
   font-size: 12px;
   color: #94a3b8;
+}
+
+.range-form {
+  :deep(.el-form-item__label) {
+    font-weight: 500;
+  }
+  
+  .el-switch {
+    --el-switch-on-color: #0d9488;
+  }
+  
+  .el-icon {
+    vertical-align: middle;
+  }
 }
 .frames-grid {
   display: grid;

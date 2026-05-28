@@ -486,7 +486,12 @@ class GalleryImageViewSet(CustomModelViewSet):
     def extract_frames_save(self, request, pk=None):
         """
         将选定时间点的帧保存为相册内的新图片记录。
-        body: { "times": [1.2, 3.4], "tag_prefix": "抽帧", "title_prefix": "" }
+        body: { 
+            "times": [1.2, 3.4], 
+            "tag_prefix": "抽帧", 
+            "title_prefix": "",
+            "add_timestamp_tag": false  # 是否添加时间戳标签
+        }
         """
         import logging
         logger = logging.getLogger(__name__)
@@ -513,6 +518,7 @@ class GalleryImageViewSet(CustomModelViewSet):
         
         tag_prefix = (request.data.get("tag_prefix") or "抽帧").strip()
         title_prefix = (request.data.get("title_prefix") or instance.title or "视频").strip()
+        add_timestamp_tag = request.data.get("add_timestamp_tag", False)  # 获取时间戳标签开关
         
         from dvadmin.gallery.video_utils import extract_frame_jpeg, _format_time_label
 
@@ -524,7 +530,16 @@ class GalleryImageViewSet(CustomModelViewSet):
                 for ts in times[:30]:
                     try:
                         jpeg = extract_frame_jpeg(path, ts, max_width=1920, quality=2)
-                        title = f"{title_prefix} @{_format_time_label(ts)}"
+                        time_label = _format_time_label(ts)
+                        
+                        # 根据开关决定是否添加时间戳
+                        if add_timestamp_tag:
+                            title = f"{title_prefix} @{time_label}"
+                            tags = f"{tag_prefix},{time_label}"
+                        else:
+                            title = f"{title_prefix} @{time_label}"
+                            tags = f"{tag_prefix}"
+                        
                         img_obj = GalleryImage(
                             album=instance.album,
                             title=title,
@@ -533,8 +548,13 @@ class GalleryImageViewSet(CustomModelViewSet):
                             machine_type=instance.machine_type,
                             platform=instance.platform,
                             scene=instance.scene,
-                            tags=f"{tag_prefix},{_format_time_label(ts)}",
-                            processing_info={"extracted_from_video_id": instance.id, "extracted_at": ts},
+                            tags=tags,
+                            processing_info={
+                                "extracted_from_video_id": instance.id, 
+                                "extracted_at": ts,
+                                "timestamp_tag_added": add_timestamp_tag,
+                                "timestamp": time_label
+                            },
                         )
                         img_obj.image.save(
                             f"frame_{instance.id}_{int(ts * 1000)}.jpg",
@@ -543,7 +563,7 @@ class GalleryImageViewSet(CustomModelViewSet):
                         )
                         img_obj.save()
                         saved.append(img_obj.id)
-                        logger.info(f"抽帧保存成功: 视频ID {instance.id}, 时间 {ts}s, 图片ID {img_obj.id}")
+                        logger.info(f"抽帧保存成功: 视频ID {instance.id}, 时间 {ts}s ({time_label}), 图片ID {img_obj.id}, 时间戳标签: {add_timestamp_tag}")
                     except Exception as e:
                         logger.error(f"抽帧保存失败: 视频ID {instance.id}, 时间 {ts}s, 错误: {str(e)}")
                         failed.append({"time": ts, "error": str(e)})
@@ -551,6 +571,8 @@ class GalleryImageViewSet(CustomModelViewSet):
             msg = f"已保存 {len(saved)} 张抽帧图片到相册。"
             if failed:
                 msg += f" {len(failed)} 张失败。"
+            if add_timestamp_tag:
+                msg += " 已添加时间戳标签。"
             
             return DetailResponse(
                 data={"saved": len(saved), "failed": len(failed), "ids": saved, "failed_items": failed},

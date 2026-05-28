@@ -313,7 +313,12 @@ export function ExtractVideoFramesPreview(
 
 export function ExtractVideoFramesSave(
   imageId: number | string,
-  data: { times: number[]; tag_prefix?: string; title_prefix?: string }
+  data: {
+    times: number[];
+    tag_prefix?: string;
+    title_prefix?: string;
+    add_timestamp_tag?: boolean;  // 是否添加时间戳标签
+  }
 ) {
   return request({
     url: `${galleryImageApiPrefix}${imageId}/extract-frames/save/`,
