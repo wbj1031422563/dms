@@ -56,6 +56,11 @@ function normalizeReadonlyHtml(html: string): string {
 		};
 
 		doc.querySelectorAll('img, video, iframe, embed, object').forEach(stripSizeAttrs);
+		doc.querySelectorAll('video').forEach((el) => {
+			el.setAttribute('controls', '');
+			el.setAttribute('playsinline', '');
+			el.setAttribute('preload', 'metadata');
+		});
 		doc.querySelectorAll('[style]').forEach((el) => {
 			const htmlEl = el as HTMLElement;
 			const style = htmlEl.getAttribute('style') || '';
@@ -86,6 +91,16 @@ const editorConfig = {
 };
 
 /** 编辑器渲染后再次收紧媒体尺寸（wangEditor 可能回写 inline width） */
+function markVideoPlaybackFailed(video: HTMLVideoElement) {
+	const wrap = video.parentElement;
+	if (!wrap || wrap.querySelector('.notice-video-playback-hint')) return;
+	const hint = document.createElement('p');
+	hint.className = 'notice-video-playback-hint';
+	hint.textContent =
+		'视频无法播放：多为 H.265/HEVC 编码或文件过大。请用剪映/格式工厂等转为 H.264 的 MP4 后重新上传，或在新标签页直接打开视频地址试播。';
+	video.insertAdjacentElement('afterend', hint);
+}
+
 function applyMediaConstraints(editor: IDomEditor | null) {
 	if (!editor) return;
 	try {
@@ -98,6 +113,17 @@ function applyMediaConstraints(editor: IDomEditor | null) {
 			el.style.width = '';
 			el.style.height = '';
 			el.style.maxWidth = '100%';
+		});
+		root.querySelectorAll('video').forEach((node) => {
+			const video = node as HTMLVideoElement;
+			video.controls = true;
+			video.playsInline = true;
+			video.preload = 'metadata';
+			video.style.width = '100%';
+			video.style.maxWidth = '100%';
+			video.style.minHeight = '240px';
+			video.style.background = '#000';
+			video.onerror = () => markVideoPlaybackFailed(video);
 		});
 		root.querySelectorAll('[data-w-e-type="image"], [style]').forEach((node) => {
 			const el = node as HTMLElement;
@@ -207,7 +233,6 @@ onBeforeUnmount(() => {
 }
 
 .notice-html-readonly :deep([data-slate-editor] img),
-.notice-html-readonly :deep([data-slate-editor] video),
 .notice-html-readonly :deep([data-slate-editor] iframe) {
 	display: block;
 	max-width: 100% !important;
@@ -217,6 +242,29 @@ onBeforeUnmount(() => {
 	border-radius: 4px;
 	box-sizing: border-box;
 	object-fit: contain;
+}
+
+.notice-html-readonly :deep([data-slate-editor] video) {
+	display: block;
+	width: 100% !important;
+	max-width: 100% !important;
+	min-height: 240px;
+	height: auto;
+	margin: 12px auto;
+	border-radius: 4px;
+	box-sizing: border-box;
+	object-fit: contain;
+	background: #000;
+}
+
+.notice-html-readonly :deep(.notice-video-playback-hint) {
+	margin: 8px 0 16px;
+	padding: 10px 12px;
+	font-size: 13px;
+	line-height: 1.6;
+	color: var(--el-color-warning);
+	background: var(--el-color-warning-light-9);
+	border-radius: 6px;
 }
 
 .notice-html-readonly :deep([data-w-e-type='image']),

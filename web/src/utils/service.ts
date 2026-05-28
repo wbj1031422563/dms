@@ -41,7 +41,21 @@ function createService() {
 	});
 	// 请求拦截
 	service.interceptors.request.use(
-		(config) => config,
+		(config) => {
+			// 实例默认 Content-Type 为 json，会阻止 multipart 解析，导致后端 request.FILES 为空
+			if (config.data instanceof FormData) {
+				const headers = config.headers as Record<string, unknown> & {
+					delete?: (name: string) => boolean;
+				};
+				if (headers?.delete) {
+					headers.delete('Content-Type');
+				} else if (headers) {
+					delete headers['Content-Type'];
+					delete headers['content-type'];
+				}
+			}
+			return config;
+		},
 		(error) => {
 			// 发送失败
 			console.log(error);
@@ -170,20 +184,21 @@ function createService() {
  */
 function createRequestFunction(service: any) {
 	return function (config: any) {
-		const configDefault = {
+		const incomingHeaders = config.headers;
+		const configDefault: Record<string, unknown> = {
 			headers: {
 				'Content-Type': 'application/json',
 			},
 			timeout: 50000,
 			baseURL: getBaseURL(),
-			data: {},
 		};
 		Object.assign(configDefault, config);
-		// const token = userStore.getToken;
+		if (incomingHeaders) {
+			configDefault.headers = { ...(configDefault.headers as object), ...incomingHeaders };
+		}
 		const token = Session.get('token');
 		if (token != null) {
-			// @ts-ignore
-			configDefault.headers.Authorization = 'JWT ' + token;
+			(configDefault.headers as Record<string, string>).Authorization = 'JWT ' + token;
 		}
 		return service(configDefault);
 	};

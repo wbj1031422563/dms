@@ -106,6 +106,7 @@ function onCreateRangeChange(value: string[] | null) {
 	margin-bottom: 12px;
 	display: flex;
 	gap: 8px;
+	justify-content: flex-start;
 }
 .query-form {
 	margin-bottom: 12px;

@@ -4,7 +4,8 @@
 $detail-body-min-height: 800px;
 $detail-body-min-height-mobile: 600px;
 
-.toolbar {
+// 仅详情页（含 .detail-wrap）居中工具栏，避免影响列表管理页操作按钮
+.fs-page:has(.detail-wrap) .toolbar {
 	max-width: 800px;
 	margin: 0 auto 16px;
 	padding: 0 16px;

@@ -13,6 +13,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from application import dispatch
 from django.conf import settings
+from dvadmin.utils.editor_upload import check_editor_upload_size
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse, SuccessResponse
 from dvadmin.utils.aliyunoss import ali_oss_upload
 from dvadmin.utils.minio_storage import minio_upload, minio_build_url
@@ -187,7 +188,10 @@ class NoticeViewSet(SoftDeleteViewSet):
     def upload_editor_image(self, request):
         file = request.FILES.get("file")
         if not file:
-            return ErrorResponse(msg="请上传图片文件")
+            return ErrorResponse(msg="请上传文件")
+        size_err = check_editor_upload_size(file)
+        if size_err:
+            return ErrorResponse(msg=size_err)
         notice_id = request.data.get("notice_id")
         notice = None
         if notice_id:
@@ -206,7 +210,7 @@ class NoticeViewSet(SoftDeleteViewSet):
             )
 
         file_engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
-        safe_name = get_valid_filename(file.name or "image")
+        safe_name = get_valid_filename(file.name or "file")
         try:
             if file_engine == "oss":
                 file_url = ali_oss_upload(file, file_name=safe_name)
@@ -218,7 +222,7 @@ class NoticeViewSet(SoftDeleteViewSet):
                 path = default_storage.save(f"notice_editor/{safe_name}", file)
                 file_url = f"{settings.MEDIA_URL}{path}".replace("//", "/")
         except Exception:
-            return ErrorResponse(msg="图片上传失败")
+            return ErrorResponse(msg="文件上传失败")
 
         attachment = NoticeAttachment.objects.create(
             notice=notice,

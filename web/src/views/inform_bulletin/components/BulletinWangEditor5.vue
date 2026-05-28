@@ -18,11 +18,9 @@
  */
 import '@wangeditor/editor/dist/css/style.css';
 import { reactive, shallowRef, ref, watch, onBeforeUnmount } from 'vue';
-import { ElMessage } from 'element-plus';
 import type { IDomEditor } from '@wangeditor/editor';
 import { Toolbar, Editor } from '@wangeditor/editor-for-vue';
-import { request } from '/@/utils/service';
-import { getBaseURL } from '/@/utils/baseUrl';
+import { buildEditorMediaMenuConf } from '/@/views/inform_notic/utils/editorMediaUpload';
 
 const props = withDefaults(
 	defineProps<{
@@ -60,46 +58,13 @@ const editorConfig = reactive({
 });
 
 if (props.enableImageUpload) {
-	editorConfig.MENU_CONF = {
-		uploadImage: {
-			maxFileSize: 5 * 1024 * 1024,
-			allowedFileTypes: ['image/*'],
-			async customUpload(file: File, insertFn: (url: string, alt: string, href: string) => void) {
-				const data = new FormData();
-				data.append('file', file);
-				try {
-					let currentId = props.bulletinId || null;
-					const res: any = await request({
-						url: '/api/bulletin/admin/items/upload_editor_image/',
-						method: 'post',
-						timeout: 60000,
-						headers: { 'Content-Type': 'multipart/form-data' },
-						data: (() => {
-							if (currentId) {
-								data.append('bulletin_id', String(currentId));
-							}
-							return data;
-						})(),
-					});
-					const createdId = Number(res?.data?.bulletin_id || 0);
-					if (!currentId && createdId > 0) {
-						currentId = createdId;
-						emit('createdBulletinId', createdId);
-						ElMessage.success('已自动创建草稿');
-					}
-					const raw = res?.data?.url;
-					if (!raw) {
-						ElMessage.error('上传失败：未返回文件地址');
-						return;
-					}
-					const url = getBaseURL(raw);
-					insertFn(url, file.name || 'image', url);
-				} catch {
-					ElMessage.error('图片上传失败');
-				}
-			},
-		},
-	};
+	editorConfig.MENU_CONF = buildEditorMediaMenuConf({
+		uploadUrl: '/api/bulletin/admin/items/upload_editor_image/',
+		entityIdField: 'bulletin_id',
+		createdEntityIdKey: 'bulletin_id',
+		getEntityId: () => props.bulletinId ?? null,
+		onEntityCreated: (id) => emit('createdBulletinId', id),
+	});
 }
 
 function handleCreated(editor: IDomEditor) {
@@ -158,6 +123,13 @@ watch(
 	}
 	:deep(.w-e-text-container) {
 		border-top: none !important;
+	}
+	:deep([data-slate-editor] video) {
+		display: block;
+		max-width: 100%;
+		min-height: 120px;
+		margin: 12px 0;
+		background: #000;
 	}
 }
 </style>

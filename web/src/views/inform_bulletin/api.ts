@@ -83,7 +83,16 @@ export function bulletinAdminUploadCover(data: FormData) {
 		url: adminItemsPrefix + 'upload_cover_image/',
 		method: 'post',
 		timeout: 120000,
-		headers: { 'Content-Type': 'multipart/form-data' },
+		data,
+	});
+}
+
+/** 正文插图 / 视频上传 */
+export function bulletinAdminUploadEditorMedia(data: FormData) {
+	return request({
+		url: adminItemsPrefix + 'upload_editor_image/',
+		method: 'post',
+		timeout: 300000,
 		data,
 	});
 }

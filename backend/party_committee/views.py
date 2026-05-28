@@ -11,6 +11,7 @@ from rest_framework.permissions import IsAuthenticated
 
 from application import dispatch
 from dvadmin.utils.aliyunoss import ali_oss_upload
+from dvadmin.utils.editor_upload import check_editor_upload_size
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse, SuccessResponse
 from dvadmin.utils.minio_storage import minio_build_url, minio_upload
 from dvadmin.utils.pagination import CustomPagination
@@ -240,10 +241,13 @@ class PartyCommitteeAdminViewSet(SoftDeleteViewSet):
         instance.save(update_fields=["status"])
         return DetailResponse(msg="归档成功")
 
-    def _upload_image(self, request, storage_subdir: str):
+    def _upload_image(self, request, storage_subdir: str, *, editor_media: bool = False):
         file = request.FILES.get("file")
         if not file:
-            return ErrorResponse(msg="请上传图片文件")
+            return ErrorResponse(msg="请上传文件" if editor_media else "请上传图片文件")
+        size_err = check_editor_upload_size(file, images_only=not editor_media)
+        if size_err:
+            return ErrorResponse(msg=size_err)
         item_id = request.data.get("item_id")
         item = None
         if item_id:
@@ -264,7 +268,7 @@ class PartyCommitteeAdminViewSet(SoftDeleteViewSet):
             )
 
         file_engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
-        safe_name = get_valid_filename(file.name or "image")
+        safe_name = get_valid_filename(file.name or ("file" if editor_media else "image"))
         try:
             if file_engine == "oss":
                 file_url = ali_oss_upload(file, file_name=safe_name)
@@ -276,7 +280,7 @@ class PartyCommitteeAdminViewSet(SoftDeleteViewSet):
                 path = default_storage.save(f"{storage_subdir}/{safe_name}", file)
                 file_url = f"{settings.MEDIA_URL}{path}".replace("//", "/")
         except Exception:
-            return ErrorResponse(msg="图片上传失败")
+            return ErrorResponse(msg="文件上传失败" if editor_media else "图片上传失败")
 
         attachment = PartyCommitteeAttachment.objects.create(
             item=item,
@@ -300,7 +304,7 @@ class PartyCommitteeAdminViewSet(SoftDeleteViewSet):
 
     @action(methods=["post"], detail=False, permission_classes=[IsAuthenticated])
     def upload_editor_image(self, request):
-        return self._upload_image(request, "party_committee_editor")
+        return self._upload_image(request, "party_committee_editor", editor_media=True)
 
     @swagger_auto_schema(operation_summary="封面图上传")
     @action(methods=["post"], detail=False, permission_classes=[IsAuthenticated])
