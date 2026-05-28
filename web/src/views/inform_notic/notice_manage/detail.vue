@@ -1,5 +1,5 @@
 <template>
-	<fs-page>
+	<fs-page class="inform-detail-page">
 		<div class="toolbar">
 			<el-button @click="navigateToManage()">返回通知管理</el-button>
 		</div>

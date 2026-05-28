@@ -72,7 +72,6 @@ My_APPS = [
     "tool_software",
     "inform_notic",
     "inform_bulletin",
-    "daily_tips",
     "party_committee",
     "business_flow",
     "bi_report",

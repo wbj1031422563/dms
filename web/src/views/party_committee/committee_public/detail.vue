@@ -1,5 +1,5 @@
 <template>
-	<fs-page>
+	<fs-page class="inform-detail-page">
 		<div class="toolbar">
 			<el-button @click="navigateToList()">返回党委宣传</el-button>
 			<el-button v-if="detail?.link_url" type="primary" @click="openLink">打开外链</el-button>
