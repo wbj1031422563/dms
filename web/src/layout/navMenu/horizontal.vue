@@ -26,6 +26,7 @@
 			-->
 			<el-menu
 				:default-active="defaultActive"
+				:ellipsis="false"
 				:style="{ width: 'max-content', minWidth: '100%' }"
 				router
 				background-color="transparent"
@@ -361,6 +362,19 @@ watch(
 
 	:deep(a) {
 		width: 100%;
+	}
+
+	/* 关闭 Element Plus 省略号后，菜单按内容展开，由外层容器横向滚动 */
+	:deep(.el-menu.el-menu--horizontal) {
+		width: max-content !important;
+		min-width: 100%;
+		flex-wrap: nowrap;
+		border-bottom: none;
+
+		> .el-menu-item,
+		> .el-sub-menu {
+			flex-shrink: 0;
+		}
 	}
 }
 
