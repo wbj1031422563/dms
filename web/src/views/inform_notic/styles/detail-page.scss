@@ -1,12 +1,15 @@
 // 通知公告 / 资讯快报 / 党委宣传详情：居中阅读栏，避免宽屏正文横向铺满
 
+/** 详情页主栏最大宽度（标题、元信息、正文共用） */
+$detail-content-max-width: 1200px;
+
 /** 正文区默认高度；内容不足时保持该高度，超出后随内容增高 */
 $detail-body-min-height: 800px;
 $detail-body-min-height-mobile: 600px;
 
 // 仅详情页（含 .detail-wrap）居中工具栏，避免影响列表管理页操作按钮
 .fs-page:has(.detail-wrap) .toolbar {
-	max-width: 800px;
+	max-width: $detail-content-max-width;
 	margin: 0 auto 16px;
 	padding: 0 16px;
 	box-sizing: border-box;
@@ -22,7 +25,7 @@ $detail-body-min-height-mobile: 600px;
 
 .detail-article {
 	width: 100%;
-	max-width: 800px;
+	max-width: $detail-content-max-width;
 	min-width: 0;
 	margin: 0 auto;
 	padding: 28px 36px 36px;
