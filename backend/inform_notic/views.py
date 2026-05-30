@@ -1,15 +1,18 @@
+import os
 import time
 
 from django.core.cache import cache
 from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import Q
+from django.http import FileResponse, Http404
 from django.utils.text import get_valid_filename
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from drf_yasg.utils import swagger_auto_schema
+from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 
 from application import dispatch
 from django.conf import settings
@@ -34,11 +37,15 @@ from inform_notic.serializers import (
     NoticeDetailSerializer,
     NoticeListSerializer,
 )
+from dvadmin.utils.content_attachment import guess_mime_type
 from inform_notic.services import (
+    NOTICE_ATTACHMENT_PREVIEW_SALT,
+    build_notice_attachment_preview_url,
     delete_notice_minio_objects,
     publish_notice,
     purge_notice_attachments,
     revoke_notice,
+    user_can_access_notice_attachment,
 )
 
 
@@ -226,6 +233,7 @@ class NoticeViewSet(SoftDeleteViewSet):
 
         attachment = NoticeAttachment.objects.create(
             notice=notice,
+            kind="editor",
             file_name=safe_name,
             file_url=file_url,
             file_size=getattr(file, "size", None),
@@ -238,6 +246,157 @@ class NoticeViewSet(SoftDeleteViewSet):
             data={"id": attachment.id, "url": display_url, "notice_id": notice.id},
             msg="上传成功",
         )
+
+    @swagger_auto_schema(operation_summary="独立附件上传")
+    @action(methods=["post"], detail=False, url_path="upload_attachment")
+    def upload_attachment(self, request):
+        file = request.FILES.get("file")
+        if not file:
+            return ErrorResponse(msg="请上传文件")
+        notice_id = request.data.get("notice_id")
+        notice = None
+        if notice_id:
+            notice = Notice.objects.filter(
+                id=notice_id, creator=request.user, is_deleted=False
+            ).first()
+            if not notice:
+                return ErrorResponse(msg="通知不存在或无权限")
+        else:
+            notice = Notice.objects.create(
+                title="",
+                content="",
+                notice_type="normal",
+                status="draft",
+                creator=request.user,
+                modifier=str(request.user.id),
+                dept_belong_id=str(getattr(request.user, "dept_id", "") or ""),
+            )
+
+        file_engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+        safe_name = get_valid_filename(file.name or "file")
+        try:
+            if file_engine == "oss":
+                file_url = ali_oss_upload(file, file_name=safe_name)
+            elif file_engine == "cos":
+                file_url = tencent_cos_upload(file, file_name=safe_name)
+            elif file_engine == "minio":
+                file_url = minio_upload(file, file_name=safe_name)
+            else:
+                path = default_storage.save(
+                    f"notice_attachments/{safe_name}", file
+                )
+                file_url = f"{settings.MEDIA_URL}{path}".replace("//", "/")
+        except Exception:
+            return ErrorResponse(msg="文件上传失败")
+
+        mime_type = guess_mime_type(safe_name, getattr(file, "content_type", "") or "")
+        attachment = NoticeAttachment.objects.create(
+            notice=notice,
+            kind="download",
+            file_name=safe_name,
+            file_url=file_url,
+            file_size=getattr(file, "size", None),
+            mime_type=mime_type,
+            creator=request.user,
+            modifier=str(request.user.id),
+            dept_belong_id=str(getattr(request.user, "dept_id", "") or ""),
+        )
+        display_url = minio_build_url(file_url) if file_engine == "minio" else file_url
+        return DetailResponse(
+            data={
+                "id": attachment.id,
+                "notice_id": notice.id,
+                "file_name": safe_name,
+                "file_url": file_url,
+                "url": display_url,
+                "file_size": attachment.file_size,
+                "mime_type": mime_type,
+            },
+            msg="上传成功",
+        )
+
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path=r"attachments/preview/(?P<attachment_id>[^/.]+)",
+        permission_classes=[IsAuthenticated],
+    )
+    def attachment_preview(self, request, attachment_id=None):
+        att = (
+            NoticeAttachment.objects.filter(id=attachment_id, is_deleted=False)
+            .select_related("notice")
+            .first()
+        )
+        if (
+            not att
+            or not att.notice
+            or att.notice.is_deleted
+            or att.kind != "download"
+        ):
+            return ErrorResponse(msg="附件不存在", code=404)
+        if not user_can_access_notice_attachment(request.user, att):
+            return ErrorResponse(msg="无权预览该附件", code=403)
+        try:
+            url = build_notice_attachment_preview_url(att)
+        except Exception:
+            return ErrorResponse(msg="生成预览地址失败")
+        return DetailResponse(
+            data={
+                "signed_url": url,
+                "file_name": att.file_name,
+                "mime_type": att.mime_type,
+                "expires_in": 300,
+            },
+            msg="获取成功",
+        )
+
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path=r"attachments/stream/(?P<attachment_id>[^/.]+)",
+        permission_classes=[AllowAny],
+    )
+    def attachment_stream(self, request, attachment_id=None):
+        token = (request.query_params.get("token") or "").strip()
+        if not token:
+            raise Http404
+        signer = TimestampSigner(salt=NOTICE_ATTACHMENT_PREVIEW_SALT)
+        try:
+            unsigned = signer.unsign(token, max_age=300)
+        except (BadSignature, SignatureExpired):
+            raise Http404 from None
+        if str(unsigned) != str(attachment_id):
+            raise Http404
+
+        att = (
+            NoticeAttachment.objects.filter(id=attachment_id, is_deleted=False)
+            .select_related("notice")
+            .first()
+        )
+        if (
+            not att
+            or not att.notice
+            or att.notice.is_deleted
+            or att.kind != "download"
+        ):
+            raise Http404
+
+        file_engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+        if file_engine == "minio":
+            raise Http404
+
+        raw = (att.file_url or "").strip()
+        if raw.startswith(("http://", "https://")):
+            raise Http404
+        media_root = settings.MEDIA_ROOT
+        rel = raw
+        if rel.startswith(settings.MEDIA_URL):
+            rel = rel[len(settings.MEDIA_URL) :]
+        rel = rel.lstrip("/").replace("/", os.sep)
+        full_path = os.path.join(media_root, rel)
+        if not os.path.isfile(full_path):
+            raise Http404
+        return FileResponse(open(full_path, "rb"), as_attachment=False)
 
     @action(methods=["post"], detail=True, permission_classes=[IsAuthenticated])
     def revoke(self, request, pk=None):
@@ -339,6 +498,41 @@ class InboxViewSet(SoftDeleteViewSet):
     @action(methods=["delete"], detail=False)
     def multiple_delete(self, request, *args, **kwargs):
         return ErrorResponse(msg="不支持批量删除收件箱记录")
+
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path=r"attachments/preview/(?P<attachment_id>[^/.]+)",
+        permission_classes=[IsAuthenticated],
+    )
+    def attachment_preview(self, request, attachment_id=None):
+        att = (
+            NoticeAttachment.objects.filter(id=attachment_id, is_deleted=False)
+            .select_related("notice")
+            .first()
+        )
+        if (
+            not att
+            or not att.notice
+            or att.notice.is_deleted
+            or att.kind != "download"
+        ):
+            return ErrorResponse(msg="附件不存在", code=404)
+        if not user_can_access_notice_attachment(request.user, att):
+            return ErrorResponse(msg="无权预览该附件", code=403)
+        try:
+            url = build_notice_attachment_preview_url(att)
+        except Exception:
+            return ErrorResponse(msg="生成预览地址失败")
+        return DetailResponse(
+            data={
+                "signed_url": url,
+                "file_name": att.file_name,
+                "mime_type": att.mime_type,
+                "expires_in": 300,
+            },
+            msg="获取成功",
+        )
 
     @action(methods=["get"], detail=False)
     def unread_count(self, request):

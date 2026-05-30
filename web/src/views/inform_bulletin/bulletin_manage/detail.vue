@@ -26,6 +26,11 @@
 				<div v-if="detail.content" class="detail-body">
 					<NoticeHtmlContent variant="detail" :html="detail.content || ''" />
 				</div>
+
+				<ContentAttachmentsSection
+					:attachments="detail.attachments || []"
+					:preview-api="api.bulletinPublicAttachmentPreview"
+				/>
 			</article>
 		</div>
 	</fs-page>
@@ -38,6 +43,7 @@ import { ElMessage } from 'element-plus';
 import * as api from '/@/views/inform_bulletin/api';
 import { displayBulletinManageStatus } from '/@/views/inform_bulletin/bulletinStatusDisplay';
 import NoticeHtmlContent from '/@/views/inform_notic/components/NoticeHtmlContent.vue';
+import ContentAttachmentsSection from '/@/components/contentAttachments/ContentAttachmentsSection.vue';
 import { BULLETIN_MANAGE_PATH } from '/@/views/inform_bulletin/routes';
 
 const route = useRoute();

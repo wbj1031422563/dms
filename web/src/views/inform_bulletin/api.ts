@@ -97,6 +97,23 @@ export function bulletinAdminUploadEditorMedia(data: FormData) {
 	});
 }
 
+export function bulletinAdminUploadAttachment(data: FormData) {
+	return request({
+		url: adminItemsPrefix + 'upload_attachment/',
+		method: 'post',
+		timeout: 120000,
+		headers: { 'Content-Type': 'multipart/form-data' },
+		data,
+	});
+}
+
+export function bulletinPublicAttachmentPreview(attachmentId: number | string) {
+	return request({
+		url: publicPrefix + `attachments/preview/${attachmentId}/`,
+		method: 'get',
+	});
+}
+
 // ---------- 分类 ----------
 
 export function bulletinCategoryGetList(query: Record<string, any>) {

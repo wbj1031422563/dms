@@ -85,6 +85,23 @@ export function partyCommitteeAdminUploadCover(data: FormData) {
 	});
 }
 
+export function partyCommitteeAdminUploadAttachment(data: FormData) {
+	return request({
+		url: adminItemsPrefix + 'upload_attachment/',
+		method: 'post',
+		timeout: 120000,
+		headers: { 'Content-Type': 'multipart/form-data' },
+		data,
+	});
+}
+
+export function partyCommitteePublicAttachmentPreview(attachmentId: number | string) {
+	return request({
+		url: publicPrefix + `attachments/preview/${attachmentId}/`,
+		method: 'get',
+	});
+}
+
 export function partyCommitteeCategoryGetList(query: Record<string, any>) {
 	return request({
 		url: adminCategoriesPrefix,

@@ -85,6 +85,30 @@ export function noticeReadStats(id: number | string) {
 	});
 }
 
+export function noticeUploadAttachment(data: FormData) {
+	return request({
+		url: noticesPrefix + 'upload_attachment/',
+		method: 'post',
+		timeout: 120000,
+		headers: { 'Content-Type': 'multipart/form-data' },
+		data,
+	});
+}
+
+export function noticeAttachmentPreview(attachmentId: number | string) {
+	return request({
+		url: noticesPrefix + `attachments/preview/${attachmentId}/`,
+		method: 'get',
+	});
+}
+
+export function inboxAttachmentPreview(attachmentId: number | string) {
+	return request({
+		url: inboxPrefix + `attachments/preview/${attachmentId}/`,
+		method: 'get',
+	});
+}
+
 // ---------- 通知中心（收件箱） ----------
 
 export function inboxGetList(query: Record<string, any>) {

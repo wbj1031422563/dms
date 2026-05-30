@@ -117,6 +117,17 @@
 						@createdNoticeId="onCreatedNoticeId"
 					/>
 				</el-form-item>
+				<el-form-item label="附件">
+					<el-upload :show-file-list="false" :http-request="onUploadAtt">
+						<el-button type="primary" plain :loading="uploading">上传附件</el-button>
+					</el-upload>
+					<ul v-if="form.attachments.length" class="att-edit-list">
+						<li v-for="(att, i) in form.attachments" :key="att.id || i">
+							<span>{{ att.file_name }}</span>
+							<el-button text type="danger" size="small" @click="removeAtt(i)">移除</el-button>
+						</li>
+					</ul>
+				</el-form-item>
 				<el-form-item>
 					<el-button type="primary" :loading="saving" @click="submitForm">保存</el-button>
 					<el-button @click="drawerVisible = false">取消</el-button>
@@ -137,7 +148,7 @@
 <script lang="ts" setup name="noticeManage">
 import { computed, onActivated, onMounted, reactive, ref, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type UploadRequestOptions } from 'element-plus';
 import * as api from '/@/views/inform_notic/api';
 import { NOTICE_MANAGE_DETAIL_NAME } from '/@/views/inform_notic/routes';
 import { GetList as getUserList, GetDept } from '/@/views/system/user/api';
@@ -199,6 +210,7 @@ const editingId = ref<number | null>(null);
 const autoCreatedDraftId = ref<number | null>(null);
 const drawerTitle = computed(() => (editingId.value ? '编辑通知' : '新建通知'));
 const saving = ref(false);
+const uploading = ref(false);
 const formRef = ref<FormInstance>();
 
 const form = reactive({
@@ -211,6 +223,7 @@ const form = reactive({
 	target_dept: [] as number[],
 	category: null as number | null,
 	is_top: false,
+	attachments: [] as any[],
 });
 
 const rules: FormRules = {
@@ -389,6 +402,7 @@ async function resetForm() {
 	form.target_dept = [];
 	form.category = null;
 	form.is_top = false;
+	form.attachments = [];
 	formRef.value?.clearValidate();
 	if (draftToClean) {
 		try {
@@ -442,6 +456,14 @@ async function openEdit(row: any) {
 	form.target_dept = d.target_dept || [];
 	form.category = d.category ?? null;
 	form.is_top = !!d.is_top;
+	form.attachments = (d.attachments || []).map((a: any) => ({
+		id: a.id,
+		file_name: a.file_name,
+		file_url: a.file_url,
+		file_size: a.file_size,
+		mime_type: a.mime_type,
+		sort: a.sort,
+	}));
 	drawerVisible.value = true;
 }
 
@@ -456,8 +478,45 @@ function buildPayload() {
 		target_user: form.scope_type === 0 ? form.target_user : [],
 		target_role: form.scope_type === 1 ? form.target_role : [],
 		target_dept: form.scope_type === 2 ? form.target_dept : [],
+		attachments: form.attachments.map((a, i) => ({
+			id: a.id,
+			file_name: a.file_name,
+			file_url: a.file_url,
+			file_size: a.file_size,
+			mime_type: a.mime_type,
+			sort: i,
+		})),
 	};
 	return payload;
+}
+
+async function onUploadAtt(opt: UploadRequestOptions) {
+	uploading.value = true;
+	try {
+		const fd = new FormData();
+		fd.append('file', opt.file);
+		if (editingId.value) fd.append('notice_id', String(editingId.value));
+		const res: any = await api.noticeUploadAttachment(fd);
+		const d = res?.data;
+		if (!editingId.value && d?.notice_id) {
+			editingId.value = d.notice_id;
+			autoCreatedDraftId.value = d.notice_id;
+		}
+		form.attachments.push({
+			id: d.id,
+			file_name: d.file_name,
+			file_url: d.file_url,
+			file_size: d.file_size,
+			mime_type: d.mime_type,
+		});
+		ElMessage.success('上传成功');
+	} finally {
+		uploading.value = false;
+	}
+}
+
+function removeAtt(idx: number) {
+	form.attachments.splice(idx, 1);
 }
 
 async function submitForm() {
@@ -542,6 +601,19 @@ watch(statusTab, () => {
 </script>
 
 <style scoped lang="scss">
+.att-edit-list {
+	list-style: none;
+	padding: 0;
+	margin: 8px 0 0;
+	li {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 4px 0;
+		font-size: 13px;
+	}
+}
 .notice-form {
 	padding-right: 16px;
 }

@@ -109,7 +109,13 @@ class BulletinItem(SoftDeleteCoreModel):
 
 
 class BulletinAttachment(SoftDeleteCoreModel):
-    """宣传栏上传文件（正文插图、封面等），用于精确清理对象存储。"""
+    """宣传栏上传文件（正文插图、封面、独立附件等），用于精确清理对象存储。"""
+
+    KIND_CHOICES = (
+        ("download", "独立附件"),
+        ("editor", "正文插图"),
+        ("cover", "封面图"),
+    )
 
     bulletin = models.ForeignKey(
         BulletinItem,
@@ -118,6 +124,13 @@ class BulletinAttachment(SoftDeleteCoreModel):
         related_name="attachments",
         verbose_name="关联宣传栏",
         help_text="关联宣传栏",
+    )
+    kind = models.CharField(
+        max_length=16,
+        choices=KIND_CHOICES,
+        default="editor",
+        verbose_name="附件类型",
+        help_text="download=独立附件；editor=正文插图；cover=封面",
     )
 
     file_name = models.CharField(
@@ -132,10 +145,18 @@ class BulletinAttachment(SoftDeleteCoreModel):
     file_size = models.BigIntegerField(
         null=True, blank=True, verbose_name="文件大小", help_text="字节数"
     )
+    mime_type = models.CharField(
+        max_length=128,
+        blank=True,
+        default="",
+        verbose_name="MIME 类型",
+        help_text="用于前端选择预览引擎",
+    )
+    sort = models.IntegerField(default=0, verbose_name="排序", help_text="排序")
 
     class Meta:
         db_table = "inform_bulletin_attachment"
         verbose_name = "宣传栏附件"
         verbose_name_plural = verbose_name
-        ordering = ("id",)
+        ordering = ("sort", "id")
 

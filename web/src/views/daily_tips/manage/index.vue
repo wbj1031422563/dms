@@ -2,7 +2,8 @@
 	<fs-page>
 		<div class="toolbar">
 			<el-button type="primary" @click="openCreate">新增贴士</el-button>
-			<el-button :disabled="!selectedIds.length" @click="batchDel">批量删除</el-button>
+			<el-button @click="categoryDialogVisible = true">分类管理</el-button>
+			<el-button type="danger" :disabled="!selectedIds.length" @click="batchDel">批量删除</el-button>
 			<el-button @click="fetchList">刷新</el-button>
 		</div>
 		<el-form :inline="true" class="query-form">
@@ -14,8 +15,8 @@
 				</el-select>
 			</el-form-item>
 			<el-form-item label="分类">
-				<el-select v-model="category" clearable placeholder="全部" style="width: 130px" @change="fetchList">
-					<el-option v-for="c in categoryOptions" :key="c.value" :label="c.label" :value="c.value" />
+				<el-select v-model="categoryFilter" clearable placeholder="全部" style="width: 150px" @change="fetchList">
+					<el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.code" />
 				</el-select>
 			</el-form-item>
 			<el-form-item label="标题">
@@ -36,7 +37,10 @@
 		>
 			<el-table-column type="selection" width="48" />
 			<el-table-column prop="title" label="标题" min-width="160" show-overflow-tooltip />
-			<el-table-column prop="category_label" label="分类" width="100" />
+			<el-table-column prop="category_name" label="分类" width="110" />
+			<el-table-column prop="importance" label="重要" width="72" align="center">
+				<template #default="{ row }">{{ row.importance === 'important' ? '是' : '—' }}</template>
+			</el-table-column>
 			<el-table-column prop="status" label="状态" width="90">
 				<template #default="{ row }">
 					<el-tag :type="statusTagType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
@@ -46,8 +50,8 @@
 			<el-table-column label="置顶" width="72" align="center">
 				<template #default="{ row }">{{ row.is_pinned ? '是' : '否' }}</template>
 			</el-table-column>
-			<el-table-column prop="publish_start" label="生效开始" width="170" />
-			<el-table-column prop="publish_end" label="生效结束" width="170" />
+			<el-table-column prop="publish_start" label="生效开始" width="120" />
+			<el-table-column prop="publish_end" label="生效结束" width="120" />
 			<el-table-column label="操作" width="220" fixed="right">
 				<template #default="{ row }">
 					<el-button link type="primary" @click.stop="openEdit(row.id)">编辑</el-button>
@@ -77,102 +81,34 @@
 			/>
 		</div>
 
-		<el-drawer v-model="drawerVisible" :title="drawerTitle" size="55%" destroy-on-close @closed="resetForm">
-			<el-form ref="formRef" :model="form" :rules="rules" label-width="110px">
+		<el-dialog
+			v-model="dialogVisible"
+			class="daily-tip-form-dialog"
+			:title="dialogTitle"
+			width="1040px"
+			top="5vh"
+			destroy-on-close
+			:close-on-click-modal="false"
+			@closed="resetForm"
+		>
+			<el-form ref="formRef" :model="form" :rules="rules" label-width="110px" class="daily-tip-form">
 				<el-form-item label="标题" prop="title">
 					<el-input v-model="form.title" maxlength="120" show-word-limit />
 				</el-form-item>
 				<el-form-item label="分类" prop="category">
-					<el-select v-model="form.category" style="width: 100%" @change="onCategoryChange">
-						<el-option v-for="c in categoryOptions" :key="c.value" :label="c.label" :value="c.value" />
+					<el-select v-model="form.category" style="width: 100%" placeholder="选择分类">
+						<el-option v-for="c in activeCategories" :key="c.id" :label="c.name" :value="c.id" />
 					</el-select>
 				</el-form-item>
-				<el-form-item label="类型" prop="tip_type">
-					<el-radio-group v-model="form.tip_type">
-						<el-radio value="regular">常规</el-radio>
-						<el-radio value="temporary">临时调整</el-radio>
-						<el-radio value="attachment">附件主导</el-radio>
-					</el-radio-group>
-				</el-form-item>
-				<el-form-item v-if="form.tip_type === 'temporary'" label="覆盖贴士" prop="override_of">
-					<el-select
-						v-model="form.override_of"
-						filterable
-						placeholder="选择被覆盖的常规贴士"
-						style="width: 100%"
-					>
-						<el-option
-							v-for="t in regularTipOptions"
-							:key="t.id"
-							:label="`${t.title}（${t.category_label || t.category}）`"
-							:value="t.id"
-						/>
-					</el-select>
-					<el-text type="warning" size="small">发布后将临时覆盖所选常规贴士的展示</el-text>
-				</el-form-item>
-				<el-form-item label="摘要">
+				<el-form-item label="摘要" prop="summary">
 					<el-input v-model="form.summary" type="textarea" :rows="2" maxlength="255" show-word-limit />
 				</el-form-item>
-
-				<template v-if="form.category === 'meal'">
-					<el-divider content-position="left">就餐时段（工作日）</el-divider>
-					<el-form-item label="早餐">
-						<el-input v-model="mealForm.weekday.breakfast" placeholder="如 07:00-08:30" />
-					</el-form-item>
-					<el-form-item label="午餐">
-						<el-input v-model="mealForm.weekday.lunch" placeholder="如 11:30-13:00" />
-					</el-form-item>
-					<el-form-item label="晚餐">
-						<el-input v-model="mealForm.weekday.dinner" placeholder="如 17:30-19:00" />
-					</el-form-item>
-					<el-divider content-position="left">就餐时段（周末）</el-divider>
-					<el-form-item label="早餐">
-						<el-input v-model="mealForm.weekend.breakfast" placeholder="可留空" />
-					</el-form-item>
-					<el-form-item label="午餐">
-						<el-input v-model="mealForm.weekend.lunch" />
-					</el-form-item>
-					<el-form-item label="晚餐">
-						<el-input v-model="mealForm.weekend.dinner" />
-					</el-form-item>
-					<el-form-item label="备注">
-						<el-input v-model="mealForm.remark" type="textarea" :rows="2" />
-					</el-form-item>
-				</template>
-
-				<template v-else-if="form.category === 'shuttle'">
-					<div v-for="(line, idx) in shuttleLines" :key="idx" class="shuttle-line-edit">
-						<el-divider content-position="left">线路 {{ idx + 1 }}</el-divider>
-						<el-form-item label="线路名称">
-							<el-input v-model="line.name" />
-						</el-form-item>
-						<el-form-item label="发车时刻">
-							<el-input v-model="line.departuresText" placeholder="多个时刻用逗号分隔，如 07:30,08:00" />
-						</el-form-item>
-						<el-form-item label="途经站">
-							<el-input v-model="line.stopsText" placeholder="逗号分隔" />
-						</el-form-item>
-						<el-form-item label="生效日">
-							<el-input v-model="line.effective_days" placeholder="1-7 表示周一至周日，逗号分隔" />
-						</el-form-item>
-						<el-form-item label="备注">
-							<el-input v-model="line.remark" />
-						</el-form-item>
-						<el-button v-if="shuttleLines.length > 1" type="danger" text @click="removeShuttleLine(idx)">
-							删除本线路
-						</el-button>
-					</div>
-					<el-button type="primary" plain @click="addShuttleLine">添加线路</el-button>
-				</template>
-
-				<el-form-item v-else label="正文">
-					<el-input v-model="form.content" type="textarea" :rows="6" placeholder="富文本 HTML 或纯文本" />
+				<el-form-item label="重要程度">
+					<el-radio-group v-model="form.importance">
+						<el-radio value="normal">一般</el-radio>
+						<el-radio value="important">重要</el-radio>
+					</el-radio-group>
 				</el-form-item>
-
-				<el-form-item v-if="form.category === 'meal' || form.category === 'shuttle'" label="补充说明">
-					<el-input v-model="form.content" type="textarea" :rows="3" />
-				</el-form-item>
-
 				<el-form-item label="权重">
 					<el-input-number v-model="form.weight" :min="0" />
 				</el-form-item>
@@ -185,8 +121,9 @@
 				<el-form-item label="生效开始">
 					<el-date-picker
 						v-model="form.publish_start"
-						type="datetime"
-						value-format="YYYY-MM-DD HH:mm:ss"
+						type="date"
+						value-format="YYYY-MM-DD"
+						placeholder="选择日期"
 						style="width: 100%"
 						clearable
 					/>
@@ -194,10 +131,21 @@
 				<el-form-item label="生效结束">
 					<el-date-picker
 						v-model="form.publish_end"
-						type="datetime"
-						value-format="YYYY-MM-DD HH:mm:ss"
+						type="date"
+						value-format="YYYY-MM-DD"
+						placeholder="选择日期"
 						style="width: 100%"
 						clearable
+					/>
+				</el-form-item>
+				<el-form-item label="正文" prop="content" class="daily-tip-content-form-item">
+					<DailyTipWangEditor5
+						:get-html="form.content"
+						:tip-id="editingId"
+						height="360px"
+						placeholder="请输入正文，可与摘要至少填一项"
+						@update:getHtml="onEditorHtml"
+						@createdTipId="onCreatedTipId"
 					/>
 				</el-form-item>
 				<el-form-item label="附件">
@@ -211,17 +159,103 @@
 						</li>
 					</ul>
 				</el-form-item>
-				<el-form-item>
-					<el-button type="primary" :loading="saving" @click="submitForm">保存</el-button>
-					<el-button @click="drawerVisible = false">取消</el-button>
+			</el-form>
+			<template #footer>
+				<el-button @click="dialogVisible = false">取消</el-button>
+				<el-button type="primary" :loading="saving" @click="submitForm">保存</el-button>
+			</template>
+		</el-dialog>
+
+		<el-dialog
+			v-model="categoryDialogVisible"
+			title="贴士分类管理"
+			width="1040px"
+			top="6vh"
+			destroy-on-close
+			:close-on-click-modal="false"
+			@open="loadCategories"
+		>
+			<div class="cat-toolbar">
+				<el-button type="primary" size="small" @click="openCategoryForm()">新增分类</el-button>
+			</div>
+			<el-table :data="categories" border size="small" max-height="calc(75vh - 200px)">
+				<el-table-column prop="name" label="名称" min-width="160" />
+				<el-table-column prop="code" label="编码" width="180" />
+				<el-table-column label="颜色" width="80" align="center">
+					<template #default="{ row }">
+						<span
+							v-if="row.color"
+							class="cat-color-swatch"
+							:style="{ background: row.color }"
+							:title="row.color"
+						/>
+						<span v-else>—</span>
+					</template>
+				</el-table-column>
+				<el-table-column prop="sort" label="排序" width="64" align="center" />
+				<el-table-column label="启用" width="64" align="center">
+					<template #default="{ row }">{{ row.is_active ? '是' : '否' }}</template>
+				</el-table-column>
+				<el-table-column label="操作" width="120" fixed="right">
+					<template #default="{ row }">
+						<el-button link type="primary" size="small" @click="openCategoryForm(row)">编辑</el-button>
+						<el-button link type="danger" size="small" @click="onCategoryDelete(row)">删除</el-button>
+					</template>
+				</el-table-column>
+			</el-table>
+			<template #footer>
+				<el-button @click="categoryDialogVisible = false">关闭</el-button>
+			</template>
+		</el-dialog>
+
+		<el-dialog
+			v-model="categoryFormVisible"
+			:title="categoryForm.id ? '编辑分类' : '新增分类'"
+			width="640px"
+			top="12vh"
+			append-to-body
+			destroy-on-close
+		>
+			<el-form :model="categoryForm" label-width="80px">
+				<el-form-item label="名称" required>
+					<el-input v-model="categoryForm.name" />
+				</el-form-item>
+				<el-form-item label="编码" required>
+					<el-input v-model="categoryForm.code" :disabled="!!categoryForm.id" />
+				</el-form-item>
+				<el-form-item label="颜色">
+					<div class="cat-color-field">
+						<el-color-picker
+							v-model="categoryForm.color"
+							color-format="hex"
+							:predefine="categoryColorPresets"
+						/>
+						<el-input
+							v-model="categoryForm.color"
+							class="cat-color-input"
+							placeholder="#409EFF"
+							clearable
+							maxlength="16"
+						/>
+					</div>
+				</el-form-item>
+				<el-form-item label="排序">
+					<el-input-number v-model="categoryForm.sort" :min="0" />
+				</el-form-item>
+				<el-form-item label="启用">
+					<el-switch v-model="categoryForm.is_active" />
 				</el-form-item>
 			</el-form>
-		</el-drawer>
+			<template #footer>
+				<el-button @click="categoryFormVisible = false">取消</el-button>
+				<el-button type="primary" @click="saveCategory">保存</el-button>
+			</template>
+		</el-dialog>
 	</fs-page>
 </template>
 
 <script lang="ts" setup name="dailyTipsManage">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import {
 	ElMessage,
 	ElMessageBox,
@@ -230,70 +264,121 @@ import {
 	type UploadRequestOptions,
 } from 'element-plus';
 import * as api from '/@/views/daily_tips/api';
+import DailyTipWangEditor5 from '/@/views/daily_tips/components/DailyTipWangEditor5.vue';
 
-const CATEGORY_OPTIONS = [
-	{ value: 'meal', label: '就餐时间' },
-	{ value: 'shuttle', label: '班车信息' },
-	{ value: 'office', label: '办公提示' },
-	{ value: 'other', label: '其他' },
-];
+function formatPublishDate(val: string | null | undefined): string {
+	if (!val) return '';
+	return String(val).slice(0, 10);
+}
+
+function isRichContentEmpty(html: string | null | undefined): boolean {
+	const h = (html || '').trim();
+	if (!h) return true;
+	if (/<img[\s\S]*?>/i.test(h)) return false;
+	const text = h
+		.replace(/<[^>]+>/g, '')
+		.replace(/&nbsp;/gi, ' ')
+		.replace(/\u200b/g, '')
+		.trim();
+	return !text.length;
+}
 
 const loading = ref(false);
 const saving = ref(false);
 const uploading = ref(false);
 const rows = ref<any[]>([]);
+const categories = ref<any[]>([]);
 const page = ref(1);
 const limit = ref(10);
 const total = ref(0);
 const status = ref('');
-const category = ref('');
+const categoryFilter = ref('');
 const keyword = ref('');
 const selectedIds = ref<number[]>([]);
-const drawerVisible = ref(false);
+const dialogVisible = ref(false);
+const categoryDialogVisible = ref(false);
+const categoryFormVisible = ref(false);
 const editingId = ref<number | null>(null);
 const formRef = ref<FormInstance>();
-const regularTipOptions = ref<any[]>([]);
-const categoryOptions = CATEGORY_OPTIONS;
+const categoryColorPresets = [
+	'#409EFF',
+	'#67C23A',
+	'#E6A23C',
+	'#F56C6C',
+	'#909399',
+	'#9B59B6',
+	'#1ABC9C',
+	'#FF6B6B',
+];
 
-const defaultMeal = () => ({
-	weekday: { breakfast: '', lunch: '', dinner: '' },
-	weekend: { breakfast: '', lunch: '', dinner: '' },
-	remark: '',
+const categoryForm = reactive({
+	id: null as number | null,
+	name: '',
+	code: '',
+	color: '#409EFF',
+	sort: 0,
+	is_active: true,
 });
-const mealForm = reactive(defaultMeal());
-
-type ShuttleLineEdit = {
-	name: string;
-	departuresText: string;
-	stopsText: string;
-	effective_days: string;
-	remark: string;
-};
-const shuttleLines = ref<ShuttleLineEdit[]>([
-	{ name: '', departuresText: '', stopsText: '', effective_days: '1,2,3,4,5', remark: '' },
-]);
 
 const form = reactive({
 	title: '',
-	category: 'meal',
-	tip_type: 'regular',
+	category: null as number | null,
 	summary: '',
 	content: '',
+	importance: 'normal',
 	weight: 0,
 	is_pinned: false,
 	show_on_home: true,
 	publish_start: '',
 	publish_end: '',
-	override_of: null as number | null,
 	attachments: [] as any[],
 });
 
 const rules: FormRules = {
 	title: [{ required: true, message: '请输入标题', trigger: 'blur' }],
 	category: [{ required: true, message: '请选择分类', trigger: 'change' }],
+	summary: [
+		{
+			validator: (_rule, _val, callback) => {
+				if ((form.summary || '').trim() || !isRichContentEmpty(form.content)) {
+					callback();
+					return;
+				}
+				callback(new Error('摘要与正文至少填写一项'));
+			},
+			trigger: 'blur',
+		},
+	],
+	content: [
+		{
+			validator: (_rule, _val, callback) => {
+				if ((form.summary || '').trim() || !isRichContentEmpty(form.content)) {
+					callback();
+					return;
+				}
+				callback(new Error('摘要与正文至少填写一项'));
+			},
+			trigger: 'change',
+		},
+	],
 };
 
-const drawerTitle = computed(() => (editingId.value ? '编辑贴士' : '新增贴士'));
+function onEditorHtml(val: string) {
+	form.content = val;
+	nextTick(() => {
+		formRef.value?.validateField('content').catch(() => {});
+		formRef.value?.validateField('summary').catch(() => {});
+	});
+}
+
+function onCreatedTipId(id: number) {
+	if (!editingId.value && id > 0) {
+		editingId.value = id;
+	}
+}
+
+const activeCategories = computed(() => categories.value.filter((c) => c.is_active));
+const dialogTitle = computed(() => (editingId.value ? '编辑贴士' : '新增贴士'));
 
 function statusLabel(s: string) {
 	const m: Record<string, string> = { draft: '草稿', published: '已发布', offline: '已下架' };
@@ -309,6 +394,11 @@ function onSel(sel: any[]) {
 	selectedIds.value = sel.map((r) => r.id);
 }
 
+async function loadCategories() {
+	const res: any = await api.dailyTipsCategories({ active_only: 0 });
+	categories.value = res?.data ?? [];
+}
+
 async function fetchList() {
 	loading.value = true;
 	try {
@@ -316,7 +406,7 @@ async function fetchList() {
 			page: page.value,
 			limit: limit.value,
 			status: status.value || undefined,
-			category: category.value || undefined,
+			category: categoryFilter.value || undefined,
 			keyword: keyword.value || undefined,
 		});
 		const data = res?.data;
@@ -327,46 +417,27 @@ async function fetchList() {
 	}
 }
 
-async function loadRegularOptions() {
-	const res: any = await api.dailyTipsGetList({
-		limit: 200,
-		status: 'published',
-		category: form.category || undefined,
-	});
-	const list = res?.data?.data ?? res?.data ?? [];
-	regularTipOptions.value = list.filter((t: any) => t.tip_type === 'regular');
-}
-
 function resetForm() {
 	editingId.value = null;
+	const firstCat = activeCategories.value[0]?.id ?? null;
 	Object.assign(form, {
 		title: '',
-		category: 'meal',
-		tip_type: 'regular',
+		category: firstCat,
 		summary: '',
 		content: '',
+		importance: 'normal',
 		weight: 0,
 		is_pinned: false,
 		show_on_home: true,
 		publish_start: '',
 		publish_end: '',
-		override_of: null,
 		attachments: [],
 	});
-	Object.assign(mealForm, defaultMeal());
-	shuttleLines.value = [
-		{ name: '', departuresText: '', stopsText: '', effective_days: '1,2,3,4,5', remark: '' },
-	];
-}
-
-function onCategoryChange() {
-	loadRegularOptions();
 }
 
 function openCreate() {
 	resetForm();
-	drawerVisible.value = true;
-	loadRegularOptions();
+	dialogVisible.value = true;
 }
 
 async function openEdit(id: number) {
@@ -377,15 +448,14 @@ async function openEdit(id: number) {
 	Object.assign(form, {
 		title: d.title,
 		category: d.category,
-		tip_type: d.tip_type,
 		summary: d.summary,
 		content: d.content,
+		importance: d.importance || 'normal',
 		weight: d.weight,
 		is_pinned: d.is_pinned,
 		show_on_home: d.show_on_home,
-		publish_start: d.publish_start,
-		publish_end: d.publish_end,
-		override_of: d.override_of,
+		publish_start: formatPublishDate(d.publish_start),
+		publish_end: formatPublishDate(d.publish_end),
 		attachments: (d.attachments || []).map((a: any) => ({
 			id: a.id,
 			file_name: a.file_name,
@@ -395,51 +465,13 @@ async function openEdit(id: number) {
 			sort: a.sort,
 		})),
 	});
-	if (d.category === 'meal' && d.structured_data) {
-		Object.assign(mealForm, defaultMeal(), d.structured_data);
-	}
-	if (d.category === 'shuttle' && d.structured_data?.lines) {
-		shuttleLines.value = d.structured_data.lines.map((line: any) => ({
-			name: line.name || '',
-			departuresText: (line.departures || []).join(','),
-			stopsText: (line.stops || []).join(','),
-			effective_days: line.effective_days || '',
-			remark: line.remark || '',
-		}));
-	}
-	drawerVisible.value = true;
-	loadRegularOptions();
-}
-
-function buildStructuredData() {
-	if (form.category === 'meal') {
-		return { ...mealForm };
-	}
-	if (form.category === 'shuttle') {
-		return {
-			lines: shuttleLines.value.map((line) => ({
-				name: line.name,
-				departures: line.departuresText
-					.split(/[,，]/)
-					.map((s) => s.trim())
-					.filter(Boolean),
-				stops: line.stopsText
-					.split(/[,，]/)
-					.map((s) => s.trim())
-					.filter(Boolean),
-				effective_days: line.effective_days,
-				remark: line.remark,
-			})),
-		};
-	}
-	return null;
+	dialogVisible.value = true;
 }
 
 function buildPayload() {
 	return {
 		...form,
 		id: editingId.value,
-		structured_data: buildStructuredData(),
 		attachments: form.attachments.map((a, i) => ({
 			id: a.id,
 			file_name: a.file_name,
@@ -453,10 +485,6 @@ function buildPayload() {
 
 async function submitForm() {
 	await formRef.value?.validate();
-	if (form.tip_type === 'temporary' && !form.override_of) {
-		ElMessage.warning('临时调整须选择被覆盖的常规贴士');
-		return;
-	}
 	saving.value = true;
 	try {
 		const payload = buildPayload();
@@ -467,7 +495,7 @@ async function submitForm() {
 			editingId.value = res?.data?.id;
 		}
 		ElMessage.success('保存成功');
-		drawerVisible.value = false;
+		dialogVisible.value = false;
 		fetchList();
 	} finally {
 		saving.value = false;
@@ -501,17 +529,61 @@ async function batchDel() {
 	fetchList();
 }
 
-function addShuttleLine() {
-	shuttleLines.value.push({
-		name: '',
-		departuresText: '',
-		stopsText: '',
-		effective_days: '1,2,3,4,5',
-		remark: '',
-	});
+function openCategoryForm(row?: any) {
+	if (row) {
+		Object.assign(categoryForm, {
+			id: row.id,
+			name: row.name,
+			code: row.code,
+			color: row.color || '#409EFF',
+			sort: row.sort,
+			is_active: row.is_active,
+		});
+	} else {
+		Object.assign(categoryForm, {
+			id: null,
+			name: '',
+			code: '',
+			color: '#409EFF',
+			sort: categories.value.length + 1,
+			is_active: true,
+		});
+	}
+	categoryFormVisible.value = true;
 }
-function removeShuttleLine(idx: number) {
-	shuttleLines.value.splice(idx, 1);
+
+async function saveCategory() {
+	if (!categoryForm.name || !categoryForm.code) {
+		ElMessage.warning('请填写名称与编码');
+		return;
+	}
+	const payload = {
+		...categoryForm,
+		color: (categoryForm.color || '').trim() || '#409EFF',
+	};
+	if (categoryForm.id) {
+		await api.dailyTipsCategoryUpdate(payload);
+	} else {
+		await api.dailyTipsCategoryCreate(payload);
+	}
+	ElMessage.success('保存成功');
+	categoryFormVisible.value = false;
+	await loadCategories();
+}
+
+async function onCategoryDelete(row: { id: number; name: string; code: string }) {
+	await ElMessageBox.confirm(
+		`确认删除分类「${row.name}」？删除后不可在筛选与新建中选择；已关联的贴士仍保留该分类信息。`,
+		'删除分类',
+		{ type: 'warning' }
+	);
+	await api.dailyTipsCategoryDelete(row.id);
+	ElMessage.success('已删除');
+	await loadCategories();
+	if (categoryFilter.value === row.code) {
+		categoryFilter.value = '';
+		await fetchList();
+	}
 }
 
 async function onUploadAtt(opt: UploadRequestOptions) {
@@ -540,7 +612,10 @@ function removeAtt(idx: number) {
 	form.attachments.splice(idx, 1);
 }
 
-onMounted(fetchList);
+onMounted(async () => {
+	await loadCategories();
+	await fetchList();
+});
 </script>
 
 <style scoped lang="scss">
@@ -548,14 +623,12 @@ onMounted(fetchList);
 	margin-bottom: 12px;
 	display: flex;
 	gap: 8px;
+	flex-wrap: wrap;
 }
 .pager {
 	margin-top: 12px;
 	display: flex;
 	justify-content: flex-end;
-}
-.shuttle-line-edit {
-	margin-bottom: 8px;
 }
 .att-edit-list {
 	list-style: none;
@@ -565,6 +638,65 @@ onMounted(fetchList);
 		display: flex;
 		align-items: center;
 		gap: 8px;
+	}
+}
+.cat-toolbar {
+	margin-bottom: 12px;
+}
+.cat-color-swatch {
+	display: inline-block;
+	width: 20px;
+	height: 20px;
+	border-radius: 4px;
+	border: 1px solid var(--el-border-color-lighter);
+	vertical-align: middle;
+}
+.cat-color-field {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	width: 100%;
+}
+.cat-color-input {
+	flex: 1;
+	min-width: 0;
+}
+.daily-tip-content-form-item {
+	:deep(.el-form-item__content) {
+		display: block;
+	}
+}
+</style>
+
+<style lang="scss">
+.daily-tip-form-dialog {
+	display: flex;
+	flex-direction: column;
+	max-height: 90vh;
+	max-height: 90dvh;
+	margin-bottom: 0;
+
+	.el-dialog__body {
+		flex: 1 1 auto;
+		min-height: 0;
+		max-height: calc(90vh - 120px);
+		max-height: calc(90dvh - 120px);
+		overflow-x: hidden;
+		overflow-y: auto;
+		box-sizing: border-box;
+	}
+
+	.w-e-drop-panel,
+	.w-e-select-list,
+	.w-e-modal,
+	.w-e-hover-bar.w-e-bar-show {
+		z-index: 10050 !important;
+	}
+
+	.daily-tip-wang5-editor {
+		position: relative;
+		z-index: 1;
+		transform: translateZ(0);
 	}
 }
 </style>

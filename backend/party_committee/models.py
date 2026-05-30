@@ -109,7 +109,13 @@ class PartyCommitteeItem(SoftDeleteCoreModel):
 
 
 class PartyCommitteeAttachment(SoftDeleteCoreModel):
-    """党委宣传上传文件（正文插图、封面等）。"""
+    """党委宣传上传文件（正文插图、封面、独立附件等）。"""
+
+    KIND_CHOICES = (
+        ("download", "独立附件"),
+        ("editor", "正文插图"),
+        ("cover", "封面图"),
+    )
 
     item = models.ForeignKey(
         PartyCommitteeItem,
@@ -118,6 +124,13 @@ class PartyCommitteeAttachment(SoftDeleteCoreModel):
         related_name="attachments",
         verbose_name="关联条目",
         help_text="关联党委宣传条目",
+    )
+    kind = models.CharField(
+        max_length=16,
+        choices=KIND_CHOICES,
+        default="editor",
+        verbose_name="附件类型",
+        help_text="download=独立附件；editor=正文插图；cover=封面",
     )
 
     file_name = models.CharField(
@@ -132,9 +145,17 @@ class PartyCommitteeAttachment(SoftDeleteCoreModel):
     file_size = models.BigIntegerField(
         null=True, blank=True, verbose_name="文件大小", help_text="字节数"
     )
+    mime_type = models.CharField(
+        max_length=128,
+        blank=True,
+        default="",
+        verbose_name="MIME 类型",
+        help_text="用于前端选择预览引擎",
+    )
+    sort = models.IntegerField(default=0, verbose_name="排序", help_text="排序")
 
     class Meta:
         db_table = "party_committee_attachment"
         verbose_name = "党委宣传附件"
         verbose_name_plural = verbose_name
-        ordering = ("id",)
+        ordering = ("sort", "id")

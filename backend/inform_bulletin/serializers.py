@@ -7,9 +7,15 @@ from django.utils.html import strip_tags
 from rest_framework import serializers
 
 from application import dispatch
+from dvadmin.utils.content_attachment import build_attachment_display_url
 from dvadmin.utils.minio_storage import minio_build_url, minio_object_name_from_url
 from dvadmin.utils.serializers import CustomModelSerializer
-from inform_bulletin.models import BulletinCategory, BulletinItem
+from inform_bulletin.models import BulletinAttachment, BulletinCategory, BulletinItem
+from inform_bulletin.services import (
+    build_bulletin_attachment_preview_url,
+    download_bulletin_attachments_qs,
+    sync_bulletin_download_attachments,
+)
 
 
 def _rewrite_minio_urls_in_html(html: str) -> str:
@@ -60,6 +66,36 @@ class BulletinCategorySerializer(CustomModelSerializer):
         read_only_fields = ["id"]
 
 
+class BulletinAttachmentSerializer(CustomModelSerializer):
+    display_url = serializers.SerializerMethodField()
+    preview_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = BulletinAttachment
+        fields = [
+            "id",
+            "file_name",
+            "file_url",
+            "display_url",
+            "file_size",
+            "mime_type",
+            "sort",
+            "preview_url",
+        ]
+        read_only_fields = ["id", "file_size", "display_url", "preview_url"]
+
+    def get_display_url(self, obj):
+        return build_attachment_display_url(obj.file_url)
+
+    def get_preview_url(self, obj):
+        if not self.context.get("request"):
+            return ""
+        try:
+            return build_bulletin_attachment_preview_url(obj)
+        except Exception:
+            return self.get_display_url(obj)
+
+
 class BulletinPublicListSerializer(CustomModelSerializer):
     """对外列表 / 首页跑马灯（轻量字段）。"""
 
@@ -94,6 +130,7 @@ class BulletinPublicListSerializer(CustomModelSerializer):
 class BulletinPublicDetailSerializer(CustomModelSerializer):
     """对外详情：正文做 MinIO URL 重写。"""
 
+    attachments = serializers.SerializerMethodField()
     category_name = serializers.CharField(
         source="category.name", read_only=True, default=""
     )
@@ -123,8 +160,13 @@ class BulletinPublicDetailSerializer(CustomModelSerializer):
             "show_on_home",
             "creator_name",
             "create_datetime",
+            "attachments",
         ]
         read_only_fields = fields
+
+    def get_attachments(self, obj):
+        qs = download_bulletin_attachments_qs(obj)
+        return BulletinAttachmentSerializer(qs, many=True, context=self.context).data
 
     def get_content(self, obj):
         engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
@@ -186,11 +228,20 @@ class BulletinAdminListSerializer(CustomModelSerializer):
 
 class BulletinAdminDetailSerializer(BulletinAdminListSerializer):
     content = serializers.SerializerMethodField()
+    attachments = serializers.SerializerMethodField()
 
     class Meta:
         model = BulletinItem
-        fields = BulletinAdminListSerializer.Meta.fields + ["content", "description"]
+        fields = BulletinAdminListSerializer.Meta.fields + [
+            "content",
+            "description",
+            "attachments",
+        ]
         read_only_fields = ["id"]
+
+    def get_attachments(self, obj):
+        qs = download_bulletin_attachments_qs(obj)
+        return BulletinAttachmentSerializer(qs, many=True, context=self.context).data
 
     def get_content(self, obj):
         engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
@@ -201,6 +252,10 @@ class BulletinAdminDetailSerializer(BulletinAdminListSerializer):
 
 class BulletinAdminWriteSerializer(CustomModelSerializer):
     """新建 / 编辑草稿与下架稿（不含发布态全量改）。"""
+
+    attachments = serializers.ListField(
+        child=serializers.DictField(), required=False, allow_empty=True, write_only=True
+    )
 
     class Meta:
         model = BulletinItem
@@ -215,6 +270,22 @@ class BulletinAdminWriteSerializer(CustomModelSerializer):
             "update_datetime",
             "is_deleted",
         ]
+
+    def create(self, validated_data):
+        attachments_data = validated_data.pop("attachments", None)
+        instance = super().create(validated_data)
+        sync_bulletin_download_attachments(
+            instance, attachments_data, self.context["request"].user
+        )
+        return instance
+
+    def update(self, instance, validated_data):
+        attachments_data = validated_data.pop("attachments", None)
+        instance = super().update(instance, validated_data)
+        sync_bulletin_download_attachments(
+            instance, attachments_data, self.context["request"].user
+        )
+        return instance
 
     def validate_link_url(self, value):
         v = (value or "").strip()
