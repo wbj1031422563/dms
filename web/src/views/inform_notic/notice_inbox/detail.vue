@@ -38,6 +38,11 @@
 					<NoticeHtmlContent variant="detail" :html="detail.content || ''" />
 				</div>
 
+				<ContentAttachmentsSection
+					:attachments="detail.attachments || []"
+					:preview-api="api.inboxAttachmentPreview"
+				/>
+
 			</article>
 
 		</div>
@@ -58,6 +63,7 @@ import { ElMessage } from 'element-plus';
 
 import * as api from '/@/views/inform_notic/api';
 import NoticeHtmlContent from '/@/views/inform_notic/components/NoticeHtmlContent.vue';
+import ContentAttachmentsSection from '/@/components/contentAttachments/ContentAttachmentsSection.vue';
 import { NOTICE_INBOX_PATH } from '/@/views/inform_notic/routes';
 
 

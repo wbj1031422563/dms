@@ -26,6 +26,11 @@
 				<div v-if="detail.content" class="detail-body">
 					<NoticeHtmlContent variant="detail" :html="detail.content || ''" />
 				</div>
+
+				<ContentAttachmentsSection
+					:attachments="detail.attachments || []"
+					:preview-api="api.partyCommitteePublicAttachmentPreview"
+				/>
 			</article>
 		</div>
 	</fs-page>
@@ -38,6 +43,7 @@ import { ElMessage } from 'element-plus';
 import * as api from '/@/views/party_committee/api';
 import { displayPartyCommitteeManageStatus } from '/@/views/party_committee/partyCommitteeStatusDisplay';
 import NoticeHtmlContent from '/@/views/inform_notic/components/NoticeHtmlContent.vue';
+import ContentAttachmentsSection from '/@/components/contentAttachments/ContentAttachmentsSection.vue';
 import { PARTY_COMMITTEE_MANAGE_PATH } from '/@/views/party_committee/routes';
 
 const route = useRoute();

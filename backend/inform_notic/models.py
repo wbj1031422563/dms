@@ -172,6 +172,11 @@ class NoticeRecipient(SoftDeleteCoreModel):
 
 
 class NoticeAttachment(SoftDeleteCoreModel):
+    KIND_CHOICES = (
+        ("download", "独立附件"),
+        ("editor", "正文插图"),
+    )
+
     notice = models.ForeignKey(
         Notice,
         on_delete=models.CASCADE,
@@ -179,6 +184,13 @@ class NoticeAttachment(SoftDeleteCoreModel):
         related_name="attachments",
         verbose_name="关联通知",
         help_text="关联通知",
+    )
+    kind = models.CharField(
+        max_length=16,
+        choices=KIND_CHOICES,
+        default="editor",
+        verbose_name="附件类型",
+        help_text="download=独立下载附件；editor=富文本插图",
     )
     file_name = models.CharField(
         max_length=255, verbose_name="文件名", help_text="原始文件名"
@@ -191,12 +203,20 @@ class NoticeAttachment(SoftDeleteCoreModel):
     file_size = models.BigIntegerField(
         null=True, blank=True, verbose_name="文件大小", help_text="字节数"
     )
+    mime_type = models.CharField(
+        max_length=128,
+        blank=True,
+        default="",
+        verbose_name="MIME 类型",
+        help_text="用于前端选择预览引擎",
+    )
+    sort = models.IntegerField(default=0, verbose_name="排序", help_text="排序")
 
     class Meta:
         db_table = "inform_notice_attachment"
         verbose_name = "通知附件"
         verbose_name_plural = verbose_name
-        ordering = ("id",)
+        ordering = ("sort", "id")
 
 
 class NoticeAuditLog(SoftDeleteCoreModel):

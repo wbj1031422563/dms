@@ -1,6 +1,27 @@
 import { request } from '/@/utils/service';
 
 const prefix = '/api/daily_tips/';
+const categoryPrefix = '/api/daily_tips/categories/';
+
+export function dailyTipsCategories(params?: Record<string, any>) {
+	return request({
+		url: categoryPrefix,
+		method: 'get',
+		params: { active_only: 1, ...(params || {}) },
+	});
+}
+
+export function dailyTipsCategoryCreate(data: Record<string, any>) {
+	return request({ url: categoryPrefix, method: 'post', data });
+}
+
+export function dailyTipsCategoryUpdate(data: Record<string, any>) {
+	return request({ url: categoryPrefix + data.id + '/', method: 'put', data });
+}
+
+export function dailyTipsCategoryDelete(id: number | string) {
+	return request({ url: categoryPrefix + id + '/', method: 'delete', data: { id } });
+}
 
 export function dailyTipsHome(params?: { limit?: number }) {
 	return request({

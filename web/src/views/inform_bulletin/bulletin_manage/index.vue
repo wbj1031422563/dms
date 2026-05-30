@@ -97,6 +97,17 @@
 						@createdBulletinId="onCreatedBulletinId"
 					/>
 				</el-form-item>
+				<el-form-item label="附件">
+					<el-upload :show-file-list="false" :http-request="onUploadAtt">
+						<el-button type="primary" plain :loading="attUploading">上传附件</el-button>
+					</el-upload>
+					<ul v-if="form.attachments.length" class="att-edit-list">
+						<li v-for="(att, i) in form.attachments" :key="att.id || i">
+							<span>{{ att.file_name }}</span>
+							<el-button text type="danger" size="small" @click="removeAtt(i)">移除</el-button>
+						</li>
+					</ul>
+				</el-form-item>
 				<el-form-item>
 					<el-button type="primary" :loading="saving" @click="submitForm">保存</el-button>
 					<el-button @click="drawerVisible = false">取消</el-button>
@@ -214,6 +225,7 @@ const drawerTitle = computed(() => (editingId.value ? '编辑宣传' : '新建�
 const saving = ref(false);
 const formRef = ref<FormInstance>();
 const coverUploading = ref(false);
+const attUploading = ref(false);
 
 const form = reactive({
 	title: '',
@@ -225,6 +237,7 @@ const form = reactive({
 	weight: 0,
 	show_on_home: true,
 	expire_at: null as string | null,
+	attachments: [] as any[],
 });
 
 /** 与 form.cover（存储键）对应的可访问 URL，来自详情 cover_url 或上传接口 url */
@@ -361,6 +374,7 @@ async function resetForm(): Promise<void> {
 	form.weight = 0;
 	form.show_on_home = true;
 	form.expire_at = null;
+	form.attachments = [];
 	formRef.value?.clearValidate();
 	if (draftToClean) {
 		try {
@@ -409,6 +423,14 @@ async function openEdit(row: any) {
 	form.weight = d.weight ?? 0;
 	form.show_on_home = d.show_on_home !== false;
 	form.expire_at = d.expire_at || null;
+	form.attachments = (d.attachments || []).map((a: any) => ({
+		id: a.id,
+		file_name: a.file_name,
+		file_url: a.file_url,
+		file_size: a.file_size,
+		mime_type: a.mime_type,
+		sort: a.sort,
+	}));
 	drawerVisible.value = true;
 }
 
@@ -423,7 +445,44 @@ function buildPayload() {
 		weight: form.weight,
 		show_on_home: form.show_on_home,
 		expire_at: form.expire_at || null,
+		attachments: form.attachments.map((a, i) => ({
+			id: a.id,
+			file_name: a.file_name,
+			file_url: a.file_url,
+			file_size: a.file_size,
+			mime_type: a.mime_type,
+			sort: i,
+		})),
 	};
+}
+
+async function onUploadAtt(opt: UploadRequestOptions) {
+	attUploading.value = true;
+	try {
+		const fd = new FormData();
+		fd.append('file', opt.file);
+		if (editingId.value) fd.append('bulletin_id', String(editingId.value));
+		const res: any = await api.bulletinAdminUploadAttachment(fd);
+		const d = res?.data;
+		if (!editingId.value && d?.bulletin_id) {
+			editingId.value = d.bulletin_id;
+			autoCreatedDraftId.value = d.bulletin_id;
+		}
+		form.attachments.push({
+			id: d.id,
+			file_name: d.file_name,
+			file_url: d.file_url,
+			file_size: d.file_size,
+			mime_type: d.mime_type,
+		});
+		ElMessage.success('上传成功');
+	} finally {
+		attUploading.value = false;
+	}
+}
+
+function removeAtt(idx: number) {
+	form.attachments.splice(idx, 1);
 }
 
 async function submitForm() {
@@ -532,5 +591,18 @@ watch(statusTab, () => {
 	height: 72px;
 	border-radius: 8px;
 	border: 1px solid var(--el-border-color-lighter);
+}
+.att-edit-list {
+	list-style: none;
+	padding: 0;
+	margin: 8px 0 0;
+	li {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 4px 0;
+		font-size: 13px;
+	}
 }
 </style>

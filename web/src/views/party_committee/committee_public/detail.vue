@@ -23,6 +23,11 @@
 				</div>
 				<div v-else-if="detail.link_url" class="detail-empty">暂无正文，请使用「打开外链」查看。</div>
 				<div v-else class="detail-empty">暂无正文。</div>
+
+				<ContentAttachmentsSection
+					:attachments="detail.attachments || []"
+					:preview-api="api.partyCommitteePublicAttachmentPreview"
+				/>
 			</article>
 		</div>
 	</fs-page>
@@ -34,6 +39,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import * as api from '/@/views/party_committee/api';
 import NoticeHtmlContent from '/@/views/inform_notic/components/NoticeHtmlContent.vue';
+import ContentAttachmentsSection from '/@/components/contentAttachments/ContentAttachmentsSection.vue';
 import { PARTY_COMMITTEE_PUBLIC_PATH } from '/@/views/party_committee/routes';
 
 const route = useRoute();

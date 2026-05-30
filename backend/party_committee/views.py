@@ -1,13 +1,17 @@
+import os
+
 from django.conf import settings
 from django.core.files.storage import default_storage
 from django.db import transaction
 from django.db.models import Q
+from django.http import FileResponse, Http404
 from django.utils.text import get_valid_filename
 from django.utils import timezone
 from drf_yasg.utils import swagger_auto_schema
+from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
 from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
 
 from application import dispatch
 from dvadmin.utils.aliyunoss import ali_oss_upload
@@ -31,9 +35,13 @@ from party_committee.serializers import (
     PartyCommitteePublicDetailSerializer,
     PartyCommitteePublicListSerializer,
 )
+from dvadmin.utils.content_attachment import guess_mime_type
 from party_committee.services import (
+    PARTY_ATTACHMENT_PREVIEW_SALT,
+    build_party_attachment_preview_url,
     delete_party_committee_minio_objects,
     purge_party_committee_attachments,
+    user_can_access_party_attachment,
 )
 
 
@@ -112,6 +120,76 @@ class PartyCommitteePublicViewSet(mixins.RetrieveModelMixin, viewsets.GenericVie
         instance = self.get_object()
         serializer = self.get_serializer(instance)
         return DetailResponse(data=serializer.data, msg="获取成功")
+
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path=r"attachments/preview/(?P<attachment_id>[^/.]+)",
+        permission_classes=[IsAuthenticated],
+    )
+    def attachment_preview(self, request, attachment_id=None):
+        att = (
+            PartyCommitteeAttachment.objects.filter(id=attachment_id, is_deleted=False)
+            .select_related("item")
+            .first()
+        )
+        if not att or not att.item or att.item.is_deleted or att.kind != "download":
+            return ErrorResponse(msg="附件不存在", code=404)
+        if not user_can_access_party_attachment(request.user, att):
+            return ErrorResponse(msg="无权预览该附件", code=403)
+        try:
+            url = build_party_attachment_preview_url(att)
+        except Exception:
+            return ErrorResponse(msg="生成预览地址失败")
+        return DetailResponse(
+            data={
+                "signed_url": url,
+                "file_name": att.file_name,
+                "mime_type": att.mime_type,
+                "expires_in": 300,
+            },
+            msg="获取成功",
+        )
+
+    @action(
+        detail=False,
+        methods=["get"],
+        url_path=r"attachments/stream/(?P<attachment_id>[^/.]+)",
+        permission_classes=[AllowAny],
+    )
+    def attachment_stream(self, request, attachment_id=None):
+        token = (request.query_params.get("token") or "").strip()
+        if not token:
+            raise Http404
+        signer = TimestampSigner(salt=PARTY_ATTACHMENT_PREVIEW_SALT)
+        try:
+            unsigned = signer.unsign(token, max_age=300)
+        except (BadSignature, SignatureExpired):
+            raise Http404 from None
+        if str(unsigned) != str(attachment_id):
+            raise Http404
+        att = (
+            PartyCommitteeAttachment.objects.filter(id=attachment_id, is_deleted=False)
+            .select_related("item")
+            .first()
+        )
+        if not att or not att.item or att.item.is_deleted or att.kind != "download":
+            raise Http404
+        file_engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+        if file_engine == "minio":
+            raise Http404
+        raw = (att.file_url or "").strip()
+        if raw.startswith(("http://", "https://")):
+            raise Http404
+        media_root = settings.MEDIA_ROOT
+        rel = raw
+        if rel.startswith(settings.MEDIA_URL):
+            rel = rel[len(settings.MEDIA_URL) :]
+        rel = rel.lstrip("/").replace("/", os.sep)
+        full_path = os.path.join(media_root, rel)
+        if not os.path.isfile(full_path):
+            raise Http404
+        return FileResponse(open(full_path, "rb"), as_attachment=False)
 
 
 class PartyCommitteeAdminViewSet(SoftDeleteViewSet):
@@ -284,6 +362,7 @@ class PartyCommitteeAdminViewSet(SoftDeleteViewSet):
 
         attachment = PartyCommitteeAttachment.objects.create(
             item=item,
+            kind="cover" if not editor_media else "editor",
             file_name=safe_name,
             file_url=file_url,
             file_size=getattr(file, "size", None),
@@ -298,6 +377,70 @@ class PartyCommitteeAdminViewSet(SoftDeleteViewSet):
                 "file_url": file_url,
                 "url": display_url,
                 "item_id": item.id,
+            },
+            msg="上传成功",
+        )
+
+    @swagger_auto_schema(operation_summary="独立附件上传")
+    @action(methods=["post"], detail=False, url_path="upload_attachment")
+    def upload_attachment(self, request):
+        file = request.FILES.get("file")
+        if not file:
+            return ErrorResponse(msg="请上传文件")
+        item_id = request.data.get("item_id")
+        item = None
+        if item_id:
+            item = PartyCommitteeItem.objects.filter(
+                id=item_id, creator=request.user, is_deleted=False
+            ).first()
+            if not item:
+                return ErrorResponse(msg="宣传条目不存在或无权限")
+        else:
+            item = PartyCommitteeItem.objects.create(
+                title="",
+                summary="",
+                content="",
+                status="draft",
+                creator=request.user,
+                modifier=str(request.user.id),
+                dept_belong_id=str(getattr(request.user, "dept_id", "") or ""),
+            )
+        file_engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+        safe_name = get_valid_filename(file.name or "file")
+        try:
+            if file_engine == "oss":
+                file_url = ali_oss_upload(file, file_name=safe_name)
+            elif file_engine == "cos":
+                file_url = tencent_cos_upload(file, file_name=safe_name)
+            elif file_engine == "minio":
+                file_url = minio_upload(file, file_name=safe_name)
+            else:
+                path = default_storage.save(f"party_committee_attachments/{safe_name}", file)
+                file_url = f"{settings.MEDIA_URL}{path}".replace("//", "/")
+        except Exception:
+            return ErrorResponse(msg="文件上传失败")
+        mime_type = guess_mime_type(safe_name, getattr(file, "content_type", "") or "")
+        attachment = PartyCommitteeAttachment.objects.create(
+            item=item,
+            kind="download",
+            file_name=safe_name,
+            file_url=file_url,
+            file_size=getattr(file, "size", None),
+            mime_type=mime_type,
+            creator=request.user,
+            modifier=str(request.user.id),
+            dept_belong_id=str(getattr(request.user, "dept_id", "") or ""),
+        )
+        display_url = minio_build_url(file_url) if file_engine == "minio" else file_url
+        return DetailResponse(
+            data={
+                "id": attachment.id,
+                "item_id": item.id,
+                "file_name": safe_name,
+                "file_url": file_url,
+                "url": display_url,
+                "file_size": attachment.file_size,
+                "mime_type": mime_type,
             },
             msg="上传成功",
         )

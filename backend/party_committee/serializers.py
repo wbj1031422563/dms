@@ -7,9 +7,19 @@ from django.utils.html import strip_tags
 from rest_framework import serializers
 
 from application import dispatch
+from dvadmin.utils.content_attachment import build_attachment_display_url
 from dvadmin.utils.minio_storage import minio_build_url, minio_object_name_from_url
 from dvadmin.utils.serializers import CustomModelSerializer
-from party_committee.models import PartyCommitteeCategory, PartyCommitteeItem
+from party_committee.models import (
+    PartyCommitteeAttachment,
+    PartyCommitteeCategory,
+    PartyCommitteeItem,
+)
+from party_committee.services import (
+    build_party_attachment_preview_url,
+    download_party_attachments_qs,
+    sync_party_download_attachments,
+)
 
 
 def _rewrite_minio_urls_in_html(html: str) -> str:
@@ -59,6 +69,36 @@ class PartyCommitteeCategorySerializer(CustomModelSerializer):
         read_only_fields = ["id"]
 
 
+class PartyCommitteeAttachmentSerializer(CustomModelSerializer):
+    display_url = serializers.SerializerMethodField()
+    preview_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = PartyCommitteeAttachment
+        fields = [
+            "id",
+            "file_name",
+            "file_url",
+            "display_url",
+            "file_size",
+            "mime_type",
+            "sort",
+            "preview_url",
+        ]
+        read_only_fields = ["id", "file_size", "display_url", "preview_url"]
+
+    def get_display_url(self, obj):
+        return build_attachment_display_url(obj.file_url)
+
+    def get_preview_url(self, obj):
+        if not self.context.get("request"):
+            return ""
+        try:
+            return build_party_attachment_preview_url(obj)
+        except Exception:
+            return self.get_display_url(obj)
+
+
 class PartyCommitteePublicListSerializer(CustomModelSerializer):
     category_name = serializers.CharField(
         source="category.name", read_only=True, default=""
@@ -89,6 +129,7 @@ class PartyCommitteePublicListSerializer(CustomModelSerializer):
 
 
 class PartyCommitteePublicDetailSerializer(CustomModelSerializer):
+    attachments = serializers.SerializerMethodField()
     category_name = serializers.CharField(
         source="category.name", read_only=True, default=""
     )
@@ -118,8 +159,13 @@ class PartyCommitteePublicDetailSerializer(CustomModelSerializer):
             "show_on_home",
             "creator_name",
             "create_datetime",
+            "attachments",
         ]
         read_only_fields = fields
+
+    def get_attachments(self, obj):
+        qs = download_party_attachments_qs(obj)
+        return PartyCommitteeAttachmentSerializer(qs, many=True, context=self.context).data
 
     def get_content(self, obj):
         engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
@@ -181,11 +227,20 @@ class PartyCommitteeAdminListSerializer(CustomModelSerializer):
 
 class PartyCommitteeAdminDetailSerializer(PartyCommitteeAdminListSerializer):
     content = serializers.SerializerMethodField()
+    attachments = serializers.SerializerMethodField()
 
     class Meta:
         model = PartyCommitteeItem
-        fields = PartyCommitteeAdminListSerializer.Meta.fields + ["content", "description"]
+        fields = PartyCommitteeAdminListSerializer.Meta.fields + [
+            "content",
+            "description",
+            "attachments",
+        ]
         read_only_fields = ["id"]
+
+    def get_attachments(self, obj):
+        qs = download_party_attachments_qs(obj)
+        return PartyCommitteeAttachmentSerializer(qs, many=True, context=self.context).data
 
     def get_content(self, obj):
         engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
@@ -195,6 +250,10 @@ class PartyCommitteeAdminDetailSerializer(PartyCommitteeAdminListSerializer):
 
 
 class PartyCommitteeAdminWriteSerializer(CustomModelSerializer):
+    attachments = serializers.ListField(
+        child=serializers.DictField(), required=False, allow_empty=True, write_only=True
+    )
+
     class Meta:
         model = PartyCommitteeItem
         fields = "__all__"
@@ -208,6 +267,22 @@ class PartyCommitteeAdminWriteSerializer(CustomModelSerializer):
             "update_datetime",
             "is_deleted",
         ]
+
+    def create(self, validated_data):
+        attachments_data = validated_data.pop("attachments", None)
+        instance = super().create(validated_data)
+        sync_party_download_attachments(
+            instance, attachments_data, self.context["request"].user
+        )
+        return instance
+
+    def update(self, instance, validated_data):
+        attachments_data = validated_data.pop("attachments", None)
+        instance = super().update(instance, validated_data)
+        sync_party_download_attachments(
+            instance, attachments_data, self.context["request"].user
+        )
+        return instance
 
     def validate_link_url(self, value):
         v = (value or "").strip()

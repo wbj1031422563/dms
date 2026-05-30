@@ -5,6 +5,7 @@ from django.conf import settings
 from rest_framework import serializers
 
 from application import dispatch
+from dvadmin.utils.content_attachment import build_attachment_display_url
 from dvadmin.utils.minio_storage import minio_build_url
 from dvadmin.utils.serializers import CustomModelSerializer
 from inform_notic.models import (
@@ -13,6 +14,11 @@ from inform_notic.models import (
     NoticeAuditLog,
     NoticeCategory,
     NoticeRecipient,
+)
+from inform_notic.services import (
+    build_notice_attachment_preview_url,
+    standalone_notice_attachments_qs,
+    sync_notice_standalone_attachments,
 )
 
 
@@ -34,22 +40,35 @@ class NoticeCategorySerializer(CustomModelSerializer):
 
 
 class NoticeAttachmentSerializer(CustomModelSerializer):
-    """附件 URL：MinIO 存对象键时拼完整访问地址。"""
+    """独立下载附件：file_url 为存储键；display_url / preview_url 供前端展示。"""
 
-    file_url = serializers.SerializerMethodField()
+    display_url = serializers.SerializerMethodField()
+    preview_url = serializers.SerializerMethodField()
 
     class Meta:
         model = NoticeAttachment
-        fields = ["id", "file_name", "file_url", "file_size"]
-        read_only_fields = ["id"]
+        fields = [
+            "id",
+            "file_name",
+            "file_url",
+            "display_url",
+            "file_size",
+            "mime_type",
+            "sort",
+            "preview_url",
+        ]
+        read_only_fields = ["id", "file_size", "display_url", "preview_url"]
 
-    def get_file_url(self, obj):
-        if not obj.file_url:
-            return None
-        engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
-        if engine == "minio":
-            return minio_build_url(obj.file_url)
-        return obj.file_url
+    def get_display_url(self, obj):
+        return build_attachment_display_url(obj.file_url)
+
+    def get_preview_url(self, obj):
+        if not self.context.get("request"):
+            return ""
+        try:
+            return build_notice_attachment_preview_url(obj)
+        except Exception:
+            return self.get_display_url(obj)
 
 
 class NoticeListSerializer(CustomModelSerializer):
@@ -83,7 +102,7 @@ class NoticeListSerializer(CustomModelSerializer):
 class NoticeDetailSerializer(CustomModelSerializer):
     """详情：附件、接收范围、分类名。"""
 
-    attachments = NoticeAttachmentSerializer(many=True, read_only=True)
+    attachments = serializers.SerializerMethodField()
     category_name = serializers.CharField(
         source="category.name", read_only=True, default=""
     )
@@ -97,6 +116,12 @@ class NoticeDetailSerializer(CustomModelSerializer):
         fields = "__all__"
         read_only_fields = ["id"]
 
+    def get_attachments(self, obj):
+        qs = standalone_notice_attachments_qs(obj)
+        return NoticeAttachmentSerializer(
+            qs, many=True, context=self.context
+        ).data
+
     def get_content(self, obj):
         engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
         if engine == "minio":
@@ -106,6 +131,10 @@ class NoticeDetailSerializer(CustomModelSerializer):
 
 class NoticeCreateUpdateSerializer(CustomModelSerializer):
     """创建 / 编辑草稿（状态与发布时间由发布动作写入）。"""
+
+    attachments = serializers.ListField(
+        child=serializers.DictField(), required=False, allow_empty=True, write_only=True
+    )
 
     class Meta:
         model = Notice
@@ -120,6 +149,22 @@ class NoticeCreateUpdateSerializer(CustomModelSerializer):
             "update_datetime",
             "is_deleted",
         ]
+
+    def create(self, validated_data):
+        attachments_data = validated_data.pop("attachments", None)
+        instance = super().create(validated_data)
+        sync_notice_standalone_attachments(
+            instance, attachments_data, self.context["request"].user
+        )
+        return instance
+
+    def update(self, instance, validated_data):
+        attachments_data = validated_data.pop("attachments", None)
+        instance = super().update(instance, validated_data)
+        sync_notice_standalone_attachments(
+            instance, attachments_data, self.context["request"].user
+        )
+        return instance
 
 
 class InboxListSerializer(CustomModelSerializer):

@@ -45,6 +45,12 @@
             "value": "dailyTipsCenter:Home",
             "api": "/api/daily_tips/home/",
             "method": 0
+          },
+          {
+            "name": "分类列表",
+            "value": "dailyTipsCenter:Categories",
+            "api": "/api/daily_tips/categories/",
+            "method": 0
           }
         ],
         "menu_field": []
@@ -99,6 +105,36 @@
             "value": "dailyTipsManage:Offline",
             "api": "/api/daily_tips/{id}/offline/",
             "method": 1
+          },
+          {
+            "name": "富文本上传",
+            "value": "dailyTipsManage:UploadEditorImage",
+            "api": "/api/daily_tips/upload_editor_image/",
+            "method": 1
+          },
+          {
+            "name": "分类查询",
+            "value": "dailyTipsManage:CategorySearch",
+            "api": "/api/daily_tips/categories/",
+            "method": 0
+          },
+          {
+            "name": "分类新增",
+            "value": "dailyTipsManage:CategoryCreate",
+            "api": "/api/daily_tips/categories/",
+            "method": 1
+          },
+          {
+            "name": "分类编辑",
+            "value": "dailyTipsManage:CategoryUpdate",
+            "api": "/api/daily_tips/categories/{id}/",
+            "method": 2
+          },
+          {
+            "name": "分类删除",
+            "value": "dailyTipsManage:CategoryDelete",
+            "api": "/api/daily_tips/categories/{id}/",
+            "method": 3
           }
         ],
         "menu_field": []

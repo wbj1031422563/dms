@@ -22,18 +22,14 @@
 					</div>
 				</div>
 
-				<!-- <div v-if="detail.attachments?.length" class="attachments">
-					<div class="attachments-title">附件</div>
-					<ul class="attachments-list">
-						<li v-for="a in detail.attachments" :key="a.id">
-							<a :href="a.file_url" target="_blank" rel="noopener noreferrer">{{ a.file_name }}</a>
-						</li>
-					</ul>
-				</div> -->
-
 				<div class="detail-body">
 					<NoticeHtmlContent variant="detail" :html="detail.content || ''" />
 				</div>
+
+				<ContentAttachmentsSection
+					:attachments="detail.attachments || []"
+					:preview-api="api.noticeAttachmentPreview"
+				/>
 			</article>
 		</div>
 	</fs-page>
@@ -45,6 +41,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import * as api from '/@/views/inform_notic/api';
 import NoticeHtmlContent from '/@/views/inform_notic/components/NoticeHtmlContent.vue';
+import ContentAttachmentsSection from '/@/components/contentAttachments/ContentAttachmentsSection.vue';
 import { NOTICE_MANAGE_PATH } from '/@/views/inform_notic/routes';
 
 const route = useRoute();
@@ -83,7 +80,6 @@ function scopeSummary(d: any): string {
 	return base;
 }
 
-/** 优先回到进入详情前的管理页地址；否则回到 /notice_manage */
 function navigateToManage(mode: 'push' | 'replace' = 'push') {
 	const nav = mode === 'replace' ? router.replace.bind(router) : router.push.bind(router);
 	const raw = route.query.from;
@@ -123,30 +119,8 @@ async function loadDetail(noticeId: number) {
 watch(
 	() => route.params.noticeId,
 	(nid) => {
-		const id = Number(nid);
-		loadDetail(id);
+		loadDetail(Number(nid));
 	},
 	{ immediate: true }
 );
 </script>
-
-<style scoped lang="scss">
-.attachments {
-	margin-bottom: 16px;
-	padding: 12px 14px;
-	background: var(--el-fill-color-light);
-	border-radius: var(--el-border-radius-base);
-}
-.attachments-title {
-	font-size: 13px;
-	font-weight: 600;
-	margin-bottom: 8px;
-	color: var(--el-text-color-primary);
-}
-.attachments-list {
-	margin: 0;
-	padding-left: 1.2em;
-	font-size: 13px;
-	line-height: 1.8;
-}
-</style>
