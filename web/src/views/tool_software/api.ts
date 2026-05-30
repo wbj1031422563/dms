@@ -149,8 +149,20 @@ export interface ChunkUploadProgress {
 	/** uploaded / total bytes */
 	loaded: number;
 	total: number;
-	status: 'uploading' | 'success' | 'error' | 'paused';
+	status: 'uploading' | 'success' | 'error' | 'paused' | 'cancelled';
 	message?: string;
+}
+
+/** 用户主动取消上传时抛出 */
+export class UploadCancelledError extends Error {
+	constructor(message = '用户取消上传') {
+		super(message);
+		this.name = 'UploadCancelledError';
+	}
+}
+
+export function isUploadCancelled(err: unknown): boolean {
+	return err instanceof UploadCancelledError || (err instanceof Error && err.message === '用户取消上传');
 }
 
 /** 简单文件指纹：name + size + lastModified（避免续传时文件被替换） */
@@ -255,19 +267,33 @@ async function apiChunkAbort(uploadId: string, objectName: string) {
 
 // ---- 单个分片上传（含重试） ----
 
-async function uploadOnePart(url: string, blob: Blob, retries = MAX_RETRIES): Promise<string> {
+async function uploadOnePart(
+	url: string,
+	blob: Blob,
+	abortSignal?: AbortSignal,
+	retries = MAX_RETRIES
+): Promise<string> {
 	for (let attempt = 0; ; attempt++) {
+		if (abortSignal?.aborted) throw new UploadCancelledError();
 		try {
-			const resp = await fetch(url, { method: 'PUT', body: blob });
+			const resp = await fetch(url, { method: 'PUT', body: blob, signal: abortSignal });
 			if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
 			const etag = resp.headers.get('ETag') || '';
 			return etag.replace(/"/g, '');
 		} catch (err) {
+			if (abortSignal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+				throw new UploadCancelledError();
+			}
 			if (attempt >= retries) throw err;
 			const delay = Math.min(1000 * 2 ** attempt, 8000);
 			await new Promise((r) => setTimeout(r, delay));
 		}
 	}
+}
+
+async function cleanupChunkUpload(file: File, uploadId: string, objectName: string) {
+	await apiChunkAbort(uploadId, objectName);
+	clearUploadState(file);
 }
 
 // ---- 主编排函数 ----
@@ -303,13 +329,25 @@ export async function uploadFileChunked(
 		});
 	};
 
+	let state: ChunkUploadState | null = loadUploadState(file);
+
+	const throwIfCancelled = async () => {
+		if (!abortSignal?.aborted) return;
+		if (state) {
+			await cleanupChunkUpload(file, state.uploadId, state.objectName);
+		}
+		emitProgress({ status: 'cancelled', message: '已取消' });
+		throw new UploadCancelledError();
+	};
+
 	// 1) 尝试从缓存恢复
-	let state = loadUploadState(file);
 	let completedParts: ChunkPart[] = [];
 
 	if (state) {
 		try {
+			await throwIfCancelled();
 			const serverParts = await apiChunkUploadedParts(state.uploadId, state.objectName);
+			await throwIfCancelled();
 			completedParts = serverParts.map((p) => ({
 				part_number: p.part_number,
 				etag: p.etag,
@@ -321,6 +359,10 @@ export async function uploadFileChunked(
 
 	// 2) 如果没有可恢复状态，创建新任务
 	if (!state) {
+		if (abortSignal?.aborted) {
+			emitProgress({ status: 'cancelled', message: '已取消' });
+			throw new UploadCancelledError();
+		}
 		const ct = file.type || 'application/octet-stream';
 		const init = await apiChunkInit(file.name, file.size, ct);
 		state = {
@@ -333,9 +375,10 @@ export async function uploadFileChunked(
 		};
 		completedParts = [];
 		saveUploadState(file, state);
+		await throwIfCancelled();
 	}
 
-	const { uploadId, objectName } = state;
+	const { uploadId, objectName } = state!;
 	const completedSet = new Set(completedParts.map((p) => p.part_number));
 	const allParts: ChunkPart[] = [...completedParts];
 	let uploadedBytes = 0;
@@ -354,21 +397,22 @@ export async function uploadFileChunked(
 	// 4) 分批获取预签名 URL 并并发上传
 	try {
 		for (let batchStart = 0; batchStart < pendingPartNumbers.length; batchStart += PRESIGN_BATCH) {
-			if (abortSignal?.aborted) throw new Error('用户取消上传');
+			await throwIfCancelled();
 
 			const batchPns = pendingPartNumbers.slice(batchStart, batchStart + PRESIGN_BATCH);
 			const urls = await apiChunkPresign(uploadId, objectName, batchPns);
+			await throwIfCancelled();
 
 			const queue = [...batchPns];
 			const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
 				while (queue.length > 0) {
-					if (abortSignal?.aborted) throw new Error('用户取消上传');
+					await throwIfCancelled();
 					const pn = queue.shift()!;
 					const start = (pn - 1) * CHUNK_SIZE;
 					const end = Math.min(start + CHUNK_SIZE, file.size);
 					const blob = file.slice(start, end);
 
-					const etag = await uploadOnePart(urls[String(pn)], blob);
+					const etag = await uploadOnePart(urls[String(pn)], blob, abortSignal);
 					const part: ChunkPart = { part_number: pn, etag };
 					allParts.push(part);
 
@@ -384,9 +428,16 @@ export async function uploadFileChunked(
 			await Promise.all(workers);
 		}
 	} catch (err) {
+		if (isUploadCancelled(err) || abortSignal?.aborted) {
+			await cleanupChunkUpload(file, uploadId, objectName);
+			emitProgress({ status: 'cancelled', message: '已取消' });
+			throw err instanceof UploadCancelledError ? err : new UploadCancelledError();
+		}
 		emitProgress({ status: 'error', message: String(err) });
 		throw err;
 	}
+
+	await throwIfCancelled();
 
 	// 5) 通知后端合并并创建 DB 记录
 	const res = await apiChunkComplete({

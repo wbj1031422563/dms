@@ -262,13 +262,12 @@ watch(filterTab, () => {
 }
 
 .toolbar {
-
 	margin-bottom: 12px;
 	display: flex;
 	gap: 8px;
 	align-items: center;
 	flex-wrap: wrap;
-
+	justify-content: flex-start;
 }
 .query-form {
 	margin-bottom: 12px;

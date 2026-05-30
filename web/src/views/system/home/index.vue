@@ -1,9 +1,44 @@
 <template>
 	<div class="home-container">
 		<div class="home-columns-grid">
-    
-			<!-- 1 单点登录 -->
-			<el-card class="column-card column-card--sso" shadow="hover">
+			<div class="home-col-stack home-col-stack--side">
+			<!-- 左1 AI助手 -->
+			<el-card class="column-card home-grid-ai home-embed-home-card" shadow="hover">
+				<template #header>
+					<div class="card-header card-header--split">
+						<span class="card-title">
+							<el-icon class="title-icon"><ChatDotRound /></el-icon>
+							AI助手
+						</span>
+						<div class="header-actions">
+							<el-button text type="primary" size="small" @click="goAiChatMore">更多</el-button>
+						</div>
+					</div>
+				</template>
+				<el-scrollbar class="column-scroll sso-apps-scrollbar" v-loading="aiAssistantHomeLoading">
+					<ul v-if="aiAssistantHomeRows.length" class="sso-app-grid" aria-label="AI 助手">
+						<li v-for="(row, idx) in aiAssistantHomeRows" :key="'ai-' + (row.id ?? idx)">
+							<a
+								class="sso-app-tile"
+								href="#"
+								:title="row.name"
+								@click.prevent="openAiAssistantItem(row)"
+							>
+								<span class="sso-app-tile-icon" aria-hidden="true">
+									<el-icon><ChatDotRound /></el-icon>
+								</span>
+								<span class="sso-app-tile-name">{{ row.name || '—' }}</span>
+							</a>
+						</li>
+					</ul>
+					<div v-else-if="!aiAssistantHomeLoading" class="home-tile-empty">
+						<el-text type="info" size="small">暂无已授权的助手</el-text>
+					</div>
+				</el-scrollbar>
+			</el-card>
+
+			<!-- 左2 单点登录 -->
+			<el-card class="column-card column-card--sso home-grid-sso" shadow="hover">
 				<template #header>
 					<div class="card-header">
 						<span class="card-title">
@@ -14,7 +49,7 @@
 				</template>
 				<el-scrollbar class="column-scroll">
 					<div class="card-body-flex">
-						<el-text type="info" size="small" class="sso-desc"> 通过统一身份认证（IAM）与院内系统安全对接，一次登录即可访问授权应用。 </el-text>
+						<!-- <el-text type="info" size="small" class="sso-desc"> 通过统一身份认证（IAM）与院内系统安全对接，一次登录即可访问授权应用。 </el-text>
 						<div class="sso-tags">
 							<el-tag v-if="iamConfig.enableIAM" type="success" size="small" effect="light">IAM 已启用</el-tag>
 							<el-tag v-else type="info" size="small" effect="plain">IAM 未配置</el-tag>
@@ -22,9 +57,9 @@
 						<div class="sso-actions">
 							<el-button type="primary" size="small" :disabled="!iamConfig.iamHost" @click="openIamPortal">打开认证门户</el-button>
 							<el-button v-if="iamConfig.iamHost" text type="primary" size="small" @click="copyIamHost">复制地址</el-button>
-						</div>
+						</div> -->
 						<div class="sso-apps-wrap">
-							<el-text type="info" size="small" class="sso-apps-label">常用业务系统</el-text>
+							<!-- <el-text type="info" size="small" class="sso-apps-label">常用业务系统</el-text> -->
 							<el-scrollbar class="sso-apps-scrollbar">
 								<ul class="sso-app-grid" aria-label="业务系统快捷入口">
 									<li v-for="(app, idx) in ssoAppLinks" :key="idx">
@@ -48,8 +83,177 @@
 				</el-scrollbar>
 			</el-card>
 
-			<!-- 2 内部宣传栏 -->
-			<el-card class="column-card bulletin-column-card" shadow="hover">
+			<!-- 左3 工具软件 -->
+			<el-card class="column-card tool-sw-home-card home-grid-tool" shadow="hover">
+				<template #header>
+					<div class="card-header card-header--split">
+						<span class="card-title">
+							<el-icon class="title-icon"><Download /></el-icon>
+							工具软件
+						</span>
+						<div class="header-actions">
+							<el-button text type="primary" size="small" @click="goToolSoftwareManage">更多</el-button>
+						</div>
+					</div>
+				</template>
+				<div class="tool-sw-home-pane tool-sw-home-pane--card" v-loading="toolSoftwareHomeLoading">
+					<el-scrollbar class="tool-sw-home-scroll">
+						<ul v-if="toolSoftwareHomeRows.length" class="tool-sw-home-list">
+							<li
+								v-for="(row, idx) in toolSoftwareHomeRows"
+								:key="'ts-' + (row.id ?? idx)"
+								class="tool-sw-home-item"
+							>
+								<div class="tool-sw-home-main">
+									<span class="tool-sw-home-name" :title="row.name">{{ row.name || '—' }}</span>
+									<span v-if="row.version" class="tool-sw-home-meta">版本 {{ row.version }}</span>
+								</div>
+								<el-button
+									type="primary"
+									link
+									size="small"
+									:disabled="!toolRowDownloadable(row)"
+									@click.stop="onToolSoftwareDownload(row)"
+								>
+									下载
+								</el-button>
+							</li>
+						</ul>
+						<div v-else-if="!toolSoftwareHomeLoading" class="tool-sw-home-empty">
+							<el-text type="info" size="small">暂无可下载的工具软件</el-text>
+						</div>
+					</el-scrollbar>
+				</div>
+			</el-card>
+			</div>
+
+			<div class="home-col-stack home-col-stack--middle">
+			<!-- 中1 党委 -->
+			<el-card class="column-card bulletin-column-card party-column-card home-grid-party" shadow="hover">
+				<template #header>
+					<div class="card-header card-header--split">
+						<span class="card-title">
+							<el-icon class="title-icon title-icon--party"><Reading /></el-icon>
+							党委信息
+						</span>
+						<div class="header-actions">
+							<el-button text type="primary" size="small" @click="goPartyBulletinMore">更多</el-button>
+						</div>
+					</div>
+				</template>
+				<div class="bulletin-card-body" v-loading="partyBulletinHomeLoading">
+					<div
+						v-if="partyBulletinHomeRows.length"
+						ref="partyMarqueeOuterRef"
+						class="bulletin-cover-marquee-outer"
+						@mouseenter="partyMarqueePaused = true"
+						@mouseleave="partyMarqueePaused = false"
+					>
+						<template v-if="partyBulletinHomeRows.length > 1">
+							<el-button
+								class="bulletin-cover-nav bulletin-cover-nav--prev"
+								circle
+								type="primary"
+								aria-label="上一张"
+								@click.stop="partyMarqueePrev"
+							>
+								<el-icon><ArrowLeft /></el-icon>
+							</el-button>
+							<el-button
+								class="bulletin-cover-nav bulletin-cover-nav--next"
+								circle
+								type="primary"
+								aria-label="下一张"
+								@click.stop="partyMarqueeNext"
+							>
+								<el-icon><ArrowRight /></el-icon>
+							</el-button>
+						</template>
+						<div class="bulletin-cover-viewport">
+							<div ref="partyMarqueeTrackRef" class="bulletin-cover-marquee-track" :style="partyMarqueeTrackStyle">
+								<ul class="bulletin-cover-marquee-segment">
+									<li
+										v-for="(row, idx) in partyBulletinHomeRows"
+										:key="'pb1-' + (row.id ?? idx)"
+										class="bulletin-cover-slide"
+										:style="partySlideItemStyle"
+										role="button"
+										tabindex="0"
+										:title="row.summary || row.title"
+										@click="openPartyDetail(row)"
+										@keyup.enter="openPartyDetail(row)"
+									>
+										<div class="bulletin-cover-slide-media">
+											<el-image
+												v-if="row.cover"
+												:src="partyCoverSrc(row)"
+												fit="cover"
+												class="bulletin-cover-slide-img"
+											/>
+											<div v-else class="bulletin-cover-slide-placeholder party-cover-slide-placeholder" />
+											<el-tag
+												v-if="row.category_name"
+												type="warning"
+												size="small"
+												effect="dark"
+												class="bulletin-cover-slide-cat"
+											>
+												{{ row.category_name }}
+											</el-tag>
+										</div>
+										<div class="bulletin-cover-slide-cap party-cover-slide-cap">
+											<span class="bulletin-cover-slide-title">{{ row.title }}</span>
+											<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
+										</div>
+									</li>
+								</ul>
+								<ul v-if="partyBulletinHomeRows.length > 1" class="bulletin-cover-marquee-segment" aria-hidden="true">
+									<li
+										v-for="(row, idx) in partyBulletinHomeRows"
+										:key="'pb2-' + (row.id ?? idx)"
+										class="bulletin-cover-slide"
+										:style="partySlideItemStyle"
+										role="button"
+										tabindex="-1"
+										:title="row.summary || row.title"
+										@click="openPartyDetail(row)"
+									>
+										<div class="bulletin-cover-slide-media">
+											<el-image
+												v-if="row.cover"
+												:src="partyCoverSrc(row)"
+												fit="cover"
+												class="bulletin-cover-slide-img"
+											/>
+											<div v-else class="bulletin-cover-slide-placeholder party-cover-slide-placeholder" />
+											<el-tag
+												v-if="row.category_name"
+												type="warning"
+												size="small"
+												effect="dark"
+												class="bulletin-cover-slide-cat"
+											>
+												{{ row.category_name }}
+											</el-tag>
+										</div>
+										<div class="bulletin-cover-slide-cap party-cover-slide-cap">
+											<span class="bulletin-cover-slide-title">{{ row.title }}</span>
+											<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
+										</div>
+									</li>
+								</ul>
+							</div>
+						</div>
+					</div>
+					<div v-else-if="!partyBulletinHomeLoading" class="bulletin-empty">
+						<el-text type="info" size="small">暂无党委宣传内容</el-text>
+						<el-button text type="primary" size="small" @click="goPartyBulletinMore">查看更多</el-button>
+					</div>
+				</div>
+			</el-card>
+
+			<!-- 中2 资讯快报 -->
+			<el-card class="column-card bulletin-column-card home-grid-bulletin" shadow="hover">
 				<template #header>
 					<div class="card-header card-header--split">
 						<span class="card-title">
@@ -171,176 +375,11 @@
 					</div>
 				</div>
 			</el-card>
+			</div>
 
-			<!-- 3 流程中心（与通知公告相同的 Tab + 列表预览） -->
-			<el-card class="column-card notice-column-card" shadow="hover">
-				<template #header>
-					<div class="card-header card-header--split">
-						<span class="card-title">
-							<el-icon class="title-icon"><Share /></el-icon>
-							流程中心
-						</span>
-						<div class="header-actions">
-							<el-button text type="primary" size="small" @click="goFlowCenterMore">更多</el-button>
-						</div>
-					</div>
-				</template>
-				<div class="notice-card-body" v-loading="flowCenterLoading">
-					<el-tabs v-model="flowCenterTab" class="notice-home-tabs">
-						<el-tab-pane name="todo">
-							<template #label>
-								<span class="notice-tab-label">待我处理</span>
-							</template>
-							<div class="notice-tab-pane-body">
-								<el-scrollbar class="notice-tab-scroll">
-									<ul v-if="flowTodoRows.length" class="notice-list">
-										<li
-											v-for="(row, idx) in flowTodoRows"
-											:key="'ft-' + (row.id ?? idx)"
-											class="notice-item"
-											@click="openFlowCenterList('todo')"
-										>
-											<el-tag type="warning" size="small" effect="plain" class="notice-type-tag">待办</el-tag>
-											<div class="notice-item-main">
-												<span class="notice-title" :title="row.name">{{ row.name || '—' }}</span>
-												<div class="notice-meta">
-													<span v-if="flowCurrentNodeName(row)" class="notice-meta-line">
-														<span class="notice-meta-label">当前节点</span>
-														<span class="notice-meta-value">{{ flowCurrentNodeName(row) }}</span>
-													</span>
-													<span v-if="row.create_datetime" class="notice-meta-line">
-														<span class="notice-meta-label">创建时间</span>
-														<span class="notice-meta-value">{{ row.create_datetime }}</span>
-													</span>
-												</div>
-											</div>
-										</li>
-									</ul>
-									<div v-else class="notice-tab-empty">
-										<el-empty description="暂无待办流程" :image-size="48" />
-									</div>
-								</el-scrollbar>
-							</div>
-						</el-tab-pane>
-						<el-tab-pane name="submitted">
-							<template #label>
-								<span class="notice-tab-label">我发起的</span>
-							</template>
-							<div class="notice-tab-pane-body">
-								<el-scrollbar class="notice-tab-scroll">
-									<ul v-if="flowSubmittedRows.length" class="notice-list">
-										<li
-											v-for="(row, idx) in flowSubmittedRows"
-											:key="'fs-' + (row.id ?? idx)"
-											class="notice-item"
-											@click="openFlowCenterList('submitted')"
-										>
-											<el-tag type="primary" size="small" effect="plain" class="notice-type-tag">发起</el-tag>
-											<div class="notice-item-main">
-												<span class="notice-title" :title="row.name">{{ row.name || '—' }}</span>
-												<div class="notice-meta">
-													<span v-if="row.models_name" class="notice-meta-line">
-														<span class="notice-meta-label">业务</span>
-														<span class="notice-meta-value" :title="String(row.models_name)">{{ row.models_name }}</span>
-													</span>
-													<span v-if="row.create_datetime" class="notice-meta-line">
-														<span class="notice-meta-label">创建时间</span>
-														<span class="notice-meta-value">{{ row.create_datetime }}</span>
-													</span>
-												</div>
-											</div>
-										</li>
-									</ul>
-									<div v-else class="notice-tab-empty">
-										<el-empty description="暂无我发起的流程" :image-size="48" />
-									</div>
-								</el-scrollbar>
-							</div>
-						</el-tab-pane>
-						<el-tab-pane name="cc">
-							<template #label>
-								<span class="notice-tab-label">抄送我的</span>
-							</template>
-							<div class="notice-tab-pane-body">
-								<el-scrollbar class="notice-tab-scroll">
-									<ul v-if="flowCcRows.length" class="notice-list">
-										<li
-											v-for="(row, idx) in flowCcRows"
-											:key="'fc-' + (row.id ?? idx)"
-											class="notice-item"
-											@click="openFlowCenterList('cc')"
-										>
-											<el-tag type="info" size="small" effect="plain" class="notice-type-tag">抄送</el-tag>
-											<div class="notice-item-main">
-												<span class="notice-title" :title="row.name">{{ row.name || '—' }}</span>
-												<div class="notice-meta">
-													<span v-if="row.start_user_name" class="notice-meta-line">
-														<span class="notice-meta-label">发起人</span>
-														<span class="notice-meta-value" :title="String(row.start_user_name)">{{ row.start_user_name }}</span>
-													</span>
-													<span v-if="row.create_datetime" class="notice-meta-line">
-														<span class="notice-meta-label">创建时间</span>
-														<span class="notice-meta-value">{{ row.create_datetime }}</span>
-													</span>
-												</div>
-											</div>
-										</li>
-									</ul>
-									<div v-else class="notice-tab-empty">
-										<el-empty description="暂无抄送记录" :image-size="48" />
-									</div>
-								</el-scrollbar>
-							</div>
-						</el-tab-pane>
-					</el-tabs>
-				</div>
-			</el-card>
-
-			<!-- 4 工具软件下载（与工具软件管理同源数据） -->
-			<el-card class="column-card tool-software-home-card" shadow="hover">
-				<template #header>
-					<div class="card-header card-header--split">
-						<span class="card-title">
-							<el-icon class="title-icon"><Download /></el-icon>
-							工具软件下载
-						</span>
-						<div class="header-actions">
-							<el-button text type="primary" size="small" @click="goToolSoftwareManage">更多</el-button>
-						</div>
-					</div>
-				</template>
-				<div class="tool-sw-home-body" v-loading="toolSoftwareHomeLoading">
-					<el-scrollbar class="column-scroll tool-sw-home-scroll">
-						<ul v-if="toolSoftwareHomeRows.length" class="tool-sw-home-list">
-							<li
-								v-for="(row, idx) in toolSoftwareHomeRows"
-								:key="'ts-' + (row.id ?? idx)"
-								class="tool-sw-home-item"
-							>
-								<div class="tool-sw-home-main">
-									<span class="tool-sw-home-name" :title="row.name">{{ row.name || '—' }}</span>
-									<span v-if="row.version" class="tool-sw-home-meta">版本 {{ row.version }}</span>
-								</div>
-								<el-button
-									type="primary"
-									link
-									size="small"
-									:disabled="!toolRowDownloadable(row)"
-									@click.stop="onToolSoftwareDownload(row)"
-								>
-									下载
-								</el-button>
-							</li>
-						</ul>
-						<div v-else-if="!toolSoftwareHomeLoading" class="tool-sw-home-empty">
-							<el-text type="info" size="small">暂无可下载的工具软件</el-text>
-						</div>
-					</el-scrollbar>
-				</div>
-			</el-card>
-
-			<!-- 5 通知公告 -->
-			<el-card class="column-card notice-column-card" shadow="hover">
+			<div class="home-col-stack home-col-stack--side">
+			<!-- 右1 通知公告 -->
+			<el-card class="column-card notice-column-card home-grid-notice" shadow="hover">
 				<template #header>
 					<div class="card-header card-header--split">
 						<span class="card-title">
@@ -446,7 +485,18 @@
 											class="notice-item notice-item--read"
 											@click="openInboxDetail(row)"
 										>
-											<el-tag type="success" size="small" effect="plain" class="notice-type-tag">已读</el-tag>
+											<div class="notice-item-tags">
+												<el-tag type="success" size="small" effect="plain" class="notice-type-tag">已读</el-tag>
+												<el-tag
+													v-if="row.notice_type === 'urgent'"
+													type="warning"
+													size="small"
+													effect="plain"
+													class="notice-type-tag"
+												>
+													紧急
+												</el-tag>
+											</div>
 											<div class="notice-item-main">
 												<span class="notice-title" :title="row.notice_title">{{ row.notice_title }}</span>
 												<div class="notice-meta">
@@ -472,41 +522,81 @@
 				</div>
 			</el-card>
 
-			<!-- 6 日历（公历 + 农历） -->
-			<el-card class="column-card column-card--home-calendar" shadow="hover">
+			<!-- 右2 日常贴士 -->
+			<el-card class="column-card daily-tips-home-card home-grid-tips" shadow="hover">
 				<template #header>
-					<div class="card-header">
+					<div class="card-header card-header--split">
 						<span class="card-title">
-							<el-icon class="title-icon"><Calendar /></el-icon>
-							日历
+							<el-icon class="title-icon"><Sunny /></el-icon>
+							日常贴士
 						</span>
+						<div class="header-actions">
+							<el-button text type="primary" size="small" @click="goDailyTipsMore">查看全部</el-button>
+						</div>
 					</div>
 				</template>
-				<el-scrollbar class="column-scroll">
-					<div class="home-calendar-inner">
-						<div class="home-calendar-today">
-							<el-text type="primary" size="small" tag="div" class="home-calendar-today-g">{{ homeTodayGregorian }}</el-text>
-							<el-text type="info" size="small" tag="div" class="home-calendar-today-l">{{ homeTodayLunar }}</el-text>
-						</div>
-						<el-calendar v-model="homeCalendarDate" class="home-el-calendar">
-							<template #date-cell="{ data }">
-								<div
-									class="home-cal-cell"
-									:class="{
-										'is-today': isCalendarToday(data.day),
-										'is-other-month': data.type !== 'current-month',
-									}"
-								>
-									<span class="home-cal-day">{{ cellDayNumber(data.day) }}</span>
-									<span class="home-cal-lunar">{{ lunarTextForDay(data.day) }}</span>
+				<div class="daily-tips-home-pane daily-tips-home-pane--card" v-loading="dailyTipsHomeLoading">
+					<el-scrollbar class="daily-tips-home-scroll">
+						<ul v-if="dailyTipsHomeRows.length" class="daily-tips-demo-list">
+							<li
+								v-for="tip in dailyTipsHomeRows"
+								:key="tip.id"
+								class="daily-tips-demo-item"
+								role="button"
+								tabindex="0"
+								@click="openDailyTipDetail(tip)"
+								@keyup.enter="openDailyTipDetail(tip)"
+							>
+								<div class="daily-tips-demo-head">
+									<el-tag size="small" type="info" effect="plain">{{ tip.category_label || tip.category }}</el-tag>
+									<el-tag v-if="tip.has_override" size="small" type="warning" effect="plain">临时调整</el-tag>
+									<span class="daily-tips-demo-title">{{ tip.title }}</span>
 								</div>
-							</template>
-						</el-calendar>
+								<span v-if="tip.summary" class="daily-tips-demo-text">{{ tip.summary }}</span>
+							</li>
+						</ul>
+						<div v-else-if="!dailyTipsHomeLoading" class="home-tile-empty">
+							<el-text type="info" size="small">暂无今日贴士</el-text>
+						</div>
+					</el-scrollbar>
+				</div>
+			</el-card>
+
+			<!-- 右3 BI报表 -->
+			<el-card class="column-card home-grid-bi home-embed-home-card" shadow="hover">
+				<template #header>
+					<div class="card-header card-header--split">
+						<span class="card-title">
+							<el-icon class="title-icon"><DataAnalysis /></el-icon>
+							BI报表
+						</span>
+						<div class="header-actions">
+							<el-button text type="primary" size="small" @click="goBiReportMore">更多</el-button>
+						</div>
+					</div>
+				</template>
+				<el-scrollbar class="column-scroll sso-apps-scrollbar" v-loading="biReportHomeLoading">
+					<ul v-if="biReportHomeRows.length" class="sso-app-grid" aria-label="BI 报表">
+						<li v-for="(row, idx) in biReportHomeRows" :key="'bi-' + (row.id ?? idx)">
+							<a
+								class="sso-app-tile"
+								href="#"
+								:title="row.name"
+								@click.prevent="openBiReportItem(row)"
+							>
+								<span class="sso-app-tile-icon" aria-hidden="true">
+									<el-icon><DataAnalysis /></el-icon>
+								</span>
+								<span class="sso-app-tile-name">{{ row.name || '—' }}</span>
+							</a>
+						</li>
+					</ul>
+					<div v-else-if="!biReportHomeLoading" class="home-tile-empty">
+						<el-text type="info" size="small">暂无已授权的报表</el-text>
 					</div>
 				</el-scrollbar>
 			</el-card>
-
-
+			</div>
 
 		</div>
 	</div>
@@ -521,74 +611,46 @@ import {
 	Key,
 	Bell,
 	Download,
-	Share,
-	Calendar,
+	Sunny,
 	Flag,
+	Reading,
 	ArrowLeft,
 	ArrowRight,
 	Link,
+	ChatDotRound,
+	DataAnalysis,
 } from '@element-plus/icons-vue';
 import * as loginApi from '/@/views/system/login/api';
 import * as noticeApi from '/@/views/inform_notic/api';
 import * as bulletinApi from '/@/views/inform_bulletin/api';
+import * as partyCommitteeApi from '/@/views/party_committee/api';
 import { NOTICE_INBOX_PATH, NOTICE_INBOX_DETAIL_NAME } from '/@/views/inform_notic/routes';
 import { BULLETIN_PUBLIC_PATH, BULLETIN_PUBLIC_DETAIL_NAME } from '/@/views/inform_bulletin/routes';
+import {
+	PARTY_COMMITTEE_PUBLIC_PATH,
+	PARTY_COMMITTEE_PUBLIC_DETAIL_NAME,
+} from '/@/views/party_committee/routes';
 import { getBaseURL } from '/@/utils/baseUrl';
-import { request } from '/@/utils/service';
 import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/tool_software/api';
-// @ts-ignore 无类型声明
-import LunarJs from 'lunar-javascript';
-
-const Solar = LunarJs.Solar;
-
-function pad2(n: number): string {
-	return String(n).padStart(2, '0');
-}
-
-function dateToYmd(d: Date): string {
-	return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-}
-
-function formatGregorianFull(d: Date): string {
-	const wk = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()];
-	return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${wk}`;
-}
-
-function lunarLineForDate(d: Date): string {
-	try {
-		const lu = Solar.fromDate(d).getLunar();
-		return `农历${lu.getMonthInChinese()}月${lu.getDayInChinese()}`;
-	} catch {
-		return '';
-	}
-}
-
-function lunarShortForYmd(ymd: string): string {
-	const p = ymd.split('-').map((x) => parseInt(x, 10));
-	if (p.length !== 3 || p.some((n) => Number.isNaN(n))) return '';
-	try {
-		const lu = Solar.fromYmd(p[0], p[1], p[2]).getLunar();
-		return `${lu.getMonthInChinese()}月${lu.getDayInChinese()}`;
-	} catch {
-		return '';
-	}
-}
-
-function ymdSolarDayNum(ymd: string): string {
-	const tail = ymd.split('-')[2];
-	if (!tail) return '';
-	const n = parseInt(tail, 10);
-	return Number.isNaN(n) ? '' : String(n);
-}
+import { GetAuthorizedList as getAiAssistantAuthorizedList } from '/@/views/aiKnowledge/aiChat/api';
+import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_report/biReportViewer/api';
+import * as dailyTipsApi from '/@/views/daily_tips/api';
+import {
+	DAILY_TIPS_CENTER_PATH,
+	DAILY_TIPS_CENTER_DETAIL_NAME,
+} from '/@/views/daily_tips/routes';
 
 /** 首页通知栏每类固定条数与列表可视行数 */
 const NOTICE_HOME_PREVIEW_LIMIT = 8;
 
-/** 首页工具软件下载预览条数（与通知栏可视行数一致） */
-const TOOL_SOFTWARE_HOME_LIMIT = 8;
+/** 首页工具软件下载预览条数（列表区域随栏高滚动展示） */
+const TOOL_SOFTWARE_HOME_LIMIT = 20;
 
-/** 流程首页预览（与 dvadmin3-flow 插件 flowTodo / flowSubmitted / flowCC 同源接口） */
-const FLOW_MY_PENDING_HANDLE_API = '/api/dvadmin3_flow/flow_data/my_pending_handle/';
+/** 首页日常贴士条数 */
+const DAILY_TIPS_HOME_LIMIT = 5;
+
+/** 首页党委宣传预览条数（与资讯快报一致，供封面轮播使用） */
+const PARTY_COMMITTEE_HOME_LIMIT = 18;
 
 /** 首页宣传跑马灯条数(与后端home接口一致量级) */
 const BULLETIN_HOME_LIMIT = 18;
@@ -601,6 +663,252 @@ const BULLETIN_MARQUEE_DWELL_MS = 2000;
 
 /** 封面轮播：横向切换动画时长（毫秒） */
 const BULLETIN_MARQUEE_MOVE_MS = 480;
+
+type HomeCoverMarqueeConfig = {
+	getRows: () => unknown[];
+	getLoading: () => boolean;
+	getPaused: () => boolean;
+};
+
+/** 首页封面轮播（资讯快报 / 党委等复用） */
+function createHomeCoverMarquee(config: HomeCoverMarqueeConfig) {
+	let dwellTimer: ReturnType<typeof setTimeout> | null = null;
+	let transitionCleanup: (() => void) | null = null;
+	let resizeObserver: ResizeObserver | null = null;
+
+	const outerRef = ref<HTMLElement | null>(null);
+	const trackRef = ref<HTMLElement | null>(null);
+	const translate = ref(0);
+	const noTransition = ref(false);
+	const stepPx = ref(0);
+	const loopWidth = ref(0);
+
+	const trackStyle = computed(() => ({
+		transform: `translate3d(${translate.value}px,0,0)`,
+		transition: noTransition.value ? 'none' : `transform ${BULLETIN_MARQUEE_MOVE_MS}ms ease`,
+	}));
+
+	const slideItemStyle = computed(() => {
+		const w = stepPx.value;
+		if (w <= 0) return {};
+		return {
+			flex: `0 0 ${w}px`,
+			width: `${w}px`,
+			minWidth: `${w}px`,
+		};
+	});
+
+	const clearDwell = () => {
+		if (dwellTimer != null) {
+			clearTimeout(dwellTimer);
+			dwellTimer = null;
+		}
+	};
+
+	const clearTransition = () => {
+		if (transitionCleanup) {
+			transitionCleanup();
+			transitionCleanup = null;
+		}
+	};
+
+	const measureStep = () => {
+		const outer = outerRef.value;
+		if (!outer) {
+			stepPx.value = 0;
+			loopWidth.value = 0;
+			return;
+		}
+		const w = Math.max(0, Math.round(outer.clientWidth));
+		const n = config.getRows().length;
+		stepPx.value = w;
+		loopWidth.value = n > 0 ? n * w : 0;
+	};
+
+	const scheduleDwell = () => {
+		clearDwell();
+		if (config.getRows().length <= 1 || config.getPaused() || config.getLoading()) return;
+		dwellTimer = setTimeout(() => {
+			dwellTimer = null;
+			if (config.getRows().length <= 1 || config.getPaused()) return;
+			moveByDirection(1);
+		}, BULLETIN_MARQUEE_DWELL_MS);
+	};
+
+	const runAnimatedMove = (target: number, willSnapLoop: boolean) => {
+		const track = trackRef.value;
+		if (!track) return;
+
+		clearTransition();
+
+		let settled = false;
+		let moveFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+		const finish = () => {
+			if (settled) return;
+			settled = true;
+			if (moveFallbackTimer != null) {
+				clearTimeout(moveFallbackTimer);
+				moveFallbackTimer = null;
+			}
+			track.removeEventListener('transitionend', onEnd);
+			transitionCleanup = null;
+			if (willSnapLoop) {
+				noTransition.value = true;
+				translate.value = 0;
+				requestAnimationFrame(() => {
+					noTransition.value = false;
+					scheduleDwell();
+				});
+			} else {
+				scheduleDwell();
+			}
+		};
+
+		const onEnd = (e: TransitionEvent) => {
+			if (e.propertyName !== 'transform' || e.target !== track) return;
+			finish();
+		};
+
+		track.addEventListener('transitionend', onEnd);
+		transitionCleanup = () => {
+			track.removeEventListener('transitionend', onEnd);
+			if (moveFallbackTimer != null) {
+				clearTimeout(moveFallbackTimer);
+				moveFallbackTimer = null;
+			}
+		};
+
+		moveFallbackTimer = setTimeout(() => {
+			moveFallbackTimer = null;
+			finish();
+		}, BULLETIN_MARQUEE_MOVE_MS + 80);
+
+		translate.value = target;
+	};
+
+	/** dir 1 = 下一张（向左），-1 = 上一张（向右） */
+	const moveByDirection = (dir: 1 | -1) => {
+		if (config.getRows().length <= 1) return;
+		const step = stepPx.value;
+		const loopW = loopWidth.value;
+		if (step <= 0 || loopW <= 0) {
+			measureStep();
+			scheduleDwell();
+			return;
+		}
+
+		clearTransition();
+
+		let target = translate.value - dir * step;
+
+		if (dir === -1 && target > 0) {
+			noTransition.value = true;
+			translate.value = -loopW + step;
+			requestAnimationFrame(() => {
+				noTransition.value = false;
+				scheduleDwell();
+			});
+			return;
+		}
+
+		if (dir === 1 && Math.abs(target) >= loopW) {
+			target = -loopW;
+		}
+
+		const willSnapLoop = dir === 1 && Math.abs(target) >= loopW - 1;
+		runAnimatedMove(target, willSnapLoop);
+	};
+
+	const next = () => {
+		clearDwell();
+		clearTransition();
+		moveByDirection(1);
+	};
+
+	const prev = () => {
+		clearDwell();
+		clearTransition();
+		moveByDirection(-1);
+	};
+
+	watch(
+		() => [config.getLoading(), config.getRows().length] as const,
+		([loading, len], prevState) => {
+			if (loading) return;
+			const prevLen = prevState?.[1];
+			if (prevLen != null && len !== prevLen) {
+				translate.value = 0;
+				noTransition.value = true;
+			}
+			nextTick(() => {
+				measureStep();
+				if (prevLen != null && len !== prevLen) {
+					requestAnimationFrame(() => {
+						noTransition.value = false;
+					});
+				}
+				clearDwell();
+				clearTransition();
+				if (len > 1 && !config.getPaused()) {
+					scheduleDwell();
+				}
+			});
+		},
+		{ flush: 'post' },
+	);
+
+	watch(
+		() => config.getPaused(),
+		(paused) => {
+			if (paused) {
+				clearDwell();
+				clearTransition();
+			} else if (config.getRows().length > 1 && !config.getLoading()) {
+				scheduleDwell();
+			}
+		},
+	);
+
+	const setupResizeObserver = () => {
+		nextTick(() => {
+			const el = outerRef.value;
+			if (!el || typeof ResizeObserver === 'undefined') return;
+			resizeObserver = new ResizeObserver(() => {
+				measureStep();
+				const loopW = loopWidth.value;
+				if (loopW > 0 && Math.abs(translate.value) >= loopW) {
+					noTransition.value = true;
+					translate.value = 0;
+					requestAnimationFrame(() => {
+						noTransition.value = false;
+					});
+				}
+			});
+			resizeObserver.observe(el);
+		});
+	};
+
+	const cleanup = () => {
+		clearDwell();
+		clearTransition();
+		if (resizeObserver != null) {
+			resizeObserver.disconnect();
+			resizeObserver = null;
+		}
+	};
+
+	return {
+		outerRef,
+		trackRef,
+		trackStyle,
+		slideItemStyle,
+		next,
+		prev,
+		setupResizeObserver,
+		cleanup,
+	};
+}
 
 /** 单点登录卡片：外部业务系统快捷入口（新窗口打开） */
 const SSO_APP_LINKS: { url: string; name: string }[] = [
@@ -623,52 +931,20 @@ export default defineComponent({
 		Key,
 		Bell,
 		Download,
-		Share,
-		Calendar,
+		Sunny,
 		Flag,
+		Reading,
 		ArrowLeft,
 		ArrowRight,
 		Link,
+		ChatDotRound,
+		DataAnalysis,
 	},
 	setup() {
 		const router = useRouter();
 		const route = useRoute();
 
-		const homeCalendarDate = ref(new Date());
-		const homeTodayYmd = dateToYmd(new Date());
-		const homeTodayGregorian = formatGregorianFull(new Date());
-		const homeTodayLunar = lunarLineForDate(new Date());
-		const isCalendarToday = (ymd: string) => ymd === homeTodayYmd;
-		const lunarTextForDay = (ymd: string) => lunarShortForYmd(ymd);
-		const cellDayNumber = (ymd: string) => ymdSolarDayNum(ymd);
-
 		let bulletinPollTimer: ReturnType<typeof setInterval> | null = null;
-		let bulletinMarqueeDwellTimer: ReturnType<typeof setTimeout> | null = null;
-		let bulletinMarqueeTransitionCleanup: (() => void) | null = null;
-		let bulletinMarqueeResizeObserver: ResizeObserver | null = null;
-
-		const bulletinMarqueeOuterRef = ref<HTMLElement | null>(null);
-		const bulletinMarqueeTrackRef = ref<HTMLElement | null>(null);
-		const bulletinMarqueeTranslate = ref(0);
-		const bulletinMarqueeNoTransition = ref(false);
-		const bulletinMarqueeStepPx = ref(0);
-		const bulletinMarqueeLoopWidth = ref(0);
-
-		const bulletinMarqueeTrackStyle = computed(() => ({
-			transform: `translate3d(${bulletinMarqueeTranslate.value}px,0,0)`,
-			transition: bulletinMarqueeNoTransition.value ? 'none' : `transform ${BULLETIN_MARQUEE_MOVE_MS}ms ease`,
-		}));
-
-		/** 每张占满视口宽度（像素），避免 max-content 轨道下 percentage 无法解析 */
-		const bulletinSlideItemStyle = computed(() => {
-			const w = bulletinMarqueeStepPx.value;
-			if (w <= 0) return {};
-			return {
-				flex: `0 0 ${w}px`,
-				width: `${w}px`,
-				minWidth: `${w}px`,
-			};
-		});
 
 		const state = reactive({
 			iamConfig: {
@@ -688,11 +964,28 @@ export default defineComponent({
 			bulletinHomeLoading: false,
 			bulletinMarqueePaused: false,
 			bulletinPublicPath: BULLETIN_PUBLIC_PATH,
-			flowCenterTab: 'todo' as 'todo' | 'submitted' | 'cc',
-			flowCenterLoading: false,
-			flowTodoRows: [] as any[],
-			flowSubmittedRows: [] as any[],
-			flowCcRows: [] as any[],
+			partyBulletinHomeRows: [] as any[],
+			partyBulletinHomeLoading: false,
+			partyMarqueePaused: false,
+			aiAssistantHomeRows: [] as { id: number; name: string; iframe_url: string }[],
+			aiAssistantHomeLoading: false,
+			biReportHomeRows: [] as { id: number; name: string; iframe_url: string }[],
+			biReportHomeLoading: false,
+			dailyTipsHomeRows: [] as any[],
+			dailyTipsHomeLoading: false,
+			dailyTipsCenterPath: DAILY_TIPS_CENTER_PATH,
+		});
+
+		const bulletinMarquee = createHomeCoverMarquee({
+			getRows: () => state.bulletinHomeRows,
+			getLoading: () => state.bulletinHomeLoading,
+			getPaused: () => state.bulletinMarqueePaused,
+		});
+
+		const partyMarquee = createHomeCoverMarquee({
+			getRows: () => state.partyBulletinHomeRows,
+			getLoading: () => state.partyBulletinHomeLoading,
+			getPaused: () => state.partyMarqueePaused,
 		});
 
 		const loadIAMConfig = async () => {
@@ -740,30 +1033,121 @@ export default defineComponent({
 			}
 		};
 
-		const unwrapFlowList = (res: any) => {
-			return Array.isArray(res?.data) ? res.data : [];
+		const fetchAiAssistantHome = async () => {
+			state.aiAssistantHomeLoading = true;
+			try {
+				const res: any = await getAiAssistantAuthorizedList();
+				const list = (res?.data ?? []) as { id: number; name: string; iframe_url: string }[];
+				state.aiAssistantHomeRows = Array.isArray(list) ? list : [];
+			} catch {
+				state.aiAssistantHomeRows = [];
+			} finally {
+				state.aiAssistantHomeLoading = false;
+			}
 		};
 
-		const fetchFlowCenterPreview = async () => {
-			state.flowCenterLoading = true;
-			try {
-				const lim = NOTICE_HOME_PREVIEW_LIMIT;
-				const base = { page: 1, limit: lim };
-				const [r0, r2, r3] = await Promise.all([
-					request({ url: FLOW_MY_PENDING_HANDLE_API, method: 'get', params: { ...base, handle_status: 0 } }),
-					request({ url: FLOW_MY_PENDING_HANDLE_API, method: 'get', params: { ...base, handle_status: 2 } }),
-					request({ url: FLOW_MY_PENDING_HANDLE_API, method: 'get', params: { ...base, handle_status: 3 } }),
-				]);
-				state.flowTodoRows = unwrapFlowList(r0);
-				state.flowSubmittedRows = unwrapFlowList(r2);
-				state.flowCcRows = unwrapFlowList(r3);
-			} catch {
-				state.flowTodoRows = [];
-				state.flowSubmittedRows = [];
-				state.flowCcRows = [];
-			} finally {
-				state.flowCenterLoading = false;
+		const openHomeEmbedItem = (row: { name?: string; iframe_url?: string }, label: string) => {
+			const url = row?.iframe_url?.trim();
+			if (!url) {
+				ElMessage.warning(`「${row?.name || label}」暂无访问地址`);
+				return;
 			}
+			window.open(url, '_blank', 'noopener,noreferrer');
+		};
+
+		const openAiAssistantItem = (row: { id: number; name: string; iframe_url: string }) => {
+			openHomeEmbedItem(row, '助手');
+		};
+
+		const fetchBiReportHome = async () => {
+			state.biReportHomeLoading = true;
+			try {
+				const res: any = await getBiReportAuthorizedList();
+				const list = (res?.data ?? []) as { id: number; name: string; iframe_url: string }[];
+				state.biReportHomeRows = Array.isArray(list) ? list : [];
+			} catch {
+				state.biReportHomeRows = [];
+			} finally {
+				state.biReportHomeLoading = false;
+			}
+		};
+
+		const openBiReportItem = (row: { id: number; name: string; iframe_url: string }) => {
+			openHomeEmbedItem(row, '报表');
+		};
+
+		const findMenuTarget = (scoreFn: (hay: string) => number): { name?: RouteRecordName; path: string } | null => {
+			let best: { r: RouteRecordNormalized; score: number } | null = null;
+			for (const r of router.getRoutes()) {
+				const name = String(r.name ?? '');
+				let fullPath = '';
+				try {
+					if (r.name != null && String(r.name) !== '') {
+						fullPath = router.resolve({ name: r.name as RouteRecordName }).path;
+					}
+				} catch {
+					fullPath = '';
+				}
+				if (!fullPath) {
+					const p = r.path || '';
+					fullPath = p.startsWith('/') ? p : p ? `/${p}` : '';
+				}
+				const title = String((r.meta as { title?: string })?.title ?? '');
+				const hay = `${name}\n${fullPath}\n${title}`;
+				let sc = scoreFn(hay);
+				if (sc <= 0) continue;
+				if (r.redirect != null) sc -= 12;
+				if (!best || sc > best.score) best = { r, score: sc };
+			}
+			if (!best) return null;
+			const r = best.r;
+			let path = '';
+			try {
+				if (r.name != null && String(r.name) !== '') {
+					path = router.resolve({ name: r.name as RouteRecordName }).path;
+				}
+			} catch {
+				path = '';
+			}
+			if (!path) {
+				const p = r.path || '';
+				path = p.startsWith('/') ? p : p ? `/${p}` : '';
+			}
+			return { name: r.name, path };
+		};
+
+		const goAiChatMore = () => {
+			const t = findMenuTarget((hay) => {
+				if (/aiChat|ai_chat|aiKnowledge\/aiChat/i.test(hay)) return 100;
+				if (/AI助手|ai助手|智能助手/i.test(hay)) return 72;
+				return 0;
+			});
+			if (!t || (!t.name && !pathNonEmpty(t.path))) {
+				ElMessage.warning('未找到 AI 助手菜单，请在后台配置菜单与权限');
+				return;
+			}
+			if (t.name != null && String(t.name) !== '') {
+				router.push({ name: t.name as RouteRecordName }).catch(() => {});
+				return;
+			}
+			goPath(t.path);
+		};
+
+		const goBiReportMore = () => {
+			const t = findMenuTarget((hay) => {
+				if (/biReportViewer|bi_report\/biReportViewer/i.test(hay)) return 100;
+				if (/BI报表|bi报表|报表查看/i.test(hay)) return 72;
+				return 0;
+			});
+			if (!t || (!t.name && !pathNonEmpty(t.path))) {
+				ElMessage.warning('未找到 BI 报表菜单，请在后台配置菜单与权限');
+				return;
+			}
+			if (t.name != null && String(t.name) !== '') {
+				router.push({ name: t.name as RouteRecordName }).catch(() => {});
+				return;
+			}
+			goPath(t.path);
 		};
 
 		const openIamPortal = () => {
@@ -786,91 +1170,7 @@ export default defineComponent({
 			router.push({ path }).catch(() => {});
 		};
 
-		/** 动态菜单把 component 换成了 import 函数，meta 中无原路径，只能按 name / path / title 匹配 */
-		const findFlowTarget = (tab: 'todo' | 'submitted' | 'cc'): { name?: RouteRecordName; path: string } | null => {
-			const scoreRoute = (r: RouteRecordNormalized, hay: string): number => {
-				let s = 0;
-				if (tab === 'todo') {
-					if (/flowTodo|flow-todo|flow_todo/i.test(hay)) s = 100;
-					else if (/待我处理|流程待办|待办/.test(hay)) s = 72;
-				} else if (tab === 'submitted') {
-					if (/flowSubmitted|flow-submitted|flow_submitted/i.test(hay)) s = 100;
-					else if (/我发起的|我已提交|我的发起/.test(hay)) s = 72;
-				} else {
-					if (/flowCC|flowCc|flow-cc|flow_cc/i.test(hay)) s = 100;
-					else if (/抄送我的|抄送/.test(hay)) s = 70;
-				}
-				if (s === 0) return 0;
-				if (r.redirect != null) s -= 15;
-				const n = r.name != null && String(r.name) !== '' ? String(r.name) : '';
-				if (n) s += 3;
-				return s;
-			};
-
-			let best: { r: RouteRecordNormalized; score: number } | null = null;
-			for (const r of router.getRoutes()) {
-				const name = String(r.name ?? '');
-				let fullPath = '';
-				try {
-					if (r.name != null && String(r.name) !== '') {
-						fullPath = router.resolve({ name: r.name as RouteRecordName }).path;
-					}
-				} catch {
-					fullPath = '';
-				}
-				if (!fullPath) {
-					const p = r.path || '';
-					fullPath = p.startsWith('/') ? p : p ? `/${p}` : '';
-				}
-				const title = String((r.meta as { title?: string })?.title ?? '');
-				const hay = `${name}\n${fullPath}\n${title}`;
-				const sc = scoreRoute(r, hay);
-				if (sc <= 0) continue;
-				if (!best || sc > best.score) best = { r, score: sc };
-			}
-			if (!best) return null;
-			const r = best.r;
-			let path = '';
-			try {
-				if (r.name != null && String(r.name) !== '') {
-					path = router.resolve({ name: r.name as RouteRecordName }).path;
-				}
-			} catch {
-				path = '';
-			}
-			if (!path) {
-				const p = r.path || '';
-				path = p.startsWith('/') ? p : p ? `/${p}` : '';
-			}
-			return { name: r.name, path };
-		};
-
 		const pathNonEmpty = (p: string) => !!p && p !== '/';
-
-		const openFlowCenterList = (tab: 'todo' | 'submitted' | 'cc') => {
-			const t = findFlowTarget(tab);
-			if (!t || (!t.name && !pathNonEmpty(t.path))) {
-				ElMessage.warning('未找到流程列表菜单路由，请在后台配置审批流插件菜单后再跳转');
-				return;
-			}
-			if (t.name != null && String(t.name) !== '') {
-				router.push({ name: t.name as RouteRecordName }).catch(() => {});
-				return;
-			}
-			goPath(t.path);
-		};
-
-		const goFlowCenterMore = () => {
-			openFlowCenterList(state.flowCenterTab);
-		};
-
-		const flowCurrentNodeName = (row: any): string => {
-			const n = row?.current_node;
-			if (n == null) return '';
-			if (typeof n === 'string') return n;
-			if (typeof n === 'object' && n?.name != null) return String(n.name);
-			return '';
-		};
 
 		const openInboxDetail = (row: any) => {
 			if (row?.notice == null) return;
@@ -893,6 +1193,68 @@ export default defineComponent({
 			} finally {
 				state.bulletinHomeLoading = false;
 			}
+		};
+
+		const fetchDailyTipsHome = async () => {
+			state.dailyTipsHomeLoading = true;
+			try {
+				const res: any = await dailyTipsApi.dailyTipsHome({ limit: DAILY_TIPS_HOME_LIMIT });
+				state.dailyTipsHomeRows = Array.isArray(res?.data) ? res.data : [];
+			} catch {
+				state.dailyTipsHomeRows = [];
+			} finally {
+				state.dailyTipsHomeLoading = false;
+			}
+		};
+
+		const goDailyTipsMore = () => {
+			goPath(state.dailyTipsCenterPath);
+		};
+
+		const openDailyTipDetail = (tip: any) => {
+			if (tip?.id == null) return;
+			router
+				.push({
+					name: DAILY_TIPS_CENTER_DETAIL_NAME,
+					params: { tipId: String(tip.id) },
+					query: { from: encodeURIComponent(route.fullPath) },
+				})
+				.catch(() => {});
+		};
+
+		const fetchPartyBulletinHome = async () => {
+			state.partyBulletinHomeLoading = true;
+			try {
+				const res: any = await partyCommitteeApi.partyCommitteePublicHome({
+					limit: PARTY_COMMITTEE_HOME_LIMIT,
+				});
+				state.partyBulletinHomeRows = Array.isArray(res?.data) ? res.data : [];
+			} catch {
+				state.partyBulletinHomeRows = [];
+			} finally {
+				state.partyBulletinHomeLoading = false;
+			}
+		};
+
+		const goPartyBulletinMore = () => {
+			router.push({ path: PARTY_COMMITTEE_PUBLIC_PATH }).catch(() => {});
+		};
+
+		const openPartyDetail = (row: any) => {
+			if (row?.id == null) return;
+			router
+				.push({
+					name: PARTY_COMMITTEE_PUBLIC_DETAIL_NAME,
+					params: { itemId: String(row.id) },
+					query: { from: encodeURIComponent(route.fullPath) },
+				})
+				.catch(() => {});
+		};
+
+		const partyCoverSrc = (row: any) => {
+			const u = (row?.cover || '').trim();
+			if (!u) return '';
+			return getBaseURL(u);
 		};
 
 		const fetchToolSoftwareHome = async () => {
@@ -1049,212 +1411,32 @@ export default defineComponent({
 			return getBaseURL(u);
 		};
 
-		const clearBulletinMarqueeDwell = () => {
-			if (bulletinMarqueeDwellTimer != null) {
-				clearTimeout(bulletinMarqueeDwellTimer);
-				bulletinMarqueeDwellTimer = null;
-			}
-		};
-
-		const clearBulletinMarqueeTransition = () => {
-			if (bulletinMarqueeTransitionCleanup) {
-				bulletinMarqueeTransitionCleanup();
-				bulletinMarqueeTransitionCleanup = null;
-			}
-		};
-
-		const measureBulletinMarqueeStep = () => {
-			const outer = bulletinMarqueeOuterRef.value;
-			if (!outer) {
-				bulletinMarqueeStepPx.value = 0;
-				bulletinMarqueeLoopWidth.value = 0;
-				return;
-			}
-			const w = Math.max(0, Math.round(outer.clientWidth));
-			const n = state.bulletinHomeRows.length;
-			bulletinMarqueeStepPx.value = w;
-			bulletinMarqueeLoopWidth.value = n > 0 ? n * w : 0;
-		};
-
-		const scheduleBulletinMarqueeDwell = () => {
-			clearBulletinMarqueeDwell();
-			if (state.bulletinHomeRows.length <= 1 || state.bulletinMarqueePaused || state.bulletinHomeLoading) return;
-			bulletinMarqueeDwellTimer = setTimeout(() => {
-				bulletinMarqueeDwellTimer = null;
-				if (state.bulletinHomeRows.length <= 1 || state.bulletinMarqueePaused) return;
-				moveBulletinMarqueeByDirection(1);
-			}, BULLETIN_MARQUEE_DWELL_MS);
-		};
-
-		const runBulletinMarqueeAnimatedMove = (target: number, willSnapLoop: boolean) => {
-			const track = bulletinMarqueeTrackRef.value;
-			if (!track) return;
-
-			clearBulletinMarqueeTransition();
-
-			let settled = false;
-			let moveFallbackTimer: ReturnType<typeof setTimeout> | null = null;
-
-			const finish = () => {
-				if (settled) return;
-				settled = true;
-				if (moveFallbackTimer != null) {
-					clearTimeout(moveFallbackTimer);
-					moveFallbackTimer = null;
-				}
-				track.removeEventListener('transitionend', onEnd);
-				bulletinMarqueeTransitionCleanup = null;
-				if (willSnapLoop) {
-					bulletinMarqueeNoTransition.value = true;
-					bulletinMarqueeTranslate.value = 0;
-					requestAnimationFrame(() => {
-						bulletinMarqueeNoTransition.value = false;
-						scheduleBulletinMarqueeDwell();
-					});
-				} else {
-					scheduleBulletinMarqueeDwell();
-				}
-			};
-
-			const onEnd = (e: TransitionEvent) => {
-				if (e.propertyName !== 'transform' || e.target !== track) return;
-				finish();
-			};
-
-			track.addEventListener('transitionend', onEnd);
-			bulletinMarqueeTransitionCleanup = () => {
-				track.removeEventListener('transitionend', onEnd);
-				if (moveFallbackTimer != null) {
-					clearTimeout(moveFallbackTimer);
-					moveFallbackTimer = null;
-				}
-			};
-
-			moveFallbackTimer = setTimeout(() => {
-				moveFallbackTimer = null;
-				finish();
-			}, BULLETIN_MARQUEE_MOVE_MS + 80);
-
-			bulletinMarqueeTranslate.value = target;
-		};
-
-		/** dir 1 = 下一张（向左），-1 = 上一张（向右） */
-		const moveBulletinMarqueeByDirection = (dir: 1 | -1) => {
-			if (state.bulletinHomeRows.length <= 1) return;
-			const step = bulletinMarqueeStepPx.value;
-			const loopW = bulletinMarqueeLoopWidth.value;
-			if (step <= 0 || loopW <= 0) {
-				measureBulletinMarqueeStep();
-				scheduleBulletinMarqueeDwell();
-				return;
-			}
-
-			clearBulletinMarqueeTransition();
-
-			let target = bulletinMarqueeTranslate.value - dir * step;
-
-			if (dir === -1 && target > 0) {
-				bulletinMarqueeNoTransition.value = true;
-				bulletinMarqueeTranslate.value = -loopW + step;
-				requestAnimationFrame(() => {
-					bulletinMarqueeNoTransition.value = false;
-					scheduleBulletinMarqueeDwell();
-				});
-				return;
-			}
-
-			if (dir === 1 && Math.abs(target) >= loopW) {
-				target = -loopW;
-			}
-
-			const willSnapLoop = dir === 1 && Math.abs(target) >= loopW - 1;
-
-			runBulletinMarqueeAnimatedMove(target, willSnapLoop);
-		};
-
-		const advanceBulletinMarquee = () => moveBulletinMarqueeByDirection(1);
-
-		const bulletinMarqueeNext = () => {
-			clearBulletinMarqueeDwell();
-			clearBulletinMarqueeTransition();
-			moveBulletinMarqueeByDirection(1);
-		};
-
-		const bulletinMarqueePrev = () => {
-			clearBulletinMarqueeDwell();
-			clearBulletinMarqueeTransition();
-			moveBulletinMarqueeByDirection(-1);
-		};
-
-		watch(
-			() => [state.bulletinHomeLoading, state.bulletinHomeRows.length] as const,
-			([loading, len], prev) => {
-				if (loading) return;
-				const prevLen = prev?.[1];
-				if (prevLen != null && len !== prevLen) {
-					bulletinMarqueeTranslate.value = 0;
-					bulletinMarqueeNoTransition.value = true;
-				}
-				nextTick(() => {
-					measureBulletinMarqueeStep();
-					if (prevLen != null && len !== prevLen) {
-						requestAnimationFrame(() => {
-							bulletinMarqueeNoTransition.value = false;
-						});
-					}
-					clearBulletinMarqueeDwell();
-					clearBulletinMarqueeTransition();
-					if (len > 1 && !state.bulletinMarqueePaused) {
-						scheduleBulletinMarqueeDwell();
-					}
-				});
-			},
-			{ flush: 'post' },
-		);
-
-		watch(
-			() => state.bulletinMarqueePaused,
-			(paused) => {
-				if (paused) {
-					clearBulletinMarqueeDwell();
-					clearBulletinMarqueeTransition();
-				} else if (state.bulletinHomeRows.length > 1 && !state.bulletinHomeLoading) {
-					scheduleBulletinMarqueeDwell();
-				}
-			},
-		);
-
 		onMounted(() => {
 			loadIAMConfig();
 			fetchInboxPreview();
-			fetchFlowCenterPreview();
+			fetchAiAssistantHome();
+			fetchBiReportHome();
 			fetchBulletinHome();
+			fetchPartyBulletinHome();
 			fetchToolSoftwareHome();
-			bulletinPollTimer = setInterval(fetchBulletinHome, BULLETIN_HOME_POLL_MS);
-			nextTick(() => {
-				const el = bulletinMarqueeOuterRef.value;
-				if (el && typeof ResizeObserver !== 'undefined') {
-					bulletinMarqueeResizeObserver = new ResizeObserver(() => {
-						measureBulletinMarqueeStep();
-						const loopW = bulletinMarqueeLoopWidth.value;
-						if (loopW > 0 && Math.abs(bulletinMarqueeTranslate.value) >= loopW) {
-							bulletinMarqueeNoTransition.value = true;
-							bulletinMarqueeTranslate.value = 0;
-							requestAnimationFrame(() => {
-								bulletinMarqueeNoTransition.value = false;
-							});
-						}
-					});
-					bulletinMarqueeResizeObserver.observe(el);
-				}
-			});
+			fetchDailyTipsHome();
+			bulletinPollTimer = setInterval(() => {
+				fetchBulletinHome();
+				fetchPartyBulletinHome();
+				fetchDailyTipsHome();
+			}, BULLETIN_HOME_POLL_MS);
+			bulletinMarquee.setupResizeObserver();
+			partyMarquee.setupResizeObserver();
 		});
 
 		onActivated(() => {
 			fetchInboxPreview();
-			fetchFlowCenterPreview();
+			fetchAiAssistantHome();
+			fetchBiReportHome();
 			fetchBulletinHome();
+			fetchPartyBulletinHome();
 			fetchToolSoftwareHome();
+			fetchDailyTipsHome();
 		});
 
 		onBeforeUnmount(() => {
@@ -1262,28 +1444,24 @@ export default defineComponent({
 				clearInterval(bulletinPollTimer);
 				bulletinPollTimer = null;
 			}
-			clearBulletinMarqueeDwell();
-			clearBulletinMarqueeTransition();
-			if (bulletinMarqueeResizeObserver != null) {
-				bulletinMarqueeResizeObserver.disconnect();
-				bulletinMarqueeResizeObserver = null;
-			}
+			bulletinMarquee.cleanup();
+			partyMarquee.cleanup();
 		});
 
 		return {
 			...toRefs(state),
-			homeCalendarDate,
-			homeTodayGregorian,
-			homeTodayLunar,
-			isCalendarToday,
-			lunarTextForDay,
-			cellDayNumber,
-			bulletinMarqueeOuterRef,
-			bulletinMarqueeTrackRef,
-			bulletinMarqueeTrackStyle,
-			bulletinSlideItemStyle,
-			bulletinMarqueeNext,
-			bulletinMarqueePrev,
+			bulletinMarqueeOuterRef: bulletinMarquee.outerRef,
+			bulletinMarqueeTrackRef: bulletinMarquee.trackRef,
+			bulletinMarqueeTrackStyle: bulletinMarquee.trackStyle,
+			bulletinSlideItemStyle: bulletinMarquee.slideItemStyle,
+			bulletinMarqueeNext: bulletinMarquee.next,
+			bulletinMarqueePrev: bulletinMarquee.prev,
+			partyMarqueeOuterRef: partyMarquee.outerRef,
+			partyMarqueeTrackRef: partyMarquee.trackRef,
+			partyMarqueeTrackStyle: partyMarquee.trackStyle,
+			partySlideItemStyle: partyMarquee.slideItemStyle,
+			partyMarqueeNext: partyMarquee.next,
+			partyMarqueePrev: partyMarquee.prev,
 			openIamPortal,
 			copyIamHost,
 			goPath,
@@ -1293,10 +1471,17 @@ export default defineComponent({
 			openInboxDetail,
 			openBulletinDetail,
 			bulletinCoverSrc,
-			flowCurrentNodeName,
-			goFlowCenterMore,
-			openFlowCenterList,
+			goPartyBulletinMore,
+			openPartyDetail,
+			partyCoverSrc,
+			openAiAssistantItem,
+			goAiChatMore,
+			openBiReportItem,
+			goBiReportMore,
 			ssoAppLinks: SSO_APP_LINKS,
+			goDailyTipsMore,
+			openDailyTipDetail,
+			fetchDailyTipsHome,
 		};
 	},
 });
@@ -1308,21 +1493,85 @@ export default defineComponent({
 	min-height: 100%;
 	padding: 10px 12px 16px;
 	background: var(--el-bg-color-page);
+	font-family: 'Microsoft YaHei', '微软雅黑', sans-serif;
 }
 
-/* 3×2 六栏分栏；三列宽 1:2:1（中间列加宽）
- * 行轨道用 minmax(0,1fr)，避免某一格内容把整行撑高导致同行卡片变形 */
+/* 左3 + 中2 + 右3 八栏；三列等高；左右各 3 卡均分，中间 2 卡均分 */
 .home-columns-grid {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
-	grid-template-rows: repeat(2, minmax(0, 1fr));
 	gap: 12px;
 	align-items: stretch;
+	height: calc(100vh - 88px);
 	min-height: calc(100vh - 88px);
 }
 
-.home-columns-grid > .column-card {
+.home-col-stack--side,
+.home-col-stack--middle {
+	height: 100%;
 	min-height: 0;
+	min-width: 0;
+}
+
+.home-col-stack--side {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+
+	> .column-card {
+		flex: 1 1 0;
+		width: 100%;
+		min-height: 0;
+	}
+}
+
+/* 通知栏在均分卡片内随高度伸缩，列表区域滚动 */
+.home-col-stack--side .notice-card-body {
+	flex: 1;
+	min-height: 0;
+}
+
+.home-col-stack--side .notice-home-tabs {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+
+	:deep(.el-tabs__content) {
+		flex: 1;
+		min-height: 0;
+		height: auto;
+		overflow: hidden;
+	}
+
+	:deep(.el-tab-pane) {
+		height: 100%;
+		overflow: hidden;
+	}
+}
+
+.home-col-stack--side .notice-tab-pane-body {
+	flex: 1;
+	min-height: 0;
+	height: auto;
+}
+
+.home-col-stack--side .notice-tab-scroll :deep(.el-scrollbar__wrap) {
+	max-height: none;
+}
+
+.home-col-stack--middle {
+	display: grid;
+	grid-template-rows: 1fr 1fr;
+	gap: 12px;
+
+	> .column-card {
+		height: 100%;
+		min-height: 0;
+	}
+}
+
+.home-columns-grid > .column-card,
+.home-col-stack > .column-card {
 	min-width: 0;
 }
 
@@ -1354,9 +1603,40 @@ export default defineComponent({
 	justify-content: flex-start;
 }
 
-.tool-software-home-card :deep(.el-card__body) {
-	justify-content: flex-start;
+.tool-sw-home-card :deep(.el-card__body),
+.daily-tips-home-card :deep(.el-card__body) {
+	flex: 1;
 	min-height: 0;
+	padding: 10px 12px 12px;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.tool-sw-home-pane--card,
+.daily-tips-home-pane--card {
+	flex: 1;
+	min-height: 0;
+}
+
+/* AI助手 / BI报表：复用单点登录磁贴网格 */
+.home-embed-home-card :deep(.el-card__body) {
+	flex: 1;
+	min-height: 0;
+	padding: 10px 12px 12px;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.home-embed-home-card .column-scroll {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.home-tile-empty {
+	padding: 12px 4px 16px;
+	text-align: center;
 }
 
 .card-header {
@@ -1637,9 +1917,9 @@ export default defineComponent({
 
 .notice-home-tabs {
 	flex: 0 0 auto;
-	display: flex;
-	flex-direction: column;
 	width: 100%;
+	/* Element Plus 2.x top tabs：DOM 为 content → header，靠 column-reverse 把标签栏置顶；勿用 column 覆盖 */
+	flex-direction: column-reverse;
 
 	:deep(.el-tabs__header) {
 		margin: 0 0 6px;
@@ -1752,8 +2032,23 @@ export default defineComponent({
 	min-width: 0;
 }
 
+.notice-item-tags {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	flex-shrink: 0;
+}
+
 .notice-type-tag {
 	flex-shrink: 0;
+	margin-top: 2px;
+}
+
+.notice-item-tags .notice-type-tag {
+	margin-top: 0;
+}
+
+.notice-item-tags .notice-type-tag:first-child {
 	margin-top: 2px;
 }
 
@@ -1798,30 +2093,106 @@ export default defineComponent({
 	white-space: nowrap;
 }
 
-.tool-software-home-card .tool-sw-home-body {
-	--tool-sw-row-h: 52px;
-	--tool-sw-list-h: calc(8 * var(--tool-sw-row-h));
+/* ---------- 工具软件 + 日常贴士（圆角区块隔断） ---------- */
+.tool-daily-home-body {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.home-split-panel {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	padding: 10px;
+	border-radius: 10px;
+	box-sizing: border-box;
+	box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+}
+
+.home-split-panel--tool {
+	background: linear-gradient(
+		165deg,
+		var(--el-color-primary-light-9) 0%,
+		var(--el-bg-color) 55%
+	);
+	border: 1px solid var(--el-color-primary-light-7);
+}
+
+.home-split-panel--tips {
+	background: linear-gradient(165deg, var(--el-fill-color-light) 0%, var(--el-bg-color) 55%);
+	border: 1px solid var(--el-border-color-lighter);
+}
+
+.home-section-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	flex-shrink: 0;
+	margin-bottom: 6px;
+}
+
+.home-section-title {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--el-text-color-primary);
+	line-height: 1.3;
+}
+
+.daily-tips-demo-tag {
+	margin-left: 2px;
+	font-weight: 400;
+}
+
+.tool-sw-home-pane,
+.daily-tips-home-pane {
+	--home-split-row-h: 44px;
 	flex: 1;
 	min-height: 0;
 	display: flex;
 	flex-direction: column;
 	position: relative;
-	width: 100%;
 }
 
-.tool-software-home-card .tool-sw-home-scroll {
+.tool-sw-home-scroll,
+.daily-tips-home-scroll {
 	flex: 1;
 	min-height: 0;
-	height: var(--tool-sw-list-h);
-	max-height: var(--tool-sw-list-h);
+	height: 100%;
 }
 
-.tool-sw-home-list {
+.tool-sw-home-scroll :deep(.el-scrollbar__wrap),
+.daily-tips-home-scroll :deep(.el-scrollbar__wrap) {
+	height: 100%;
+	max-height: none;
+}
+
+.tool-sw-home-scroll :deep(.el-scrollbar__view),
+.daily-tips-home-scroll :deep(.el-scrollbar__view) {
+	min-height: 100%;
+	display: flex;
+	flex-direction: column;
+}
+
+.tool-sw-home-list,
+.daily-tips-demo-list {
 	list-style: none;
 	margin: 0;
 	padding: 0;
-	min-height: var(--tool-sw-list-h);
+	flex: 1;
+	min-height: 100%;
 	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
 }
 
 .tool-sw-home-item {
@@ -1830,19 +2201,77 @@ export default defineComponent({
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	min-height: var(--tool-sw-row-h);
+	flex: 1 0 auto;
+	min-height: var(--home-split-row-h);
 	box-sizing: border-box;
-	padding: 8px 6px;
-	border-radius: 6px;
-	transition: background 0.2s ease;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--el-bg-color);
+	border: 1px solid var(--el-border-color-extra-light);
+	transition:
+		background 0.2s ease,
+		border-color 0.2s ease,
+		box-shadow 0.2s ease;
+
+	&:hover {
+		background: var(--el-color-primary-light-9);
+		border-color: var(--el-color-primary-light-5);
+		box-shadow: 0 2px 8px rgba(64, 158, 255, 0.12);
+	}
+}
+
+.daily-tips-demo-item {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	flex: 1 0 auto;
+	min-height: var(--home-split-row-h);
+	box-sizing: border-box;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--el-bg-color);
+	border: 1px solid var(--el-border-color-extra-light);
+	transition:
+		background 0.2s ease,
+		border-color 0.2s ease;
 
 	&:hover {
 		background: var(--el-fill-color-light);
+		border-color: var(--el-border-color);
 	}
+}
 
-	& + & {
-		border-top: 1px solid var(--el-border-color-extra-light);
-	}
+.daily-tips-demo-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.daily-tips-demo-title {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--el-text-color-primary);
+	line-height: 1.35;
+}
+
+.daily-tips-demo-text {
+	font-size: 11px;
+	color: var(--el-text-color-secondary);
+	line-height: 1.4;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	word-break: break-all;
+}
+
+.daily-tips-demo-hint {
+	flex-shrink: 0;
+	margin: 6px 0 0;
+	padding: 0 2px;
+	line-height: 1.4;
 }
 
 .tool-sw-home-main {
@@ -1873,7 +2302,8 @@ export default defineComponent({
 }
 
 .tool-sw-home-empty {
-	min-height: var(--tool-sw-list-h);
+	flex: 1;
+	min-height: 100%;
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -1881,118 +2311,28 @@ export default defineComponent({
 	box-sizing: border-box;
 }
 
-/* ---------- 首页日历（公历 + 农历） ---------- */
-.column-card--home-calendar :deep(.el-card__body) {
-	flex: 1;
-	min-height: 0;
-	display: flex;
-	flex-direction: column;
-	padding: 6px 8px 8px;
+/* ---------- 党委（封面轮播，样式与资讯快报一致，主题色微调） ---------- */
+.title-icon--party {
+	color: var(--el-color-danger);
 }
 
-.home-calendar-inner {
-	display: flex;
-	flex-direction: column;
-	min-height: 0;
-	flex: 1;
-	gap: 6px;
+.party-cover-slide-placeholder {
+	background: linear-gradient(
+		145deg,
+		var(--el-color-danger-light-5) 0%,
+		var(--el-color-danger-light-7) 45%,
+		var(--el-fill-color-dark) 100%
+	);
 }
 
-.home-calendar-today {
-	flex-shrink: 0;
-	padding: 0 4px 2px;
-	line-height: 1.45;
-}
-
-.home-calendar-today-g {
-	font-weight: 600;
-	display: block;
-}
-
-.home-calendar-today-l {
-	display: block;
-	margin-top: 2px;
-}
-
-.home-el-calendar {
-	--el-calendar-cell-width: auto;
-	flex: 1;
-	min-height: 0;
-	border: none;
-}
-
-.column-card--home-calendar :deep(.home-el-calendar .el-calendar__header) {
-	padding: 4px 0;
-	justify-content: center;
-	gap: 6px;
-	border-bottom: 1px solid var(--el-border-color-lighter);
-}
-
-.column-card--home-calendar :deep(.home-el-calendar .el-calendar__title),
-.column-card--home-calendar :deep(.home-el-calendar .el-button-group .el-button) {
-	font-size: 12px;
-	padding: 4px 8px;
-}
-
-.column-card--home-calendar :deep(.home-el-calendar .el-calendar__body) {
-	padding: 0;
-}
-
-.column-card--home-calendar :deep(.home-el-calendar .el-calendar-table thead th) {
-	padding: 4px 0;
-	font-size: 11px;
-}
-
-.column-card--home-calendar :deep(.home-el-calendar .el-calendar-table .el-calendar-day) {
-	height: auto;
-	min-height: 52px;
-	padding: 2px;
-	box-sizing: border-box;
-}
-
-.column-card--home-calendar :deep(.home-el-calendar .el-calendar-day .el-calendar-day__content) {
-	height: 100%;
-}
-
-.home-cal-cell {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	gap: 2px;
-	width: 100%;
-	min-height: 44px;
-	padding: 2px 0;
-	border-radius: 4px;
-	box-sizing: border-box;
-}
-
-.home-cal-day {
-	font-size: 13px;
-	font-weight: 600;
-	line-height: 1.1;
-}
-
-.home-cal-lunar {
-	font-size: 10px;
-	color: var(--el-text-color-secondary);
-	line-height: 1.15;
-	text-align: center;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	max-width: 100%;
-	padding: 0 1px;
-}
-
-.home-cal-cell.is-today {
-	background: var(--el-color-primary-light-9);
-	outline: 1px solid var(--el-color-primary-light-5);
-}
-
-.home-cal-cell.is-other-month .home-cal-day,
-.home-cal-cell.is-other-month .home-cal-lunar {
-	opacity: 0.45;
+.party-cover-slide-cap {
+	background: linear-gradient(
+		180deg,
+		var(--el-color-danger-light-9) 0%,
+		var(--el-fill-color-blank) 38%,
+		var(--el-bg-color) 100%
+	);
+	border-top-color: var(--el-color-danger-light-7);
 }
 
 /* ---------- 内部宣传栏（单屏全幅封面 + 左右切换，悬停暂停自动播） ---------- */
@@ -2215,9 +2555,25 @@ export default defineComponent({
 @media (max-width: 900px) {
 	.home-columns-grid {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
-		grid-template-rows: none;
-		grid-auto-rows: minmax(200px, auto);
 		min-height: auto;
+	}
+
+	.home-col-stack--middle {
+		grid-column: 1 / -1;
+		grid-template-rows: minmax(220px, 1fr) minmax(220px, 1fr);
+		min-height: min(70vh, 520px);
+	}
+
+	.home-columns-grid,
+	.home-col-stack--side,
+	.home-col-stack--middle {
+		height: auto;
+		min-height: auto;
+	}
+
+	.home-col-stack--side > .column-card {
+		flex: 0 0 auto;
+		min-height: min(200px, 28vh);
 	}
 
 	/* 通知栏保持单行布局，保证 8 行固定高度 */
@@ -2229,7 +2585,11 @@ export default defineComponent({
 @media (max-width: 560px) {
 	.home-columns-grid {
 		grid-template-columns: 1fr;
-		grid-auto-rows: minmax(180px, auto);
+	}
+
+	.home-col-stack--middle {
+		grid-column: auto;
+		min-height: auto;
 	}
 }
 </style>

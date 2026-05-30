@@ -114,7 +114,7 @@
                 :limit="item.form_item_type_label === 'img' ? 1 : 5"
                 :ref="'imgUpload_' + item.key"
                 :data-keyname="item.key"
-                :file-list="item.value ? item.value : []"
+                :file-list="formData[item.key] || []"
                 list-type="picture-card"
             >
               <i class="el-icon-plus"></i>
@@ -208,6 +208,7 @@ import { successMessage, errorMessage } from '/@/utils/message';
 import { Session } from '/@/utils/storage';
 import {Edit,Finished,Delete} from "@element-plus/icons-vue";
 import crudTable from "./components/crudTable.vue"
+import { SystemConfigStore } from '/@/stores/systemConfig';
 const props = defineProps(['options', 'editableTabsItem']);
 
 let formData: any = ref({});
@@ -221,6 +222,24 @@ let dialogImageUrl = ref('');
 let dialogImgVisible = ref(false);
 let uploadImgKey = ref(null);
 
+const normalizeImgFieldValue = (value: any) => {
+  if (!value) return [];
+  if (typeof value === 'string') {
+    return [{ name: 'image', url: getBaseURL(value) }];
+  }
+  if (Array.isArray(value)) {
+    return value.map((file: any) => ({
+      ...file,
+      url: file?.url
+        ? /^https?:\/\//.test(file.url)
+          ? file.url
+          : getBaseURL(file.url)
+        : file?.url,
+    }));
+  }
+  return [];
+};
+
 // 获取数据
 const getInit = () => {
   api.GetList({ parent: props.options.id, limit: 999 }).then((res: any) => {
@@ -229,17 +248,19 @@ const getInit = () => {
     const _formData: any = {};
     for (const item of data) {
       const key = item.key;
-      if (item.value) {
+      if ([7, 12].indexOf(item.form_item_type) !== -1) {
+        _formData[key] = normalizeImgFieldValue(item.value);
+      } else if (item.value) {
         _formData[key] = item.value;
       } else {
-        if ([5, 12,11, 14].indexOf(item.form_item_type) !== -1) {
+        if ([5, 12, 11, 14].indexOf(item.form_item_type) !== -1) {
           _formData[key] = item.value || [];
         } else {
           _formData[key] = item.value;
         }
       }
     }
-    formData.value = Object.assign({}, _formData)
+    formData.value = Object.assign({}, _formData);
   });
 };
 
@@ -255,7 +276,7 @@ const onSubmit = (formEl: FormInstance | undefined) => {
         item.value = values[mapIndex];
         // 必填项的验证
         if (['img', 'imgs'].indexOf(item.form_item_type_label) > -1) {
-          for (const arr of item.rule) {
+          for (const arr of (item.rule || [])) {
             if (arr.required && item.value === null) {
               errorMessage(item.title + '不能为空');
               return;
@@ -269,9 +290,11 @@ const onSubmit = (formEl: FormInstance | undefined) => {
   if (!formEl) return
   formEl.validate((valid:any) => {
     if (valid) {
-      api.saveContent(formList.value).then((res:any) => {
+      api.saveContent(formList.value).then(() => {
         successMessage('保存成功');
-        refreshView&&refreshView();
+        SystemConfigStore().getSystemConfigs();
+        getInit();
+        refreshView && refreshView();
       });
     } else {
       console.log('error submit!!');
@@ -283,7 +306,7 @@ const onSubmit = (formEl: FormInstance | undefined) => {
 
 // 图片预览
 const handlePictureCardPreview = (file: any) => {
-  dialogImageUrl = file.url;
+  dialogImageUrl.value = file.url;
   dialogImgVisible.value = true;
 };
 
@@ -296,8 +319,7 @@ const isImage = (fileName: any) => {
 };
 
 // 上传成功
-const handleUploadSuccess = (response: any, file: any, fileList: any, imgKey: any) => {
-  const that = this;
+const handleUploadSuccess = (response: any, file: any, _fileList: any, imgKey: any) => {
   const { code, msg } = response;
   if (code === 2000) {
     const { url } = response.data;
@@ -306,16 +328,19 @@ const handleUploadSuccess = (response: any, file: any, fileList: any, imgKey: an
     if (!type) {
       errorMessage('只允许上传图片');
     } else {
-      const uploadImgKey = formData[imgKey];
-      if (!uploadImgKey || uploadImgKey === '') {
-        formData[imgKey] = [];
-      }
-      // console.log(len)
       const dict = {
         name: name,
-        url: getBaseURL() + url,
+        url: getBaseURL(url),
       };
-      formData[imgKey].push(dict);
+      const field = formList.value.find((i: any) => i.key === imgKey);
+      if (field?.form_item_type_label === 'img') {
+        formData.value[imgKey] = [dict];
+      } else {
+        if (!formData.value[imgKey] || formData.value[imgKey] === '') {
+          formData.value[imgKey] = [];
+        }
+        formData.value[imgKey].push(dict);
+      }
     }
   } else {
     errorMessage('上传失败,' + JSON.stringify(msg));
@@ -333,12 +358,13 @@ const handleExceed = () => {
 };
 
 // 删除时的钩子
-const beforeRemove = (file: any, fileList: any, key: any) => {
-  var index = 0;
-  formData[key].map((value: any, inx: any) => {
-    if (value.uid === file.uid) index = inx;
+const beforeRemove = (file: any, _fileList: any, key: any) => {
+  if (!formData.value[key]) return;
+  let index = 0;
+  formData.value[key].forEach((value: any, inx: number) => {
+    if (value.uid === file.uid || value.url === file.url) index = inx;
   });
-  formData[key].splice(index, 1);
+  formData.value[key].splice(index, 1);
 };
 
 // 配置的行删除

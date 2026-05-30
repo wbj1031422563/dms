@@ -5,7 +5,7 @@
 		</div>
 
 		<div v-loading="loading" class="detail-wrap">
-			<template v-if="detail">
+			<article v-if="detail" class="detail-article">
 				<div class="detail-head">
 					<h2 class="detail-title">{{ detail.title }}</h2>
 					<div class="detail-meta">
@@ -32,9 +32,9 @@
 				</div> -->
 
 				<div class="detail-body">
-					<NoticeHtmlContent :html="detail.content || ''" />
+					<NoticeHtmlContent variant="detail" :html="detail.content || ''" />
 				</div>
-			</template>
+			</article>
 		</div>
 	</fs-page>
 </template>
@@ -131,37 +131,6 @@ watch(
 </script>
 
 <style scoped lang="scss">
-.toolbar {
-	margin-bottom: 16px;
-}
-.detail-wrap {
-	min-height: 200px;
-}
-.detail-head {
-	margin-bottom: 16px;
-	padding-bottom: 12px;
-	border-bottom: 1px solid var(--el-border-color-lighter);
-	text-align: center;
-}
-.detail-title {
-	margin: 0 0 10px;
-	font-size: 20px;
-	font-weight: 600;
-	line-height: 1.35;
-	text-align: center;
-}
-.detail-meta {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: center;
-	gap: 12px;
-	font-size: 13px;
-	color: var(--el-text-color-secondary);
-}
-.meta-item {
-	white-space: nowrap;
-}
 .attachments {
 	margin-bottom: 16px;
 	padding: 12px 14px;
@@ -179,11 +148,5 @@ watch(
 	padding-left: 1.2em;
 	font-size: 13px;
 	line-height: 1.8;
-}
-.detail-body {
-	font-size: 14px;
-	line-height: 1.7;
-	color: var(--el-text-color-primary);
-	min-height: 120px;
 }
 </style>

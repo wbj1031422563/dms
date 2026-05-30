@@ -1,0 +1,2080 @@
+<template>
+  <div class="gallery-manage-page">
+    <header class="manage-header">
+      <h1 class="manage-title">图库管理</h1>
+      <p class="manage-desc">管理相册与图片；字典按 企业 → 业务 → 平台 → 机型 维护（未绑定上级的项在任意筛选下仍可见，兼容旧数据）</p>
+    </header>
+
+    <el-tabs v-model="activeTab" class="manage-tabs">
+      <el-tab-pane label="相册与图片" name="gallery">
+        <div class="manage-layout">
+          <!-- 相册列表 -->
+          <aside class="album-sidebar">
+            <div class="sidebar-card">
+              <div class="sidebar-header">
+                <span class="sidebar-title">相册列表</span>
+                <div class="sidebar-actions">
+                  <el-button link type="primary" size="small" @click="goPublicGallery">查看图库</el-button>
+                  <el-button type="primary" size="small" @click="openAlbumDialog()">新建相册</el-button>
+                </div>
+              </div>
+              <nav class="album-nav">
+                <div v-if="!albums.length" class="album-nav-empty">暂无相册，请点击「新建相册」</div>
+                <button
+                  v-for="album in albums"
+                  :key="album.id"
+                  type="button"
+                  class="album-nav-item"
+                  :class="{ active: selectedAlbumId === album.id }"
+                  @click="handleAlbumSelect(String(album.id))"
+                >
+                  <span class="album-nav-name">{{ album.name }}</span>
+                  <span class="album-nav-count">{{ album.image_count || 0 }}</span>
+                  <span v-if="!album.is_public" class="album-nav-private">私有</span>
+                  <el-dropdown trigger="click" @click.stop>
+                    <span class="album-nav-more" @click.stop>⋯</span>
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item @click.stop="openAlbumDialog(album)">编辑</el-dropdown-item>
+                        <el-dropdown-item divided @click.stop="confirmDeleteAlbum(album)">删除</el-dropdown-item>
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
+                </button>
+              </nav>
+            </div>
+          </aside>
+
+          <!-- 图片管理 -->
+          <main class="image-main">
+            <div class="main-card">
+              <div class="main-header">
+                <div class="main-title-wrap">
+                  <span class="main-title">图片管理</span>
+                  <span v-if="currentAlbumName" class="main-subtitle">{{ currentAlbumName }}</span>
+                </div>
+                <div class="main-toolbar">
+                  <el-button
+                    v-if="selectedCount > 0"
+                    type="success"
+                    plain
+                    @click="openBulkDialog()"
+                  >
+                    批量编辑（{{ selectedCount }}）
+                  </el-button>
+                  <el-button
+                    v-if="selectedCount > 0"
+                    type="primary"
+                    plain
+                    @click="openBindDialog('bulk')"
+                  >
+                    批量绑定版本
+                  </el-button>
+                  <el-button
+                    v-if="selectedCount > 0"
+                    type="warning"
+                    plain
+                    @click="openBulkMoveDialog()"
+                  >
+                    批量移动
+                  </el-button>
+                  <el-button
+                    v-if="selectedCount > 0"
+                    type="danger"
+                    plain
+                    @click="confirmBulkDelete()"
+                  >
+                    批量删除
+                  </el-button>
+                  <el-select
+                    v-model="uploadEnterpriseId"
+                    placeholder="企业"
+                    clearable
+                    filterable
+                    size="default"
+                    class="toolbar-select"
+                    @change="onUploadEnterpriseChange"
+                  >
+                    <el-option
+                      v-for="e in enterpriseOptions"
+                      :key="e.id"
+                      :label="e.name"
+                      :value="e.id"
+                    />
+                  </el-select>
+                  <el-select
+                    v-model="uploadMachineType"
+                    placeholder="业务"
+                    clearable
+                    filterable
+                    size="default"
+                    class="toolbar-select"
+                    @change="onUploadMachineChange"
+                  >
+                    <el-option
+                      v-for="opt in toolbarMachineTypeOptions"
+                      :key="opt"
+                      :label="opt"
+                      :value="opt"
+                    />
+                  </el-select>
+                  <el-select
+                    v-model="uploadPlatform"
+                    placeholder="平台"
+                    clearable
+                    filterable
+                    size="default"
+                    class="toolbar-select"
+                    @change="onUploadPlatformChange"
+                  >
+                    <el-option
+                      v-for="opt in toolbarPlatformOptions"
+                      :key="opt"
+                      :label="opt"
+                      :value="opt"
+                    />
+                  </el-select>
+                  <el-select
+                    v-model="uploadTheme"
+                    placeholder="机型"
+                    clearable
+                    filterable
+                    size="default"
+                    class="toolbar-select"
+                  >
+                    <el-option
+                      v-for="opt in toolbarThemeOptions"
+                      :key="opt"
+                      :label="opt"
+                      :value="opt"
+                    />
+                  </el-select>
+                  <el-input
+                    v-model="searchKeyword"
+                    placeholder="搜索标题、描述、标签..."
+                    size="default"
+                    clearable
+                    @clear="handleSearch"
+                    @keyup.enter="handleSearch"
+                    class="toolbar-search"
+                  >
+                    <template #prefix>
+                      <el-icon><Search /></el-icon>
+                    </template>
+                  </el-input>
+                  <el-upload
+                    v-if="selectedAlbumId"
+                    :multiple="true"
+                    :show-file-list="false"
+                    :http-request="handleUploadRequest"
+                    accept="image/*"
+                  >
+                    <el-button type="primary">上传图片</el-button>
+                  </el-upload>
+                  <el-button v-else type="primary" disabled>请先选择相册</el-button>
+                </div>
+              </div>
+
+              <el-skeleton v-if="loadingImages" :rows="6" animated />
+              <el-empty v-else-if="!images.length" description="暂无图片" class="main-empty" />
+              <div v-else class="image-grid">
+                <div v-for="img in images" :key="img.id" class="image-item">
+                  <div class="image-item-thumb">
+                    <button
+                      type="button"
+                      class="select-toggle"
+                      :class="{ checked: isSelected(img.id) }"
+                      title="选择"
+                      @click.stop="toggleSelect(img.id)"
+                    >
+                      <span v-if="isSelected(img.id)" class="check-mark">✓</span>
+                    </button>
+                    <el-image
+                      :src="img.thumbnail_url || img.image_url"
+                      fit="cover"
+                      lazy
+                      :preview-src-list="previewImageList"
+                      :initial-index="getImageIndex(img)"
+                    >
+                      <template #error>
+                        <div class="image-error">
+                          <el-icon><Picture /></el-icon>
+                        </div>
+                      </template>
+                    </el-image>
+                    <span v-if="img.is_cover" class="cover-badge">封面</span>
+                  </div>
+                  <div class="image-item-body">
+                    <div class="image-item-title">{{ img.title || '未命名图片' }}</div>
+                    <div v-if="img.machine_type || img.platform || img.scene" class="image-item-meta">
+                      <el-tag v-if="img.machine_type" size="small" effect="plain">{{ img.machine_type }}</el-tag>
+                      <el-tag v-if="img.platform" size="small" effect="plain" type="info">{{ img.platform }}</el-tag>
+                      <span v-if="img.scene" class="scene-text">{{ img.scene }}</span>
+                    </div>
+                    <div v-if="img.tags" class="image-item-tags">
+                      <span v-for="tag in splitTags(img.tags)" :key="tag" class="mini-tag">{{ tag }}</span>
+                    </div>
+                    <div class="image-item-actions">
+                      <el-button text size="small" @click="setAsCover(img)">封面</el-button>
+                      <el-button text size="small" @click="openImageDialog(img)">编辑</el-button>
+                      <el-button text type="danger" size="small" @click="confirmDeleteImage(img)">删除</el-button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </main>
+        </div>
+      </el-tab-pane>
+
+
+      <el-tab-pane label="企业管理" name="enterprise">
+        <div class="dict-card">
+          <div class="dict-header">
+            <span class="dict-title">企业</span>
+            <el-button type="primary" @click="openEnterpriseDialog()">新增企业</el-button>
+          </div>
+          <el-table :data="enterpriseList" stripe class="dict-table">
+            <el-table-column prop="name" label="企业名称" />
+            <el-table-column prop="sort" label="排序" width="80" />
+            <el-table-column prop="status" label="启用" width="80">
+              <template #default="{ row }">
+                <el-tag :type="row.status ? 'success' : 'info'">{{ row.status ? '是' : '否' }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="140" fixed="right">
+              <template #default="{ row }">
+                <el-button text size="small" @click="openEnterpriseDialog(row)">编辑</el-button>
+                <el-button text type="danger" size="small" @click="confirmDeleteEnterprise(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="业务管理" name="machineType">
+        <div class="dict-card">
+          <div class="dict-header">
+            <span class="dict-title">业务类型</span>
+            <el-button type="primary" @click="openMachineTypeDialog()">新增业务</el-button>
+          </div>
+          <el-table :data="machineTypeList" stripe class="dict-table">
+            <el-table-column prop="name" label="业务类型" />
+            <el-table-column label="所属企业" min-width="120">
+              <template #default="{ row }">
+                {{ enterpriseNameById(row.enterprise) }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="sort" label="排序" width="80" />
+            <el-table-column prop="status" label="启用" width="80">
+              <template #default="{ row }">
+                <el-tag :type="row.status ? 'success' : 'info'">{{ row.status ? '是' : '否' }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="140" fixed="right">
+              <template #default="{ row }">
+                <el-button text size="small" @click="openMachineTypeDialog(row)">编辑</el-button>
+                <el-button text type="danger" size="small" @click="confirmDeleteMachineType(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="平台管理" name="platform">
+        <div class="dict-card">
+          <div class="dict-header">
+            <span class="dict-title">平台</span>
+            <el-button type="primary" @click="openPlatformDialog()">新增平台</el-button>
+          </div>
+          <el-table :data="platformList" stripe class="dict-table">
+            <el-table-column prop="name" label="平台名称" />
+            <el-table-column label="所属业务" min-width="120">
+              <template #default="{ row }">
+                {{ businessNameById(row.business) }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="sort" label="排序" width="80" />
+            <el-table-column prop="status" label="启用" width="80">
+              <template #default="{ row }">
+                <el-tag :type="row.status ? 'success' : 'info'">{{ row.status ? '是' : '否' }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="140" fixed="right">
+              <template #default="{ row }">
+                <el-button text size="small" @click="openPlatformDialog(row)">编辑</el-button>
+                <el-button text type="danger" size="small" @click="confirmDeletePlatform(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="机型管理" name="theme">
+        <div class="dict-card">
+          <div class="dict-header">
+            <span class="dict-title">机型（对应图片「场景/主题」字段）</span>
+            <el-button type="primary" @click="openThemeDialog()">新增机型</el-button>
+          </div>
+          <el-table :data="themeList" stripe class="dict-table">
+            <el-table-column prop="name" label="机型名称" />
+            <el-table-column label="所属平台" min-width="120">
+              <template #default="{ row }">
+                {{ platformNameById(row.parent_platform) }}
+              </template>
+            </el-table-column>
+            <el-table-column prop="sort" label="排序" width="80" />
+            <el-table-column prop="status" label="启用" width="80">
+              <template #default="{ row }">
+                <el-tag :type="row.status ? 'success' : 'info'">{{ row.status ? '是' : '否' }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="140" fixed="right">
+              <template #default="{ row }">
+                <el-button text size="small" @click="openThemeDialog(row)">编辑</el-button>
+                <el-button text type="danger" size="small" @click="confirmDeleteTheme(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </el-tab-pane>
+      
+      <el-tab-pane label="产品管理" name="product" lazy>
+        <ProductCrud />
+      </el-tab-pane>
+
+      <el-tab-pane label="产品版本" name="productVersion" lazy>
+        <VersionCrud />
+      </el-tab-pane>
+
+      <el-tab-pane label="视图类型" name="productViewType" lazy>
+        <ViewTypeCrud />
+      </el-tab-pane>
+
+      <el-tab-pane label="绑定记录" name="productAsset" lazy>
+        <BindingCrud />
+      </el-tab-pane>
+
+    </el-tabs>
+    
+
+    <!-- 图片编辑弹窗 -->
+    <el-dialog
+      v-model="imageDialogVisible"
+      title="编辑图片信息"
+      width="520px"
+    >
+      <el-form
+        ref="imageFormRef"
+        :model="imageForm"
+        label-width="90px"
+      >
+        <el-form-item label="标题">
+          <el-input v-model="imageForm.title" />
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input v-model="imageForm.caption" type="textarea" :rows="3" />
+        </el-form-item>
+        <el-form-item label="标签">
+          <el-input v-model="imageForm.tags" placeholder="逗号分隔，例如：展会,田间,细节" />
+        </el-form-item>
+        <el-form-item label="业务类型">
+          <el-select v-model="imageForm.machine_type" clearable filterable>
+            <el-option v-for="opt in machineTypeOptions" :key="opt" :label="opt" :value="opt" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="平台">
+          <el-select v-model="imageForm.platform" clearable filterable>
+            <el-option v-for="opt in platformOptions" :key="opt" :label="opt" :value="opt" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="机型">
+          <el-select v-model="imageForm.scene" clearable filterable placeholder="选择机型">
+            <el-option v-for="opt in themeOptions" :key="opt" :label="opt" :value="opt" />
+          </el-select>
+        </el-form-item>
+
+        <el-divider content-position="left">绑定到产品版本（单条精准）</el-divider>
+        <el-form-item label="产品" required>
+          <el-select
+            v-model="imageBindForm.product"
+            filterable
+            clearable
+            placeholder="选择产品"
+            class="full-width"
+            @change="onImageBindProductChange"
+          >
+            <el-option v-for="p in productOptions" :key="p.id" :label="p.name" :value="p.id" />
+          </el-select>
+          <el-button link type="primary" style="margin-left: 8px" @click="goProduct">管理产品</el-button>
+        </el-form-item>
+        <el-form-item label="产品版本" required>
+          <el-select
+            v-model="imageBindForm.version"
+            filterable
+            clearable
+            placeholder="选择版本"
+            class="full-width"
+          >
+            <el-option
+              v-for="v in imageBindVersionOptions"
+              :key="v.id"
+              :label="formatVersionLabel(v)"
+              :value="v.id"
+            />
+          </el-select>
+          <el-button link type="primary" style="margin-left: 8px" @click="goProductVersion">管理版本</el-button>
+        </el-form-item>
+        <el-form-item label="视图类型">
+          <el-select
+            v-model="imageBindForm.view_type"
+            filterable
+            clearable
+            placeholder="可选：正视/侧视/细节/场景..."
+            class="full-width"
+          >
+            <el-option v-for="t in viewTypeOptions" :key="t.id" :label="t.name" :value="t.id" />
+          </el-select>
+          <el-button link type="primary" style="margin-left: 8px" @click="goProductViewType">管理视图类型</el-button>
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="imageBindForm.sort" :min="1" />
+        </el-form-item>
+        <el-form-item label="设为主图">
+          <el-switch v-model="imageBindForm.is_main" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <span class="dialog-footer">
+          <el-button @click="imageDialogVisible = false">取 消</el-button>
+          <el-button
+            type="primary"
+            plain
+            :disabled="!editingImageId"
+            :loading="bindingSingleInEdit"
+            @click="submitBindSingleInEdit"
+          >
+            绑定版本
+          </el-button>
+          <el-button type="primary" :loading="savingImage" @click="submitImageForm">保 存</el-button>
+        </span>
+      </template>
+    </el-dialog>
+
+    <!-- 相册表单弹窗 -->
+    <el-dialog
+      v-model="albumDialogVisible"
+      :title="editingAlbum?.id ? '编辑相册' : '新建相册'"
+      width="480px"
+    >
+      <el-form
+        ref="albumFormRef"
+        :model="albumForm"
+        :rules="albumRules"
+        label-width="90px"
+      >
+        <el-form-item label="相册名称" prop="name">
+          <el-input v-model="albumForm.name" />
+        </el-form-item>
+        <el-form-item label="相册编码" prop="slug">
+          <el-input v-model="albumForm.slug" />
+        </el-form-item>
+        <el-form-item label="是否公开" prop="is_public">
+          <el-switch v-model="albumForm.is_public" />
+        </el-form-item>
+        <el-form-item label="排序" prop="sort">
+          <el-input-number v-model="albumForm.sort" :min="1" />
+        </el-form-item>
+        <el-form-item label="状态" prop="status">
+          <el-switch v-model="albumForm.status" />
+        </el-form-item>
+        <el-form-item label="描述" prop="description">
+          <el-input v-model="albumForm.description" type="textarea" :rows="3" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <span class="dialog-footer">
+          <el-button @click="albumDialogVisible = false">取 消</el-button>
+          <el-button type="primary" @click="submitAlbumForm">确 定</el-button>
+        </span>
+      </template>
+    </el-dialog>
+
+    <!-- 企业表单弹窗 -->
+    <el-dialog
+      v-model="enterpriseDialogVisible"
+      :title="editingEnterprise?.id ? '编辑企业' : '新增企业'"
+      width="400px"
+    >
+      <el-form ref="enterpriseFormRef" :model="enterpriseForm" label-width="80px">
+        <el-form-item label="企业名称" required>
+          <el-input v-model="enterpriseForm.name" placeholder="如：雷沃、对标企业A" />
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="enterpriseForm.sort" :min="1" />
+        </el-form-item>
+        <el-form-item label="启用">
+          <el-switch v-model="enterpriseForm.status" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="enterpriseDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitEnterpriseForm">确定</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 业务表单弹窗 -->
+    <el-dialog
+      v-model="machineTypeDialogVisible"
+      :title="editingMachineType?.id ? '编辑业务' : '新增业务'"
+      width="440px"
+    >
+      <el-form ref="machineTypeFormRef" :model="machineTypeForm" label-width="96px">
+        <el-form-item label="业务名称" required>
+          <el-input v-model="machineTypeForm.name" placeholder="如：收获机械、拖拉机" />
+        </el-form-item>
+        <el-form-item label="所属企业">
+          <el-select
+            v-model="machineTypeForm.enterprise"
+            clearable
+            filterable
+            placeholder="不选表示不限定企业"
+            class="full-width"
+          >
+            <el-option
+              v-for="e in enterpriseOptions"
+              :key="e.id"
+              :label="e.name"
+              :value="e.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="machineTypeForm.sort" :min="1" />
+        </el-form-item>
+        <el-form-item label="启用">
+          <el-switch v-model="machineTypeForm.status" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="machineTypeDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitMachineTypeForm">确定</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 平台表单弹窗 -->
+    <el-dialog
+      v-model="platformDialogVisible"
+      :title="editingPlatform?.id ? '编辑平台' : '新增平台'"
+      width="400px"
+    >
+      <el-form ref="platformFormRef" :model="platformForm" label-width="96px">
+        <el-form-item label="平台名称" required>
+          <el-input v-model="platformForm.name" placeholder="如：官网PC、APP、H5" />
+        </el-form-item>
+        <el-form-item label="所属业务">
+          <el-select
+            v-model="platformForm.business"
+            clearable
+            filterable
+            placeholder="不选表示不限定业务"
+            class="full-width"
+          >
+            <el-option
+              v-for="m in machineTypeListFiltered"
+              :key="m.id"
+              :label="m.name"
+              :value="m.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="platformForm.sort" :min="1" />
+        </el-form-item>
+        <el-form-item label="启用">
+          <el-switch v-model="platformForm.status" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="platformDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitPlatformForm">确定</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 机型字典表单弹窗 -->
+    <el-dialog
+      v-model="themeDialogVisible"
+      :title="editingTheme?.id ? '编辑机型' : '新增机型'"
+      width="440px"
+    >
+      <el-form ref="themeFormRef" :model="themeForm" label-width="96px">
+        <el-form-item label="机型名称" required>
+          <el-input v-model="themeForm.name" placeholder="如：GR80、某系列" />
+        </el-form-item>
+        <el-form-item label="所属平台">
+          <el-select
+            v-model="themeForm.parent_platform"
+            clearable
+            filterable
+            placeholder="不选表示不限定平台"
+            class="full-width"
+          >
+            <el-option
+              v-for="p in platformListFiltered"
+              :key="p.id"
+              :label="p.name"
+              :value="p.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="themeForm.sort" :min="1" />
+        </el-form-item>
+        <el-form-item label="启用">
+          <el-switch v-model="themeForm.status" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="themeDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitThemeForm">确定</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 批量编辑弹窗 -->
+    <el-dialog v-model="bulkDialogVisible" title="批量编辑图片元信息" width="560px">
+      <el-alert
+        type="info"
+        show-icon
+        :closable="false"
+        style="margin-bottom: 12px"
+        :title="`已选择 ${selectedCount} 张图片：可批量追加标签/设置业务、平台、机型与描述。`"
+      />
+      <el-form :model="bulkForm" label-width="110px">
+        <el-form-item label="追加标签">
+          <el-input v-model="bulkForm.append_tags" placeholder="逗号分隔，例如：展会,田间,细节（去重追加）" />
+        </el-form-item>
+        <el-form-item label="覆盖标签">
+          <el-input v-model="bulkForm.tags" placeholder="不为空则覆盖写入 tags（谨慎使用）" />
+        </el-form-item>
+        <el-form-item label="业务类型">
+          <el-select v-model="bulkForm.machine_type" clearable filterable placeholder="选择业务（不选则不改）">
+            <el-option v-for="opt in machineTypeOptions" :key="opt" :label="opt" :value="opt" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="平台">
+          <el-select v-model="bulkForm.platform" clearable filterable placeholder="选择平台（不选则不改）">
+            <el-option v-for="opt in platformOptions" :key="opt" :label="opt" :value="opt" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="机型">
+          <el-select v-model="bulkForm.theme" clearable filterable placeholder="选择机型（不选则不改）">
+            <el-option v-for="opt in themeOptions" :key="opt" :label="opt" :value="opt" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="统一描述">
+          <el-input v-model="bulkForm.caption" type="textarea" :rows="3" placeholder="不为空则统一写入所有选中图片的描述" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="bulkDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="bulkSaving" @click="submitBulkUpdate">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 批量移动弹窗 -->
+    <el-dialog v-model="bulkMoveDialogVisible" title="批量移动到相册" width="520px">
+      <el-form :model="bulkMoveForm" label-width="110px">
+        <el-form-item label="目标相册" required>
+          <el-select v-model="bulkMoveForm.album" filterable placeholder="选择目标相册">
+            <el-option v-for="a in albums" :key="a.id" :label="a.name" :value="a.id" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="bulkMoveDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="bulkMoving" @click="submitBulkMove">移动</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 绑定到产品版本弹窗（单张/批量共用） -->
+    <el-dialog
+      v-model="bindDialogVisible"
+      :title="bindMode === 'bulk' ? `批量绑定到产品版本（${selectedCount} 张）` : '绑定到产品版本'"
+      width="640px"
+    >
+      <el-alert
+        type="info"
+        show-icon
+        :closable="false"
+        style="margin-bottom: 12px"
+        :title="bindMode === 'bulk'
+          ? '将选中的图库图片批量绑定到指定产品版本（会新增 ProductAsset 记录，不会覆盖图库图片本体信息）。'
+          : '将该图库图片绑定到指定产品版本（会新增 ProductAsset 记录，可用于版本回溯）。'"
+      />
+      <el-form :model="bindForm" label-width="110px">
+        <el-form-item label="产品" required>
+          <el-select
+            v-model="bindForm.product"
+            filterable
+            clearable
+            placeholder="选择产品"
+            class="full-width"
+            @change="onBindProductChange"
+          >
+            <el-option v-for="p in productOptions" :key="p.id" :label="p.name" :value="p.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="产品版本" required>
+          <el-select
+            v-model="bindForm.version"
+            filterable
+            clearable
+            placeholder="选择版本（建议必选）"
+            class="full-width"
+          >
+            <el-option
+              v-for="v in versionOptions"
+              :key="v.id"
+              :label="formatVersionLabel(v)"
+              :value="v.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="视图类型">
+          <el-select
+            v-model="bindForm.view_type"
+            filterable
+            clearable
+            placeholder="可选：正视/侧视/细节/场景..."
+            class="full-width"
+          >
+            <el-option v-for="t in viewTypeOptions" :key="t.id" :label="t.name" :value="t.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="bindForm.sort" :min="1" />
+          <span style="margin-left: 10px; color: #64748b; font-size: 12px">
+            用于同一版本内展示顺序
+          </span>
+        </el-form-item>
+        <el-form-item v-if="bindMode === 'single'" label="设为主图">
+          <el-switch v-model="bindForm.is_main" />
+        </el-form-item>
+        <el-form-item v-else label="设为主图">
+          <el-switch v-model="bindForm.is_main" disabled />
+          <span style="margin-left: 10px; color: #64748b; font-size: 12px">
+            批量绑定默认不设主图（避免多个主图冲突）
+          </span>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="bindDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="binding" @click="submitBind">
+          {{ bindMode === 'bulk' ? '批量绑定' : '绑定' }}
+        </el-button>
+      </template>
+    </el-dialog>
+
+
+
+
+    
+  </div>
+</template>
+
+<script lang="ts" setup>
+import { ref, computed, onMounted, watch } from 'vue';
+import ProductCrud from './components/ProductCrud.vue';
+import VersionCrud from './components/VersionCrud.vue';
+import ViewTypeCrud from './components/ViewTypeCrud.vue';
+import BindingCrud from './components/BindingCrud.vue';
+import { useRouter } from 'vue-router';
+import type { FormInstance, FormRules, UploadRequestOptions } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { Search, Picture } from '@element-plus/icons-vue';
+import * as api from '../api';
+import {
+  galleryImageApiPrefix,
+  GetEnterpriseList,
+  GetMachineTypeList,
+  GetPlatformList,
+  GetThemeList,
+  CreateEnterprise,
+  UpdateEnterprise,
+  DeleteEnterprise,
+  CreateMachineType,
+  UpdateMachineType,
+  DeleteMachineType,
+  CreatePlatform,
+  UpdatePlatform,
+  DeletePlatform,
+  CreateTheme,
+  UpdateTheme,
+  DeleteTheme
+} from '../api';
+import { request } from '/@/utils/service';
+
+const router = useRouter();
+const activeTab = ref('gallery');
+const albums = ref<any[]>([]);
+const images = ref<any[]>([]);
+const selectedIds = ref<number[]>([]);
+const selectedAlbumId = ref<number | null>(null);
+const searchKeyword = ref('');
+const loadingImages = ref(false);
+
+const enterpriseList = ref<any[]>([]);
+const machineTypeList = ref<any[]>([]);
+const platformList = ref<any[]>([]);
+const themeList = ref<any[]>([]);
+
+const enterpriseOptions = computed(() => enterpriseList.value.filter((e) => e.status !== false));
+const machineTypeListFiltered = computed(() => machineTypeList.value.filter((m) => m.status !== false));
+const platformListFiltered = computed(() => platformList.value.filter((p) => p.status !== false));
+
+const machineTypeOptions = computed(() => machineTypeListFiltered.value.map((m) => m.name));
+const platformOptions = computed(() => platformListFiltered.value.map((p) => p.name));
+const themeOptions = computed(() => themeList.value.filter((t) => t.status !== false).map((t) => t.name));
+
+const uploadEnterpriseId = ref<number | null>(null);
+const uploadMachineType = ref<string>('');
+const uploadPlatform = ref<string>('');
+const uploadTheme = ref<string>('');
+
+/** 上传工具栏：选企业后收窄业务；未选企业则全部业务 */
+const toolbarMachineTypeOptions = computed(() => {
+  const rows = machineTypeListFiltered.value;
+  const entId = uploadEnterpriseId.value;
+  if (entId == null) return rows.map((m) => m.name);
+  return rows
+    .filter((m) => m.enterprise == null || Number(m.enterprise) === Number(entId))
+    .map((m) => m.name);
+});
+
+const toolbarPlatformOptions = computed(() => {
+  const rows = platformListFiltered.value;
+  if (!uploadMachineType.value) return rows.map((p) => p.name);
+  const biz = machineTypeList.value.find((m) => m.name === uploadMachineType.value);
+  const bid = biz?.id;
+  if (bid == null) return rows.map((p) => p.name);
+  return rows
+    .filter((p) => p.business == null || Number(p.business) === Number(bid))
+    .map((p) => p.name);
+});
+
+const toolbarThemeOptions = computed(() => {
+  const rows = themeList.value.filter((t) => t.status !== false);
+  if (!uploadPlatform.value) return rows.map((t) => t.name);
+  const pf = platformList.value.find((p) => p.name === uploadPlatform.value);
+  const pid = pf?.id;
+  if (pid == null) return rows.map((t) => t.name);
+  return rows
+    .filter((th) => th.parent_platform == null || Number(th.parent_platform) === Number(pid))
+    .map((t) => t.name);
+});
+
+const enterpriseDialogVisible = ref(false);
+const editingEnterprise = ref<any | null>(null);
+const enterpriseForm = ref({ name: '', sort: 1, status: true });
+const enterpriseFormRef = ref<FormInstance>();
+
+const machineTypeDialogVisible = ref(false);
+const editingMachineType = ref<any | null>(null);
+const machineTypeForm = ref<{ name: string; sort: number; status: boolean; enterprise: number | null }>({
+  name: '',
+  sort: 1,
+  status: true,
+  enterprise: null
+});
+const machineTypeFormRef = ref<FormInstance>();
+
+const platformDialogVisible = ref(false);
+const editingPlatform = ref<any | null>(null);
+const platformForm = ref<{ name: string; sort: number; status: boolean; business: number | null }>({
+  name: '',
+  sort: 1,
+  status: true,
+  business: null
+});
+const platformFormRef = ref<FormInstance>();
+
+const themeDialogVisible = ref(false);
+const editingTheme = ref<any | null>(null);
+const themeForm = ref<{ name: string; sort: number; status: boolean; parent_platform: number | null }>({
+  name: '',
+  sort: 1,
+  status: true,
+  parent_platform: null
+});
+const themeFormRef = ref<FormInstance>();
+
+const albumDialogVisible = ref(false);
+const editingAlbum = ref<any | null>(null);
+const albumFormRef = ref<FormInstance>();
+const albumForm = ref<any>({
+  name: '',
+  slug: '',
+  description: '',
+  is_public: true,
+  sort: 1,
+  status: true
+});
+
+const albumRules: FormRules = {
+  name: [{ required: true, message: '请输入相册名称', trigger: 'blur' }],
+  slug: [{ required: true, message: '请输入相册编码', trigger: 'blur' }]
+};
+
+const imageDialogVisible = ref(false);
+const savingImage = ref(false);
+const editingImageId = ref<number | null>(null);
+const imageFormRef = ref<FormInstance>();
+const imageForm = ref<any>({
+  title: '',
+  caption: '',
+  tags: '',
+  machine_type: '',
+  platform: '',
+  scene: ''
+});
+
+const previewImageList = computed(() =>
+  images.value
+    .map((img) => img.image_url || img.thumbnail_url)
+    .filter((url) => !!url)
+);
+
+const currentAlbumName = computed(() => {
+  const a = albums.value.find((item) => item.id === selectedAlbumId.value);
+  return a ? a.name : '';
+});
+
+const selectedCount = computed(() => selectedIds.value.length);
+
+function isSelected(id: any) {
+  const n = Number(id);
+  return selectedIds.value.includes(n);
+}
+
+function toggleSelect(id: any) {
+  const n = Number(id);
+  const idx = selectedIds.value.indexOf(n);
+  if (idx >= 0) {
+    selectedIds.value.splice(idx, 1);
+  } else {
+    selectedIds.value.push(n);
+  }
+}
+
+function clearSelection() {
+  selectedIds.value = [];
+}
+
+// ---- 批量编辑/移动/删除 ----
+const bulkDialogVisible = ref(false);
+const bulkSaving = ref(false);
+const bulkForm = ref<any>({
+  append_tags: '',
+  tags: '',
+  machine_type: '',
+  platform: '',
+  theme: '',
+  caption: ''
+});
+
+function openBulkDialog() {
+  if (selectedCount.value <= 0) {
+    ElMessage.warning('请先选择图片');
+    return;
+  }
+  bulkDialogVisible.value = true;
+}
+
+async function submitBulkUpdate() {
+  if (selectedCount.value <= 0) return;
+  bulkSaving.value = true;
+  try {
+    await api.BulkUpdateImages({
+      ids: selectedIds.value,
+      append_tags: (bulkForm.value.append_tags || '').trim() || undefined,
+      tags: (bulkForm.value.tags || '').trim() || undefined,
+      machine_type: bulkForm.value.machine_type || undefined,
+      platform: bulkForm.value.platform || undefined,
+      theme: bulkForm.value.theme || undefined,
+      caption: (bulkForm.value.caption || '').trim() || undefined
+    });
+    ElMessage.success('批量更新成功');
+    bulkDialogVisible.value = false;
+    await loadImages();
+    clearSelection();
+  } catch (e) {
+    ElMessage.error('批量更新失败');
+    console.error(e);
+  } finally {
+    bulkSaving.value = false;
+  }
+}
+
+const bulkMoveDialogVisible = ref(false);
+const bulkMoving = ref(false);
+const bulkMoveForm = ref<any>({ album: null });
+
+function openBulkMoveDialog() {
+  if (selectedCount.value <= 0) {
+    ElMessage.warning('请先选择图片');
+    return;
+  }
+  bulkMoveForm.value.album = null;
+  bulkMoveDialogVisible.value = true;
+}
+
+async function submitBulkMove() {
+  if (selectedCount.value <= 0) return;
+  if (!bulkMoveForm.value.album) {
+    ElMessage.warning('请选择目标相册');
+    return;
+  }
+  bulkMoving.value = true;
+  try {
+    await api.BulkMoveImages({ ids: selectedIds.value, album: bulkMoveForm.value.album });
+    ElMessage.success('批量移动成功');
+    bulkMoveDialogVisible.value = false;
+    await loadAlbums();
+    await loadImages();
+    clearSelection();
+  } catch (e) {
+    ElMessage.error('批量移动失败');
+    console.error(e);
+  } finally {
+    bulkMoving.value = false;
+  }
+}
+
+function confirmBulkDelete() {
+  if (selectedCount.value <= 0) {
+    ElMessage.warning('请先选择图片');
+    return;
+  }
+  ElMessageBox.confirm(`确定删除选中的 ${selectedCount.value} 张图片吗？此操作不可恢复。`, '提示', {
+    type: 'warning'
+  })
+    .then(async () => {
+      try {
+        await api.BulkDeleteImages({ ids: selectedIds.value });
+        ElMessage.success('批量删除成功');
+        await loadImages();
+        await loadAlbums();
+        clearSelection();
+      } catch (e) {
+        ElMessage.error('批量删除失败');
+        console.error(e);
+      }
+    })
+    .catch(() => {});
+}
+
+function normalizeListResponse(res: any): any[] {
+  // 兼容不同返回形态：request wrapper 可能返回 {data: []} 或 {data: {data: []}}
+  const d = res?.data;
+  if (Array.isArray(d)) return d;
+  if (Array.isArray(d?.data)) return d.data;
+  if (Array.isArray(d?.results)) return d.results;
+  if (Array.isArray(d?.data?.results)) return d.data.results;
+  if (Array.isArray(res)) return res;
+  return [];
+}
+
+// ---- 绑定到产品版本（单张/批量） ----
+const bindDialogVisible = ref(false);
+const binding = ref(false);
+const bindMode = ref<'single' | 'bulk'>('single');
+const bindTargetImageId = ref<number | null>(null);
+
+const productList = ref<any[]>([]);
+const versionList = ref<any[]>([]);
+const viewTypeList = ref<any[]>([]);
+
+const productOptions = computed(() => productList.value || []);
+const versionOptions = computed(() => versionList.value || []);
+const viewTypeOptions = computed(() => viewTypeList.value || []);
+
+const bindForm = ref<any>({
+  product: null,
+  version: null,
+  view_type: null,
+  sort: 1,
+  is_main: false
+});
+
+// ---- 编辑弹窗内：单条精准绑定 ----
+const bindingSingleInEdit = ref(false);
+const imageBindVersionList = ref<any[]>([]);
+const imageBindVersionOptions = computed(() => imageBindVersionList.value || []);
+const imageBindForm = ref<any>({
+  product: null,
+  version: null,
+  view_type: null,
+  sort: 1,
+  is_main: false
+});
+
+function formatVersionLabel(v: any) {
+  const code = v?.version_code || v?.version || v?.name || `#${v?.id}`;
+  const dt = v?.release_date ? String(v.release_date) : '';
+  const cur = v?.is_current ? '（当前）' : '';
+  return dt ? `${code} - ${dt}${cur}` : `${code}${cur}`;
+}
+
+async function loadProductOptions() {
+  try {
+    const res = await api.GetProductOptions({ limit: 500, status: true });
+    productList.value = normalizeListResponse(res);
+  } catch (e) {
+    console.error('加载产品选项失败', e);
+  }
+}
+
+async function loadViewTypeOptions() {
+  try {
+    const res = await api.GetProductViewTypeOptions({ limit: 200, status: true });
+    viewTypeList.value = normalizeListResponse(res);
+  } catch (e) {
+    console.error('加载视图类型失败', e);
+  }
+}
+
+async function loadVersionOptions(productId: any) {
+  versionList.value = [];
+  if (!productId) return;
+  try {
+    const res = await api.GetProductVersionOptions({ product: productId, limit: 500 });
+    versionList.value = normalizeListResponse(res);
+    // 默认选当前版本（若存在）
+    const cur = versionList.value.find((x) => x?.is_current);
+    if (cur && !bindForm.value.version) bindForm.value.version = cur.id;
+  } catch (e) {
+    console.error('加载版本列表失败', e);
+  }
+}
+
+async function loadImageBindVersionOptions(productId: any) {
+  imageBindVersionList.value = [];
+  if (!productId) return;
+  try {
+    const res = await api.GetProductVersionOptions({ product: productId, limit: 500 });
+    imageBindVersionList.value = normalizeListResponse(res);
+    const cur = imageBindVersionList.value.find((x) => x?.is_current);
+    if (cur && !imageBindForm.value.version) imageBindForm.value.version = cur.id;
+  } catch (e) {
+    console.error('加载版本列表失败（编辑内绑定）', e);
+  }
+}
+
+function onBindProductChange() {
+  bindForm.value.version = null;
+  loadVersionOptions(bindForm.value.product);
+}
+
+function openBindDialog(mode: 'single' | 'bulk', img?: any) {
+  bindMode.value = mode;
+  bindTargetImageId.value = mode === 'single' ? Number(img?.id ?? 0) || null : null;
+  if (mode === 'bulk' && selectedCount.value <= 0) {
+    ElMessage.warning('请先选择图片');
+    return;
+  }
+  // reset form (保留上次选择的产品/版本更高效，这里仅重置非结构字段)
+  bindForm.value.sort = 1;
+  bindForm.value.view_type = null;
+  bindForm.value.is_main = false;
+  bindDialogVisible.value = true;
+}
+
+function onImageBindProductChange() {
+  imageBindForm.value.version = null;
+  loadImageBindVersionOptions(imageBindForm.value.product);
+}
+
+async function submitBindSingleInEdit() {
+  if (!editingImageId.value) return;
+  const productId = imageBindForm.value.product;
+  const versionId = imageBindForm.value.version;
+  if (!productId) {
+    ElMessage.warning('请选择产品');
+    return;
+  }
+  if (!versionId) {
+    ElMessage.warning('请选择产品版本');
+    return;
+  }
+
+  bindingSingleInEdit.value = true;
+  try {
+    await api.CreateProductAsset({
+      product: productId,
+      version: versionId,
+      view_type: imageBindForm.value.view_type || undefined,
+      sort: Number(imageBindForm.value.sort || 1),
+      is_main: !!imageBindForm.value.is_main,
+      gallery_image: editingImageId.value
+    });
+    ElMessage.success('绑定成功');
+  } catch (e) {
+    ElMessage.error('绑定失败（可能已绑定/重复约束冲突）');
+    console.error(e);
+  } finally {
+    bindingSingleInEdit.value = false;
+  }
+}
+
+async function submitBind() {
+  const productId = bindForm.value.product;
+  const versionId = bindForm.value.version;
+  if (!productId) {
+    ElMessage.warning('请选择产品');
+    return;
+  }
+  if (!versionId) {
+    ElMessage.warning('请选择产品版本（建议必选，用于版本回溯）');
+    return;
+  }
+
+  const payloadBase: any = {
+    product: productId,
+    version: versionId,
+    view_type: bindForm.value.view_type || undefined,
+    sort: Number(bindForm.value.sort || 1),
+    is_main: bindMode.value === 'single' ? !!bindForm.value.is_main : false
+  };
+
+  const ids: number[] =
+    bindMode.value === 'single'
+      ? bindTargetImageId.value
+        ? [bindTargetImageId.value]
+        : []
+      : selectedIds.value.slice();
+
+  if (!ids.length) {
+    ElMessage.warning('未找到要绑定的图片');
+    return;
+  }
+
+  binding.value = true;
+  let ok = 0;
+  const failed: Array<{ id: number; err: any }> = [];
+  try {
+    // 顺序提交：更稳（避免并发太高导致后端压力/重复冲突难追踪）
+    for (const gid of ids) {
+      try {
+        await api.CreateProductAsset({ ...payloadBase, gallery_image: gid });
+        ok += 1;
+      } catch (e: any) {
+        failed.push({ id: gid, err: e });
+      }
+    }
+
+    if (ok > 0) {
+      ElMessage.success(bindMode.value === 'bulk' ? `批量绑定成功：${ok} 张` : '绑定成功');
+    }
+    if (failed.length) {
+      ElMessage.warning(`有 ${failed.length} 张绑定失败（可能已绑定/重复约束冲突）`);
+      console.warn('绑定失败明细', failed);
+    }
+
+    bindDialogVisible.value = false;
+    // 绑定关系变化不影响图库图片列表显示；这里仅做轻量刷新，确保 UI 状态一致
+    await loadImages();
+    if (bindMode.value === 'bulk') clearSelection();
+  } finally {
+    binding.value = false;
+  }
+}
+
+async function loadMachineTypes() {
+  try {
+    const res = await GetMachineTypeList();
+    machineTypeList.value = normalizeListResponse(res);
+  } catch (e) {
+    console.error('加载机型列表失败', e);
+  }
+}
+
+async function loadPlatforms() {
+  try {
+    const res = await GetPlatformList();
+    platformList.value = normalizeListResponse(res);
+  } catch (e) {
+    console.error('加载平台列表失败', e);
+  }
+}
+
+async function loadThemes() {
+  try {
+    const res = await GetThemeList();
+    themeList.value = normalizeListResponse(res);
+  } catch (e) {
+    console.error('加载主题列表失败', e);
+  }
+}
+
+async function loadEnterprises() {
+  try {
+    const res = await GetEnterpriseList();
+    enterpriseList.value = normalizeListResponse(res);
+  } catch (e) {
+    console.error('加载企业列表失败', e);
+  }
+}
+
+function enterpriseNameById(id: any) {
+  if (id == null || id === '') return '—';
+  const e = enterpriseList.value.find((x) => Number(x.id) === Number(id));
+  return e?.name ?? '—';
+}
+
+function businessNameById(id: any) {
+  if (id == null || id === '') return '—';
+  const m = machineTypeList.value.find((x) => Number(x.id) === Number(id));
+  return m?.name ?? '—';
+}
+
+function platformNameById(id: any) {
+  if (id == null || id === '') return '—';
+  const p = platformList.value.find((x) => Number(x.id) === Number(id));
+  return p?.name ?? '—';
+}
+
+function onUploadEnterpriseChange() {
+  uploadMachineType.value = '';
+  uploadPlatform.value = '';
+  uploadTheme.value = '';
+}
+
+function onUploadMachineChange() {
+  uploadPlatform.value = '';
+  uploadTheme.value = '';
+}
+
+function onUploadPlatformChange() {
+  uploadTheme.value = '';
+}
+
+function openEnterpriseDialog(row?: any) {
+  if (row) {
+    editingEnterprise.value = row;
+    enterpriseForm.value = { name: row.name, sort: row.sort ?? 1, status: row.status ?? true };
+  } else {
+    editingEnterprise.value = null;
+    enterpriseForm.value = { name: '', sort: 1, status: true };
+  }
+  enterpriseDialogVisible.value = true;
+}
+
+async function submitEnterpriseForm() {
+  if (!enterpriseForm.value.name?.trim()) {
+    ElMessage.warning('请输入企业名称');
+    return;
+  }
+  try {
+    if (editingEnterprise.value?.id) {
+      await UpdateEnterprise(editingEnterprise.value.id, enterpriseForm.value);
+      ElMessage.success('更新成功');
+    } else {
+      await CreateEnterprise(enterpriseForm.value);
+      ElMessage.success('新增成功');
+    }
+    enterpriseDialogVisible.value = false;
+    await loadEnterprises();
+  } catch (e) {
+    ElMessage.error('保存失败');
+    console.error(e);
+  }
+}
+
+function confirmDeleteEnterprise(row: any) {
+  ElMessageBox.confirm(`确定删除企业「${row.name}」吗？`, '提示', { type: 'warning' })
+    .then(async () => {
+      try {
+        await DeleteEnterprise(row.id);
+        ElMessage.success('删除成功');
+        await loadEnterprises();
+      } catch (e) {
+        ElMessage.error('删除失败');
+        console.error(e);
+      }
+    })
+    .catch(() => {});
+}
+
+function openThemeDialog(row?: any) {
+  if (row) {
+    editingTheme.value = row;
+    themeForm.value = {
+      name: row.name,
+      sort: row.sort ?? 1,
+      status: row.status ?? true,
+      parent_platform: row.parent_platform ?? null
+    };
+  } else {
+    editingTheme.value = null;
+    themeForm.value = { name: '', sort: 1, status: true, parent_platform: null };
+  }
+  themeDialogVisible.value = true;
+}
+
+async function submitThemeForm() {
+  if (!themeForm.value.name?.trim()) {
+    ElMessage.warning('请输入主题名称');
+    return;
+  }
+  try {
+    if (editingTheme.value?.id) {
+      await UpdateTheme(editingTheme.value.id, themeForm.value);
+      ElMessage.success('更新成功');
+    } else {
+      await CreateTheme(themeForm.value);
+      ElMessage.success('新增成功');
+    }
+    themeDialogVisible.value = false;
+    await loadThemes();
+  } catch (e) {
+    ElMessage.error('保存失败');
+    console.error(e);
+  }
+}
+
+function confirmDeleteTheme(row: any) {
+  ElMessageBox.confirm(`确定删除机型「${row.name}」吗？`, '提示', { type: 'warning' })
+    .then(async () => {
+      try {
+        await DeleteTheme(row.id);
+        ElMessage.success('删除成功');
+        await loadThemes();
+      } catch (e) {
+        ElMessage.error('删除失败');
+        console.error(e);
+      }
+    })
+    .catch(() => {});
+}
+
+function openMachineTypeDialog(row?: any) {
+  if (row) {
+    editingMachineType.value = row;
+    machineTypeForm.value = {
+      name: row.name,
+      sort: row.sort ?? 1,
+      status: row.status ?? true,
+      enterprise: row.enterprise ?? null
+    };
+  } else {
+    editingMachineType.value = null;
+    machineTypeForm.value = { name: '', sort: 1, status: true, enterprise: null };
+  }
+  machineTypeDialogVisible.value = true;
+}
+
+async function submitMachineTypeForm() {
+  if (!machineTypeForm.value.name?.trim()) {
+    ElMessage.warning('请输入业务名称');
+    return;
+  }
+  try {
+    if (editingMachineType.value?.id) {
+      await UpdateMachineType(editingMachineType.value.id, machineTypeForm.value);
+      ElMessage.success('更新成功');
+    } else {
+      await CreateMachineType(machineTypeForm.value);
+      ElMessage.success('新增成功');
+    }
+    machineTypeDialogVisible.value = false;
+    await loadMachineTypes();
+  } catch (e) {
+    ElMessage.error('保存失败');
+    console.error(e);
+  }
+}
+
+function confirmDeleteMachineType(row: any) {
+  ElMessageBox.confirm(`确定删除机型「${row.name}」吗？`, '提示', { type: 'warning' })
+    .then(async () => {
+      try {
+        await DeleteMachineType(row.id);
+        ElMessage.success('删除成功');
+        await loadMachineTypes();
+      } catch (e) {
+        ElMessage.error('删除失败');
+        console.error(e);
+      }
+    })
+    .catch(() => {});
+}
+
+function openPlatformDialog(row?: any) {
+  if (row) {
+    editingPlatform.value = row;
+    platformForm.value = {
+      name: row.name,
+      sort: row.sort ?? 1,
+      status: row.status ?? true,
+      business: row.business ?? null
+    };
+  } else {
+    editingPlatform.value = null;
+    platformForm.value = { name: '', sort: 1, status: true, business: null };
+  }
+  platformDialogVisible.value = true;
+}
+
+async function submitPlatformForm() {
+  if (!platformForm.value.name?.trim()) {
+    ElMessage.warning('请输入平台名称');
+    return;
+  }
+  try {
+    if (editingPlatform.value?.id) {
+      await UpdatePlatform(editingPlatform.value.id, platformForm.value);
+      ElMessage.success('更新成功');
+    } else {
+      await CreatePlatform(platformForm.value);
+      ElMessage.success('新增成功');
+    }
+    platformDialogVisible.value = false;
+    await loadPlatforms();
+  } catch (e) {
+    ElMessage.error('保存失败');
+    console.error(e);
+  }
+}
+
+function confirmDeletePlatform(row: any) {
+  ElMessageBox.confirm(`确定删除平台「${row.name}」吗？`, '提示', { type: 'warning' })
+    .then(async () => {
+      try {
+        await DeletePlatform(row.id);
+        ElMessage.success('删除成功');
+        await loadPlatforms();
+      } catch (e) {
+        ElMessage.error('删除失败');
+        console.error(e);
+      }
+    })
+    .catch(() => {});
+}
+
+async function loadAlbums() {
+  try {
+    const res = await api.GetManageAlbumList();
+    const data = (res?.data ?? []) as any[];
+    albums.value = data;
+    if (!selectedAlbumId.value && albums.value.length) {
+      selectedAlbumId.value = albums.value[0].id;
+      loadImages();
+    }
+  } catch (e) {
+    ElMessage.error('加载相册失败');
+    console.error(e);
+  }
+}
+
+async function loadImages() {
+  if (!selectedAlbumId.value) {
+    images.value = [];
+    return;
+  }
+  loadingImages.value = true;
+  try {
+    const res = await api.GetPublicImageList({
+      album: selectedAlbumId.value,
+      page: 1,
+      limit: 999,
+      search: searchKeyword.value || undefined
+    });
+    images.value = (res?.data ?? []) as any[];
+    // 切换相册/搜索后，清空选中，避免误操作
+    clearSelection();
+  } catch (e) {
+    ElMessage.error('加载图片失败');
+    console.error(e);
+  } finally {
+    loadingImages.value = false;
+  }
+}
+
+function handleAlbumSelect(index: string) {
+  selectedAlbumId.value = Number(index);
+  loadImages();
+}
+
+function handleSearch() {
+  loadImages();
+}
+
+function goPublicGallery() {
+  router.push('/gallery/index');
+  // router.push('/gallery');
+}
+
+function goProduct() {
+  activeTab.value = 'product';
+  loadProductsList();
+}
+
+function goProductVersion() {
+  activeTab.value = 'productVersion';
+  loadProductVersionsList();
+}
+
+function goProductViewType() {
+  activeTab.value = 'productViewType';
+  loadProductViewTypesList();
+}
+
+function goProductAsset() {
+  activeTab.value = 'productAsset';
+  loadProductAssetsList();
+}
+
+function splitTags(tags: string): string[] {
+  return (tags || '')
+    .split(/[，,]/)
+    .map((t) => t.trim())
+    .filter((t) => !!t);
+}
+
+function getImageIndex(img: any) {
+  const url = img.image_url || img.thumbnail_url;
+  return previewImageList.value.indexOf(url);
+}
+
+function openAlbumDialog(album?: any) {
+  if (album) {
+    editingAlbum.value = album;
+    albumForm.value = {
+      name: album.name,
+      slug: album.slug,
+      description: album.description,
+      is_public: album.is_public,
+      sort: album.sort,
+      status: album.status
+    };
+  } else {
+    editingAlbum.value = null;
+    albumForm.value = {
+      name: '',
+      slug: '',
+      description: '',
+      is_public: true,
+      sort: 1,
+      status: true
+    };
+  }
+  albumDialogVisible.value = true;
+}
+
+async function submitAlbumForm() {
+  if (!albumFormRef.value) return;
+  await albumFormRef.value.validate(async (valid) => {
+    if (!valid) return;
+    try {
+      if (editingAlbum.value?.id) {
+        await api.UpdateAlbum(editingAlbum.value.id, albumForm.value);
+        ElMessage.success('相册更新成功');
+      } else {
+        await api.CreateAlbum(albumForm.value);
+        ElMessage.success('相册创建成功');
+      }
+      albumDialogVisible.value = false;
+      await loadAlbums();
+    } catch (e) {
+      ElMessage.error('保存相册失败');
+      console.error(e);
+    }
+  });
+}
+
+function confirmDeleteAlbum(album: any) {
+  ElMessageBox.confirm(`确定删除相册「${album.name}」及其下所有图片吗？`, '提示', {
+    type: 'warning'
+  })
+    .then(async () => {
+      try {
+        await api.DeleteAlbum(album.id);
+        ElMessage.success('删除成功');
+        if (selectedAlbumId.value === album.id) {
+          selectedAlbumId.value = null;
+        }
+        await loadAlbums();
+        await loadImages();
+      } catch (e) {
+        ElMessage.error('删除失败');
+        console.error(e);
+      }
+    })
+    .catch(() => {});
+}
+
+function confirmDeleteImage(img: any) {
+  ElMessageBox.confirm('确定删除该图片吗？', '提示', {
+    type: 'warning'
+  })
+    .then(async () => {
+      try {
+        await api.DeleteImage(img.id);
+        ElMessage.success('删除成功');
+        await loadImages();
+      } catch (e) {
+        ElMessage.error('删除失败');
+        console.error(e);
+      }
+    })
+    .catch(() => {});
+}
+
+async function setAsCover(img: any) {
+  try {
+    await api.SetImageCover(img.id);
+    ElMessage.success('已设为封面');
+    await loadImages();
+    await loadAlbums();
+  } catch (e) {
+    ElMessage.error('设置封面失败');
+    console.error(e);
+  }
+}
+
+function openImageDialog(img: any) {
+  editingImageId.value = img?.id ?? null;
+  imageForm.value = {
+    title: img?.title || '',
+    caption: img?.caption || '',
+    tags: img?.tags || '',
+    machine_type: img?.machine_type || '',
+    platform: img?.platform || '',
+    scene: img?.scene || ''
+  };
+
+  // 编辑内绑定：重置非结构字段；产品/版本不强制清空，便于连续绑定多张时复用选择
+  imageBindForm.value.sort = 1;
+  imageBindForm.value.view_type = null;
+  imageBindForm.value.is_main = false;
+  if (imageBindForm.value.product) {
+    loadImageBindVersionOptions(imageBindForm.value.product);
+  } else {
+    imageBindVersionList.value = [];
+    imageBindForm.value.version = null;
+  }
+
+  imageDialogVisible.value = true;
+}
+
+async function submitImageForm() {
+  if (!editingImageId.value) return;
+  savingImage.value = true;
+  try {
+    await api.UpdateImage(editingImageId.value, imageForm.value);
+    ElMessage.success('保存成功');
+    imageDialogVisible.value = false;
+    await loadImages();
+  } catch (e) {
+    ElMessage.error('保存失败');
+    console.error(e);
+  } finally {
+    savingImage.value = false;
+  }
+}
+
+// 自定义上传：调用 /api/gallery/images/bulk-upload/
+async function handleUploadRequest(options: UploadRequestOptions) {
+  if (!selectedAlbumId.value) {
+    ElMessage.warning('请先选择相册');
+    return;
+  }
+  const formData = new FormData();
+  formData.append('album', String(selectedAlbumId.value));
+  formData.append('images', options.file as File);
+  if (uploadMachineType.value) formData.append('machine_type', uploadMachineType.value);
+  if (uploadPlatform.value) formData.append('platform', uploadPlatform.value);
+  if (uploadTheme.value) formData.append('theme', uploadTheme.value);
+
+  try {
+    await request({
+      url: galleryImageApiPrefix + 'bulk-upload/',
+      method: 'post',
+      headers: {
+        'Content-Type': 'multipart/form-data'
+      },
+      data: formData
+    });
+    ElMessage.success('上传成功');
+    await loadImages();
+    options.onSuccess && options.onSuccess({} as any);
+  } catch (e) {
+    ElMessage.error('上传失败');
+    console.error(e);
+    options.onError && options.onError(e as any);
+  }
+}
+
+
+
+onMounted(() => {
+  loadAlbums();
+  loadEnterprises();
+  loadMachineTypes();
+  loadPlatforms();
+  loadThemes();
+  loadProductOptions();
+  loadViewTypeOptions();
+});
+
+let searchTimer: any = null;
+watch(searchKeyword, () => {
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    handleSearch();
+  }, 500);
+});
+</script>
+
+<style scoped lang="scss">
+$accent: #0d9488;
+$text: #1e293b;
+$text-muted: #64748b;
+$bg: #f8fafc;
+$card-bg: #ffffff;
+$border: #e2e8f0;
+$radius: 12px;
+$radius-sm: 8px;
+$shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+
+.full-width {
+  width: 100%;
+}
+
+.gallery-manage-page {
+  padding: 24px 20px 40px;
+  background: $bg;
+  min-height: 100vh;
+}
+
+.manage-header {
+  margin-bottom: 24px;
+
+  .manage-title {
+    font-size: 24px;
+    font-weight: 700;
+    color: $text;
+    margin: 0 0 6px 0;
+  }
+
+  .manage-desc {
+    font-size: 14px;
+    color: $text-muted;
+    margin: 0;
+  }
+}
+
+.manage-tabs {
+  :deep(.el-tabs__nav) {
+    display: flex;
+    align-items: center;
+    width: 100%;
+  }
+
+  :deep(.el-tabs__header) {
+    margin-bottom: 20px;
+  }
+
+  :deep(.el-tabs__item.is-active) {
+    color: $accent;
+    font-weight: 600;
+  }
+
+  :deep(.el-tabs__active-bar) {
+    background-color: $accent;
+  }
+
+  :deep(.el-tabs__nav-wrap::after) {
+    background: $border;
+  }
+
+  :deep(.el-tabs__indicator) {
+    background-color: $accent;
+  }
+
+  :deep(.el-tabs__item:hover),
+  :deep(.el-tabs__active-bar) {
+    color: $accent;
+  }
+
+  :deep(.el-tabs__ink-bar) {
+    background: $accent;
+  }
+}
+
+.manage-layout {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 24px;
+  align-items: start;
+}
+
+.album-sidebar {
+  position: sticky;
+  top: 24px;
+}
+
+.sidebar-card {
+  background: $card-bg;
+  border-radius: $radius;
+  border: 1px solid $border;
+  box-shadow: $shadow;
+  overflow: hidden;
+}
+
+.sidebar-header {
+  padding: 16px 18px;
+  border-bottom: 1px solid $border;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.sidebar-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: $text;
+}
+
+.sidebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.album-nav {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.album-nav-empty {
+  padding: 24px 18px;
+  font-size: 13px;
+  color: $text-muted;
+  text-align: center;
+}
+
+.album-nav-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 12px 18px;
+  border: none;
+  background: none;
+  text-align: left;
+  font-size: 14px;
+  color: $text;
+  cursor: pointer;
+  transition: background 0.2s ease;
+  border-bottom: 1px solid #f1f5f9;
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  &:hover {
+    background: #f8fafc;
+  }
+
+  &.active {
+    background: rgba(13, 148, 136, 0.08);
+    color: $accent;
+    font-weight: 500;
+  }
+}
+
+.album-nav-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.album-nav-count {
+  font-size: 12px;
+  color: $text-muted;
+  margin-left: 6px;
+  flex-shrink: 0;
+}
+
+.album-nav-private {
+  font-size: 11px;
+  color: #dc2626;
+  margin-left: 4px;
+  flex-shrink: 0;
+}
+
+.album-nav-more {
+  margin-left: 8px;
+  padding: 2px 6px;
+  cursor: pointer;
+  font-size: 16px;
+  color: $text-muted;
+  border-radius: 4px;
+  line-height: 1;
+
+  &:hover {
+    color: $text;
+    background: #e2e8f0;
+  }
+}
+
+.image-main {
+  min-width: 0;
+}
+
+.main-card {
+  background: $card-bg;
+  border-radius: $radius;
+  border: 1px solid $border;
+  box-shadow: $shadow;
+  overflow: hidden;
+  min-height: 420px;
+}
+
+.main-header {
+  padding: 18px 22px;
+  border-bottom: 1px solid $border;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.main-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.main-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: $text;
+}
+
+.main-subtitle {
+  font-size: 13px;
+  color: $text-muted;
+  padding: 2px 10px;
+  background: #f1f5f9;
+  border-radius: 6px;
+}
+
+.main-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: w

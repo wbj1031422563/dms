@@ -5,6 +5,9 @@ from application.settings import BASE_DIR
 # ================================================= #
 # *************** mysql数据库 配置  *************** #
 # ================================================= #
+# 本地库初始化：在项目根目录执行 PowerShell
+#   .\scripts\restore_local_mysql.ps1
+# 会创建库 dms 并导入根目录 dms.sql（需本机已安装 MySQL 且 mysql 在 PATH 中）。
 # 数据库 ENGINE ，默认演示使用 sqlite3 数据库，正式环境建议使用 mysql 数据库
 # sqlite3 设置
 # DATABASE_ENGINE = "django.db.backends.sqlite3"
@@ -41,6 +44,13 @@ DEBUG = True
 ENABLE_LOGIN_ANALYSIS_LOG = True
 # 登录接口 /api/token/ 是否需要验证码认证，用于测试，正式环境建议取消
 LOGIN_NO_CAPTCHA_AUTH = True
+# ================================================= #
+# ****************** 图库 / ffmpeg  **************** #
+# ================================================= #
+# 视频封面与抽帧需要 ffmpeg；留空则使用系统 PATH
+# GALLERY_FFMPEG_PATH = r"C:\envs\ffmpeg-7.1-full_build\ffmpeg-7.1-full_build\bin\ffmpeg.exe"
+# GALLERY_FFPROBE_PATH = r"C:\envs\ffmpeg-7.1-full_build\ffmpeg-7.1-full_build\bin\ffprobe.exe"
+
 # ================================================= #
 # ****************** 其他 配置  ******************* #
 # ================================================= #

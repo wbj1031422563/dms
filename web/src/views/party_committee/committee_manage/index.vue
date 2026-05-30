@@ -1,0 +1,534 @@
+<template>
+	<fs-page>
+		<PartyCommitteeManageQueryPanel
+			:status-tab="statusTab"
+			:filters="filters"
+			:selected-count="selectedIds.length"
+			:category-options="categoryOptions"
+			@update:status-tab="onStatusTabUpdate"
+			@update:filters="onFiltersUpdate"
+			@create="openCreate"
+			@batch-delete="batchDel"
+			@refresh="onToolbarRefresh"
+			@search="onSearch"
+			@reset="onResetSearch"
+		/>
+
+		<PartyCommitteeManageTable
+			:loading="loading"
+			:rows="rows"
+			:page="page"
+			:limit="limit"
+			:total="total"
+			:row-status-label="rowStatusLabel"
+			@selection-change="onSel"
+			@row-click="onRowClick"
+			@edit="openEdit"
+			@publish="onPublish"
+			@offline="onOffline"
+			@archive="onArchive"
+			@delete="onDelete"
+			@update:page="onPageUpdate"
+			@update:limit="onLimitUpdate"
+		/>
+
+		<el-drawer
+			v-model="drawerVisible"
+			class="inform-notic-notice-drawer"
+			body-class="inform-notic-notice-drawer-body"
+			:title="drawerTitle"
+			size="50%"
+			destroy-on-close
+			@closed="resetForm"
+		>
+			<el-form ref="formRef" :model="form" :rules="rules" label-width="110px" class="party-committee-form">
+				<el-form-item label="标题" prop="title">
+					<el-input v-model="form.title" maxlength="200" show-word-limit placeholder="标题" />
+				</el-form-item>
+				<el-form-item label="摘要">
+					<el-input v-model="form.summary" type="textarea" :rows="2" maxlength="500" show-word-limit placeholder="一行摘要" />
+				</el-form-item>
+				<el-form-item label="分类">
+					<el-select v-model="form.category" clearable placeholder="可选" style="width: 100%">
+						<el-option v-for="c in categoryOptions" :key="c.id" :label="c.name" :value="c.id" />
+					</el-select>
+				</el-form-item>
+				<el-form-item label="封面图">
+					<div class="cover-uploader-block">
+						<el-upload :show-file-list="false" accept="image/*" :http-request="onCoverHttpRequest" :disabled="coverUploading">
+							<el-button type="primary" plain :loading="coverUploading">上传图片</el-button>
+						</el-upload>
+						<el-text type="danger" size="small" class="cover-size-tip">
+							建议宽度 1280～1920 像素、横构图。首页党委区为扁宽区域，封面会裁切铺满，重要信息请居中。
+						</el-text>
+						<div v-if="form.cover" class="cover-preview-wrap">
+							<el-image :src="coverPreviewSrc" fit="cover" class="cover-thumb" :preview-src-list="[coverPreviewSrc]" />
+							<el-button text type="danger" size="small" @click="clearCover">移除</el-button>
+						</div>
+						<el-text v-else type="info" size="small" class="cover-hint">用于首页党委宣传区；本地上传即可</el-text>
+					</div>
+				</el-form-item>
+				<el-form-item label="外链">
+					<el-input v-model="form.link_url" maxlength="1024" placeholder="可选，https:// 开头" />
+				</el-form-item>
+				<el-form-item label="权重">
+					<el-input-number v-model="form.weight" :min="0" :max="999999" />
+				</el-form-item>
+				<el-form-item label="首页展示">
+					<el-switch v-model="form.show_on_home" />
+				</el-form-item>
+				<el-form-item label="过期时间">
+					<el-date-picker
+						v-model="form.expire_at"
+						type="datetime"
+						value-format="YYYY-MM-DD HH:mm:ss"
+						placeholder="留空表示不过期"
+						style="width: 100%"
+						clearable
+					/>
+				</el-form-item>
+				<el-form-item label="正文" prop="content" class="party-committee-content-form-item">
+					<PartyCommitteeWangEditor5
+						:get-html="form.content"
+						:item-id="editingId"
+						height="420px"
+						placeholder="正文、外链或封面图至少填一项即可发布"
+						@update:getHtml="onEditorHtml"
+						@createdItemId="onCreatedItemId"
+					/>
+				</el-form-item>
+				<el-form-item>
+					<el-button type="primary" :loading="saving" @click="submitForm">保存</el-button>
+					<el-button @click="drawerVisible = false">取消</el-button>
+				</el-form-item>
+			</el-form>
+		</el-drawer>
+	</fs-page>
+</template>
+
+<script lang="ts" setup name="partyCommitteeManage">
+import { computed, onActivated, onMounted, reactive, ref, watch, nextTick } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type UploadRequestOptions } from 'element-plus';
+import { getBaseURL } from '/@/utils/baseUrl';
+import * as api from '/@/views/party_committee/api';
+import { partyCommitteeManageDetailPath } from '/@/views/party_committee/routes';
+import PartyCommitteeWangEditor5 from '/@/views/party_committee/components/PartyCommitteeWangEditor5.vue';
+import '/@/views/inform_notic/styles/wang-editor-drawer.scss';
+import { displayPartyCommitteeManageStatus } from '/@/views/party_committee/partyCommitteeStatusDisplay';
+import PartyCommitteeManageQueryPanel from './components/PartyCommitteeManageQueryPanel.vue';
+import PartyCommitteeManageTable from './components/PartyCommitteeManageTable.vue';
+
+function isRichContentEmpty(html: string | null | undefined): boolean {
+	const h = (html || '').trim();
+	if (!h) return true;
+	if (/<img[\s\S]*?>/i.test(h)) return false;
+	const text = h
+		.replace(/<[^>]+>/g, '')
+		.replace(/&nbsp;/gi, ' ')
+		.replace(/\u200b/g, '')
+		.trim();
+	return !text.length;
+}
+
+function hasReadableBody(): boolean {
+	if ((form.link_url || '').trim()) return true;
+	if ((form.cover || '').trim()) return true;
+	return !isRichContentEmpty(form.content);
+}
+
+function onEditorHtml(val: string) {
+	form.content = val;
+	nextTick(() => {
+		formRef.value?.validateField('content').catch(() => {});
+	});
+}
+
+function onCreatedItemId(id: number) {
+	if (!editingId.value && id > 0) {
+		editingId.value = id;
+		autoCreatedDraftId.value = id;
+	}
+}
+
+async function onCoverHttpRequest(options: UploadRequestOptions) {
+	const rawFile = options.file as File;
+	if (!rawFile) {
+		options.onError?.(new Error('no file') as any);
+		return;
+	}
+	coverUploading.value = true;
+	try {
+		const fd = new FormData();
+		fd.append('file', rawFile);
+		if (editingId.value) {
+			fd.append('item_id', String(editingId.value));
+		}
+		const res: any = await api.partyCommitteeAdminUploadCover(fd);
+		const createdId = Number(res?.data?.item_id || 0);
+		if (!editingId.value && createdId > 0) {
+			editingId.value = createdId;
+			autoCreatedDraftId.value = createdId;
+		}
+		const fileUrl = String(res?.data?.file_url ?? '').trim();
+		const displayUrl = String(res?.data?.url ?? '').trim();
+		if (!fileUrl) {
+			ElMessage.error('上传失败：未返回存储路径');
+			options.onError?.(new Error('no file_url') as any);
+			return;
+		}
+		form.cover = fileUrl;
+		coverDisplaySrc.value = displayUrl || fileUrl;
+		ElMessage.success('封面已上传，保存后生效');
+		options.onSuccess?.(res);
+		await nextTick();
+		formRef.value?.validateField('content').catch(() => {});
+	} catch {
+		ElMessage.error('封面上传失败');
+		options.onError?.(new Error('upload fail') as any);
+	} finally {
+		coverUploading.value = false;
+	}
+}
+
+const router = useRouter();
+const route = useRoute();
+
+const statusTab = ref<'draft' | 'published' | 'offline' | 'archived'>('draft');
+const loading = ref(false);
+const rows = ref<any[]>([]);
+const page = ref(1);
+const limit = ref(10);
+const total = ref(0);
+const selectedIds = ref<number[]>([]);
+const filters = reactive({
+	title: '',
+	categoryId: '' as number | '' | null,
+	lifecycle: 'all' as 'all' | 'active' | 'expired',
+});
+
+const drawerVisible = ref(false);
+const editingId = ref<number | null>(null);
+const autoCreatedDraftId = ref<number | null>(null);
+const drawerTitle = computed(() => (editingId.value ? '编辑党委宣传' : '新建党委宣传'));
+const saving = ref(false);
+const formRef = ref<FormInstance>();
+const coverUploading = ref(false);
+
+const form = reactive({
+	title: '',
+	summary: '',
+	content: '',
+	cover: '',
+	link_url: '',
+	category: null as number | null,
+	weight: 0,
+	show_on_home: true,
+	expire_at: null as string | null,
+});
+
+const coverDisplaySrc = ref('');
+const coverPreviewSrc = computed(() => {
+	const d = (coverDisplaySrc.value || '').trim();
+	if (d) return getBaseURL(d);
+	const c = (form.cover || '').trim();
+	if (!c) return '';
+	return getBaseURL(c);
+});
+
+function clearCover() {
+	form.cover = '';
+	coverDisplaySrc.value = '';
+}
+
+const rules: FormRules = {
+	title: [{ required: true, message: '请输入标题', trigger: 'blur' }],
+	content: [
+		{
+			validator: (_rule, _value, callback) => {
+				if (!hasReadableBody()) {
+					callback(new Error('请填写正文、外链或上传封面图至少一项'));
+				} else {
+					callback();
+				}
+			},
+			trigger: 'change',
+		},
+	],
+};
+
+const categoryOptions = ref<{ id: number; name: string }[]>([]);
+
+function statusLabel(s: string) {
+	const m: Record<string, string> = {
+		draft: '草稿',
+		published: '已发布',
+		offline: '已下架',
+		archived: '已归档',
+	};
+	return m[s] || s;
+}
+
+function rowStatusLabel(row: any) {
+	return displayPartyCommitteeManageStatus(row, statusLabel);
+}
+
+async function loadCategoryOptions() {
+	const res: any = await api.partyCommitteeCategoryGetList({ page: 1, limit: 200 });
+	categoryOptions.value = res.data || [];
+}
+
+async function fetchList() {
+	loading.value = true;
+	try {
+		const q: Record<string, any> = {
+			page: page.value,
+			limit: limit.value,
+			status: statusTab.value,
+			title: filters.title?.trim() || undefined,
+		};
+		if (statusTab.value === 'published' && filters.lifecycle !== 'all') {
+			q.lifecycle = filters.lifecycle;
+		}
+		if (filters.categoryId !== '' && filters.categoryId != null) {
+			q.category = filters.categoryId;
+		}
+		const res: any = await api.partyCommitteeAdminGetList(q);
+		rows.value = res.data || [];
+		total.value = res.total ?? 0;
+	} finally {
+		loading.value = false;
+	}
+}
+
+async function onToolbarRefresh() {
+	await Promise.all([loadCategoryOptions(), fetchList()]);
+}
+
+function onSearch() {
+	page.value = 1;
+	fetchList();
+}
+
+function onResetSearch() {
+	filters.title = '';
+	filters.categoryId = '';
+	filters.lifecycle = 'all';
+	page.value = 1;
+	fetchList();
+}
+
+function onSel(sel: any[]) {
+	selectedIds.value = sel.map((r) => r.id);
+}
+
+function onStatusTabUpdate(value: typeof statusTab.value) {
+	statusTab.value = value;
+	if (value !== 'published') {
+		filters.lifecycle = 'all';
+	}
+}
+
+function onFiltersUpdate(value: { title: string; categoryId: number | '' | null; lifecycle: 'all' | 'active' | 'expired' }) {
+	filters.title = value.title || '';
+	filters.categoryId = value.categoryId === undefined ? '' : value.categoryId;
+	filters.lifecycle = value.lifecycle || 'all';
+}
+
+function onPageUpdate(value: number) {
+	page.value = value;
+	fetchList();
+}
+
+function onLimitUpdate(value: number) {
+	limit.value = value;
+	fetchList();
+}
+
+async function resetForm(): Promise<void> {
+	const draftToClean = autoCreatedDraftId.value;
+	editingId.value = null;
+	autoCreatedDraftId.value = null;
+	form.title = '';
+	form.summary = '';
+	form.content = '';
+	form.cover = '';
+	coverDisplaySrc.value = '';
+	form.link_url = '';
+	form.category = null;
+	form.weight = 0;
+	form.show_on_home = true;
+	form.expire_at = null;
+	formRef.value?.clearValidate();
+	if (draftToClean) {
+		try {
+			await api.partyCommitteeAdminDelete(draftToClean);
+		} catch {
+			/* ignore */
+		}
+		fetchList();
+	}
+}
+
+function openDetail(row: any) {
+	router
+		.push({
+			path: partyCommitteeManageDetailPath(row.id),
+			query: { from: encodeURIComponent(route.fullPath) },
+		})
+		.catch(() => {});
+}
+
+function onRowClick(row: any, column: any, event?: MouseEvent) {
+	if (column?.type === 'selection') return;
+	const t = event?.target as HTMLElement | undefined;
+	if (t?.closest('.el-checkbox')) return;
+	openDetail(row);
+}
+
+async function openCreate() {
+	await resetForm();
+	await loadCategoryOptions();
+	drawerVisible.value = true;
+}
+
+async function openEdit(row: any) {
+	await loadCategoryOptions();
+	const res: any = await api.partyCommitteeAdminGetDetail(row.id);
+	const d = res.data;
+	editingId.value = d.id;
+	form.title = d.title || '';
+	form.summary = d.summary || '';
+	form.content = d.content || '';
+	form.cover = (d.cover || '').trim();
+	coverDisplaySrc.value = String(d.cover_url || '').trim();
+	form.link_url = d.link_url || '';
+	form.category = d.category ?? null;
+	form.weight = d.weight ?? 0;
+	form.show_on_home = d.show_on_home !== false;
+	form.expire_at = d.expire_at || null;
+	drawerVisible.value = true;
+}
+
+function buildPayload() {
+	return {
+		title: form.title,
+		summary: form.summary,
+		content: form.content,
+		cover: (form.cover || '').trim(),
+		link_url: (form.link_url || '').trim(),
+		category: form.category,
+		weight: form.weight,
+		show_on_home: form.show_on_home,
+		expire_at: form.expire_at || null,
+	};
+}
+
+async function submitForm() {
+	await formRef.value?.validate();
+	saving.value = true;
+	try {
+		const payload = buildPayload();
+		if (editingId.value) {
+			await api.partyCommitteeAdminUpdate({ ...payload, id: editingId.value });
+			ElMessage.success('保存成功');
+		} else {
+			await api.partyCommitteeAdminCreate(payload);
+			ElMessage.success('已创建草稿');
+		}
+		autoCreatedDraftId.value = null;
+		drawerVisible.value = false;
+		await fetchList();
+	} finally {
+		saving.value = false;
+	}
+}
+
+async function onPublish(row: any) {
+	await ElMessageBox.confirm('确定发布该条党委宣传？', '确认', { type: 'warning' });
+	await api.partyCommitteeAdminPublish(row.id);
+	ElMessage.success('发布成功');
+	await fetchList();
+}
+
+async function onOffline(row: any) {
+	await ElMessageBox.confirm('下架后首页与列表将不再展示。确定？', '确认', { type: 'warning' });
+	await api.partyCommitteeAdminOffline(row.id);
+	ElMessage.success('已下架');
+	await fetchList();
+}
+
+async function onArchive(row: any) {
+	await ElMessageBox.confirm('确定归档？', '确认', { type: 'warning' });
+	await api.partyCommitteeAdminArchive(row.id);
+	ElMessage.success('已归档');
+	await fetchList();
+}
+
+async function onDelete(row: any) {
+	await ElMessageBox.confirm('确定删除？', '确认', { type: 'warning' });
+	await api.partyCommitteeAdminDelete(row.id);
+	ElMessage.success('删除成功');
+	await fetchList();
+}
+
+async function batchDel() {
+	await ElMessageBox.confirm(`确定删除选中的 ${selectedIds.value.length} 条？`, '确认', { type: 'warning' });
+	await api.partyCommitteeAdminBatchDelete(selectedIds.value);
+	ElMessage.success('删除成功');
+	selectedIds.value = [];
+	await fetchList();
+}
+
+onMounted(() => {
+	void Promise.all([loadCategoryOptions(), fetchList()]);
+});
+
+onActivated(() => {
+	void Promise.all([loadCategoryOptions(), fetchList()]);
+});
+
+watch(statusTab, () => {
+	page.value = 1;
+	fetchList();
+});
+</script>
+
+<style scoped lang="scss">
+.party-committee-form {
+	padding-right: 16px;
+}
+.party-committee-content-form-item :deep(.party-committee-wang5-editor) {
+	width: 100%;
+	position: relative;
+	z-index: 1;
+	transform: translateZ(0);
+}
+.cover-uploader-block {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 10px;
+	width: 100%;
+}
+.cover-size-tip {
+	display: block;
+	line-height: 1.45;
+	width: 100%;
+}
+.cover-hint {
+	display: block;
+	line-height: 1.45;
+}
+.cover-preview-wrap {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+.cover-thumb {
+	width: 120px;
+	height: 72px;
+	border-radius: 8px;
+	border: 1px solid var(--el-border-color-lighter);
+}
+</style>

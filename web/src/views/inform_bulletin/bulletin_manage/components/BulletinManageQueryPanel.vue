@@ -107,6 +107,7 @@ function onLifecycleChange(value: 'all' | 'active' | 'expired' | undefined) {
 	margin-bottom: 12px;
 	display: flex;
 	gap: 8px;
+	justify-content: flex-start;
 }
 .query-form {
 	margin-bottom: 12px;

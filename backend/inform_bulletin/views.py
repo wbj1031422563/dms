@@ -14,6 +14,7 @@ from dvadmin.utils.aliyunoss import ali_oss_upload
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse, SuccessResponse
 from dvadmin.utils.minio_storage import minio_upload, minio_build_url
 from dvadmin.utils.pagination import CustomPagination
+from dvadmin.utils.editor_upload import check_editor_upload_size
 from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
 from dvadmin.utils.tencentcos import tencent_cos_upload
 from inform_bulletin.models import BulletinAttachment, BulletinCategory, BulletinItem
@@ -55,6 +56,9 @@ def _filter_bulletins_by_category_param(qs, request):
     code = (request.query_params.get("category_code") or "").strip()
     if code:
         return qs.filter(category__code=code)
+    name = (request.query_params.get("category_name") or "").strip()
+    if name:
+        return qs.filter(category__name=name)
     return qs
 
 
@@ -247,7 +251,10 @@ class BulletinAdminViewSet(SoftDeleteViewSet):
     def upload_editor_image(self, request):
         file = request.FILES.get("file")
         if not file:
-            return ErrorResponse(msg="请上传图片文件")
+            return ErrorResponse(msg="请上传文件")
+        size_err = check_editor_upload_size(file)
+        if size_err:
+            return ErrorResponse(msg=size_err)
         bulletin_id = request.data.get("bulletin_id")
         bulletin = None
         if bulletin_id:
@@ -268,7 +275,7 @@ class BulletinAdminViewSet(SoftDeleteViewSet):
             )
 
         file_engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
-        safe_name = get_valid_filename(file.name or "image")
+        safe_name = get_valid_filename(file.name or "file")
         try:
             if file_engine == "oss":
                 file_url = ali_oss_upload(file, file_name=safe_name)
@@ -280,7 +287,7 @@ class BulletinAdminViewSet(SoftDeleteViewSet):
                 path = default_storage.save(f"bulletin_editor/{safe_name}", file)
                 file_url = f"{settings.MEDIA_URL}{path}".replace("//", "/")
         except Exception:
-            return ErrorResponse(msg="图片上传失败")
+            return ErrorResponse(msg="文件上传失败")
 
         attachment = BulletinAttachment.objects.create(
             bulletin=bulletin,
@@ -309,6 +316,9 @@ class BulletinAdminViewSet(SoftDeleteViewSet):
         file = request.FILES.get("file")
         if not file:
             return ErrorResponse(msg="请上传图片文件")
+        size_err = check_editor_upload_size(file, images_only=True)
+        if size_err:
+            return ErrorResponse(msg=size_err)
         bulletin_id = request.data.get("bulletin_id")
         bulletin = None
         if bulletin_id:

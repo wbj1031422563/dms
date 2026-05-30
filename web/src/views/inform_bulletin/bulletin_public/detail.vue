@@ -6,7 +6,7 @@
 		</div>
 
 		<div v-loading="loading" class="detail-wrap">
-			<template v-if="detail">
+			<article v-if="detail" class="detail-article">
 				<div class="detail-head">
 					<h2 class="detail-title">{{ detail.title }}</h2>
 					<div class="detail-meta">
@@ -19,11 +19,11 @@
 				</div>
 
 				<div v-if="detail.content" class="detail-body">
-					<NoticeHtmlContent :html="detail.content || ''" />
+					<NoticeHtmlContent variant="detail" :html="detail.content || ''" />
 				</div>
 				<div v-else-if="detail.link_url" class="detail-empty">暂无正文，请使用「打开外链」查看。</div>
 				<div v-else class="detail-empty">暂无正文。</div>
-			</template>
+			</article>
 		</div>
 	</fs-page>
 </template>
@@ -96,53 +96,8 @@ watch(
 
 <style scoped lang="scss">
 .toolbar {
-	margin-bottom: 16px;
 	display: flex;
 	gap: 8px;
-}
-.detail-wrap {
-	min-height: 200px;
-}
-.detail-head {
-	margin-bottom: 16px;
-	padding-bottom: 12px;
-	border-bottom: 1px solid var(--el-border-color-lighter);
-	text-align: center;
-}
-.detail-title {
-	margin: 0 0 10px;
-	font-size: 20px;
-	font-weight: 600;
-	line-height: 1.35;
-}
-.detail-meta {
-	display: flex;
 	flex-wrap: wrap;
-	align-items: center;
-	justify-content: center;
-	gap: 12px;
-	font-size: 13px;
-	color: var(--el-text-color-secondary);
-}
-.meta-item {
-	white-space: nowrap;
-}
-.detail-summary {
-	margin: 12px 0 0;
-	text-align: center;
-	color: var(--el-text-color-regular);
-	font-size: 14px;
-	line-height: 1.6;
-}
-.detail-body {
-	font-size: 14px;
-	line-height: 1.7;
-	color: var(--el-text-color-primary);
-	min-height: 120px;
-}
-.detail-empty {
-	text-align: center;
-	color: var(--el-text-color-secondary);
-	padding: 24px;
 }
 </style>

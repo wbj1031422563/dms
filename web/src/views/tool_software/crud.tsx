@@ -1,5 +1,5 @@
 import * as api from './api';
-import { uploadFileChunked } from './api';
+import { uploadFileChunked, isUploadCancelled, UploadCancelledError } from './api';
 import type { ChunkUploadProgress } from './api';
 import { ElMessage } from 'element-plus';
 import { nextTick, ref } from 'vue';
@@ -23,8 +23,9 @@ import { auth } from '/@/utils/authFunction';
 async function chunkedUploadFiles(
 	files: File[],
 	toolId: number | string,
-	progressList: { value: ChunkUploadProgress[] }
-) {
+	progressList: { value: ChunkUploadProgress[] },
+	abortSignal?: AbortSignal
+): Promise<number> {
 	progressList.value = files.map((f) => ({
 		fileName: f.name,
 		percent: 0,
@@ -33,27 +34,78 @@ async function chunkedUploadFiles(
 		status: 'uploading' as const,
 	}));
 
+	let completedCount = 0;
 	for (let i = 0; i < files.length; i++) {
+		if (abortSignal?.aborted) {
+			for (let j = i; j < files.length; j++) {
+				if (progressList.value[j]?.status === 'uploading') {
+					progressList.value[j] = {
+						...progressList.value[j],
+						status: 'cancelled',
+						message: '已取消',
+					};
+				}
+			}
+			throw new UploadCancelledError();
+		}
+
 		const file = files[i];
 		try {
-			await uploadFileChunked(file, toolId, (p) => {
-				progressList.value[i] = { ...p };
-			});
+			await uploadFileChunked(
+				file,
+				toolId,
+				(p) => {
+					progressList.value[i] = { ...p };
+				},
+				3,
+				abortSignal
+			);
+			completedCount++;
 		} catch (err: any) {
-			progressList.value[i] = {
-				...progressList.value[i],
-				status: 'error',
-				message: err?.message || '上传失败',
-			};
+			if (!isUploadCancelled(err)) {
+				progressList.value[i] = {
+					...progressList.value[i],
+					status: 'error',
+					message: err?.message || '上传失败',
+				};
+			}
 			throw err;
 		}
 	}
+	return completedCount;
 }
 
 export const createCrudOptions = function ({
 	crudExpose,
 }: CreateCrudOptionsProps): CreateCrudOptionsRet {
 	const uploadProgressList = ref<ChunkUploadProgress[]>([]);
+	const uploadAbortController = ref<AbortController | null>(null);
+	const isChunkUploading = ref(false);
+
+	function beginChunkUpload() {
+		uploadAbortController.value?.abort();
+		uploadAbortController.value = new AbortController();
+		isChunkUploading.value = true;
+		return uploadAbortController.value;
+	}
+
+	function endChunkUpload() {
+		uploadAbortController.value = null;
+		isChunkUploading.value = false;
+	}
+
+	function cancelChunkedUpload() {
+		uploadAbortController.value?.abort();
+	}
+
+	async function rollbackEmptyCreate(toolId: number | string, completedCount: number) {
+		if (completedCount > 0) return;
+		try {
+			await api.DelObj(toolId);
+		} catch {
+			// 回滚失败不阻断取消流程
+		}
+	}
 
 	const pageRequest = async (query: any) => {
 		return await api.GetList(query);
@@ -72,10 +124,21 @@ export const createCrudOptions = function ({
 		}
 
 		if (newFiles.length) {
-			await chunkedUploadFiles(newFiles, row.id, uploadProgressList);
+			const ac = beginChunkUpload();
+			try {
+				await chunkedUploadFiles(newFiles, row.id, uploadProgressList, ac.signal);
+			} catch (err) {
+				if (isUploadCancelled(err)) {
+					ElMessage.info('已取消上传');
+					return Promise.reject(err);
+				}
+				throw err;
+			} finally {
+				endChunkUpload();
+				uploadProgressList.value = [];
+			}
 		}
 
-		uploadProgressList.value = [];
 		return {};
 	};
 
@@ -96,8 +159,22 @@ export const createCrudOptions = function ({
 		const toolId = metaRes.data?.id;
 		if (!toolId) throw new Error('创建记录失败，未获取到 ID');
 
-		await chunkedUploadFiles(files, toolId, uploadProgressList);
-		uploadProgressList.value = [];
+		const ac = beginChunkUpload();
+		let completedCount = 0;
+		try {
+			completedCount = await chunkedUploadFiles(files, toolId, uploadProgressList, ac.signal);
+		} catch (err) {
+			if (isUploadCancelled(err)) {
+				await rollbackEmptyCreate(toolId, completedCount);
+				ElMessage.info('已取消上传');
+				return Promise.reject(err);
+			}
+			await rollbackEmptyCreate(toolId, completedCount);
+			throw err;
+		} finally {
+			endChunkUpload();
+			uploadProgressList.value = [];
+		}
 		return metaRes;
 	};
 
@@ -134,6 +211,8 @@ export const createCrudOptions = function ({
 	return {
 		selectedRows,
 		uploadProgressList,
+		isChunkUploading,
+		cancelChunkedUpload,
 		crudOptions: {
 			request: {
 				pageRequest,
