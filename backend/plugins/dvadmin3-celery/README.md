@@ -1,14 +1,26 @@
 # dvadmin3_celery
 
 #### 介绍
+
 dvadmin3-celery 插件是集成 django-celery-beat、tenant-schemas-celery、django-redis、django-celery-results 的一个后端插件，
-安装可快速使用异步任务，包含在线添加任务、启停任务、查看任务记录等功能。<br>
+安装可快速使用异步任务，包含在线添加任务、启停任务、查看任务记录等功能。  
+
 与之相对应的是 dvadmin3-celery-web 前端插件
+
+## **安装需求依赖**
+
+```
+#在后端的python(虚拟)环境中，安装如下两个包
+pip install django_celery_beat
+pip install django_celery_results
+pip install django_redis
+```
 
 ## 安装包
 
+目录结构：  
 
-目录结构：<br>
+
 ```
 dvadmin-celery
 |   dvdadmin_celery
@@ -33,12 +45,16 @@ dvadmin-celery
 ```
 
 ### 方式一: 一键导入注册配置
+
 在 application / settings.py 插件配置中下导入默认配置
+
 ```python
 ...
 from dvadmin3_celery.settings import *
 ```
+
 ### 方式二: 手动配置
+
 在INSTALLED_APPS 中注册app（注意先后顺序）
 
 ```python
@@ -88,6 +104,7 @@ CELERYBEAT_SCHEDULER = 'django_celery_beat.schedulers.DatabaseScheduler'  # Back
 ```
 
 进行迁移及初始化
+
 ```python
 python3 manage.py migrate 
 # 注意备份初始化信息
@@ -98,7 +115,7 @@ python3 manage.py init -y
 
 #### 使用说明
 
-``` python
+```python
 mac/linux:
 celery -A application.celery worker -B --loglevel=info
 
@@ -109,13 +126,17 @@ celery -A application.celery beat --loglevel=info
 ```
 
 #### 注意
-``` python
+
+```python
 如果 celery worker 报错 KeyError,可尝试在django_vue_admin/application/celery.py文件里将
 app = Celery(f"application")
 改为
 app = Celery(f"application", include=['dvadmin_celery.tasks'])
 再重启尝试
 ```
-redis下载地址：<br>
-Mac/Linux下载 http://download.redis.io/releases/ <br>
-Windows下载 https://github.com/tporadowski/redis/releases/ <br>
+
+redis下载地址：  
+
+Mac/Linux下载 [http://download.redis.io/releases/](http://download.redis.io/releases/)   
+
+Windows下载 [https://github.com/tporadowski/redis/releases/](https://github.com/tporadowski/redis/releases/)   
