@@ -35,3 +35,10 @@ export function getSsoAppLinksPublic() {
 export function BatchUpdateSort(items: { id: number; sort: number }[]) {
   return request({ url: BASE + '/batch_sort/', method: 'put', data: { items } });
 }
+
+/** 上传自定义图标 */
+export function UploadIcon(file: File) {
+  const formData = new FormData();
+  formData.append('file', file);
+  return request({ url: BASE + '/upload_icon/', method: 'post', data: formData, headers: { 'Content-Type': 'multipart/form-data' } });
+}

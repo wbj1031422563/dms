@@ -151,7 +151,20 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
             },
           },
         },
-        sort: {
+        
+      icon_image: {
+        title: '自定义图标', type: 'input',
+        column: { width: 80, show: false },
+        form: {
+          col: { span: 24 },
+          component: {
+            name: 'div',
+            render() { return null; },
+          },
+          helper: '上传图片优先显示；留空则使用上方图标名',
+        },
+      },
+      sort: {
           title: '排序', type: 'number',
           column: { width: 70 },
           form: { value: 1, component: { min: 0 } },

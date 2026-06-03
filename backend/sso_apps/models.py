@@ -11,6 +11,10 @@ class SsoAppLink(SoftDeleteCoreModel):
         max_length=32, blank=True, default="Link",
         verbose_name="图标", help_text="Element Plus 图标名，如 Setting, Platform, Monitor 等"
     )
+    icon_image = models.CharField(
+        max_length=512, blank=True, default="",
+        verbose_name="自定义图标", help_text="上传的图片路径（优先于 icon 字段）"
+    )
     color = models.CharField(
         max_length=8, blank=True, default="#409EFF",
         verbose_name="主题色", help_text="如 #409EFF"

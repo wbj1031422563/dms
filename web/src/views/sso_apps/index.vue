@@ -1,6 +1,9 @@
 <template>
   <fs-page>
     <fs-crud ref="crudRef" v-bind="crudBinding">
+      <template #form_icon_image="{ form }">
+        <FsIconUpload v-model="form.icon_image" />
+      </template>
       <template #actionbar-right>
         <el-button
           type="danger"
@@ -24,6 +27,7 @@ import { BatchDelete } from './api';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Delete } from '@element-plus/icons-vue';
 import XEUtils from 'xe-utils';
+import FsIconUpload from '/@/components/fsIconUpload/index.vue';
 
 const { crudBinding, crudRef, crudExpose, selectedRows } = useFs({ createCrudOptions });
 

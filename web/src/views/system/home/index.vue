@@ -62,7 +62,8 @@
 										:style="{ '--tile-accent': app.color || '#409EFF' }"
 									>
 										<span class="sso-app-tile-icon" aria-hidden="true">
-											<el-icon><component :is="app.icon || 'Link'" /></el-icon>
+											<img v-if="app.icon_image" :src="app.icon_image" class="sso-app-tile-custom-icon" alt="" />
+										<el-icon v-else><component :is="app.icon || 'Link'" /></el-icon>
 										</span>
 										<span class="sso-app-tile-name">{{ app.name }}</span>
 										<span class="sso-app-tile-badge" aria-hidden="true">
@@ -1848,6 +1849,13 @@ export default defineComponent({
 			transform: translate(0, 0);
 		}
 		.sso-app-tile-icon {
+	/* custom uploaded icon */
+	.sso-app-tile-custom-icon {
+		width: 100%;
+		height: 100%;
+		border-radius: 50%;
+		object-fit: cover;
+	}
 			transform: scale(1.08);
 		}
 	}
