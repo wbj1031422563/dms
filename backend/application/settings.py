@@ -75,6 +75,7 @@ My_APPS = [
     "daily_tips",
     "party_committee",
     "business_flow",
+    "sso_apps",
     "bi_report",
     "dvadmin.gallery",
     "dvadmin.product",

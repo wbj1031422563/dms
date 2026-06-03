@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pip list *)",
+      "Bash(timeout 20 npx vite --force)",
+      "Bash(timeout 15 npx vite --force)",
+      "Bash(timeout 15 npx vite)",
+      "Bash(timeout 10 npx vite)"
+    ]
+  }
+}

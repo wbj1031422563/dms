@@ -1,5 +1,5 @@
 <template>
-	<div class="home-container">
+<div class="home-container">
 		<div class="home-columns-grid">
 			<div class="home-col-stack home-col-stack--side">
 			<!-- 左1 AI助手 -->
@@ -38,52 +38,46 @@
 			</el-card>
 
 			<!-- 左2 单点登录 -->
-			<el-card class="column-card column-card--sso home-grid-sso" shadow="hover">
-				<template #header>
-					<div class="card-header">
-						<span class="card-title">
-							<el-icon class="title-icon"><Key /></el-icon>
-							单点登录
-						</span>
+		<el-card class="column-card column-card--sso home-grid-sso" shadow="hover">
+			<template #header>
+				<div class="card-header">
+					<span class="card-title">
+						<el-icon class="title-icon"><Key /></el-icon>
+						单点登录
+					</span>
+				</div>
+			</template>
+			<el-scrollbar class="column-scroll">
+				<div class="card-body-flex">
+					<div class="sso-apps-wrap">
+						<el-scrollbar class="sso-apps-scrollbar">
+							<ul class="sso-app-grid" aria-label="业务系统快捷入口">
+								<li v-for="(app, idx) in ssoAppLinks" :key="idx">
+									<a
+										:href="app.url"
+										class="sso-app-tile"
+										target="_blank"
+										rel="noopener noreferrer"
+										:title="app.name"
+										:style="{ '--tile-accent': app.color || '#409EFF' }"
+									>
+										<span class="sso-app-tile-icon" aria-hidden="true">
+											<el-icon><component :is="app.icon || 'Link'" /></el-icon>
+										</span>
+										<span class="sso-app-tile-name">{{ app.name }}</span>
+										<span class="sso-app-tile-badge" aria-hidden="true">
+											<el-icon><TopRight /></el-icon>
+										</span>
+									</a>
+								</li>
+							</ul>
+						</el-scrollbar>
 					</div>
-				</template>
-				<el-scrollbar class="column-scroll">
-					<div class="card-body-flex">
-						<!-- <el-text type="info" size="small" class="sso-desc"> 通过统一身份认证（IAM）与院内系统安全对接，一次登录即可访问授权应用。 </el-text>
-						<div class="sso-tags">
-							<el-tag v-if="iamConfig.enableIAM" type="success" size="small" effect="light">IAM 已启用</el-tag>
-							<el-tag v-else type="info" size="small" effect="plain">IAM 未配置</el-tag>
-						</div>
-						<div class="sso-actions">
-							<el-button type="primary" size="small" :disabled="!iamConfig.iamHost" @click="openIamPortal">打开认证门户</el-button>
-							<el-button v-if="iamConfig.iamHost" text type="primary" size="small" @click="copyIamHost">复制地址</el-button>
-						</div> -->
-						<div class="sso-apps-wrap">
-							<!-- <el-text type="info" size="small" class="sso-apps-label">常用业务系统</el-text> -->
-							<el-scrollbar class="sso-apps-scrollbar">
-								<ul class="sso-app-grid" aria-label="业务系统快捷入口">
-									<li v-for="(app, idx) in ssoAppLinks" :key="idx">
-										<a
-											:href="app.url"
-											class="sso-app-tile"
-											target="_blank"
-											rel="noopener noreferrer"
-											:title="app.name"
-										>
-											<span class="sso-app-tile-icon" aria-hidden="true">
-												<el-icon><Link /></el-icon>
-											</span>
-											<span class="sso-app-tile-name">{{ app.name }}</span>
-										</a>
-									</li>
-								</ul>
-							</el-scrollbar>
-						</div>
-					</div>
-				</el-scrollbar>
-			</el-card>
+				</div>
+			</el-scrollbar>
+		</el-card>
 
-			<!-- 左3 工具软件 -->
+		<!-- 左3 工具软件 -->
 			<el-card class="column-card tool-sw-home-card home-grid-tool" shadow="hover">
 				<template #header>
 					<div class="card-header card-header--split">
@@ -141,7 +135,7 @@
 						</div>
 					</div>
 				</template>
-				<div class="bulletin-card-body" v-loading="partyBulletinHomeLoading">
+				<div class="bulletin-card-body" v-if="showPartyCarousel" v-loading="partyBulletinHomeLoading">
 					<div
 						v-if="partyBulletinHomeRows.length"
 						ref="partyMarqueeOuterRef"
@@ -190,7 +184,7 @@
 												fit="cover"
 												class="bulletin-cover-slide-img"
 											/>
-											<div v-else class="bulletin-cover-slide-placeholder party-cover-slide-placeholder" />
+											<div v-else class="bulletin-cover-slide-placeholder party-cover-slide-placeholder"></div>
 											<el-tag
 												v-if="row.category_name"
 												type="warning"
@@ -225,7 +219,7 @@
 												fit="cover"
 												class="bulletin-cover-slide-img"
 											/>
-											<div v-else class="bulletin-cover-slide-placeholder party-cover-slide-placeholder" />
+											<div v-else class="bulletin-cover-slide-placeholder party-cover-slide-placeholder"></div>
 											<el-tag
 												v-if="row.category_name"
 												type="warning"
@@ -250,6 +244,28 @@
 						<el-button text type="primary" size="small" @click="goPartyBulletinMore">查看更多</el-button>
 					</div>
 				</div>
+				<!-- 列表模式 -->
+				<div v-else class="bulletin-list-body" v-loading="partyBulletinHomeLoading">
+					<el-scrollbar v-if="partyBulletinHomeRows.length" class="bulletin-list-scroll">
+						<ul class="bulletin-compact-list">
+							<li v-for="(row, idx) in partyBulletinHomeRows" :key="'pcl-' + (row.id ?? idx)" class="bulletin-compact-item" role="button" tabindex="0" :title="row.summary || row.title" @click="openPartyDetail(row)" @keyup.enter="openPartyDetail(row)">
+								<div class="bulletin-compact-thumb-wrap" @mouseenter="hoverPreview.row = row; hoverPreview.visible = true" @mouseleave="hoverPreview.visible = false">
+									<el-image v-if="row.cover" :src="partyCoverSrc(row)" fit="cover" class="bulletin-compact-thumb" />
+									<div v-else class="bulletin-compact-thumb bulletin-compact-thumb--empty"></div>
+								</div>
+								<div class="bulletin-compact-main">
+									<span class="bulletin-compact-title">{{ row.title }}</span>
+									<span v-if="partyListMeta(row)" class="bulletin-compact-meta">{{ partyListMeta(row) }}</span>
+								</div>
+								<el-icon class="bulletin-compact-arrow"><ArrowRight /></el-icon>
+							</li>
+						</ul>
+					</el-scrollbar>
+					<div v-else-if="!partyBulletinHomeLoading" class="bulletin-empty bulletin-empty--compact">
+						<el-text type="info" size="small">暂无党委宣传内容</el-text>
+						<el-button text type="primary" size="small" @click="goPartyBulletinMore">查看更多</el-button>
+					</div>
+				</div>
 			</el-card>
 
 			<!-- 中2 资讯快报（条目列表，党委信息保留封面轮播） -->
@@ -265,33 +281,63 @@
 						</div>
 					</div>
 				</template>
-				<div class="bulletin-list-body" v-loading="bulletinHomeLoading">
+				<!-- 轮播模式 -->
+				<div v-if="showBulletinCarousel" class="bulletin-card-body" v-loading="bulletinHomeLoading">
+					<div v-if="bulletinHomeRows.length" ref="bulletinMarqueeOuterRef" class="bulletin-cover-marquee-outer" @mouseenter="bulletinMarqueePaused = true" @mouseleave="bulletinMarqueePaused = false">
+						<template v-if="bulletinHomeRows.length > 1">
+							<el-button class="bulletin-cover-nav bulletin-cover-nav--prev" circle type="primary" aria-label="上一张" @click.stop="bulletinMarqueePrev"><el-icon><ArrowLeft /></el-icon></el-button>
+							<el-button class="bulletin-cover-nav bulletin-cover-nav--next" circle type="primary" aria-label="下一张" @click.stop="bulletinMarqueeNext"><el-icon><ArrowRight /></el-icon></el-button>
+						</template>
+						<div class="bulletin-cover-viewport">
+							<div ref="bulletinMarqueeTrackRef" class="bulletin-cover-marquee-track" :style="bulletinMarqueeTrackStyle">
+								<ul class="bulletin-cover-marquee-segment">
+									<li v-for="(row, idx) in bulletinHomeRows" :key="'bc1-' + (row.id ?? idx)" class="bulletin-cover-slide" :style="bulletinSlideItemStyle" role="button" tabindex="0" :title="row.summary || row.title" @click="openBulletinDetail(row)" @keyup.enter="openBulletinDetail(row)">
+										<div class="bulletin-cover-slide-media">
+											<el-image v-if="row.cover" :src="bulletinCoverSrc(row)" fit="cover" class="bulletin-cover-slide-img" />
+											<div v-else class="bulletin-cover-slide-placeholder"></div>
+											<el-tag v-if="row.category_name" type="warning" size="small" effect="dark" class="bulletin-cover-slide-cat">{{ row.category_name }}</el-tag>
+										</div>
+										<div class="bulletin-cover-slide-cap">
+											<span class="bulletin-cover-slide-title">{{ row.title }}</span>
+											<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
+										</div>
+									</li>
+								</ul>
+								<ul v-if="bulletinHomeRows.length > 1" class="bulletin-cover-marquee-segment" aria-hidden="true">
+									<li v-for="(row, idx) in bulletinHomeRows" :key="'bc2-' + (row.id ?? idx)" class="bulletin-cover-slide" :style="bulletinSlideItemStyle" role="button" tabindex="-1" :title="row.summary || row.title" @click="openBulletinDetail(row)">
+										<div class="bulletin-cover-slide-media">
+											<el-image v-if="row.cover" :src="bulletinCoverSrc(row)" fit="cover" class="bulletin-cover-slide-img" />
+											<div v-else class="bulletin-cover-slide-placeholder"></div>
+											<el-tag v-if="row.category_name" type="warning" size="small" effect="dark" class="bulletin-cover-slide-cat">{{ row.category_name }}</el-tag>
+										</div>
+										<div class="bulletin-cover-slide-cap">
+											<span class="bulletin-cover-slide-title">{{ row.title }}</span>
+											<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
+										</div>
+									</li>
+								</ul>
+							</div>
+						</div>
+					</div>
+					<div v-else-if="!bulletinHomeLoading" class="bulletin-empty">
+						<el-text type="info" size="small">暂无展示中的宣传内容</el-text>
+						<el-button text type="primary" size="small" @click="goPath(bulletinPublicPath)">进入宣传栏</el-button>
+					</div>
+				</div>
+				<!-- 列表模式 -->
+				<div v-else class="bulletin-list-body" v-loading="bulletinHomeLoading">
 					<el-scrollbar v-if="bulletinHomeListPreview.length" class="bulletin-list-scroll">
 						<ul class="bulletin-compact-list">
-							<li
-								v-for="(row, idx) in bulletinHomeListPreview"
-								:key="'bl-' + (row.id ?? idx)"
-								class="bulletin-compact-item"
-								role="button"
-								tabindex="0"
-								:title="row.summary || row.title"
-								@click="openBulletinDetail(row)"
-								@keyup.enter="openBulletinDetail(row)"
-							>
-								<div class="bulletin-compact-thumb-wrap">
-									<el-image
-										v-if="row.cover"
-										:src="bulletinCoverSrc(row)"
-										fit="cover"
-										class="bulletin-compact-thumb"
-									/>
-									<div v-else class="bulletin-compact-thumb bulletin-compact-thumb--empty" aria-hidden="true" />
+							<li v-for="(row, idx) in bulletinHomeListPreview" :key="'bl-' + (row.id ?? idx)" class="bulletin-compact-item" role="button" tabindex="0" :title="row.summary || row.title" @click="openBulletinDetail(row)" @keyup.enter="openBulletinDetail(row)">
+								<div class="bulletin-compact-thumb-wrap" @mouseenter="hoverPreview.row = row; hoverPreview.visible = true" @mouseleave="hoverPreview.visible = false">
+									<el-image v-if="row.cover" :src="bulletinCoverSrc(row)" fit="cover" class="bulletin-compact-thumb" />
+									<div v-else class="bulletin-compact-thumb bulletin-compact-thumb--empty"></div>
 								</div>
 								<div class="bulletin-compact-main">
 									<span class="bulletin-compact-title">{{ row.title }}</span>
 									<span v-if="bulletinCompactMeta(row)" class="bulletin-compact-meta">{{ bulletinCompactMeta(row) }}</span>
 								</div>
-								<el-icon class="bulletin-compact-arrow" aria-hidden="true"><ArrowRight /></el-icon>
+								<el-icon class="bulletin-compact-arrow"><ArrowRight /></el-icon>
 							</li>
 						</ul>
 					</el-scrollbar>
@@ -301,6 +347,12 @@
 					</div>
 				</div>
 			</el-card>
+
+		<!-- 悬浮预览浮层 -->
+		<div v-show="hoverPreview.visible && hoverPreview.row?.cover" class="cover-hover-preview" @mouseenter="hoverPreview.visible = true" @mouseleave="hoverPreview.visible = false">
+			<el-image :src="bulletinCoverSrc(hoverPreview.row) || partyCoverSrc(hoverPreview.row)" fit="contain" class="cover-hover-preview-img" />
+			<span v-if="hoverPreview.row?.title" class="cover-hover-preview-title">{{ hoverPreview.row.title }}</span>
+		</div>
 			</div>
 
 			<div class="home-col-stack home-col-stack--side">
@@ -552,6 +604,18 @@ import {
 	Link,
 	ChatDotRound,
 	DataAnalysis,
+	Collection,
+	Platform,
+	Monitor,
+	Setting,
+	User,
+	Histogram,
+	Postcard,
+	Grid,
+	TrendCharts,
+	Files,
+	Notebook,
+	TopRight,
 } from '@element-plus/icons-vue';
 import * as loginApi from '/@/views/system/login/api';
 import * as noticeApi from '/@/views/inform_notic/api';
@@ -568,6 +632,7 @@ import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/
 import { GetAuthorizedList as getAiAssistantAuthorizedList } from '/@/views/aiKnowledge/aiChat/api';
 import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_report/biReportViewer/api';
 import * as dailyTipsApi from '/@/views/daily_tips/api';
+import { getSsoAppLinksPublic } from '/@/views/sso_apps/api';
 import {
 	DAILY_TIPS_CENTER_PATH,
 	DAILY_TIPS_CENTER_DETAIL_NAME,
@@ -587,6 +652,8 @@ const BULLETIN_HOME_LIST_PREVIEW = 8;
 
 /** 首页党委宣传预览条数（封面轮播使用） */
 const PARTY_COMMITTEE_HOME_LIMIT = 18;
+
+const HOME_CAROUSEL_THRESHOLD = 5;
 
 /** 首页宣传跑马灯条数(与后端home接口一致量级) */
 const BULLETIN_HOME_LIMIT = 18;
@@ -846,20 +913,7 @@ function createHomeCoverMarquee(config: HomeCoverMarqueeConfig) {
 	};
 }
 
-/** 单点登录卡片：外部业务系统快捷入口（新窗口打开） */
-const SSO_APP_LINKS: { url: string; name: string }[] = [
-	{ url: 'http://10.4.1.28/', name: '标准全文信息检索' },
-	{ url: 'http://oa.lovol.com/', name: 'OA系统' },
-	{ url: 'https://auth.lovol.com/', name: '车联网平台' },
-	{ url: 'http://172.16.100.197:8080/oauth/login', name: 'PMS系统' },
-	{ url: 'https://lcrm.lovol.com/#/login', name: 'CRM系统' },
-	{ url: 'http://172.16.60.13/#/', name: 'FMEA系统' },
-	{ url: 'http://172.16.70.85/', name: '电子报账系统' },
-	{ url: 'https://erp.lovol.com/', name: 'ERP系统' },
-	{ url: 'https://bi.lovol.com/webroot/decision/', name: '数据决策平台' },
-	{ url: 'https://qms.lovol.com:8443/a/login', name: 'PRTS系统' },
-	{ url: 'https://weilearning.weichai.com', name: 'WeiLearning系统' },
-];
+/** 单点登录卡片：从后端 API 动态获取（fallback 为空数组） */
 
 export default defineComponent({
 	name: 'home',
@@ -875,6 +929,18 @@ export default defineComponent({
 		Link,
 		ChatDotRound,
 		DataAnalysis,
+		Collection,
+		Platform,
+		Monitor,
+		Setting,
+		User,
+		Histogram,
+		Postcard,
+		Grid,
+		TrendCharts,
+		Files,
+		Notebook,
+		TopRight,
 	},
 	setup() {
 		const router = useRouter();
@@ -902,6 +968,7 @@ export default defineComponent({
 			partyBulletinHomeRows: [] as any[],
 			partyBulletinHomeLoading: false,
 			partyMarqueePaused: false,
+			bulletinMarqueePaused: false,
 			aiAssistantHomeRows: [] as { id: number; name: string; iframe_url: string }[],
 			aiAssistantHomeLoading: false,
 			biReportHomeRows: [] as { id: number; name: string; iframe_url: string }[],
@@ -909,6 +976,7 @@ export default defineComponent({
 			dailyTipsHomeRows: [] as any[],
 			dailyTipsHomeLoading: false,
 			dailyTipsCenterPath: DAILY_TIPS_CENTER_PATH,
+			ssoAppLinks: [] as { name: string; url: string; icon: string; color: string }[],
 		});
 
 		const partyMarquee = createHomeCoverMarquee({
@@ -917,6 +985,16 @@ export default defineComponent({
 			getPaused: () => state.partyMarqueePaused,
 		});
 
+		const bulletinMarquee = createHomeCoverMarquee({
+			getRows: () => state.bulletinHomeRows,
+			getLoading: () => state.bulletinHomeLoading,
+			getPaused: () => state.bulletinMarqueePaused,
+		});
+
+		const showPartyCarousel = computed(() => state.partyBulletinHomeRows.length <= HOME_CAROUSEL_THRESHOLD);
+		const showBulletinCarousel = computed(() => state.bulletinHomeRows.length <= HOME_CAROUSEL_THRESHOLD);
+
+		const hoverPreview = reactive<{ row: any; visible: boolean }>({ row: null, visible: false });
 		const loadIAMConfig = async () => {
 			try {
 				const res: any = await loginApi.getIAMConfig();
@@ -1122,6 +1200,15 @@ export default defineComponent({
 			} finally {
 				state.bulletinHomeLoading = false;
 			}
+		};
+
+		const fetchSsoAppLinks = async () => {
+			try {
+				const res: any = await getSsoAppLinksPublic();
+				if (res?.code === 2000 && Array.isArray(res.data)) {
+					state.ssoAppLinks = res.data;
+				}
+			} catch { /* 静默 */ }
 		};
 
 		const fetchDailyTipsHome = async () => {
@@ -1349,6 +1436,7 @@ export default defineComponent({
 			fetchPartyBulletinHome();
 			fetchToolSoftwareHome();
 			fetchDailyTipsHome();
+			fetchSsoAppLinks();
 			bulletinPollTimer = setInterval(() => {
 				fetchBulletinHome();
 				fetchPartyBulletinHome();
@@ -1365,6 +1453,7 @@ export default defineComponent({
 			fetchPartyBulletinHome();
 			fetchToolSoftwareHome();
 			fetchDailyTipsHome();
+			fetchSsoAppLinks();
 		});
 
 		onBeforeUnmount(() => {
@@ -1373,6 +1462,7 @@ export default defineComponent({
 				bulletinPollTimer = null;
 			}
 			partyMarquee.cleanup();
+			bulletinMarquee.cleanup();
 		});
 
 		const bulletinHomeListPreview = computed(() => state.bulletinHomeRows.slice(0, BULLETIN_HOME_LIST_PREVIEW));
@@ -1384,12 +1474,25 @@ export default defineComponent({
 			return parts.join(' · ');
 		};
 
+	const partyListMeta = (row: { category_name?: string; publish_at?: string }) => {
+		const parts: string[] = [];
+		if (row?.category_name) parts.push(String(row.category_name));
+		if (row?.publish_at) parts.push(String(row.publish_at));
+		return parts.join(' · ');
+	};
+
 		return {
 			...toRefs(state),
 			partyMarqueeOuterRef: partyMarquee.outerRef,
 			partyMarqueeTrackRef: partyMarquee.trackRef,
 			partyMarqueeTrackStyle: partyMarquee.trackStyle,
 			partySlideItemStyle: partyMarquee.slideItemStyle,
+			bulletinMarqueeOuterRef: bulletinMarquee.outerRef,
+			bulletinMarqueeTrackRef: bulletinMarquee.trackRef,
+			bulletinMarqueeTrackStyle: bulletinMarquee.trackStyle,
+			bulletinSlideItemStyle: bulletinMarquee.slideItemStyle,
+			bulletinMarqueeNext: bulletinMarquee.next,
+			bulletinMarqueePrev: bulletinMarquee.prev,
 			partyMarqueeNext: partyMarquee.next,
 			partyMarqueePrev: partyMarquee.prev,
 			openIamPortal,
@@ -1406,11 +1509,15 @@ export default defineComponent({
 			goPartyBulletinMore,
 			openPartyDetail,
 			partyCoverSrc,
+			showPartyCarousel,
+			showBulletinCarousel,
+			hoverPreview,
+			partyListMeta,
 			openAiAssistantItem,
 			goAiChatMore,
 			openBiReportItem,
 			goBiReportMore,
-			ssoAppLinks: SSO_APP_LINKS,
+			// ssoAppLinks now from state (toRefs)
 			goDailyTipsMore,
 			openDailyTipDetail,
 			fetchDailyTipsHome,
@@ -1638,19 +1745,24 @@ export default defineComponent({
 
 /* 单点登录：正文占满卡片，下方应用区单独滚动，不把网格行撑开 */
 .column-card--sso :deep(.el-card__body) {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
 	min-height: 0;
+	padding: 6px 8px 10px;
+	overflow: hidden;
 }
 
 .column-card--sso .column-scroll {
-	flex: 1 1 auto;
+	flex: 1;
 	min-height: 0;
 }
 
 .column-card--sso .card-body-flex {
-	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
 	min-height: 0;
-	overflow: hidden;
-	gap: 6px;
+	flex: 1;
 }
 
 .column-card--sso .card-body-flex > .sso-desc,
@@ -1659,58 +1771,17 @@ export default defineComponent({
 	flex-shrink: 0;
 }
 
-.sso-desc {
-	line-height: 1.5;
-	font-size: 12px;
-}
-
-.sso-tags {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-}
-
-.sso-actions {
-	display: flex;
-	flex-direction: row;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px;
-}
-
+/* ===== SSO 精美网格 ===== */
 .sso-apps-wrap {
+	flex: 1;
+	min-height: 0;
 	display: flex;
 	flex-direction: column;
-	flex: 1 1 auto;
-	min-height: 0;
-	gap: 4px;
-	padding-top: 4px;
-	border-top: 1px dashed var(--el-border-color-lighter);
-	margin-top: 2px;
-}
-
-.sso-apps-label {
-	display: block;
-	font-size: 13px;
-	line-height: 1.35;
-	flex-shrink: 0;
 }
 
 .sso-apps-scrollbar {
-	flex: 1 1 auto;
+	flex: 1;
 	min-height: 0;
-	height: auto;
-	width: 100%;
-	align-self: stretch;
-}
-
-.sso-apps-scrollbar :deep(.el-scrollbar__wrap) {
-	max-height: 100%;
-	overflow-x: hidden;
-}
-
-.sso-apps-scrollbar :deep(.el-scrollbar__view) {
-	min-height: min-content;
 }
 
 .sso-app-grid {
@@ -1718,8 +1789,9 @@ export default defineComponent({
 	margin: 0;
 	padding: 0 2px 4px 0;
 	display: grid;
-	grid-template-columns: repeat(4, minmax(0, 1fr));
-	gap: 10px;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	gap: 8px;
+	align-content: start;
 }
 
 .sso-app-grid li {
@@ -1728,122 +1800,117 @@ export default defineComponent({
 	min-width: 0;
 	display: flex;
 	justify-content: center;
-	/* 浅色底与边框，支持深色主题略透明叠底 */
-	--sso-tile-bg: rgba(144, 147, 153, 0.1);
-	--sso-tile-border: rgba(144, 147, 153, 0.22);
-	--sso-tile-hover-bg: rgba(144, 147, 153, 0.16);
-	--sso-icon-bg: rgba(255, 255, 255, 0.55);
-	--sso-icon-color: var(--el-color-primary);
-
-	&:nth-child(8n + 1) {
-		--sso-tile-bg: rgba(64, 158, 255, 0.13);
-		--sso-tile-border: rgba(64, 158, 255, 0.28);
-		--sso-tile-hover-bg: rgba(64, 158, 255, 0.22);
-		--sso-icon-color: var(--el-color-primary);
-	}
-	&:nth-child(8n + 2) {
-		--sso-tile-bg: rgba(103, 194, 58, 0.13);
-		--sso-tile-border: rgba(103, 194, 58, 0.28);
-		--sso-tile-hover-bg: rgba(103, 194, 58, 0.22);
-		--sso-icon-color: var(--el-color-success);
-	}
-	&:nth-child(8n + 3) {
-		--sso-tile-bg: rgba(230, 162, 60, 0.14);
-		--sso-tile-border: rgba(230, 162, 60, 0.3);
-		--sso-tile-hover-bg: rgba(230, 162, 60, 0.24);
-		--sso-icon-color: var(--el-color-warning);
-	}
-	&:nth-child(8n + 4) {
-		--sso-tile-bg: rgba(245, 108, 108, 0.12);
-		--sso-tile-border: rgba(245, 108, 108, 0.26);
-		--sso-tile-hover-bg: rgba(245, 108, 108, 0.2);
-		--sso-icon-color: var(--el-color-danger);
-	}
-	&:nth-child(8n + 5) {
-		--sso-tile-bg: rgba(144, 147, 153, 0.12);
-		--sso-tile-border: rgba(144, 147, 153, 0.26);
-		--sso-tile-hover-bg: rgba(144, 147, 153, 0.18);
-		--sso-icon-color: var(--el-color-info);
-	}
-	&:nth-child(8n + 6) {
-		--sso-tile-bg: rgba(121, 187, 255, 0.14);
-		--sso-tile-border: rgba(83, 155, 245, 0.28);
-		--sso-tile-hover-bg: rgba(121, 187, 255, 0.24);
-		--sso-icon-color: #409eff;
-	}
-	&:nth-child(8n + 7) {
-		--sso-tile-bg: rgba(132, 211, 186, 0.14);
-		--sso-tile-border: rgba(82, 183, 152, 0.28);
-		--sso-tile-hover-bg: rgba(132, 211, 186, 0.24);
-		--sso-icon-color: var(--el-color-success);
-	}
-	&:nth-child(8n + 8) {
-		--sso-tile-bg: rgba(194, 164, 252, 0.14);
-		--sso-tile-border: rgba(159, 122, 234, 0.28);
-		--sso-tile-hover-bg: rgba(194, 164, 252, 0.26);
-		--sso-icon-color: #8b5cf6;
-	}
 }
 
+/* ===== 精美卡片 ===== */
 .sso-app-tile {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
 	justify-content: center;
-	gap: 6px;
+	gap: 7px;
 	width: 100%;
-	max-width: 102px;
-	height: 102px;
 	box-sizing: border-box;
-	padding: 10px 6px;
-	border-radius: 12px;
-	background: var(--sso-tile-bg);
-	border: 1px solid var(--sso-tile-border);
+	padding: 12px 6px 10px;
+	border-radius: 14px;
+	background: var(--el-bg-color);
+	border: 1.5px solid transparent;
 	text-decoration: none;
 	color: var(--el-text-color-primary);
-	transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+	transition: all .25s cubic-bezier(.4, 0, .2, 1);
 	cursor: pointer;
-
-	&:hover {
-		border-color: var(--sso-tile-border);
-		background: var(--sso-tile-hover-bg);
-		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+	overflow: hidden;
+	/* 底部渐变条 */
+	&::after {
+		content: '';
+		position: absolute;
+		bottom: 0;
+		left: 15%;
+		width: 70%;
+		height: 3px;
+		border-radius: 3px 3px 0 0;
+		background: var(--tile-accent, #409EFF);
+		opacity: .45;
+		transition: all .25s ease;
 	}
-
+	&:hover {
+		border-color: var(--tile-accent, #409EFF);
+		box-shadow: 0 4px 18px rgba(var(--tile-accent-r, 64), var(--tile-accent-g, 158), var(--tile-accent-b, 255), .18);
+		transform: translateY(-2px);
+		&::after {
+			opacity: .85;
+			width: 85%;
+			left: 7.5%;
+		}
+		.sso-app-tile-badge {
+			opacity: 1;
+			transform: translate(0, 0);
+		}
+		.sso-app-tile-icon {
+			transform: scale(1.08);
+		}
+	}
 	&:focus-visible {
 		outline: 2px solid var(--el-color-primary);
 		outline-offset: 2px;
 	}
 }
 
+/* ===== 圆形图标容器 ===== */
 .sso-app-tile-icon {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	width: 34px;
-	height: 34px;
-	border-radius: 8px;
-	background: var(--sso-icon-bg);
-	color: var(--sso-icon-color);
+	width: 38px;
+	height: 38px;
+	border-radius: 50%;
+	background: color-mix(in srgb, var(--tile-accent, #409EFF) 12%, transparent);
+	color: var(--tile-accent, #409EFF);
 	flex-shrink: 0;
-
+	transition: transform .25s ease;
 	.el-icon {
-		font-size: 18px;
+		font-size: 19px;
 	}
 }
 
+/* ===== 名称文字 ===== */
 .sso-app-tile-name {
 	font-size: 12px;
-	font-weight: 500;
-	line-height: 1.2;
+	font-weight: 600;
+	line-height: 1.3;
 	text-align: center;
 	display: -webkit-box;
-	line-clamp: 3;
-	-webkit-line-clamp: 3;
+	line-clamp: 2;
+	-webkit-line-clamp: 2;
 	-webkit-box-orient: vertical;
 	overflow: hidden;
-	word-break: break-all;
+	max-width: 100%;
+	color: var(--el-text-color-regular);
 }
+
+/* ===== 外链指示角标 ===== */
+.sso-app-tile-badge {
+	position: absolute;
+	top: 4px;
+	right: 4px;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: color-mix(in srgb, var(--tile-accent, #409EFF) 16%, transparent);
+	color: var(--tile-accent, #409EFF);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	opacity: 0;
+	transform: translate(2px, -2px);
+	transition: all .25s ease;
+	.el-icon {
+		font-size: 11px;
+	}
+}
+
+
 
 @media (max-width: 900px) {
 	.sso-app-grid {
@@ -2436,6 +2503,44 @@ export default defineComponent({
 	min-height: 0;
 }
 
+/* ---------- 悬浮预览浮层 ---------- */
+.cover-hover-preview {
+	position: fixed;
+	z-index: 999;
+	top: 50%;
+	right: max(18px, calc((100vw - 1440px) / 2 + 18px));
+	transform: translateY(-50%);
+	width: 280px;
+	max-height: 70vh;
+	background: rgba(0, 0, 0, .82);
+	border-radius: 10px;
+	box-shadow: 0 8px 32px rgba(0, 0, 0, .45);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	padding: 10px;
+	pointer-events: auto;
+}
+
+.cover-hover-preview-img {
+	width: 100%;
+	max-height: 55vh;
+	border-radius: 6px;
+	overflow: hidden;
+}
+
+.cover-hover-preview-title {
+	margin-top: 8px;
+	color: #fff;
+	font-size: 13px;
+	font-weight: 500;
+	text-align: center;
+	line-height: 1.4;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
 /* ---------- 党委宣传栏（封面轮播 + 左右切换，悬停暂停自动播） ---------- */
 .bulletin-column-card :deep(.el-card__body) {
 	flex: 1;
@@ -2505,200 +2610,4 @@ export default defineComponent({
 	align-items: stretch;
 	height: 100%;
 	gap: 0;
-	padding: 0;
-	margin: 0;
-	list-style: none;
-	flex-shrink: 0;
-	box-sizing: border-box;
-}
-
-.bulletin-cover-slide {
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	flex-shrink: 0;
-	box-sizing: border-box;
-	min-width: 0;
-	height: 100%;
-	border-radius: 0;
-	overflow: hidden;
-	cursor: pointer;
-	box-shadow: none;
-	border: none;
-	transition: opacity 0.2s ease;
-
-	&:hover {
-		opacity: 0.97;
-	}
-
-	&:focus-visible {
-		outline: 2px solid var(--el-color-primary);
-		outline-offset: -2px;
-		z-index: 1;
-	}
-}
-
-.bulletin-cover-slide-media {
-	position: relative;
-	flex: 1;
-	min-height: 0;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	/* 留白区：浅底微渐变，避免整块死灰 */
-	background: radial-gradient(ellipse 120% 100% at 50% 20%, var(--el-fill-color-lighter) 0%, var(--el-fill-color-blank) 52%, var(--el-bg-color-page) 100%);
-}
-
-.bulletin-cover-slide-img {
-	width: 100%;
-	height: 100%;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-}
-
-.bulletin-cover-slide-img :deep(.el-image__wrapper) {
-	width: 100% !important;
-	height: 100% !important;
-	display: flex !important;
-	align-items: center;
-	justify-content: center;
-}
-
-.bulletin-cover-slide-img :deep(.el-image__inner) {
-	width: 100% !important;
-	height: 100% !important;
-	object-fit: cover;
-	object-position: center;
-}
-
-.bulletin-cover-slide-placeholder {
-	width: 100%;
-	height: 100%;
-	background: linear-gradient(
-		145deg,
-		var(--el-color-primary-light-5) 0%,
-		var(--el-color-primary-light-7) 45%,
-		var(--el-fill-color-dark) 100%
-	);
-}
-
-.bulletin-cover-slide-cat {
-	position: absolute;
-	top: 6px;
-	left: 6px;
-	z-index: 1;
-	max-width: calc(100% - 12px);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.bulletin-cover-slide-cap {
-	position: relative;
-	flex-shrink: 0;
-	z-index: 1;
-	padding: 8px 10px 9px;
-	/* 底栏：浅底 + 极淡主色条，与页面卡片风格统一 */
-	background: linear-gradient(
-		180deg,
-		var(--el-color-primary-light-9) 0%,
-		var(--el-fill-color-blank) 38%,
-		var(--el-bg-color) 100%
-	);
-	border-top: 1px solid var(--el-color-primary-light-7);
-	box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.04);
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	pointer-events: none;
-}
-
-.bulletin-cover-slide-title {
-	font-size: 12px;
-	font-weight: 600;
-	color: var(--el-text-color-primary);
-	line-height: 1.25;
-	display: -webkit-box;
-	line-clamp: 1;
-	-webkit-line-clamp: 1;
-	-webkit-box-orient: vertical;
-	overflow: hidden;
-	word-break: break-all;
-}
-
-.bulletin-cover-slide-sum {
-	font-size: 11px;
-	line-height: 1.35;
-	color: var(--el-text-color-secondary);
-	display: -webkit-box;
-	line-clamp: 2;
-	-webkit-line-clamp: 2;
-	-webkit-box-orient: vertical;
-	overflow: hidden;
-	word-break: break-word;
-}
-
-.bulletin-empty {
-	flex: 1;
-	min-height: 0;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	gap: 4px;
-	padding: 12px;
-	border-radius: 8px;
-	background: var(--el-fill-color-blank);
-	border: 1px dashed var(--el-border-color);
-}
-
-@media (max-width: 900px) {
-	.home-columns-grid {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		min-height: auto;
-	}
-
-	.home-col-stack--middle {
-		grid-column: 1 / -1;
-		min-height: min(70vh, 520px);
-
-		> .home-grid-party {
-			min-height: 220px;
-		}
-
-		> .home-grid-bulletin {
-			--home-bulletin-height: min(340px, calc(32vh * 1.3));
-			max-height: var(--home-bulletin-height);
-		}
-	}
-
-	.home-columns-grid,
-	.home-col-stack--side,
-	.home-col-stack--middle {
-		height: auto;
-		min-height: auto;
-	}
-
-	.home-col-stack--side > .column-card {
-		flex: 0 0 auto;
-		min-height: min(200px, 28vh);
-	}
-
-	/* 通知栏保持单行布局，保证 8 行固定高度 */
-	.notice-card-body .notice-item {
-		flex-direction: row;
-	}
-}
-
-@media (max-width: 560px) {
-	.home-columns-grid {
-		grid-template-columns: 1fr;
-	}
-
-	.home-col-stack--middle {
-		grid-column: auto;
-		min-height: auto;
-	}
-}
-</style>
+}</style>
