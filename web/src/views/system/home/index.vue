@@ -25,7 +25,7 @@
 								@click.prevent="openAiAssistantItem(row)"
 							>
 								<span class="sso-app-tile-icon" aria-hidden="true">
-									<el-icon><ChatDotRound /></el-icon>
+									<img v-if="row.icon_image" :src="row.icon_image" class="sso-app-tile-custom-icon" alt="" /><el-icon v-else><component :is="row.icon || 'ChatDotRound'" /></el-icon>
 								</span>
 								<span class="sso-app-tile-name">{{ row.name || '—' }}</span>
 							</a>
@@ -37,555 +37,679 @@
 				</el-scrollbar>
 			</el-card>
 
-			<!-- 左2 单点登录 -->
-		<el-card class="column-card column-card--sso home-grid-sso" shadow="hover">
-			<template #header>
-				<div class="card-header">
-					<span class="card-title">
-						<el-icon class="title-icon"><Key /></el-icon>
-						单点登录
-					</span>
-				</div>
-			</template>
-			<el-scrollbar class="column-scroll">
-				<div class="card-body-flex">
-					<div class="sso-apps-wrap">
-						<el-scrollbar class="sso-apps-scrollbar">
-							<ul class="sso-app-grid" aria-label="业务系统快捷入口">
-								<li v-for="(app, idx) in ssoAppLinks" :key="idx">
-									<a
-										:href="app.url"
-										class="sso-app-tile"
-										target="_blank"
-										rel="noopener noreferrer"
-										:title="app.name"
-										:style="{ '--tile-accent': app.color || '#409EFF' }"
-									>
-										<span class="sso-app-tile-icon" aria-hidden="true">
-											<img v-if="app.icon_image" :src="app.icon_image" class="sso-app-tile-custom-icon" alt="" />
-										<el-icon v-else><component :is="app.icon || 'Link'" /></el-icon>
-										</span>
-										<span class="sso-app-tile-name">{{ app.name }}</span>
-										<span class="sso-app-tile-badge" aria-hidden="true">
-											<el-icon><TopRight /></el-icon>
-										</span>
-									</a>
-								</li>
-							</ul>
-						</el-scrollbar>
-					</div>
-				</div>
-			</el-scrollbar>
-		</el-card>
+    		<!-- 左2 单点登录 -->
 
-		<!-- 左3 工具软件 -->
+        <el-card class="column-card home-grid-bi home-embed-home-card" shadow="hover">
+    			<template #header>
+    				<div class="card-header card-header--split">
+    					<span class="card-title">
+    						<el-icon class="title-icon"><DataAnalysis /></el-icon>
+    						BI报表
+    					</span>
+    					<div class="header-actions">
+    						<el-button text type="primary" size="small" @click="goBiReportMore">更多</el-button>
+    					</div>
+    				</div>
+    			</template>
+    			<el-scrollbar class="column-scroll sso-apps-scrollbar" v-loading="biReportHomeLoading">
+    				<ul v-if="biReportHomeRows.length" class="sso-app-grid" aria-label="BI 报表">
+    					<li v-for="(row, idx) in biReportHomeRows" :key="'bi-' + (row.id ?? idx)">
+    						<a
+    							class="sso-app-tile"
+    							href="#"
+    							:title="row.name"
+    							@click.prevent="openBiReportItem(row)"
+    						>
+    							<span class="sso-app-tile-icon" aria-hidden="true">
+    								<el-icon><DataAnalysis /></el-icon>
+    							</span>
+    							<span class="sso-app-tile-name">{{ row.name || '—' }}</span>
+    						</a>
+    					</li>
+    				</ul>
+    				<div v-else-if="!biReportHomeLoading" class="home-tile-empty">
+    					<el-text type="info" size="small">暂无已授权的报表</el-text>
+    				</div>
+    			</el-scrollbar>
+    		</el-card>
+    	<el-card class="column-card column-card--sso home-grid-sso" shadow="hover">
+    		<template #header>
+    			<div class="card-header">
+    				<span class="card-title">
+    					<el-icon class="title-icon"><Key /></el-icon>
+    					单点登录
+    				</span>
+    			</div>
+    		</template>
+    		<el-scrollbar class="column-scroll">
+    			<div class="card-body-flex">
+    				<div class="sso-apps-wrap">
+    					<el-scrollbar class="sso-apps-scrollbar">
+    						<ul class="sso-app-grid" aria-label="业务系统快捷入口">
+    							<li v-for="(app, idx) in ssoAppLinks" :key="idx">
+    								<a
+    									:href="app.url"
+    									class="sso-app-tile"
+    									target="_blank"
+    									rel="noopener noreferrer"
+    									:title="app.name"
+    									:style="{ '--tile-accent': app.color || '#409EFF' }"
+    								>
+    									<span class="sso-app-tile-icon" aria-hidden="true">
+    										<img v-if="app.icon_image" :src="app.icon_image" class="sso-app-tile-custom-icon" alt="" />
+    									<el-icon v-else><component :is="app.icon || 'Link'" /></el-icon>
+    									</span>
+    									<span class="sso-app-tile-name">{{ app.name }}</span>
+    									<span class="sso-app-tile-badge" aria-hidden="true">
+    										<el-icon><TopRight /></el-icon>
+    									</span>
+    								</a>
+    							</li>
+    						</ul>
+    					</el-scrollbar>
+    				</div>
+    			</div>
+    		</el-scrollbar>
+    	</el-card>
+
+    	<!-- 左3 工具软件 -->
+		
+    		<!-- <el-card class="column-card tool-sw-home-card home-grid-tool" shadow="hover">
+    			<template #header>
+    				<div class="card-header card-header--split">
+    					<span class="card-title">
+    						<el-icon class="title-icon"><Download /></el-icon>
+    						工具软件
+    					</span>
+    					<div class="header-actions">
+    						<el-button text type="primary" size="small" @click="goToolSoftwareManage">更多</el-button>
+    					</div>
+    				</div>
+    			</template>
+    			<div class="tool-sw-home-pane tool-sw-home-pane--card" v-loading="toolSoftwareHomeLoading">
+    				<el-scrollbar class="tool-sw-home-scroll">
+    					<ul v-if="toolSoftwareHomeRows.length" class="tool-sw-home-list">
+    						<li
+    							v-for="(row, idx) in toolSoftwareHomeRows"
+    							:key="'ts-' + (row.id ?? idx)"
+    							class="tool-sw-home-item"
+    						>
+    							<div class="tool-sw-home-main">
+    								<span class="tool-sw-home-name" :title="row.name">{{ row.name || '—' }}</span>
+    								<span v-if="row.version" class="tool-sw-home-meta">版本 {{ row.version }}</span>
+    							</div>
+    							<el-button
+    								type="primary"
+    								link
+    								size="small"
+    								:disabled="!toolRowDownloadable(row)"
+    								@click.stop="onToolSoftwareDownload(row)"
+    							>
+    								下载
+    							</el-button>
+    						</li>
+    					</ul>
+    					<div v-else-if="!toolSoftwareHomeLoading" class="tool-sw-home-empty">
+    						<el-text type="info" size="small">暂无可下载的工具软件</el-text>
+    					</div>
+    				</el-scrollbar>
+    			</div>
+    		</el-card> -->
+    		</div>
+
+    		<div class="home-col-stack home-col-stack--middle">
+    		<!-- 中1 党委 -->
+    		<el-card class="column-card bulletin-column-card party-column-card home-grid-party" shadow="hover">
+    			<template #header>
+    				<div class="card-header card-header--split">
+    					<span class="card-title">
+    						<el-icon class="title-icon title-icon--party"><Reading /></el-icon>
+    						党委信息
+    					</span>
+    					<div class="header-actions">
+    						<el-button text type="primary" size="small" @click="goPartyBulletinMore">更多</el-button>
+    					</div>
+    				</div>
+    			</template>
+    			<div class="bulletin-card-body" v-if="showPartyCarousel" v-loading="partyBulletinHomeLoading">
+    				<div
+    					v-if="partyBulletinHomeRows.length"
+    					ref="partyMarqueeOuterRef"
+    					class="bulletin-cover-marquee-outer"
+    					@mouseenter="partyMarqueePaused = true"
+    					@mouseleave="partyMarqueePaused = false"
+    				>
+    					<template v-if="partyBulletinHomeRows.length > 1">
+    						<el-button
+    							class="bulletin-cover-nav bulletin-cover-nav--prev"
+    							circle
+    							type="primary"
+    							aria-label="上一张"
+    							@click.stop="partyMarqueePrev"
+    						>
+    							<el-icon><ArrowLeft /></el-icon>
+    						</el-button>
+    						<el-button
+    							class="bulletin-cover-nav bulletin-cover-nav--next"
+    							circle
+    							type="primary"
+    							aria-label="下一张"
+    							@click.stop="partyMarqueeNext"
+    						>
+    							<el-icon><ArrowRight /></el-icon>
+    						</el-button>
+    					</template>
+    					<div class="bulletin-cover-viewport">
+    						<div ref="partyMarqueeTrackRef" class="bulletin-cover-marquee-track" :style="partyMarqueeTrackStyle">
+    							<ul class="bulletin-cover-marquee-segment">
+    								<li
+    									v-for="(row, idx) in partyBulletinHomeRows"
+    									:key="'pb1-' + (row.id ?? idx)"
+    									class="bulletin-cover-slide"
+    									:style="partySlideItemStyle"
+    									role="button"
+    									tabindex="0"
+    									:title="row.summary || row.title"
+    									@click="openPartyDetail(row)"
+    									@keyup.enter="openPartyDetail(row)"
+    								>
+    									<div class="bulletin-cover-slide-media">
+    										<el-image
+    											v-if="row.cover"
+    											:src="partyCoverSrc(row)"
+    											fit="cover"
+    											class="bulletin-cover-slide-img"
+    										/>
+    										<div v-else class="bulletin-cover-slide-placeholder party-cover-slide-placeholder"></div>
+    										<el-tag
+    											v-if="row.category_name"
+    											type="warning"
+    											size="small"
+    											effect="dark"
+    											class="bulletin-cover-slide-cat"
+    										>
+    											{{ row.category_name }}
+    										</el-tag>
+    									</div>
+    									<div class="bulletin-cover-slide-cap party-cover-slide-cap">
+    										<span class="bulletin-cover-slide-title">{{ row.title }}</span>
+    										<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
+    									</div>
+    								</li>
+    							</ul>
+    							<ul v-if="partyBulletinHomeRows.length > 1" class="bulletin-cover-marquee-segment" aria-hidden="true">
+    								<li
+    									v-for="(row, idx) in partyBulletinHomeRows"
+    									:key="'pb2-' + (row.id ?? idx)"
+    									class="bulletin-cover-slide"
+    									:style="partySlideItemStyle"
+    									role="button"
+    									tabindex="-1"
+    									:title="row.summary || row.title"
+    									@click="openPartyDetail(row)"
+    								>
+    									<div class="bulletin-cover-slide-media">
+    										<el-image
+    											v-if="row.cover"
+    											:src="partyCoverSrc(row)"
+    											fit="cover"
+    											class="bulletin-cover-slide-img"
+    										/>
+    										<div v-else class="bulletin-cover-slide-placeholder party-cover-slide-placeholder"></div>
+    										<el-tag
+    											v-if="row.category_name"
+    											type="warning"
+    											size="small"
+    											effect="dark"
+    											class="bulletin-cover-slide-cat"
+    										>
+    											{{ row.category_name }}
+    										</el-tag>
+    									</div>
+    									<div class="bulletin-cover-slide-cap party-cover-slide-cap">
+    										<span class="bulletin-cover-slide-title">{{ row.title }}</span>
+    										<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
+    									</div>
+    								</li>
+    							</ul>
+    						</div>
+    					</div>
+    				</div>
+    				<div v-else-if="!partyBulletinHomeLoading" class="bulletin-empty">
+    					<el-text type="info" size="small">暂无党委宣传内容</el-text>
+    					<el-button text type="primary" size="small" @click="goPartyBulletinMore">查看更多</el-button>
+    				</div>
+    			</div>
+    			<!-- 列表模式 -->
+    			<div v-else class="bulletin-list-body" v-loading="partyBulletinHomeLoading">
+    				<el-scrollbar v-if="partyBulletinHomeRows.length" class="bulletin-list-scroll">
+    					<ul class="bulletin-compact-list">
+    						<li v-for="(row, idx) in partyBulletinHomeRows" :key="'pcl-' + (row.id ?? idx)" class="bulletin-compact-item" role="button" tabindex="0" :title="row.summary || row.title" @click="openPartyDetail(row)" @keyup.enter="openPartyDetail(row)">
+    							<div class="bulletin-compact-thumb-wrap" @mouseenter="hoverPreview.row = row; hoverPreview.visible = true" @mouseleave="hoverPreview.visible = false">
+    								<el-image v-if="row.cover" :src="partyCoverSrc(row)" fit="cover" class="bulletin-compact-thumb" />
+    								<div v-else class="bulletin-compact-thumb bulletin-compact-thumb--empty"></div>
+    							</div>
+    							<div class="bulletin-compact-main">
+    								<span class="bulletin-compact-title">{{ row.title }}</span>
+    								<span v-if="partyListMeta(row)" class="bulletin-compact-meta">{{ partyListMeta(row) }}</span>
+    							</div>
+    							<el-icon class="bulletin-compact-arrow"><ArrowRight /></el-icon>
+    						</li>
+    					</ul>
+    				</el-scrollbar>
+    				<div v-else-if="!partyBulletinHomeLoading" class="bulletin-empty bulletin-empty--compact">
+    					<el-text type="info" size="small">暂无党委宣传内容</el-text>
+    					<el-button text type="primary" size="small" @click="goPartyBulletinMore">查看更多</el-button>
+    				</div>
+    			</div>
+    		</el-card>
+
+    		<!-- 中2 资讯快报（条目列表，党委信息保留封面轮播） -->
+    		<el-card class="column-card bulletin-column-card bulletin-column-card--compact home-grid-bulletin" shadow="hover">
+    			<template #header>
+    				<div class="card-header card-header--split">
+    					<span class="card-title">
+    						<el-icon class="title-icon"><Flag /></el-icon>
+    						资讯快报
+    					</span>
+    					<div class="header-actions">
+    						<el-button text type="primary" size="small" @click="goPath(bulletinPublicPath)">更多</el-button>
+    					</div>
+    				</div>
+    			</template>
+    			<!-- 轮播模式 -->
+    			<div v-if="showBulletinCarousel" class="bulletin-card-body" v-loading="bulletinHomeLoading">
+    				<div v-if="bulletinHomeRows.length" ref="bulletinMarqueeOuterRef" class="bulletin-cover-marquee-outer" @mouseenter="bulletinMarqueePaused = true" @mouseleave="bulletinMarqueePaused = false">
+    					<template v-if="bulletinHomeRows.length > 1">
+    						<el-button class="bulletin-cover-nav bulletin-cover-nav--prev" circle type="primary" aria-label="上一张" @click.stop="bulletinMarqueePrev"><el-icon><ArrowLeft /></el-icon></el-button>
+    						<el-button class="bulletin-cover-nav bulletin-cover-nav--next" circle type="primary" aria-label="下一张" @click.stop="bulletinMarqueeNext"><el-icon><ArrowRight /></el-icon></el-button>
+    					</template>
+    					<div class="bulletin-cover-viewport">
+    						<div ref="bulletinMarqueeTrackRef" class="bulletin-cover-marquee-track" :style="bulletinMarqueeTrackStyle">
+    							<ul class="bulletin-cover-marquee-segment">
+    								<li v-for="(row, idx) in bulletinHomeRows" :key="'bc1-' + (row.id ?? idx)" class="bulletin-cover-slide" :style="bulletinSlideItemStyle" role="button" tabindex="0" :title="row.summary || row.title" @click="openBulletinDetail(row)" @keyup.enter="openBulletinDetail(row)">
+    									<div class="bulletin-cover-slide-media">
+    										<el-image v-if="row.cover" :src="bulletinCoverSrc(row)" fit="cover" class="bulletin-cover-slide-img" />
+    										<div v-else class="bulletin-cover-slide-placeholder"></div>
+    										<el-tag v-if="row.category_name" type="warning" size="small" effect="dark" class="bulletin-cover-slide-cat">{{ row.category_name }}</el-tag>
+    									</div>
+    									<div class="bulletin-cover-slide-cap">
+    										<span class="bulletin-cover-slide-title">{{ row.title }}</span>
+    										<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
+    									</div>
+    								</li>
+    							</ul>
+    							<ul v-if="bulletinHomeRows.length > 1" class="bulletin-cover-marquee-segment" aria-hidden="true">
+    								<li v-for="(row, idx) in bulletinHomeRows" :key="'bc2-' + (row.id ?? idx)" class="bulletin-cover-slide" :style="bulletinSlideItemStyle" role="button" tabindex="-1" :title="row.summary || row.title" @click="openBulletinDetail(row)">
+    									<div class="bulletin-cover-slide-media">
+    										<el-image v-if="row.cover" :src="bulletinCoverSrc(row)" fit="cover" class="bulletin-cover-slide-img" />
+    										<div v-else class="bulletin-cover-slide-placeholder"></div>
+    										<el-tag v-if="row.category_name" type="warning" size="small" effect="dark" class="bulletin-cover-slide-cat">{{ row.category_name }}</el-tag>
+    									</div>
+    									<div class="bulletin-cover-slide-cap">
+    										<span class="bulletin-cover-slide-title">{{ row.title }}</span>
+    										<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
+    									</div>
+    								</li>
+    							</ul>
+    						</div>
+    					</div>
+    				</div>
+    				<div v-else-if="!bulletinHomeLoading" class="bulletin-empty">
+    					<el-text type="info" size="small">暂无展示中的宣传内容</el-text>
+    					<el-button text type="primary" size="small" @click="goPath(bulletinPublicPath)">进入宣传栏</el-button>
+    				</div>
+    			</div>
+    			<!-- 列表模式 -->
+    			<div v-else class="bulletin-list-body" v-loading="bulletinHomeLoading">
+    				<el-scrollbar v-if="bulletinHomeListPreview.length" class="bulletin-list-scroll">
+    					<ul class="bulletin-compact-list">
+    						<li v-for="(row, idx) in bulletinHomeListPreview" :key="'bl-' + (row.id ?? idx)" class="bulletin-compact-item" role="button" tabindex="0" :title="row.summary || row.title" @click="openBulletinDetail(row)" @keyup.enter="openBulletinDetail(row)">
+    							<div class="bulletin-compact-thumb-wrap" @mouseenter="hoverPreview.row = row; hoverPreview.visible = true" @mouseleave="hoverPreview.visible = false">
+    								<el-image v-if="row.cover" :src="bulletinCoverSrc(row)" fit="cover" class="bulletin-compact-thumb" />
+    								<div v-else class="bulletin-compact-thumb bulletin-compact-thumb--empty"></div>
+    							</div>
+    							<div class="bulletin-compact-main">
+    								<span class="bulletin-compact-title">{{ row.title }}</span>
+    								<span v-if="bulletinCompactMeta(row)" class="bulletin-compact-meta">{{ bulletinCompactMeta(row) }}</span>
+    							</div>
+    							<el-icon class="bulletin-compact-arrow"><ArrowRight /></el-icon>
+    						</li>
+    					</ul>
+    				</el-scrollbar>
+    				<div v-else-if="!bulletinHomeLoading" class="bulletin-empty bulletin-empty--compact">
+    					<el-text type="info" size="small">暂无展示中的宣传内容</el-text>
+    					<el-button text type="primary" size="small" @click="goPath(bulletinPublicPath)">进入宣传栏</el-button>
+    				</div>
+    			</div>
+    		</el-card>
+
+    	<!-- 悬浮预览浮层 -->
+    	<div v-show="hoverPreview.visible && hoverPreview.row?.cover" class="cover-hover-preview" @mouseenter="hoverPreview.visible = true" @mouseleave="hoverPreview.visible = false">
+    		<el-image :src="bulletinCoverSrc(hoverPreview.row) || partyCoverSrc(hoverPreview.row)" fit="contain" class="cover-hover-preview-img" />
+    		<span v-if="hoverPreview.row?.title" class="cover-hover-preview-title">{{ hoverPreview.row.title }}</span>
+    	</div>
+    		</div>
+
+    		<div class="home-col-stack home-col-stack--side">
+    		<!-- 右1 通知公告 -->
+    		<el-card class="column-card notice-column-card home-grid-notice" shadow="hover">
+    			<template #header>
+    				<div class="card-header card-header--split">
+    					<span class="card-title">
+    						<el-icon class="title-icon"><Bell /></el-icon>
+    						通知公告
+    					</span>
+    					<div class="header-actions">
+    						<el-button text type="primary" size="small" @click="goPath(noticeInboxPath)">更多</el-button>
+    					</div>
+    				</div>
+    			</template>
+    			<div class="notice-card-body" v-loading="inboxLoading">
+    				<el-tabs v-model="noticeInboxTab" class="notice-home-tabs">
+    					<el-tab-pane name="urgent">
+    						<template #label>
+    							<span class="notice-tab-label">
+    								紧急未读
+    								<!-- <sup v-if="inboxUrgentRows.length" class="notice-tab-count">{{ inboxUrgentRows.length }}</sup> -->
+    							</span>
+    						</template>
+    						<div class="notice-tab-pane-body">
+    							<el-scrollbar class="notice-tab-scroll">
+    								<ul v-if="inboxUrgentRows.length" class="notice-list">
+    									<li
+    										v-for="(row, idx) in inboxUrgentRows"
+    										:key="'u-' + (row.id ?? idx)"
+    										class="notice-item"
+    										@click="openInboxDetail(row)"
+    									>
+    										<el-tag type="danger" size="small" effect="plain" class="notice-type-tag">紧急</el-tag>
+    										<div class="notice-item-main">
+    											<span class="notice-title" :title="row.notice_title">{{ row.notice_title }}</span>
+    											<div class="notice-meta">
+    												<span v-if="row.notice_creator_name" class="notice-meta-line">
+    													<span class="notice-meta-label">创建人</span>
+    													<span class="notice-meta-value" :title="row.notice_creator_name">{{ row.notice_creator_name }}</span>
+    												</span>
+    												<span v-if="row.publish_at" class="notice-meta-line">
+    													<span class="notice-meta-label">发布时间</span>
+    													<span class="notice-meta-value">{{ row.publish_at }}</span>
+    												</span>
+    											</div>
+    										</div>
+    									</li>
+    								</ul>
+    								<div v-else class="notice-tab-empty">
+    									<el-empty description="暂无紧急未读" :image-size="48" />
+    								</div>
+    							</el-scrollbar>
+    						</div>
+    					</el-tab-pane>
+    					<el-tab-pane name="normal_unread">
+    						<template #label>
+    							<span class="notice-tab-label">
+    								普通未读
+    								<!-- <sup v-if="inboxNormalUnreadRows.length" class="notice-tab-count">{{ inboxNormalUnreadRows.length }}</sup> -->
+    							</span>
+    						</template>
+    						<div class="notice-tab-pane-body">
+    							<el-scrollbar class="notice-tab-scroll">
+    								<ul v-if="inboxNormalUnreadRows.length" class="notice-list">
+    									<li
+    										v-for="(row, idx) in inboxNormalUnreadRows"
+    										:key="'n-' + (row.id ?? idx)"
+    										class="notice-item"
+    										@click="openInboxDetail(row)"
+    									>
+    										<el-tag type="info" size="small" effect="plain" class="notice-type-tag">普通</el-tag>
+    										<div class="notice-item-main">
+    											<span class="notice-title" :title="row.notice_title">{{ row.notice_title }}</span>
+    											<div class="notice-meta">
+    												<span v-if="row.notice_creator_name" class="notice-meta-line">
+    													<span class="notice-meta-label">创建人</span>
+    													<span class="notice-meta-value" :title="row.notice_creator_name">{{ row.notice_creator_name }}</span>
+    												</span>
+    												<span v-if="row.publish_at" class="notice-meta-line">
+    													<span class="notice-meta-label">发布时间</span>
+    													<span class="notice-meta-value">{{ row.publish_at }}</span>
+    												</span>
+    											</div>
+    										</div>
+    									</li>
+    								</ul>
+    								<div v-else class="notice-tab-empty">
+    									<el-empty description="暂无普通未读" :image-size="48" />
+    								</div>
+    							</el-scrollbar>
+    						</div>
+    					</el-tab-pane>
+    					<el-tab-pane name="read">
+    						<template #label>
+    							<span class="notice-tab-label">
+    								已读
+    								<!-- <sup v-if="inboxReadRows.length" class="notice-tab-count">{{ inboxReadRows.length }}</sup> -->
+    							</span>
+    						</template>
+    						<div class="notice-tab-pane-body">
+    							<el-scrollbar class="notice-tab-scroll">
+    								<ul v-if="inboxReadRows.length" class="notice-list">
+    									<li
+    										v-for="(row, idx) in inboxReadRows"
+    										:key="'r-' + (row.id ?? idx)"
+    										class="notice-item notice-item--read"
+    										@click="openInboxDetail(row)"
+    									>
+    										<div class="notice-item-tags">
+    											<el-tag type="success" size="small" effect="plain" class="notice-type-tag">已读</el-tag>
+    											<el-tag
+    												v-if="row.notice_type === 'urgent'"
+    												type="warning"
+    												size="small"
+    												effect="plain"
+    												class="notice-type-tag"
+    											>
+    												紧急
+    											</el-tag>
+    										</div>
+    										<div class="notice-item-main">
+    											<span class="notice-title" :title="row.notice_title">{{ row.notice_title }}</span>
+    											<div class="notice-meta">
+    												<span v-if="row.notice_creator_name" class="notice-meta-line">
+    													<span class="notice-meta-label">创建人</span>
+    													<span class="notice-meta-value" :title="row.notice_creator_name">{{ row.notice_creator_name }}</span>
+    												</span>
+    												<span v-if="row.publish_at" class="notice-meta-line">
+    													<span class="notice-meta-label">发布时间</span>
+    													<span class="notice-meta-value">{{ row.publish_at }}</span>
+    												</span>
+    											</div>
+    										</div>
+    									</li>
+    								</ul>
+    								<div v-else class="notice-tab-empty">
+    									<el-empty description="暂无已读记录" :image-size="48" />
+    								</div>
+    							</el-scrollbar>
+    						</div>
+    					</el-tab-pane>
+    				</el-tabs>
+    			</div>
+    		</el-card>
+
+    		<!-- 右2 日常贴士 -->
+    		<el-card class="column-card daily-tips-home-card home-grid-tips" shadow="hover">
+    			<template #header>
+    				<div class="card-header card-header--split">
+    					<span class="card-title">
+    						<el-icon class="title-icon"><Sunny /></el-icon>
+    						日常贴士
+    					</span>
+    					<div class="header-actions">
+    						<el-button text type="primary" size="small" @click="goDailyTipsMore">查看全部</el-button>
+    					</div>
+    				</div>
+    			</template>
+    			<div class="daily-tips-home-pane daily-tips-home-pane--card" v-loading="dailyTipsHomeLoading">
+    				<el-scrollbar class="daily-tips-home-scroll">
+    					<ul v-if="dailyTipsHomeRows.length" class="daily-tips-demo-list">
+    						<li
+    							v-for="tip in dailyTipsHomeRows"
+    							:key="tip.id"
+    							class="daily-tips-demo-item"
+    							role="button"
+    							tabindex="0"
+    							@click="openDailyTipDetail(tip)"
+    							@keyup.enter="openDailyTipDetail(tip)"
+    						>
+    							<div class="daily-tips-demo-head">
+    								<el-tag
+    									size="small"
+    									type="info"
+    									effect="plain"
+    									:style="tip.category_color ? { borderColor: tip.category_color, color: tip.category_color } : {}"
+    								>
+    									{{ tip.category_name || tip.category_label || '贴士' }}
+    								</el-tag>
+    								<el-tag v-if="tip.importance === 'important'" size="small" type="danger" effect="plain">重要</el-tag>
+    								<span class="daily-tips-demo-title">{{ tip.title }}</span>
+    							</div>
+    							<span v-if="tip.summary" class="daily-tips-demo-text">{{ tip.summary }}</span>
+    						</li>
+    					</ul>
+    					<div v-else-if="!dailyTipsHomeLoading" class="home-tile-empty">
+    						<el-text type="info" size="small">暂无今日贴士</el-text>
+    					</div>
+    				</el-scrollbar>
+    			</div>
+    		</el-card>
+
+
+    		<!-- 右3 BI报表 -->
 			<el-card class="column-card tool-sw-home-card home-grid-tool" shadow="hover">
-				<template #header>
-					<div class="card-header card-header--split">
-						<span class="card-title">
-							<el-icon class="title-icon"><Download /></el-icon>
-							工具软件
-						</span>
-						<div class="header-actions">
-							<el-button text type="primary" size="small" @click="goToolSoftwareManage">更多</el-button>
-						</div>
-					</div>
-				</template>
-				<div class="tool-sw-home-pane tool-sw-home-pane--card" v-loading="toolSoftwareHomeLoading">
-					<el-scrollbar class="tool-sw-home-scroll">
-						<ul v-if="toolSoftwareHomeRows.length" class="tool-sw-home-list">
-							<li
-								v-for="(row, idx) in toolSoftwareHomeRows"
-								:key="'ts-' + (row.id ?? idx)"
-								class="tool-sw-home-item"
-							>
-								<div class="tool-sw-home-main">
-									<span class="tool-sw-home-name" :title="row.name">{{ row.name || '—' }}</span>
-									<span v-if="row.version" class="tool-sw-home-meta">版本 {{ row.version }}</span>
-								</div>
-								<el-button
-									type="primary"
-									link
-									size="small"
-									:disabled="!toolRowDownloadable(row)"
-									@click.stop="onToolSoftwareDownload(row)"
-								>
-									下载
-								</el-button>
-							</li>
-						</ul>
-						<div v-else-if="!toolSoftwareHomeLoading" class="tool-sw-home-empty">
-							<el-text type="info" size="small">暂无可下载的工具软件</el-text>
-						</div>
-					</el-scrollbar>
-				</div>
-			</el-card>
-			</div>
+    			<template #header>
+    				<div class="card-header card-header--split">
+    					<span class="card-title">
+    						<el-icon class="title-icon"><Download /></el-icon>
+    						工具软件
+    					</span>
+    					<div class="header-actions">
+    						<el-button text type="primary" size="small" @click="goToolSoftwareManage">更多</el-button>
+    					</div>
+    				</div>
+    			</template>
+    			<div class="tool-sw-home-pane tool-sw-home-pane--card" v-loading="toolSoftwareHomeLoading">
+    				<el-scrollbar class="tool-sw-home-scroll">
+    					<ul v-if="toolSoftwareHomeRows.length" class="tool-sw-home-list">
+    						<li
+    							v-for="(row, idx) in toolSoftwareHomeRows"
+    							:key="'ts-' + (row.id ?? idx)"
+    							class="tool-sw-home-item"
+    						>
+    							<div class="tool-sw-home-main">
+    								<span class="tool-sw-home-name" :title="row.name">{{ row.name || '—' }}</span>
+    								<span v-if="row.version" class="tool-sw-home-meta">版本 {{ row.version }}</span>
+    							</div>
+    							<el-button
+    								type="primary"
+    								link
+    								size="small"
+    								:disabled="!toolRowDownloadable(row)"
+    								@click.stop="onToolSoftwareDownload(row)"
+    							>
+    								下载
+    							</el-button>
+    						</li>
+    					</ul>
+    					<div v-else-if="!toolSoftwareHomeLoading" class="tool-sw-home-empty">
+    						<el-text type="info" size="small">暂无可下载的工具软件</el-text>
+    					</div>
+    				</el-scrollbar>
+    			</div>
+    		</el-card>
 
-			<div class="home-col-stack home-col-stack--middle">
-			<!-- 中1 党委 -->
-			<el-card class="column-card bulletin-column-card party-column-card home-grid-party" shadow="hover">
-				<template #header>
-					<div class="card-header card-header--split">
-						<span class="card-title">
-							<el-icon class="title-icon title-icon--party"><Reading /></el-icon>
-							党委信息
-						</span>
-						<div class="header-actions">
-							<el-button text type="primary" size="small" @click="goPartyBulletinMore">更多</el-button>
-						</div>
-					</div>
-				</template>
-				<div class="bulletin-card-body" v-if="showPartyCarousel" v-loading="partyBulletinHomeLoading">
-					<div
-						v-if="partyBulletinHomeRows.length"
-						ref="partyMarqueeOuterRef"
-						class="bulletin-cover-marquee-outer"
-						@mouseenter="partyMarqueePaused = true"
-						@mouseleave="partyMarqueePaused = false"
-					>
-						<template v-if="partyBulletinHomeRows.length > 1">
-							<el-button
-								class="bulletin-cover-nav bulletin-cover-nav--prev"
-								circle
-								type="primary"
-								aria-label="上一张"
-								@click.stop="partyMarqueePrev"
-							>
-								<el-icon><ArrowLeft /></el-icon>
-							</el-button>
-							<el-button
-								class="bulletin-cover-nav bulletin-cover-nav--next"
-								circle
-								type="primary"
-								aria-label="下一张"
-								@click.stop="partyMarqueeNext"
-							>
-								<el-icon><ArrowRight /></el-icon>
-							</el-button>
-						</template>
-						<div class="bulletin-cover-viewport">
-							<div ref="partyMarqueeTrackRef" class="bulletin-cover-marquee-track" :style="partyMarqueeTrackStyle">
-								<ul class="bulletin-cover-marquee-segment">
-									<li
-										v-for="(row, idx) in partyBulletinHomeRows"
-										:key="'pb1-' + (row.id ?? idx)"
-										class="bulletin-cover-slide"
-										:style="partySlideItemStyle"
-										role="button"
-										tabindex="0"
-										:title="row.summary || row.title"
-										@click="openPartyDetail(row)"
-										@keyup.enter="openPartyDetail(row)"
-									>
-										<div class="bulletin-cover-slide-media">
-											<el-image
-												v-if="row.cover"
-												:src="partyCoverSrc(row)"
-												fit="cover"
-												class="bulletin-cover-slide-img"
-											/>
-											<div v-else class="bulletin-cover-slide-placeholder party-cover-slide-placeholder"></div>
-											<el-tag
-												v-if="row.category_name"
-												type="warning"
-												size="small"
-												effect="dark"
-												class="bulletin-cover-slide-cat"
-											>
-												{{ row.category_name }}
-											</el-tag>
-										</div>
-										<div class="bulletin-cover-slide-cap party-cover-slide-cap">
-											<span class="bulletin-cover-slide-title">{{ row.title }}</span>
-											<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
-										</div>
-									</li>
-								</ul>
-								<ul v-if="partyBulletinHomeRows.length > 1" class="bulletin-cover-marquee-segment" aria-hidden="true">
-									<li
-										v-for="(row, idx) in partyBulletinHomeRows"
-										:key="'pb2-' + (row.id ?? idx)"
-										class="bulletin-cover-slide"
-										:style="partySlideItemStyle"
-										role="button"
-										tabindex="-1"
-										:title="row.summary || row.title"
-										@click="openPartyDetail(row)"
-									>
-										<div class="bulletin-cover-slide-media">
-											<el-image
-												v-if="row.cover"
-												:src="partyCoverSrc(row)"
-												fit="cover"
-												class="bulletin-cover-slide-img"
-											/>
-											<div v-else class="bulletin-cover-slide-placeholder party-cover-slide-placeholder"></div>
-											<el-tag
-												v-if="row.category_name"
-												type="warning"
-												size="small"
-												effect="dark"
-												class="bulletin-cover-slide-cat"
-											>
-												{{ row.category_name }}
-											</el-tag>
-										</div>
-										<div class="bulletin-cover-slide-cap party-cover-slide-cap">
-											<span class="bulletin-cover-slide-title">{{ row.title }}</span>
-											<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
-										</div>
-									</li>
-								</ul>
-							</div>
-						</div>
-					</div>
-					<div v-else-if="!partyBulletinHomeLoading" class="bulletin-empty">
-						<el-text type="info" size="small">暂无党委宣传内容</el-text>
-						<el-button text type="primary" size="small" @click="goPartyBulletinMore">查看更多</el-button>
-					</div>
-				</div>
-				<!-- 列表模式 -->
-				<div v-else class="bulletin-list-body" v-loading="partyBulletinHomeLoading">
-					<el-scrollbar v-if="partyBulletinHomeRows.length" class="bulletin-list-scroll">
-						<ul class="bulletin-compact-list">
-							<li v-for="(row, idx) in partyBulletinHomeRows" :key="'pcl-' + (row.id ?? idx)" class="bulletin-compact-item" role="button" tabindex="0" :title="row.summary || row.title" @click="openPartyDetail(row)" @keyup.enter="openPartyDetail(row)">
-								<div class="bulletin-compact-thumb-wrap" @mouseenter="hoverPreview.row = row; hoverPreview.visible = true" @mouseleave="hoverPreview.visible = false">
-									<el-image v-if="row.cover" :src="partyCoverSrc(row)" fit="cover" class="bulletin-compact-thumb" />
-									<div v-else class="bulletin-compact-thumb bulletin-compact-thumb--empty"></div>
-								</div>
-								<div class="bulletin-compact-main">
-									<span class="bulletin-compact-title">{{ row.title }}</span>
-									<span v-if="partyListMeta(row)" class="bulletin-compact-meta">{{ partyListMeta(row) }}</span>
-								</div>
-								<el-icon class="bulletin-compact-arrow"><ArrowRight /></el-icon>
-							</li>
-						</ul>
-					</el-scrollbar>
-					<div v-else-if="!partyBulletinHomeLoading" class="bulletin-empty bulletin-empty--compact">
-						<el-text type="info" size="small">暂无党委宣传内容</el-text>
-						<el-button text type="primary" size="small" @click="goPartyBulletinMore">查看更多</el-button>
-					</div>
-				</div>
-			</el-card>
 
-			<!-- 中2 资讯快报（条目列表，党委信息保留封面轮播） -->
-			<el-card class="column-card bulletin-column-card bulletin-column-card--compact home-grid-bulletin" shadow="hover">
-				<template #header>
-					<div class="card-header card-header--split">
-						<span class="card-title">
-							<el-icon class="title-icon"><Flag /></el-icon>
-							资讯快报
-						</span>
-						<div class="header-actions">
-							<el-button text type="primary" size="small" @click="goPath(bulletinPublicPath)">更多</el-button>
-						</div>
-					</div>
-				</template>
-				<!-- 轮播模式 -->
-				<div v-if="showBulletinCarousel" class="bulletin-card-body" v-loading="bulletinHomeLoading">
-					<div v-if="bulletinHomeRows.length" ref="bulletinMarqueeOuterRef" class="bulletin-cover-marquee-outer" @mouseenter="bulletinMarqueePaused = true" @mouseleave="bulletinMarqueePaused = false">
-						<template v-if="bulletinHomeRows.length > 1">
-							<el-button class="bulletin-cover-nav bulletin-cover-nav--prev" circle type="primary" aria-label="上一张" @click.stop="bulletinMarqueePrev"><el-icon><ArrowLeft /></el-icon></el-button>
-							<el-button class="bulletin-cover-nav bulletin-cover-nav--next" circle type="primary" aria-label="下一张" @click.stop="bulletinMarqueeNext"><el-icon><ArrowRight /></el-icon></el-button>
-						</template>
-						<div class="bulletin-cover-viewport">
-							<div ref="bulletinMarqueeTrackRef" class="bulletin-cover-marquee-track" :style="bulletinMarqueeTrackStyle">
-								<ul class="bulletin-cover-marquee-segment">
-									<li v-for="(row, idx) in bulletinHomeRows" :key="'bc1-' + (row.id ?? idx)" class="bulletin-cover-slide" :style="bulletinSlideItemStyle" role="button" tabindex="0" :title="row.summary || row.title" @click="openBulletinDetail(row)" @keyup.enter="openBulletinDetail(row)">
-										<div class="bulletin-cover-slide-media">
-											<el-image v-if="row.cover" :src="bulletinCoverSrc(row)" fit="cover" class="bulletin-cover-slide-img" />
-											<div v-else class="bulletin-cover-slide-placeholder"></div>
-											<el-tag v-if="row.category_name" type="warning" size="small" effect="dark" class="bulletin-cover-slide-cat">{{ row.category_name }}</el-tag>
-										</div>
-										<div class="bulletin-cover-slide-cap">
-											<span class="bulletin-cover-slide-title">{{ row.title }}</span>
-											<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
-										</div>
-									</li>
-								</ul>
-								<ul v-if="bulletinHomeRows.length > 1" class="bulletin-cover-marquee-segment" aria-hidden="true">
-									<li v-for="(row, idx) in bulletinHomeRows" :key="'bc2-' + (row.id ?? idx)" class="bulletin-cover-slide" :style="bulletinSlideItemStyle" role="button" tabindex="-1" :title="row.summary || row.title" @click="openBulletinDetail(row)">
-										<div class="bulletin-cover-slide-media">
-											<el-image v-if="row.cover" :src="bulletinCoverSrc(row)" fit="cover" class="bulletin-cover-slide-img" />
-											<div v-else class="bulletin-cover-slide-placeholder"></div>
-											<el-tag v-if="row.category_name" type="warning" size="small" effect="dark" class="bulletin-cover-slide-cat">{{ row.category_name }}</el-tag>
-										</div>
-										<div class="bulletin-cover-slide-cap">
-											<span class="bulletin-cover-slide-title">{{ row.title }}</span>
-											<span v-if="row.summary" class="bulletin-cover-slide-sum">{{ row.summary }}</span>
-										</div>
-									</li>
-								</ul>
-							</div>
-						</div>
-					</div>
-					<div v-else-if="!bulletinHomeLoading" class="bulletin-empty">
-						<el-text type="info" size="small">暂无展示中的宣传内容</el-text>
-						<el-button text type="primary" size="small" @click="goPath(bulletinPublicPath)">进入宣传栏</el-button>
-					</div>
-				</div>
-				<!-- 列表模式 -->
-				<div v-else class="bulletin-list-body" v-loading="bulletinHomeLoading">
-					<el-scrollbar v-if="bulletinHomeListPreview.length" class="bulletin-list-scroll">
-						<ul class="bulletin-compact-list">
-							<li v-for="(row, idx) in bulletinHomeListPreview" :key="'bl-' + (row.id ?? idx)" class="bulletin-compact-item" role="button" tabindex="0" :title="row.summary || row.title" @click="openBulletinDetail(row)" @keyup.enter="openBulletinDetail(row)">
-								<div class="bulletin-compact-thumb-wrap" @mouseenter="hoverPreview.row = row; hoverPreview.visible = true" @mouseleave="hoverPreview.visible = false">
-									<el-image v-if="row.cover" :src="bulletinCoverSrc(row)" fit="cover" class="bulletin-compact-thumb" />
-									<div v-else class="bulletin-compact-thumb bulletin-compact-thumb--empty"></div>
-								</div>
-								<div class="bulletin-compact-main">
-									<span class="bulletin-compact-title">{{ row.title }}</span>
-									<span v-if="bulletinCompactMeta(row)" class="bulletin-compact-meta">{{ bulletinCompactMeta(row) }}</span>
-								</div>
-								<el-icon class="bulletin-compact-arrow"><ArrowRight /></el-icon>
-							</li>
-						</ul>
-					</el-scrollbar>
-					<div v-else-if="!bulletinHomeLoading" class="bulletin-empty bulletin-empty--compact">
-						<el-text type="info" size="small">暂无展示中的宣传内容</el-text>
-						<el-button text type="primary" size="small" @click="goPath(bulletinPublicPath)">进入宣传栏</el-button>
-					</div>
-				</div>
-			</el-card>
 
-		<!-- 悬浮预览浮层 -->
-		<div v-show="hoverPreview.visible && hoverPreview.row?.cover" class="cover-hover-preview" @mouseenter="hoverPreview.visible = true" @mouseleave="hoverPreview.visible = false">
-			<el-image :src="bulletinCoverSrc(hoverPreview.row) || partyCoverSrc(hoverPreview.row)" fit="contain" class="cover-hover-preview-img" />
-			<span v-if="hoverPreview.row?.title" class="cover-hover-preview-title">{{ hoverPreview.row.title }}</span>
-		</div>
-			</div>
+			
 
-			<div class="home-col-stack home-col-stack--side">
-			<!-- 右1 通知公告 -->
-			<el-card class="column-card notice-column-card home-grid-notice" shadow="hover">
-				<template #header>
-					<div class="card-header card-header--split">
-						<span class="card-title">
-							<el-icon class="title-icon"><Bell /></el-icon>
-							通知公告
-						</span>
-						<div class="header-actions">
-							<el-button text type="primary" size="small" @click="goPath(noticeInboxPath)">更多</el-button>
-						</div>
-					</div>
-				</template>
-				<div class="notice-card-body" v-loading="inboxLoading">
-					<el-tabs v-model="noticeInboxTab" class="notice-home-tabs">
-						<el-tab-pane name="urgent">
-							<template #label>
-								<span class="notice-tab-label">
-									紧急未读
-									<!-- <sup v-if="inboxUrgentRows.length" class="notice-tab-count">{{ inboxUrgentRows.length }}</sup> -->
-								</span>
-							</template>
-							<div class="notice-tab-pane-body">
-								<el-scrollbar class="notice-tab-scroll">
-									<ul v-if="inboxUrgentRows.length" class="notice-list">
-										<li
-											v-for="(row, idx) in inboxUrgentRows"
-											:key="'u-' + (row.id ?? idx)"
-											class="notice-item"
-											@click="openInboxDetail(row)"
-										>
-											<el-tag type="danger" size="small" effect="plain" class="notice-type-tag">紧急</el-tag>
-											<div class="notice-item-main">
-												<span class="notice-title" :title="row.notice_title">{{ row.notice_title }}</span>
-												<div class="notice-meta">
-													<span v-if="row.notice_creator_name" class="notice-meta-line">
-														<span class="notice-meta-label">创建人</span>
-														<span class="notice-meta-value" :title="row.notice_creator_name">{{ row.notice_creator_name }}</span>
-													</span>
-													<span v-if="row.publish_at" class="notice-meta-line">
-														<span class="notice-meta-label">发布时间</span>
-														<span class="notice-meta-value">{{ row.publish_at }}</span>
-													</span>
-												</div>
-											</div>
-										</li>
-									</ul>
-									<div v-else class="notice-tab-empty">
-										<el-empty description="暂无紧急未读" :image-size="48" />
-									</div>
-								</el-scrollbar>
-							</div>
-						</el-tab-pane>
-						<el-tab-pane name="normal_unread">
-							<template #label>
-								<span class="notice-tab-label">
-									普通未读
-									<!-- <sup v-if="inboxNormalUnreadRows.length" class="notice-tab-count">{{ inboxNormalUnreadRows.length }}</sup> -->
-								</span>
-							</template>
-							<div class="notice-tab-pane-body">
-								<el-scrollbar class="notice-tab-scroll">
-									<ul v-if="inboxNormalUnreadRows.length" class="notice-list">
-										<li
-											v-for="(row, idx) in inboxNormalUnreadRows"
-											:key="'n-' + (row.id ?? idx)"
-											class="notice-item"
-											@click="openInboxDetail(row)"
-										>
-											<el-tag type="info" size="small" effect="plain" class="notice-type-tag">普通</el-tag>
-											<div class="notice-item-main">
-												<span class="notice-title" :title="row.notice_title">{{ row.notice_title }}</span>
-												<div class="notice-meta">
-													<span v-if="row.notice_creator_name" class="notice-meta-line">
-														<span class="notice-meta-label">创建人</span>
-														<span class="notice-meta-value" :title="row.notice_creator_name">{{ row.notice_creator_name }}</span>
-													</span>
-													<span v-if="row.publish_at" class="notice-meta-line">
-														<span class="notice-meta-label">发布时间</span>
-														<span class="notice-meta-value">{{ row.publish_at }}</span>
-													</span>
-												</div>
-											</div>
-										</li>
-									</ul>
-									<div v-else class="notice-tab-empty">
-										<el-empty description="暂无普通未读" :image-size="48" />
-									</div>
-								</el-scrollbar>
-							</div>
-						</el-tab-pane>
-						<el-tab-pane name="read">
-							<template #label>
-								<span class="notice-tab-label">
-									已读
-									<!-- <sup v-if="inboxReadRows.length" class="notice-tab-count">{{ inboxReadRows.length }}</sup> -->
-								</span>
-							</template>
-							<div class="notice-tab-pane-body">
-								<el-scrollbar class="notice-tab-scroll">
-									<ul v-if="inboxReadRows.length" class="notice-list">
-										<li
-											v-for="(row, idx) in inboxReadRows"
-											:key="'r-' + (row.id ?? idx)"
-											class="notice-item notice-item--read"
-											@click="openInboxDetail(row)"
-										>
-											<div class="notice-item-tags">
-												<el-tag type="success" size="small" effect="plain" class="notice-type-tag">已读</el-tag>
-												<el-tag
-													v-if="row.notice_type === 'urgent'"
-													type="warning"
-													size="small"
-													effect="plain"
-													class="notice-type-tag"
-												>
-													紧急
-												</el-tag>
-											</div>
-											<div class="notice-item-main">
-												<span class="notice-title" :title="row.notice_title">{{ row.notice_title }}</span>
-												<div class="notice-meta">
-													<span v-if="row.notice_creator_name" class="notice-meta-line">
-														<span class="notice-meta-label">创建人</span>
-														<span class="notice-meta-value" :title="row.notice_creator_name">{{ row.notice_creator_name }}</span>
-													</span>
-													<span v-if="row.publish_at" class="notice-meta-line">
-														<span class="notice-meta-label">发布时间</span>
-														<span class="notice-meta-value">{{ row.publish_at }}</span>
-													</span>
-												</div>
-											</div>
-										</li>
-									</ul>
-									<div v-else class="notice-tab-empty">
-										<el-empty description="暂无已读记录" :image-size="48" />
-									</div>
-								</el-scrollbar>
-							</div>
-						</el-tab-pane>
-					</el-tabs>
-				</div>
-			</el-card>
+    		<!-- <el-card class="column-card column-card--sso home-grid-sso" shadow="hover">
+    		<template #header>
+    			<div class="card-header">
+    				<span class="card-title">
+    					<el-icon class="title-icon"><Key /></el-icon>
+    					单点登录
+    				</span>
+    			</div>
+    		</template>
+    		<el-scrollbar class="column-scroll">
+    			<div class="card-body-flex">
+    				<div class="sso-apps-wrap">
+    					<el-scrollbar class="sso-apps-scrollbar">
+    						<ul class="sso-app-grid" aria-label="业务系统快捷入口">
+    							<li v-for="(app, idx) in ssoAppLinks" :key="idx">
+    								<a
+    									:href="app.url"
+    									class="sso-app-tile"
+    									target="_blank"
+    									rel="noopener noreferrer"
+    									:title="app.name"
+    									:style="{ '--tile-accent': app.color || '#409EFF' }"
+    								>
+    									<span class="sso-app-tile-icon" aria-hidden="true">
+    										<img v-if="app.icon_image" :src="app.icon_image" class="sso-app-tile-custom-icon" alt="" />
+    									<el-icon v-else><component :is="app.icon || 'Link'" /></el-icon>
+    									</span>
+    									<span class="sso-app-tile-name">{{ app.name }}</span>
+    									<span class="sso-app-tile-badge" aria-hidden="true">
+    										<el-icon><TopRight /></el-icon>
+    									</span>
+    								</a>
+    							</li>
+    						</ul>
+    					</el-scrollbar>
+    				</div>
+    			</div>
+    		</el-scrollbar>
+    	</el-card> -->
 
-			<!-- 右2 日常贴士 -->
-			<el-card class="column-card daily-tips-home-card home-grid-tips" shadow="hover">
-				<template #header>
-					<div class="card-header card-header--split">
-						<span class="card-title">
-							<el-icon class="title-icon"><Sunny /></el-icon>
-							日常贴士
-						</span>
-						<div class="header-actions">
-							<el-button text type="primary" size="small" @click="goDailyTipsMore">查看全部</el-button>
-						</div>
-					</div>
-				</template>
-				<div class="daily-tips-home-pane daily-tips-home-pane--card" v-loading="dailyTipsHomeLoading">
-					<el-scrollbar class="daily-tips-home-scroll">
-						<ul v-if="dailyTipsHomeRows.length" class="daily-tips-demo-list">
-							<li
-								v-for="tip in dailyTipsHomeRows"
-								:key="tip.id"
-								class="daily-tips-demo-item"
-								role="button"
-								tabindex="0"
-								@click="openDailyTipDetail(tip)"
-								@keyup.enter="openDailyTipDetail(tip)"
-							>
-								<div class="daily-tips-demo-head">
-									<el-tag
-										size="small"
-										type="info"
-										effect="plain"
-										:style="tip.category_color ? { borderColor: tip.category_color, color: tip.category_color } : {}"
-									>
-										{{ tip.category_name || tip.category_label || '贴士' }}
-									</el-tag>
-									<el-tag v-if="tip.importance === 'important'" size="small" type="danger" effect="plain">重要</el-tag>
-									<span class="daily-tips-demo-title">{{ tip.title }}</span>
-								</div>
-								<span v-if="tip.summary" class="daily-tips-demo-text">{{ tip.summary }}</span>
-							</li>
-						</ul>
-						<div v-else-if="!dailyTipsHomeLoading" class="home-tile-empty">
-							<el-text type="info" size="small">暂无今日贴士</el-text>
-						</div>
-					</el-scrollbar>
-				</div>
-			</el-card>
 
-			<!-- 右3 BI报表 -->
-			<el-card class="column-card home-grid-bi home-embed-home-card" shadow="hover">
-				<template #header>
-					<div class="card-header card-header--split">
-						<span class="card-title">
-							<el-icon class="title-icon"><DataAnalysis /></el-icon>
-							BI报表
-						</span>
-						<div class="header-actions">
-							<el-button text type="primary" size="small" @click="goBiReportMore">更多</el-button>
-						</div>
-					</div>
-				</template>
-				<el-scrollbar class="column-scroll sso-apps-scrollbar" v-loading="biReportHomeLoading">
-					<ul v-if="biReportHomeRows.length" class="sso-app-grid" aria-label="BI 报表">
-						<li v-for="(row, idx) in biReportHomeRows" :key="'bi-' + (row.id ?? idx)">
-							<a
-								class="sso-app-tile"
-								href="#"
-								:title="row.name"
-								@click.prevent="openBiReportItem(row)"
-							>
-								<span class="sso-app-tile-icon" aria-hidden="true">
-									<el-icon><DataAnalysis /></el-icon>
-								</span>
-								<span class="sso-app-tile-name">{{ row.name || '—' }}</span>
-							</a>
-						</li>
-					</ul>
-					<div v-else-if="!biReportHomeLoading" class="home-tile-empty">
-						<el-text type="info" size="small">暂无已授权的报表</el-text>
-					</div>
-				</el-scrollbar>
-			</el-card>
-			</div>
+            <!-- <el-card class="column-card home-grid-bi home-embed-home-card" shadow="hover">
+    			<template #header>
+    				<div class="card-header card-header--split">
+    					<span class="card-title">
+    						<el-icon class="title-icon"><DataAnalysis /></el-icon>
+    						BI报表
+    					</span>
+    					<div class="header-actions">
+    						<el-button text type="primary" size="small" @click="goBiReportMore">更多</el-button>
+    					</div>
+    				</div>
+    			</template>
+    			<el-scrollbar class="column-scroll sso-apps-scrollbar" v-loading="biReportHomeLoading">
+    				<ul v-if="biReportHomeRows.length" class="sso-app-grid" aria-label="BI 报表">
+    					<li v-for="(row, idx) in biReportHomeRows" :key="'bi-' + (row.id ?? idx)">
+    						<a
+    							class="sso-app-tile"
+    							href="#"
+    							:title="row.name"
+    							@click.prevent="openBiReportItem(row)"
+    						>
+    							<span class="sso-app-tile-icon" aria-hidden="true">
+    								<el-icon><DataAnalysis /></el-icon>
+    							</span>
+    							<span class="sso-app-tile-name">{{ row.name || '—' }}</span>
+    						</a>
+    					</li>
+    				</ul>
+    				<div v-else-if="!biReportHomeLoading" class="home-tile-empty">
+    					<el-text type="info" size="small">暂无已授权的报表</el-text>
+    				</div>
+    			</el-scrollbar>
+    		</el-card> -->
+    		</div>
 
-		</div>
-	</div>
+    	</div>
+    </div>
+
 </template>
 
 <script lang="ts">

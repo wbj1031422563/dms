@@ -109,8 +109,19 @@ export const createCrudOptions = function ({
 						},
 					},
 				},
-				sort: {
-					title: '排序',
+			icon: {
+				title: '图标', type: 'dict-select',
+				dict: dict({ data: ['Link','ChatDotRound','Key','Download','Reading','Flag','Bell','Sunny','DataAnalysis','Document','Setting','Monitor','Connection','OfficeBuilding','Platform','Files','Postcard','Tickets','Notebook','Grid','Histogram','TrendCharts','Management','User','List','Promotion','Van','Collection','TakeawayBox','TopRight'].map(n => ({ label: n, value: n })) }),
+				column: { width: 120 },
+				form: { value: 'ChatDotRound', component: { placeholder: '选择图标', filterable: true }, helper: '可选 Element Plus 图标名' },
+			},
+			icon_image: {
+				title: '自定义图标', type: 'input',
+				column: { width: 80, show: false },
+				form: { col: { span: 24 }, component: { name: 'div', render() { return null; } }, helper: '上传图片优先显示；留空则使用上方图标名' },
+			},
+			sort: {
+				title: '排序',
 					type: 'number',
 					column: { width: 90 },
 					form: {

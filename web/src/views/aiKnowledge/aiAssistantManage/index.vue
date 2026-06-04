@@ -1,6 +1,10 @@
 <template>
 	<fs-page class="ai-assistant-manage-page">
-		<fs-crud ref="crudRef" v-bind="crudBinding" />
+		<fs-crud ref="crudRef" v-bind="crudBinding">
+			<template #form_icon_image="{ form }">
+				<FsIconUpload v-model="form.icon_image" />
+			</template>
+		</fs-crud>
 		<AuthScopeDrawer
 			v-model="authDrawerVisible"
 			:assistant-id="authAssistantId"
@@ -15,6 +19,7 @@ import { onMounted, ref } from 'vue';
 import { useFs } from '@fast-crud/fast-crud';
 import AuthScopeDrawer from './AuthScopeDrawer.vue';
 import { createCrudOptions } from './crud';
+import FsIconUpload from '/@/components/fsIconUpload/index.vue';
 
 const authDrawerVisible = ref(false);
 const authAssistantId = ref<number | null>(null);

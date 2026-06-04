@@ -54,7 +54,7 @@ class AiAssistantAuthorizedSerializer(CustomModelSerializer):
 
     class Meta:
         model = AiAssistant
-        fields = ("id", "name", "iframe_url", "sort")
+        fields = ("id", "name", "iframe_url", "icon", "icon_image", "sort")
 
 
 class AiAssistantWriteSerializer(CustomModelSerializer):
@@ -69,6 +69,8 @@ class AiAssistantWriteSerializer(CustomModelSerializer):
             "id",
             "name",
             "iframe_url",
+            "icon",
+            "icon_image",
             "sort",
             "status",
             "memo",

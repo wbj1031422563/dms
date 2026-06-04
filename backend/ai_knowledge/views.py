@@ -2,6 +2,7 @@
 from django.db.models import Q, F, Value, CharField
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
+import os, time, hashlib
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 
@@ -276,3 +277,18 @@ class AiAssistantViewSet(CustomModelViewSet):
         if page is not None:
             return self.get_paginated_response(page)
         return SuccessResponse(data=list(queryset), msg="获取成功")
+
+    @action(detail=False, methods=["post"], url_path="upload_icon")
+    def upload_icon(self, request):
+        file_obj = request.FILES.get("file")
+        if not file_obj:
+            return DetailResponse(msg="请选择文件")
+        ext = os.path.splitext(file_obj.name)[1] or ".png"
+        name = hashlib.md5((file_obj.name + str(time.time())).encode()).hexdigest()[:12] + ext
+        icon_dir = os.path.join(settings.MEDIA_ROOT, "sso_icons")
+        os.makedirs(icon_dir, exist_ok=True)
+        dest = os.path.join(icon_dir, name)
+        with open(dest, "wb") as f:
+            for chunk in file_obj.chunks():
+                f.write(chunk)
+        return DetailResponse(data={"url": f"/media/sso_icons/{name}"})

@@ -17,6 +17,8 @@ class AiAssistant(SoftDeleteCoreModel):
 
     name = models.CharField(max_length=128, verbose_name="助手名称", help_text="助手名称")
     iframe_url = models.TextField(verbose_name="第三方助手地址", help_text="第三方助手地址")
+    icon = models.CharField(max_length=32, blank=True, default="ChatDotRound", verbose_name="图标", help_text="Element Plus 图标名")
+    icon_image = models.CharField(max_length=512, blank=True, default="", verbose_name="自定义图标", help_text="上传的图片路径（优先于 icon）")
     sort = models.IntegerField(default=0, verbose_name="排序", help_text="排序")
     status = models.SmallIntegerField(
         default=STATUS_ENABLED,
