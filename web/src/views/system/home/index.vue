@@ -549,39 +549,41 @@
     					</div>
     				</div>
     			</template>
-    			<div class="daily-tips-home-pane daily-tips-home-pane--card" v-loading="dailyTipsHomeLoading">
-    				<el-scrollbar class="daily-tips-home-scroll">
-    					<ul v-if="dailyTipsHomeRows.length" class="daily-tips-demo-list">
-    						<li
-    							v-for="tip in dailyTipsHomeRows"
-    							:key="tip.id"
-    							class="daily-tips-demo-item"
-    							role="button"
-    							tabindex="0"
-    							@click="openDailyTipDetail(tip)"
-    							@keyup.enter="openDailyTipDetail(tip)"
-    						>
-    							<div class="daily-tips-demo-head">
-    								<el-tag
-    									size="small"
-    									type="info"
-    									effect="plain"
-    									:style="tip.category_color ? { borderColor: tip.category_color, color: tip.category_color } : {}"
-    								>
-    									{{ tip.category_name || tip.category_label || '贴士' }}
-    								</el-tag>
-    								<el-tag v-if="tip.importance === 'important'" size="small" type="danger" effect="plain">重要</el-tag>
-    								<span class="daily-tips-demo-title">{{ tip.title }}</span>
-    							</div>
-    							<span v-if="tip.summary" class="daily-tips-demo-text">{{ tip.summary }}</span>
-    						</li>
-    					</ul>
-    					<div v-else-if="!dailyTipsHomeLoading" class="home-tile-empty">
-    						<el-text type="info" size="small">暂无今日贴士</el-text>
-    					</div>
-    				</el-scrollbar>
-    			</div>
-    		</el-card>
+			<div class="daily-tips-home-pane" v-loading="dailyTipsHomeLoading">
+				<el-scrollbar v-if="dailyTipsHomeRows.length" class="daily-tips-home-scroll">
+				<div class="tip-grid-wrap">
+					<div class="tip-grid">
+						<article
+							v-for="row in dailyTipsHomeRows"
+							:key="row.id"
+							class="tip-card"
+							:class="{ 'tip-card--important': row.importance === 'important' }"
+							:style="{ '--tip-accent': row.category_color || '#409EFF' }"
+							role="button"
+							tabindex="0"
+							@click="openDailyTipDetail(row)"
+							@keyup.enter="openDailyTipDetail(row)"
+						>
+							<header class="tip-card__header">
+								<div class="tip-card__tags">
+									<span class="tip-card__category">{{ row.category_name || '贴士' }}</span>
+									<el-tag v-if="row.importance === 'important'" size="small" type="danger" effect="dark" round>重要</el-tag>
+								<span v-if="row.publish_start || row.create_datetime" class="tip-card__time">{{ (row.publish_start || row.create_datetime || "").slice(0, 10) }}</span>
+									<span class="tip-card__link">详情 <el-icon><ArrowRight /></el-icon></span>
+								</div>
+							</header>
+							<h3 class="tip-card__title">{{ row.title }}</h3>
+							<p v-if="row.summary" class="tip-card__summary">{{ row.summary }}</p>
+							<p v-else class="tip-card__summary tip-card__summary--empty">点击查看详情</p>
+						</article>
+					</div>
+				</div>
+				</el-scrollbar>
+				<div v-else-if="!dailyTipsHomeLoading" class="home-tile-empty">
+					<el-text type="info" size="small">暂无今日贴士</el-text>
+				</div>
+			</div>
+</el-card>
 
 
     		<!-- 右3 BI报表 -->
@@ -1115,8 +1117,9 @@ export default defineComponent({
 			getLoading: () => state.bulletinHomeLoading,
 			getPaused: () => state.bulletinMarqueePaused,
 		});
-
-		const showPartyCarousel = computed(() => state.partyBulletinHomeRows.length <= HOME_CAROUSEL_THRESHOLD);
+		// 修改轮播情况在这里
+		// const showPartyCarousel = computed(() => state.partyBulletinHomeRows.length <= HOME_CAROUSEL_THRESHOLD);
+		const showPartyCarousel = computed(() => true); // 党委信息始终轮播
 		const showBulletinCarousel = computed(() => state.bulletinHomeRows.length <= HOME_CAROUSEL_THRESHOLD);
 
 		const hoverPreview = reactive<{ row: any; visible: boolean }>({ row: null, visible: false });
@@ -2743,3 +2746,22 @@ export default defineComponent({
 	height: 100%;
 	gap: 0;
 }</style>
+
+<style>
+.tip-grid-wrap { padding: 4px 2px; }
+.tip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.tip-card { position: relative; display: flex; flex-direction: column; min-height: 72px; padding: 10px 12px 8px; border-radius: 12px; border: 1px solid var(--el-border-color-lighter); background: var(--el-bg-color); box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 12px rgba(15,23,42,.03); cursor: pointer; overflow: hidden; transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease; }
+.tip-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--tip-accent, var(--el-color-primary)); border-radius: 12px 0 0 12px; opacity: .9; }
+.tip-card:hover { transform: translateY(-2px); border-color: var(--tip-accent); box-shadow: 0 6px 16px rgba(15,23,42,.07); }
+.tip-card--important { border-color: color-mix(in srgb, var(--el-color-danger) 35%, var(--el-border-color-lighter)); }
+.tip-card--important::before { background: var(--el-color-danger); }
+.tip-card__header { position: relative; z-index: 1; margin-bottom: 4px; }
+.tip-card__tags { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.tip-card__category { font-size: 11px; font-weight: 600; color: var(--tip-accent); }
+.tip-card__title { font-size: 14px; font-weight: 600; margin: 0 0 2px; line-height: 1.3; color: var(--el-text-color-primary); }
+.tip-card__summary { font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.5; margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tip-card__summary--empty { font-style: italic; opacity: .6; }
+.tip-card__time { font-size: 10px; color: var(--el-text-color-placeholder); margin-left: auto; flex-shrink: 0; }
+.tip-card__link { font-size: 12px; color: var(--el-text-color-placeholder); display: flex; align-items: center; gap: 3px; margin-left: auto; flex-shrink: 0; transition: color .22s ease; }
+</style>
+

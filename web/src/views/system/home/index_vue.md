@@ -25,7 +25,7 @@
 								@click.prevent="openAiAssistantItem(row)"
 							>
 								<span class="sso-app-tile-icon" aria-hidden="true">
-									<el-icon><ChatDotRound /></el-icon>
+									<img v-if="row.icon_image" :src="row.icon_image" class="sso-app-tile-custom-icon" alt="" /><el-icon v-else><component :is="row.icon || 'ChatDotRound'" /></el-icon>
 								</span>
 								<span class="sso-app-tile-name">{{ row.name || '—' }}</span>
 							</a>
@@ -2743,3 +2743,20 @@ export default defineComponent({
 	height: 100%;
 	gap: 0;
 }</style>
+
+<style>
+.tip-grid-wrap { padding: 4px 2px; }
+.tip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.tip-card { position: relative; display: flex; flex-direction: column; min-height: 120px; padding: 14px 14px 12px; border-radius: 12px; border: 1px solid var(--el-border-color-lighter); background: var(--el-bg-color); box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 12px rgba(15,23,42,.03); cursor: pointer; overflow: hidden; transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease; }
+.tip-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--tip-accent, var(--el-color-primary)); border-radius: 12px 0 0 12px; opacity: .9; }
+.tip-card:hover { transform: translateY(-2px); border-color: var(--tip-accent); box-shadow: 0 6px 16px rgba(15,23,42,.07); }
+.tip-card--important { border-color: color-mix(in srgb, var(--el-color-danger) 35%, var(--el-border-color-lighter)); }
+.tip-card--important::before { background: var(--el-color-danger); }
+.tip-card__header { position: relative; z-index: 1; margin-bottom: 8px; }
+.tip-card__tags { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.tip-card__category { font-size: 11px; font-weight: 600; color: var(--tip-accent); }
+.tip-card__title { font-size: 14px; font-weight: 600; margin: 0 0 6px; line-height: 1.4; color: var(--el-text-color-primary); }
+.tip-card__summary { font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.5; margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tip-card__summary--empty { font-style: italic; opacity: .6; }
+.tip-card__link { font-size: 12px; color: var(--el-text-color-placeholder); display: flex; align-items: center; gap: 3px; margin-left: auto; flex-shrink: 0; transition: color .22s ease; }
+</style>

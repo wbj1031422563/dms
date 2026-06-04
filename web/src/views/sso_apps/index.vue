@@ -1,9 +1,6 @@
 <template>
   <fs-page>
     <fs-crud ref="crudRef" v-bind="crudBinding">
-      <template #form_icon_image="{ form }">
-        <FsIconUpload v-model="form.icon_image" />
-      </template>
       <template #actionbar-right>
         <el-button
           type="danger"
@@ -14,6 +11,10 @@
         >
           批量删除{{ selectedRowsCount > 0 ? `(${selectedRowsCount})` : '' }}
         </el-button>
+      </template>
+      <!-- 自定义图标上传插槽 -->
+      <template #form_icon_image="{ form }">
+        <FsIconUpload v-model="form.icon_image" />
       </template>
     </fs-crud>
   </fs-page>
@@ -34,6 +35,7 @@ const { crudBinding, crudRef, crudExpose, selectedRows } = useFs({ createCrudOpt
 const selectedRowsCount = computed(() => selectedRows.value.length);
 
 const handleBatchDelete = async () => {
+  if (!selectedRows.value.length) return;
   await ElMessageBox.confirm(`确定要批量删除这 ${selectedRows.value.length} 条记录吗？`, '确认', {
     confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning',
   });
