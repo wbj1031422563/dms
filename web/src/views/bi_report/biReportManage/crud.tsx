@@ -191,6 +191,24 @@ export const createCrudOptions = function ({
 					column: { show: false },
 					form: { show: false },
 				},
+				tags: {
+					title: '标签',
+					column: { show: true, minWidth: 150 },
+					type: ['textarea', 'colspan'],
+					form: {
+						component: { span: 24, rows: 2, placeholder: '["标签1", "标签2"]' },
+						helper: 'JSON 数组格式',
+					},
+				},
+				metadata: {
+					title: '自定义属性',
+					column: { show: true, minWidth: 180 },
+					type: ['textarea', 'colspan'],
+					form: {
+						component: { span: 24, rows: 3, placeholder: '{"键": "值"}' },
+						helper: 'JSON 对象格式',
+					},
+				},
 				memo: {
 					title: '备注',
 					column: { show: true },

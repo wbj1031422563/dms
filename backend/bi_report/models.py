@@ -22,6 +22,8 @@ class BiReport(SoftDeleteCoreModel):
         help_text="状态",
     )
     memo = models.TextField(blank=True, null=True, verbose_name="备注", help_text="备注")
+    tags = models.JSONField(default=list, blank=True, verbose_name="标签", help_text="标签列表")
+    metadata = models.JSONField(default=dict, blank=True, verbose_name="自定义属性", help_text="自定义键值对")
     is_all = models.BooleanField(
         default=False,
         verbose_name="全员可见",

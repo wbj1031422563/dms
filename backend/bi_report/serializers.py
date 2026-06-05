@@ -67,6 +67,8 @@ class BiReportWriteSerializer(CustomModelSerializer):
             "sort",
             "status",
             "memo",
+            "tags",
+            "metadata",
             "creator",
             "dept_belong_id",
         )
