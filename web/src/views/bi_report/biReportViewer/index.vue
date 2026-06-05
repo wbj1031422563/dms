@@ -2,22 +2,37 @@
 	<div class="bi-report-viewer-page">
 		<el-card shadow="never" class="toolbar-card">
 			<div class="toolbar-row">
-				<span class="label">选择报表</span>
+				<el-radio-group v-model="viewType" @change="onTypeChange" size="small">
+					<el-radio-button value="bi_report">BI报表</el-radio-button>
+					<el-radio-button value="ai_assistant">AI助手</el-radio-button>
+				</el-radio-group>
+				<span class="label">选择</span>
 				<el-select
 					v-model="selectedId"
 					class="report-select"
-					placeholder="请选择已授权的报表"
+					:placeholder="viewType === 'ai_assistant' ? '请选择已授权的 AI 助手' : '请选择已授权的报表'"
 					clearable
 					filterable
-					@change="onReportChange"
+					@change="onItemChange"
 				>
-					<el-option v-for="item in reports" :key="item.id" :label="item.name" :value="item.id" />
+					<el-option
+						v-for="item in items"
+						:key="item.id"
+						:label="item.name"
+						:value="item.id"
+					>
+						<span class="option-item">
+							<img v-if="item.icon_image" :src="item.icon_image" class="option-icon-img" alt="" />
+							<el-icon v-else-if="item.icon && viewType === 'ai_assistant'" class="option-icon"><component :is="item.icon" /></el-icon>
+							<span>{{ item.name }}</span>
+						</span>
+					</el-option>
 				</el-select>
 			</div>
 		</el-card>
 		<el-card shadow="never" class="iframe-card">
-			<iframe v-if="iframeUrl" :src="iframeUrl" class="report-iframe" title="BI 报表" />
-			<el-empty v-else description="请从上方下拉选择一个报表" />
+			<iframe v-if="iframeUrl" :src="iframeUrl" class="report-iframe" :title="viewType === 'ai_assistant' ? 'AI 助手' : 'BI 报表'" />
+			<el-empty v-else :description="viewType === 'ai_assistant' ? '请从上方下拉选择一个助手' : '请从上方下拉选择一个报表'" />
 		</el-card>
 	</div>
 </template>
@@ -27,42 +42,54 @@ import { ref, onMounted } from 'vue';
 import { ElMessage } from 'element-plus';
 import { GetAuthorizedList } from './api';
 
-interface ReportItem {
+interface ItemInfo {
 	id: number;
 	name: string;
 	iframe_url: string;
+	icon?: string;
+	icon_image?: string;
 	sort: number;
 }
 
-const reports = ref<ReportItem[]>([]);
+const items = ref<ItemInfo[]>([]);
 const selectedId = ref<number | undefined>(undefined);
 const iframeUrl = ref('');
+const viewType = ref<'bi_report' | 'ai_assistant'>('bi_report');
 
-const onReportChange = (id: number | undefined) => {
+const onItemChange = (id: number | undefined) => {
 	if (id == null) {
 		iframeUrl.value = '';
 		return;
 	}
-	const row = reports.value.find((a) => a.id === id);
+	const row = items.value.find((a) => a.id === id);
 	iframeUrl.value = row?.iframe_url?.trim() || '';
 };
 
-const loadList = async () => {
+const loadList = async (type: string) => {
 	try {
-		const res: any = await GetAuthorizedList();
-		const list = (res?.data ?? []) as ReportItem[];
-		reports.value = Array.isArray(list) ? list : [];
-		if (reports.value.length === 1) {
-			selectedId.value = reports.value[0].id;
-			onReportChange(selectedId.value);
+		const res: any = await GetAuthorizedList(type);
+		const list = (res?.data ?? []) as ItemInfo[];
+		items.value = Array.isArray(list) ? list : [];
+		if (items.value.length === 1) {
+			selectedId.value = items.value[0].id;
+			onItemChange(selectedId.value);
+		} else {
+			selectedId.value = undefined;
+			iframeUrl.value = '';
 		}
 	} catch {
-		ElMessage.error('加载报表列表失败');
+		ElMessage.error('加载列表失败');
 	}
 };
 
+const onTypeChange = () => {
+	selectedId.value = undefined;
+	iframeUrl.value = '';
+	loadList(viewType.value);
+};
+
 onMounted(() => {
-	loadList();
+	loadList(viewType.value);
 });
 </script>
 
@@ -91,6 +118,22 @@ onMounted(() => {
 .report-select {
 	min-width: 280px;
 	max-width: 480px;
+}
+.option-item {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.option-icon {
+	font-size: 16px;
+	flex-shrink: 0;
+}
+.option-icon-img {
+	width: 20px;
+	height: 20px;
+	border-radius: 4px;
+	object-fit: cover;
+	flex-shrink: 0;
 }
 .iframe-card {
 	flex: 1;

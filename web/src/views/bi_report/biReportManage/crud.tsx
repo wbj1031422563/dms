@@ -5,7 +5,13 @@ import { auth } from '/@/utils/authFunction';
 export const createCrudOptions = function ({
 	context,
 }: CreateCrudOptionsProps): CreateCrudOptionsRet {
+	const activeType = () => (context?.activeType?.value ?? 'bi_report') as 'bi_report' | 'ai_assistant';
+
+	const isAi = () => activeType() === 'ai_assistant';
+
 	const pageRequest = async (query: PageQuery) => {
+		// 请求时带上当前类型过滤
+		(query as any).type = activeType();
 		return await api.GetList(query);
 	};
 	const editRequest = async ({ form, row }: EditReq) => {
@@ -16,6 +22,8 @@ export const createCrudOptions = function ({
 		return await api.DelObj(row.id);
 	};
 	const addRequest = async ({ form }: AddReq) => {
+		// 新建时自动写入类型
+		form.type = activeType();
 		return await api.AddObj(form);
 	};
 	return {
@@ -29,7 +37,7 @@ export const createCrudOptions = function ({
 			actionbar: {
 				buttons: {
 					add: {
-						show: auth('biReportManage:Create'),
+						show: auth('biReportManage:Create') || auth('aiAssistantManage:Create'),
 					},
 				},
 			},
@@ -42,25 +50,25 @@ export const createCrudOptions = function ({
 						type: 'text',
 						iconRight: 'View',
 						order: 1,
-						show: auth('biReportManage:Retrieve'),
+						show: auth('biReportManage:Retrieve') || auth('aiAssistantManage:Retrieve'),
 					},
 					authManage: {
 						text: '授权管理',
 						type: 'text',
 						order: 2,
-						show: auth('biReportManage:Update'),
+						show: auth('biReportManage:Update') || auth('aiAssistantManage:AuthScope'),
 						click: ({ row }: any) => context?.openAuthManage?.(row),
 					},
 					edit: {
 						type: 'text',
 						order: 3,
-						show: auth('biReportManage:Update'),
+						show: auth('biReportManage:Update') || auth('aiAssistantManage:Update'),
 					},
 					remove: {
 						iconRight: 'Delete',
 						type: 'text',
 						order: 4,
-						show: auth('biReportManage:Delete'),
+						show: auth('biReportManage:Delete') || auth('aiAssistantManage:Delete'),
 					},
 				},
 			},
@@ -79,18 +87,23 @@ export const createCrudOptions = function ({
 					column: { show: false },
 					form: { show: false },
 				},
+				type: {
+					title: '类型',
+					column: { show: false },
+					form: { show: false, value: activeType() },
+				},
 				name: {
-					title: '报表名称',
+					title: isAi() ? '助手名称' : '报表名称',
 					search: { show: true },
 					type: ['text', 'colspan'],
 					column: { minWidth: 140 },
 					form: {
 						rules: [{ required: true, message: '必填项' }],
-						component: { span: 24, placeholder: '请输入报表名称' },
+						component: { span: 24, placeholder: isAi() ? '请输入助手名称' : '请输入报表名称' },
 					},
 				},
 				iframe_url: {
-					title: '第三方报表地址',
+					title: isAi() ? '第三方助手地址' : '第三方报表地址',
 					column: {
 						minWidth: 200,
 						formatter: (ctx: any) => {
@@ -104,9 +117,38 @@ export const createCrudOptions = function ({
 						rules: [{ required: true, message: '必填项' }],
 						component: {
 							span: 24,
-							placeholder: 'https:// 开头的嵌入报表地址',
+							placeholder: isAi() ? 'https:// 开头的助手页面地址' : 'https:// 开头的嵌入报表地址',
 							rows: 4,
 						},
+					},
+				},
+				icon: {
+					title: '图标',
+					type: 'dict-select',
+					column: { width: 120, show: isAi() },
+					dict: dict({
+						data: ['Link', 'ChatDotRound', 'Key', 'Download', 'Reading', 'Flag', 'Bell', 'Sunny',
+							'DataAnalysis', 'Document', 'Setting', 'Monitor', 'Connection', 'OfficeBuilding',
+							'Platform', 'Files', 'Postcard', 'Tickets', 'Notebook', 'Grid', 'Histogram',
+							'TrendCharts', 'Management', 'User', 'List', 'Promotion', 'Van', 'Collection',
+							'TakeawayBox', 'TopRight'].map(n => ({ label: n, value: n })),
+					}),
+					form: {
+						show: isAi(),
+						value: 'ChatDotRound',
+						component: { placeholder: '选择图标', filterable: true },
+						helper: '可选 Element Plus 图标名',
+					},
+				},
+				icon_image: {
+					title: '自定义图标',
+					type: 'input',
+					column: { width: 80, show: false },
+					form: {
+						show: isAi(),
+						col: { span: 24 },
+						component: { name: 'div', render() { return null; } },
+						helper: '上传图片优先显示；留空则使用上方图标名',
 					},
 				},
 				sort: {
@@ -142,9 +184,7 @@ export const createCrudOptions = function ({
 					type: 'dict-switch',
 					column: {
 						width: 100,
-						component: {
-							name: 'fs-dict-switch',
-						},
+						component: { name: 'fs-dict-switch' },
 					},
 					dict: dict({
 						data: [

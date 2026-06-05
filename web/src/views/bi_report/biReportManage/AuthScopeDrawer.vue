@@ -1,7 +1,7 @@
 <template>
 	<el-drawer
 		:model-value="modelValue"
-		:title="`授权管理 — ${reportName || 'BI 报表'}`"
+		:title="`授权管理 — ${reportName || (type === 'ai_assistant' ? 'AI 助手' : 'BI 报表')}`"
 		size="min(900px, 96vw)"
 		destroy-on-close
 		@update:model-value="emit('update:modelValue', $event)"
@@ -39,7 +39,7 @@
 				v-if="scope?.is_all"
 				icon="success"
 				title="全员可见已开启"
-				sub-title="所有用户均可直接访问此报表，无需单独授权角色 / 部门 / 用户"
+				sub-title="所有用户均可直接访问，无需单独授权角色 / 部门 / 用户"
 				class="is-all-result"
 			/>
 
@@ -342,6 +342,7 @@ const props = defineProps<{
 	modelValue: boolean;
 	reportId: number | null;
 	reportName?: string;
+	type?: string;
 }>();
 
 const emit = defineEmits<{
