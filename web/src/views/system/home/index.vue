@@ -2,46 +2,76 @@
 <div class="home-container">
 		<div class="home-columns-grid">
 			<div class="home-col-stack home-col-stack--side">
-				<!-- 左1 快捷工具（BI报表 + AI助手） -->
-				<el-card class="column-card home-grid-tool home-embed-home-card" shadow="hover">
-					<template #header>
-						<div class="card-header card-header--split">
-							<span class="card-title">
-								<el-icon class="title-icon"><DataAnalysis /></el-icon>
-								快捷工具
-							</span>
-							<el-radio-group v-model="homeToolType" size="small" @change="onHomeToolTypeChange">
-								<el-radio-button value="bi_report">BI报表</el-radio-button>
-								<el-radio-button value="ai_assistant">AI助手</el-radio-button>
-							</el-radio-group>
-							<div class="header-actions">
-								<el-button text type="primary" size="small" @click="goToolMore">更多</el-button>
-							</div>
+			<!-- 左1 AI助手 -->
+			<el-card class="column-card home-grid-ai home-embed-home-card" shadow="hover">
+				<template #header>
+					<div class="card-header card-header--split">
+						<span class="card-title">
+							<el-icon class="title-icon"><ChatDotRound /></el-icon>
+							AI助手
+						</span>
+						<div class="header-actions">
+							<el-button text type="primary" size="small" @click="goAiChatMore">更多</el-button>
 						</div>
-					</template>
-					<el-scrollbar class="column-scroll sso-apps-scrollbar" v-loading="homeToolLoading">
-						<ul v-if="homeToolRows.length" class="sso-app-grid" aria-label="快捷工具">
-							<li v-for="(row, idx) in homeToolRows" :key="'ht-' + (row.id ?? idx)">
-								<a
-									class="sso-app-tile"
-									href="#"
-									:title="row.name"
-									@click.prevent="openHomeToolItem(row)"
-								>
-									<span class="sso-app-tile-icon" aria-hidden="true">
-										<img v-if="row.icon_image" :src="row.icon_image" class="sso-app-tile-custom-icon" alt="" />
-										<el-icon v-else><component :is="row.icon || 'DataAnalysis'" /></el-icon>
-									</span>
-									<span class="sso-app-tile-name">{{ row.name || '—' }}</span>
-								</a>
-							</li>
-						</ul>
-						<div v-else-if="!homeToolLoading" class="home-tile-empty">
-							<el-text type="info" size="small">暂无已授权的工具</el-text>
-						</div>
-					</el-scrollbar>
-				</el-card>
+					</div>
+				</template>
+				<el-scrollbar class="column-scroll sso-apps-scrollbar" v-loading="aiAssistantHomeLoading">
+					<ul v-if="aiAssistantHomeRows.length" class="sso-app-grid" aria-label="AI 助手">
+						<li v-for="(row, idx) in aiAssistantHomeRows" :key="'ai-' + (row.id ?? idx)">
+							<a
+								class="sso-app-tile"
+								href="#"
+								:title="row.name"
+								@click.prevent="openAiAssistantItem(row)"
+							>
+								<span class="sso-app-tile-icon" aria-hidden="true">
+									<img v-if="row.icon_image" :src="row.icon_image" class="sso-app-tile-custom-icon" alt="" /><el-icon v-else><component :is="row.icon || 'ChatDotRound'" /></el-icon>
+								</span>
+								<span class="sso-app-tile-name">{{ row.name || '—' }}</span>
+							</a>
+						</li>
+					</ul>
+					<div v-else-if="!aiAssistantHomeLoading" class="home-tile-empty">
+						<el-text type="info" size="small">暂无已授权的助手</el-text>
+					</div>
+				</el-scrollbar>
+			</el-card>
 
+    		<!-- 左2 单点登录 -->
+
+        <el-card class="column-card home-grid-bi home-embed-home-card" shadow="hover">
+    			<template #header>
+    				<div class="card-header card-header--split">
+    					<span class="card-title">
+    						<el-icon class="title-icon"><DataAnalysis /></el-icon>
+    						BI报表
+    					</span>
+    					<div class="header-actions">
+    						<el-button text type="primary" size="small" @click="goBiReportMore">更多</el-button>
+    					</div>
+    				</div>
+    			</template>
+    			<el-scrollbar class="column-scroll sso-apps-scrollbar" v-loading="biReportHomeLoading">
+    				<ul v-if="biReportHomeRows.length" class="sso-app-grid" aria-label="BI 报表">
+    					<li v-for="(row, idx) in biReportHomeRows" :key="'bi-' + (row.id ?? idx)">
+    						<a
+    							class="sso-app-tile"
+    							href="#"
+    							:title="row.name"
+    							@click.prevent="openBiReportItem(row)"
+    						>
+    							<span class="sso-app-tile-icon" aria-hidden="true">
+    								<el-icon><DataAnalysis /></el-icon>
+    							</span>
+    							<span class="sso-app-tile-name">{{ row.name || '—' }}</span>
+    						</a>
+    					</li>
+    				</ul>
+    				<div v-else-if="!biReportHomeLoading" class="home-tile-empty">
+    					<el-text type="info" size="small">暂无已授权的报表</el-text>
+    				</div>
+    			</el-scrollbar>
+    		</el-card>
     	<el-card class="column-card column-card--sso home-grid-sso" shadow="hover">
     		<template #header>
     			<div class="card-header">
@@ -726,7 +756,8 @@ import {
 } from '/@/views/party_committee/routes';
 import { getBaseURL } from '/@/utils/baseUrl';
 import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/tool_software/api';
-import { GetAuthorizedList as getHomeToolList } from '/@/views/bi_report/biReportViewer/api';
+import { GetAuthorizedList as getAiAssistantAuthorizedList } from '/@/views/aiKnowledge/aiChat/api';
+import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_report/biReportViewer/api';
 import * as dailyTipsApi from '/@/views/daily_tips/api';
 import { getSsoAppLinksPublic } from '/@/views/sso_apps/api';
 import {
@@ -1090,9 +1121,10 @@ export default defineComponent({
 			partyBulletinHomeLoading: false,
 			partyMarqueePaused: false,
 			bulletinMarqueePaused: false,
-			homeToolRows: [] as { id: number; name: string; iframe_url: string; icon?: string; icon_image?: string }[],
-			homeToolLoading: false,
-			homeToolType: 'bi_report' as 'bi_report' | 'ai_assistant',
+			aiAssistantHomeRows: [] as { id: number; name: string; iframe_url: string }[],
+			aiAssistantHomeLoading: false,
+			biReportHomeRows: [] as { id: number; name: string; iframe_url: string }[],
+			biReportHomeLoading: false,
 			dailyTipsHomeRows: [] as any[],
 			dailyTipsHomeLoading: false,
 			dailyTipsCenterPath: DAILY_TIPS_CENTER_PATH,
@@ -1161,23 +1193,48 @@ export default defineComponent({
 			}
 		};
 
-		const fetchHomeTools = async (type: string) => {
-			state.homeToolLoading = true;
+		const fetchAiAssistantHome = async () => {
+			state.aiAssistantHomeLoading = true;
 			try {
-				const res: any = await getHomeToolList(type);
-				const list = (res?.data ?? []) as { id: number; name: string; iframe_url: string; icon?: string; icon_image?: string }[];
-				state.homeToolRows = Array.isArray(list) ? list : [];
+				const res: any = await getAiAssistantAuthorizedList();
+				const list = (res?.data ?? []) as { id: number; name: string; iframe_url: string }[];
+				state.aiAssistantHomeRows = Array.isArray(list) ? list : [];
 			} catch {
-				state.homeToolRows = [];
+				state.aiAssistantHomeRows = [];
 			} finally {
-				state.homeToolLoading = false;
+				state.aiAssistantHomeLoading = false;
 			}
 		};
 
-		const onHomeToolTypeChange = () => {
-			fetchHomeTools(state.homeToolType);
+		const openHomeEmbedItem = (row: { name?: string; iframe_url?: string }, label: string) => {
+			const url = row?.iframe_url?.trim();
+			if (!url) {
+				ElMessage.warning(`「${row?.name || label}」暂无访问地址`);
+				return;
+			}
+			window.open(url, '_blank', 'noopener,noreferrer');
 		};
 
+		const openAiAssistantItem = (row: { id: number; name: string; iframe_url: string }) => {
+			openHomeEmbedItem(row, '助手');
+		};
+
+		const fetchBiReportHome = async () => {
+			state.biReportHomeLoading = true;
+			try {
+				const res: any = await getBiReportAuthorizedList();
+				const list = (res?.data ?? []) as { id: number; name: string; iframe_url: string }[];
+				state.biReportHomeRows = Array.isArray(list) ? list : [];
+			} catch {
+				state.biReportHomeRows = [];
+			} finally {
+				state.biReportHomeLoading = false;
+			}
+		};
+
+		const openBiReportItem = (row: { id: number; name: string; iframe_url: string }) => {
+			openHomeEmbedItem(row, '报表');
+		};
 
 		const findMenuTarget = (scoreFn: (hay: string) => number): { name?: RouteRecordName; path: string } | null => {
 			let best: { r: RouteRecordNormalized; score: number } | null = null;
@@ -1219,14 +1276,31 @@ export default defineComponent({
 			return { name: r.name, path };
 		};
 
-		const goToolMore = () => {
+		const goAiChatMore = () => {
 			const t = findMenuTarget((hay) => {
-				if (/biReportViewer|bi_report\/biReportViewer/i.test(hay)) return 100;
-				if (/快捷工具|AI助手|ai助手|智能助手|BI报表|bi报表|报表查看/i.test(hay)) return 72;
+				if (/aiChat|ai_chat|aiKnowledge\/aiChat/i.test(hay)) return 100;
+				if (/AI助手|ai助手|智能助手/i.test(hay)) return 72;
 				return 0;
 			});
 			if (!t || (!t.name && !pathNonEmpty(t.path))) {
-				ElMessage.warning('未找到快捷工具菜单，请在后台配置菜单与权限');
+				ElMessage.warning('未找到 AI 助手菜单，请在后台配置菜单与权限');
+				return;
+			}
+			if (t.name != null && String(t.name) !== '') {
+				router.push({ name: t.name as RouteRecordName }).catch(() => {});
+				return;
+			}
+			goPath(t.path);
+		};
+
+		const goBiReportMore = () => {
+			const t = findMenuTarget((hay) => {
+				if (/biReportViewer|bi_report\/biReportViewer/i.test(hay)) return 100;
+				if (/BI报表|bi报表|报表查看/i.test(hay)) return 72;
+				return 0;
+			});
+			if (!t || (!t.name && !pathNonEmpty(t.path))) {
+				ElMessage.warning('未找到 BI 报表菜单，请在后台配置菜单与权限');
 				return;
 			}
 			if (t.name != null && String(t.name) !== '') {
@@ -1509,7 +1583,8 @@ export default defineComponent({
 		onMounted(() => {
 			loadIAMConfig();
 			fetchInboxPreview();
-			fetchHomeTools(state.homeToolType);
+			fetchAiAssistantHome();
+			fetchBiReportHome();
 			fetchBulletinHome();
 			fetchPartyBulletinHome();
 			fetchToolSoftwareHome();
@@ -1526,7 +1601,8 @@ export default defineComponent({
 
 		onActivated(() => {
 			fetchInboxPreview();
-			fetchHomeTools(state.homeToolType);
+			fetchAiAssistantHome();
+			fetchBiReportHome();
 			fetchBulletinHome();
 			fetchPartyBulletinHome();
 			fetchToolSoftwareHome();
@@ -1593,8 +1669,10 @@ export default defineComponent({
 			showBulletinCarousel,
 			hoverPreview,
 			partyListMeta,
-				openHomeToolItem,
-				goToolMore,
+			openAiAssistantItem,
+			goAiChatMore,
+			openBiReportItem,
+			goBiReportMore,
 			// ssoAppLinks now from state (toRefs)
 			goDailyTipsMore,
 			openDailyTipDetail,

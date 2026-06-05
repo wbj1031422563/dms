@@ -26,10 +26,7 @@ def _user_can_manage_bi_report_auth(user) -> bool:
     role_ids = user.role.values_list("id", flat=True)
     return RoleMenuButtonPermission.objects.filter(
         role_id__in=role_ids,
-        menu_button__api__startswith__in=[
-            "/api/biReportManage/",
-            "/api/aiAssistantManage/",
-        ],
+        menu_button__api__startswith="/api/biReportManage/",
     ).exists()
 
 class BiReportViewSet(CustomModelViewSet):
@@ -44,10 +41,6 @@ class BiReportViewSet(CustomModelViewSet):
 
     def get_queryset(self):
         base = BiReport.objects.all()
-        # 支持按类型过滤：?type=bi_report | ai_assistant
-        type_param = self.request.query_params.get("type") if hasattr(self, "request") else None
-        if type_param in ("bi_report", "ai_assistant"):
-            base = base.filter(type=type_param)
         prefetch_actions = (
             "list",
             "retrieve",
@@ -188,10 +181,6 @@ class BiReportViewSet(CustomModelViewSet):
         """
         user = request.user
         enabled = BiReport.objects.filter(status=BiReport.STATUS_ENABLED)
-        # 按类型过滤
-        type_param = request.query_params.get("type")
-        if type_param in ("bi_report", "ai_assistant"):
-            enabled = enabled.filter(type=type_param)
         if _user_sees_all_enabled_reports(user):
             qs = enabled
         else:
@@ -261,21 +250,4 @@ class BiReportViewSet(CustomModelViewSet):
         if page is not None:
             return self.get_paginated_response(page)
         return SuccessResponse(data=list(queryset), msg="获取成功")
-
-
-    @action(detail=False, methods=["post"], url_path="upload_icon")
-    def upload_icon(self, request):
-        """上传 AI 助手自定义图标，存储到 media/sso_icons/ 目录。"""
-        file_obj = request.FILES.get("file")
-        if not file_obj:
-            return DetailResponse(msg="请选择文件")
-        ext = os.path.splitext(file_obj.name)[1] or ".png"
-        name = hashlib.md5((file_obj.name + str(time.time())).encode()).hexdigest()[:12] + ext
-        icon_dir = os.path.join(settings.MEDIA_ROOT, "sso_icons")
-        os.makedirs(icon_dir, exist_ok=True)
-        dest = os.path.join(icon_dir, name)
-        with open(dest, "wb") as f:
-            for chunk in file_obj.chunks():
-                f.write(chunk)
-        return DetailResponse(data={"url": f"/media/sso_icons/{name}"})
 

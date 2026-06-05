@@ -549,42 +549,40 @@
     					</div>
     				</div>
     			</template>
-    		<div class="daily-tips-home-pane" v-loading="dailyTipsHomeLoading">
-    			<el-scrollbar v-if="dailyTipsHomeRows.length" class="daily-tips-home-scroll">
-    			<div class="tip-grid-wrap">
-    				<div class="tip-grid">
-    					<article
-    						v-for="row in dailyTipsHomeRows"
-    						:key="row.id"
-    						class="tip-card"
-    						:class="{ 'tip-card--important': row.importance === 'important' }"
-    						:style="{ '--tip-accent': row.category_color || '#409EFF' }"
-    						role="button"
-    						tabindex="0"
-    						@click="openDailyTipDetail(row)"
-    						@keyup.enter="openDailyTipDetail(row)"
-    					>
-    						<header class="tip-card__header">
-    							<div class="tip-card__tags">
-    								<span class="tip-card__category">{{ row.category_name || '贴士' }}</span>
-    								<el-tag v-if="row.importance === 'important'" size="small" type="danger" effect="dark" round>重要</el-tag>
-    							<span v-if="row.publish_start || row.create_datetime" class="tip-card__time">{{ (row.publish_start || row.create_datetime || "").slice(0, 10) }}</span>
-    								<span class="tip-card__link">详情 <el-icon><ArrowRight /></el-icon></span>
+    			<div class="daily-tips-home-pane daily-tips-home-pane--card" v-loading="dailyTipsHomeLoading">
+    				<el-scrollbar class="daily-tips-home-scroll">
+    					<ul v-if="dailyTipsHomeRows.length" class="daily-tips-demo-list">
+    						<li
+    							v-for="tip in dailyTipsHomeRows"
+    							:key="tip.id"
+    							class="daily-tips-demo-item"
+    							role="button"
+    							tabindex="0"
+    							@click="openDailyTipDetail(tip)"
+    							@keyup.enter="openDailyTipDetail(tip)"
+    						>
+    							<div class="daily-tips-demo-head">
+    								<el-tag
+    									size="small"
+    									type="info"
+    									effect="plain"
+    									:style="tip.category_color ? { borderColor: tip.category_color, color: tip.category_color } : {}"
+    								>
+    									{{ tip.category_name || tip.category_label || '贴士' }}
+    								</el-tag>
+    								<el-tag v-if="tip.importance === 'important'" size="small" type="danger" effect="plain">重要</el-tag>
+    								<span class="daily-tips-demo-title">{{ tip.title }}</span>
     							</div>
-    						</header>
-    						<h3 class="tip-card__title">{{ row.title }}</h3>
-    						<p v-if="row.summary" class="tip-card__summary">{{ row.summary }}</p>
-    						<p v-else class="tip-card__summary tip-card__summary--empty">点击查看详情</p>
-    					</article>
-    				</div>
+    							<span v-if="tip.summary" class="daily-tips-demo-text">{{ tip.summary }}</span>
+    						</li>
+    					</ul>
+    					<div v-else-if="!dailyTipsHomeLoading" class="home-tile-empty">
+    						<el-text type="info" size="small">暂无今日贴士</el-text>
+    					</div>
+    				</el-scrollbar>
     			</div>
-    			</el-scrollbar>
-    			<div v-else-if="!dailyTipsHomeLoading" class="home-tile-empty">
-    				<el-text type="info" size="small">暂无今日贴士</el-text>
-    			</div>
-    		</div>
+    		</el-card>
 
-</el-card>
 
     		<!-- 右3 BI报表 -->
     		<el-card class="column-card tool-sw-home-card home-grid-tool" shadow="hover">
@@ -805,18 +803,6 @@ function createHomeCoverMarquee(config: HomeCoverMarqueeConfig) {
 	let dwellTimer: ReturnType<typeof setTimeout> | null = null;
 	let transitionCleanup: (() => void) | null = null;
 	let resizeObserver: ResizeObserver | null = null;
-	let isAnimating = false;
-	let pageHidden = false;
-	const onVisibilityChange = () => {
-		pageHidden = document.hidden;
-		if (pageHidden) {
-			clearDwell();
-			clearTransition();
-		} else if (config.getRows().length > 1 && !config.getPaused() && !config.getLoading()) {
-			measureStep();
-			scheduleDwell();
-		}
-	};
 
 	const outerRef = ref<HTMLElement | null>(null);
 	const trackRef = ref<HTMLElement | null>(null);
@@ -881,7 +867,6 @@ function createHomeCoverMarquee(config: HomeCoverMarqueeConfig) {
 		const track = trackRef.value;
 		if (!track) return;
 
-		isAnimating = true;
 		clearTransition();
 
 		let settled = false;
@@ -900,14 +885,10 @@ function createHomeCoverMarquee(config: HomeCoverMarqueeConfig) {
 				noTransition.value = true;
 				translate.value = 0;
 				requestAnimationFrame(() => {
-					requestAnimationFrame(() => {
-						noTransition.value = false;
-						isAnimating = false;
-						scheduleDwell();
-					});
+					noTransition.value = false;
+					scheduleDwell();
 				});
 			} else {
-				isAnimating = false;
 				scheduleDwell();
 			}
 		};
@@ -1031,15 +1012,8 @@ function createHomeCoverMarquee(config: HomeCoverMarqueeConfig) {
 						noTransition.value = false;
 					});
 				}
-				// 窗口变化后重排轮播计时，避免残留旧定时器导致卡顿
-				clearDwell();
-				clearTransition();
-				if (config.getRows().length > 1 && !config.getPaused() && !config.getLoading() && !pageHidden) {
-					scheduleDwell();
-				}
 			});
 			resizeObserver.observe(el);
-			document.addEventListener("visibilitychange", onVisibilityChange);
 		});
 	};
 
@@ -1050,7 +1024,6 @@ function createHomeCoverMarquee(config: HomeCoverMarqueeConfig) {
 			resizeObserver.disconnect();
 			resizeObserver = null;
 		}
-		document.removeEventListener("visibilitychange", onVisibilityChange);
 	};
 
 	return {
@@ -1142,9 +1115,8 @@ export default defineComponent({
 			getLoading: () => state.bulletinHomeLoading,
 			getPaused: () => state.bulletinMarqueePaused,
 		});
-		// 修改轮播情况在这里
-		// const showPartyCarousel = computed(() => state.partyBulletinHomeRows.length <= HOME_CAROUSEL_THRESHOLD);
-		const showPartyCarousel = computed(() => true); // 党委信息始终轮播
+
+		const showPartyCarousel = computed(() => state.partyBulletinHomeRows.length <= HOME_CAROUSEL_THRESHOLD);
 		const showBulletinCarousel = computed(() => state.bulletinHomeRows.length <= HOME_CAROUSEL_THRESHOLD);
 
 		const hoverPreview = reactive<{ row: any; visible: boolean }>({ row: null, visible: false });
@@ -1596,7 +1568,6 @@ export default defineComponent({
 				fetchDailyTipsHome();
 			}, BULLETIN_HOME_POLL_MS);
 			partyMarquee.setupResizeObserver();
-			bulletinMarquee.setupResizeObserver();
 		});
 
 		onActivated(() => {
@@ -1608,8 +1579,6 @@ export default defineComponent({
 			fetchToolSoftwareHome();
 			fetchDailyTipsHome();
 			fetchSsoAppLinks();
-			partyMarquee.setupResizeObserver();
-			bulletinMarquee.setupResizeObserver();
 		});
 
 		onBeforeUnmount(() => {
@@ -2773,169 +2742,21 @@ export default defineComponent({
 	align-items: stretch;
 	height: 100%;
 	gap: 0;
-	padding: 0;
-	margin: 0;
-	list-style: none;
-	flex-shrink: 0;
-	box-sizing: border-box;
-}
-
-/* ---------- 封面轮播卡片（每张占满视口宽）---------- */
-.bulletin-cover-slide {
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	flex-shrink: 0;
-	box-sizing: border-box;
-	min-width: 0;
-	height: 100%;
-	border-radius: 0;
-	overflow: hidden;
-	cursor: pointer;
-	box-shadow: none;
-	border: none;
-	/* GPU 合成层提升，避免轮播重绘卡顿 */
-	transform: translateZ(0);
-	backface-visibility: hidden;
-
-	&:hover {
-		opacity: 0.97;
-	}
-
-	&:focus-visible {
-		outline: 2px solid var(--el-color-primary);
-		outline-offset: -2px;
-		z-index: 1;
-	}
-}
-
-.bulletin-cover-slide-media {
-	position: relative;
-	flex: 1;
-	min-height: 0;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	background: radial-gradient(ellipse 120% 100% at 50% 20%, var(--el-fill-color-lighter) 0%, var(--el-fill-color-blank) 52%, var(--el-bg-color-page) 100%);
-}
-
-.bulletin-cover-slide-img {
-	width: 100%;
-	height: 100%;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-}
-
-.bulletin-cover-slide-img :deep(.el-image__wrapper) {
-	width: 100% !important;
-	height: 100% !important;
-	display: flex !important;
-	align-items: center;
-	justify-content: center;
-}
-
-.bulletin-cover-slide-img :deep(.el-image__inner) {
-	width: 100% !important;
-	height: 100% !important;
-	object-fit: cover;
-	object-position: center;
-}
-
-.bulletin-cover-slide-placeholder {
-	width: 100%;
-	height: 100%;
-	background: linear-gradient(
-		145deg,
-		var(--el-color-primary-light-5) 0%,
-		var(--el-color-primary-light-7) 45%,
-		var(--el-fill-color-dark) 100%
-	);
-}
-
-.bulletin-cover-slide-cat {
-	position: absolute;
-	top: 6px;
-	left: 6px;
-	z-index: 1;
-	max-width: calc(100% - 12px);
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.bulletin-cover-slide-cap {
-	position: relative;
-	flex-shrink: 0;
-	z-index: 1;
-	padding: 8px 10px 9px;
-	background: linear-gradient(
-		180deg,
-		var(--el-color-primary-light-9) 0%,
-		var(--el-fill-color-blank) 38%,
-		var(--el-bg-color) 100%
-	);
-	border-top: 1px solid var(--el-color-primary-light-7);
-	box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.04);
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	pointer-events: none;
-}
-
-.bulletin-cover-slide-title {
-	font-size: 12px;
-	font-weight: 600;
-	color: var(--el-text-color-primary);
-	line-height: 1.25;
-	display: -webkit-box;
-	line-clamp: 1;
-	-webkit-line-clamp: 1;
-	-webkit-box-orient: vertical;
-	overflow: hidden;
-	word-break: break-all;
-}
-
-.bulletin-cover-slide-sum {
-	font-size: 11px;
-	line-height: 1.35;
-	color: var(--el-text-color-secondary);
-	display: -webkit-box;
-	line-clamp: 2;
-	-webkit-line-clamp: 2;
-	-webkit-box-orient: vertical;
-	overflow: hidden;
-	word-break: break-word;
-}
-
-.bulletin-empty {
-	flex: 1;
-	min-height: 0;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	gap: 4px;
-	padding: 12px;
-	border-radius: 8px;
-	background: var(--el-fill-color-blank);
-	border: 1px dashed var(--el-border-color);
 }</style>
 
 <style>
 .tip-grid-wrap { padding: 4px 2px; }
 .tip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
-.tip-card { position: relative; display: flex; flex-direction: column; min-height: 72px; padding: 10px 12px 8px; border-radius: 12px; border: 1px solid var(--el-border-color-lighter); background: var(--el-bg-color); box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 12px rgba(15,23,42,.03); cursor: pointer; overflow: hidden; transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease; }
+.tip-card { position: relative; display: flex; flex-direction: column; min-height: 120px; padding: 14px 14px 12px; border-radius: 12px; border: 1px solid var(--el-border-color-lighter); background: var(--el-bg-color); box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 4px 12px rgba(15,23,42,.03); cursor: pointer; overflow: hidden; transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease; }
 .tip-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--tip-accent, var(--el-color-primary)); border-radius: 12px 0 0 12px; opacity: .9; }
 .tip-card:hover { transform: translateY(-2px); border-color: var(--tip-accent); box-shadow: 0 6px 16px rgba(15,23,42,.07); }
 .tip-card--important { border-color: color-mix(in srgb, var(--el-color-danger) 35%, var(--el-border-color-lighter)); }
 .tip-card--important::before { background: var(--el-color-danger); }
-.tip-card__header { position: relative; z-index: 1; margin-bottom: 4px; }
+.tip-card__header { position: relative; z-index: 1; margin-bottom: 8px; }
 .tip-card__tags { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .tip-card__category { font-size: 11px; font-weight: 600; color: var(--tip-accent); }
-.tip-card__title { font-size: 14px; font-weight: 600; margin: 0 0 2px; line-height: 1.3; color: var(--el-text-color-primary); }
+.tip-card__title { font-size: 14px; font-weight: 600; margin: 0 0 6px; line-height: 1.4; color: var(--el-text-color-primary); }
 .tip-card__summary { font-size: 12px; color: var(--el-text-color-secondary); line-height: 1.5; margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .tip-card__summary--empty { font-style: italic; opacity: .6; }
-.tip-card__time { font-size: 10px; color: var(--el-text-color-placeholder); margin-left: auto; flex-shrink: 0; }
 .tip-card__link { font-size: 12px; color: var(--el-text-color-placeholder); display: flex; align-items: center; gap: 3px; margin-left: auto; flex-shrink: 0; transition: color .22s ease; }
 </style>

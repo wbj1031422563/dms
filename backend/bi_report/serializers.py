@@ -64,8 +64,6 @@ class BiReportWriteSerializer(CustomModelSerializer):
             "id",
             "name",
             "iframe_url",
-            "icon",
-            "icon_image",
             "sort",
             "status",
             "memo",
