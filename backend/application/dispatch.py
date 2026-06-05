@@ -63,6 +63,30 @@ def _get_all_system_config():
             new_value.sort(key=lambda s: s["key"])
             value = new_value
         data[f"{system_config.get('parent__key')}.{system_config.get('key')}"] = value
+
+    # 环境级文件引擎覆盖：本地开发可通过 conf/env.py 的 FILE_ENGINE='local'
+    # 强制覆盖数据库中的 file_storage.file_engine，全局生效。
+    env_file_engine = getattr(settings, 'FILE_ENGINE', None)
+    if env_file_engine:
+        data['file_storage.file_engine'] = env_file_engine
+
+    # 当文件引擎为 MinIO 时，动态重建图片类型配置的 URL，
+    # 确保 IP/域名变更后无需重新上传即可恢复图片访问。
+    file_engine = data.get('file_storage.file_engine', 'local')
+    if file_engine == 'minio':
+        from dvadmin.utils.minio_storage import minio_build_url
+
+        image_keys = set(
+            SystemConfig.objects.filter(
+                parent_id__isnull=False,
+                form_item_type=7,
+            ).values_list('parent__key', 'key')
+        )
+        for parent_key, key in image_keys:
+            full_key = f"{parent_key}.{key}"
+            if full_key in data and data[full_key]:
+                data[full_key] = minio_build_url(data[full_key]) or data[full_key]
+
     return data
 
 

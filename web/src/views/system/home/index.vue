@@ -805,6 +805,18 @@ function createHomeCoverMarquee(config: HomeCoverMarqueeConfig) {
 	let dwellTimer: ReturnType<typeof setTimeout> | null = null;
 	let transitionCleanup: (() => void) | null = null;
 	let resizeObserver: ResizeObserver | null = null;
+	let isAnimating = false;
+	let pageHidden = false;
+	const onVisibilityChange = () => {
+		pageHidden = document.hidden;
+		if (pageHidden) {
+			clearDwell();
+			clearTransition();
+		} else if (config.getRows().length > 1 && !config.getPaused() && !config.getLoading()) {
+			measureStep();
+			scheduleDwell();
+		}
+	};
 
 	const outerRef = ref<HTMLElement | null>(null);
 	const trackRef = ref<HTMLElement | null>(null);
@@ -869,6 +881,7 @@ function createHomeCoverMarquee(config: HomeCoverMarqueeConfig) {
 		const track = trackRef.value;
 		if (!track) return;
 
+		isAnimating = true;
 		clearTransition();
 
 		let settled = false;
@@ -887,10 +900,14 @@ function createHomeCoverMarquee(config: HomeCoverMarqueeConfig) {
 				noTransition.value = true;
 				translate.value = 0;
 				requestAnimationFrame(() => {
-					noTransition.value = false;
-					scheduleDwell();
+					requestAnimationFrame(() => {
+						noTransition.value = false;
+						isAnimating = false;
+						scheduleDwell();
+					});
 				});
 			} else {
+				isAnimating = false;
 				scheduleDwell();
 			}
 		};
@@ -1014,8 +1031,15 @@ function createHomeCoverMarquee(config: HomeCoverMarqueeConfig) {
 						noTransition.value = false;
 					});
 				}
+				// 窗口变化后重排轮播计时，避免残留旧定时器导致卡顿
+				clearDwell();
+				clearTransition();
+				if (config.getRows().length > 1 && !config.getPaused() && !config.getLoading() && !pageHidden) {
+					scheduleDwell();
+				}
 			});
 			resizeObserver.observe(el);
+			document.addEventListener("visibilitychange", onVisibilityChange);
 		});
 	};
 
@@ -1026,6 +1050,7 @@ function createHomeCoverMarquee(config: HomeCoverMarqueeConfig) {
 			resizeObserver.disconnect();
 			resizeObserver = null;
 		}
+		document.removeEventListener("visibilitychange", onVisibilityChange);
 	};
 
 	return {
@@ -1571,6 +1596,7 @@ export default defineComponent({
 				fetchDailyTipsHome();
 			}, BULLETIN_HOME_POLL_MS);
 			partyMarquee.setupResizeObserver();
+			bulletinMarquee.setupResizeObserver();
 		});
 
 		onActivated(() => {
@@ -1582,6 +1608,8 @@ export default defineComponent({
 			fetchToolSoftwareHome();
 			fetchDailyTipsHome();
 			fetchSsoAppLinks();
+			partyMarquee.setupResizeObserver();
+			bulletinMarquee.setupResizeObserver();
 		});
 
 		onBeforeUnmount(() => {
@@ -2745,6 +2773,153 @@ export default defineComponent({
 	align-items: stretch;
 	height: 100%;
 	gap: 0;
+	padding: 0;
+	margin: 0;
+	list-style: none;
+	flex-shrink: 0;
+	box-sizing: border-box;
+}
+
+/* ---------- 封面轮播卡片（每张占满视口宽）---------- */
+.bulletin-cover-slide {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	flex-shrink: 0;
+	box-sizing: border-box;
+	min-width: 0;
+	height: 100%;
+	border-radius: 0;
+	overflow: hidden;
+	cursor: pointer;
+	box-shadow: none;
+	border: none;
+	/* GPU 合成层提升，避免轮播重绘卡顿 */
+	transform: translateZ(0);
+	backface-visibility: hidden;
+
+	&:hover {
+		opacity: 0.97;
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--el-color-primary);
+		outline-offset: -2px;
+		z-index: 1;
+	}
+}
+
+.bulletin-cover-slide-media {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: radial-gradient(ellipse 120% 100% at 50% 20%, var(--el-fill-color-lighter) 0%, var(--el-fill-color-blank) 52%, var(--el-bg-color-page) 100%);
+}
+
+.bulletin-cover-slide-img {
+	width: 100%;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.bulletin-cover-slide-img :deep(.el-image__wrapper) {
+	width: 100% !important;
+	height: 100% !important;
+	display: flex !important;
+	align-items: center;
+	justify-content: center;
+}
+
+.bulletin-cover-slide-img :deep(.el-image__inner) {
+	width: 100% !important;
+	height: 100% !important;
+	object-fit: cover;
+	object-position: center;
+}
+
+.bulletin-cover-slide-placeholder {
+	width: 100%;
+	height: 100%;
+	background: linear-gradient(
+		145deg,
+		var(--el-color-primary-light-5) 0%,
+		var(--el-color-primary-light-7) 45%,
+		var(--el-fill-color-dark) 100%
+	);
+}
+
+.bulletin-cover-slide-cat {
+	position: absolute;
+	top: 6px;
+	left: 6px;
+	z-index: 1;
+	max-width: calc(100% - 12px);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.bulletin-cover-slide-cap {
+	position: relative;
+	flex-shrink: 0;
+	z-index: 1;
+	padding: 8px 10px 9px;
+	background: linear-gradient(
+		180deg,
+		var(--el-color-primary-light-9) 0%,
+		var(--el-fill-color-blank) 38%,
+		var(--el-bg-color) 100%
+	);
+	border-top: 1px solid var(--el-color-primary-light-7);
+	box-shadow: 0 -1px 0 rgba(0, 0, 0, 0.04);
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	pointer-events: none;
+}
+
+.bulletin-cover-slide-title {
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--el-text-color-primary);
+	line-height: 1.25;
+	display: -webkit-box;
+	line-clamp: 1;
+	-webkit-line-clamp: 1;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	word-break: break-all;
+}
+
+.bulletin-cover-slide-sum {
+	font-size: 11px;
+	line-height: 1.35;
+	color: var(--el-text-color-secondary);
+	display: -webkit-box;
+	line-clamp: 2;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+	word-break: break-word;
+}
+
+.bulletin-empty {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	padding: 12px;
+	border-radius: 8px;
+	background: var(--el-fill-color-blank);
+	border: 1px dashed var(--el-border-color);
 }</style>
 
 <style>

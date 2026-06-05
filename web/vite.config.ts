@@ -35,6 +35,7 @@ const viteConfig = defineConfig((mode: ConfigEnv) => {
 			open: false,
 			hmr: true,
 			proxy: {
+				'/media': { target: 'http://127.0.0.1:8000', changeOrigin: true },
 				'/gitee': {
 					target: 'https://gitee.com',
 					ws: true,
