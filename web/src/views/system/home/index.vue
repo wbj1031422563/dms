@@ -2,41 +2,18 @@
 <div class="home-container">
 		<div class="home-columns-grid">
 			<div class="home-col-stack home-col-stack--side">
-			<!-- 左1 AI助手 -->
-			<el-card class="column-card home-grid-ai home-embed-home-card" shadow="hover">
-				<template #header>
-					<div class="card-header card-header--split">
-						<span class="card-title">
-							<el-icon class="title-icon"><ChatDotRound /></el-icon>
-							AI助手
-						</span>
-						<div class="header-actions">
-							<el-button text type="primary" size="small" @click="goAiChatMore">更多</el-button>
-						</div>
+						<!-- 左1 个人信息 -->
+			<el-card class="column-card home-grid-profile home-embed-home-card" shadow="hover">
+				<div class="profile-card-body">
+					<div class="profile-avatar">
+						<img v-if="userInfos.avatar" :src="userInfos.avatar" alt="" />
+						<img v-else src="/@/assets/img/默认头像.png" alt="" class="profile-avatar-default" />
 					</div>
-				</template>
-				<el-scrollbar class="column-scroll sso-apps-scrollbar" v-loading="aiAssistantHomeLoading">
-					<ul v-if="aiAssistantHomeRows.length" class="sso-app-grid" aria-label="AI 助手">
-						<li v-for="(row, idx) in aiAssistantHomeRows" :key="'ai-' + (row.id ?? idx)">
-							<a
-								class="sso-app-tile"
-								href="#"
-								:title="row.name"
-								@click.prevent="openAiAssistantItem(row)"
-							>
-								<span class="sso-app-tile-icon" aria-hidden="true">
-									<img v-if="row.icon_image" :src="row.icon_image" class="sso-app-tile-custom-icon" alt="" /><el-icon v-else><component :is="row.icon || 'ChatDotRound'" /></el-icon>
-								</span>
-								<span class="sso-app-tile-name">{{ row.name || '—' }}</span>
-							</a>
-						</li>
-					</ul>
-					<div v-else-if="!aiAssistantHomeLoading" class="home-tile-empty">
-						<el-text type="info" size="small">暂无已授权的助手</el-text>
-					</div>
-				</el-scrollbar>
+					<div class="profile-name">{{ userInfos.name || userInfos.username || '—' }}</div>
+					<div class="profile-dept">{{ userInfos.dept_info?.dept_name || '—' }}</div>
+					<el-button type="primary" class="profile-btn" @click="goPersonalCenter">个人中心</el-button>
+				</div>
 			</el-card>
-
     		<!-- 左2 单点登录 -->
 
         <el-card class="column-card home-grid-bi home-embed-home-card" shadow="hover">
@@ -44,7 +21,7 @@
     				<div class="card-header card-header--split">
     					<span class="card-title">
     						<el-icon class="title-icon"><DataAnalysis /></el-icon>
-    						BI报表
+    						智析看板
     					</span>
     					<div class="header-actions">
     						<el-button text type="primary" size="small" @click="goBiReportMore">更多</el-button>
@@ -113,7 +90,7 @@
     	</el-card>
 
     	<!-- 左3 工具软件 -->
-		
+
     		<!-- <el-card class="column-card tool-sw-home-card home-grid-tool" shadow="hover">
     			<template #header>
     				<div class="card-header card-header--split">
@@ -549,45 +526,45 @@
     					</div>
     				</div>
     			</template>
-			<div class="daily-tips-home-pane" v-loading="dailyTipsHomeLoading">
-				<el-scrollbar v-if="dailyTipsHomeRows.length" class="daily-tips-home-scroll">
-				<div class="tip-grid-wrap">
-					<div class="tip-grid">
-						<article
-							v-for="row in dailyTipsHomeRows"
-							:key="row.id"
-							class="tip-card"
-							:class="{ 'tip-card--important': row.importance === 'important' }"
-							:style="{ '--tip-accent': row.category_color || '#409EFF' }"
-							role="button"
-							tabindex="0"
-							@click="openDailyTipDetail(row)"
-							@keyup.enter="openDailyTipDetail(row)"
-						>
-							<header class="tip-card__header">
-								<div class="tip-card__tags">
-									<span class="tip-card__category">{{ row.category_name || '贴士' }}</span>
-									<el-tag v-if="row.importance === 'important'" size="small" type="danger" effect="dark" round>重要</el-tag>
-								<span v-if="row.publish_start || row.create_datetime" class="tip-card__time">{{ (row.publish_start || row.create_datetime || "").slice(0, 10) }}</span>
-									<span class="tip-card__link">详情 <el-icon><ArrowRight /></el-icon></span>
-								</div>
-							</header>
-							<h3 class="tip-card__title">{{ row.title }}</h3>
-							<p v-if="row.summary" class="tip-card__summary">{{ row.summary }}</p>
-							<p v-else class="tip-card__summary tip-card__summary--empty">点击查看详情</p>
-						</article>
-					</div>
-				</div>
-				</el-scrollbar>
-				<div v-else-if="!dailyTipsHomeLoading" class="home-tile-empty">
-					<el-text type="info" size="small">暂无今日贴士</el-text>
-				</div>
-			</div>
+    		<div class="daily-tips-home-pane" v-loading="dailyTipsHomeLoading">
+    			<el-scrollbar v-if="dailyTipsHomeRows.length" class="daily-tips-home-scroll">
+    			<div class="tip-grid-wrap">
+    				<div class="tip-grid">
+    					<article
+    						v-for="row in dailyTipsHomeRows"
+    						:key="row.id"
+    						class="tip-card"
+    						:class="{ 'tip-card--important': row.importance === 'important' }"
+    						:style="{ '--tip-accent': row.category_color || '#409EFF' }"
+    						role="button"
+    						tabindex="0"
+    						@click="openDailyTipDetail(row)"
+    						@keyup.enter="openDailyTipDetail(row)"
+    					>
+    						<header class="tip-card__header">
+    							<div class="tip-card__tags">
+    								<span class="tip-card__category">{{ row.category_name || '贴士' }}</span>
+    								<el-tag v-if="row.importance === 'important'" size="small" type="danger" effect="dark" round>重要</el-tag>
+    							<span v-if="row.publish_start || row.create_datetime" class="tip-card__time">{{ (row.publish_start || row.create_datetime || "").slice(0, 10) }}</span>
+    								<span class="tip-card__link">详情 <el-icon><ArrowRight /></el-icon></span>
+    							</div>
+    						</header>
+    						<h3 class="tip-card__title">{{ row.title }}</h3>
+    						<p v-if="row.summary" class="tip-card__summary">{{ row.summary }}</p>
+    						<p v-else class="tip-card__summary tip-card__summary--empty">点击查看详情</p>
+    					</article>
+    				</div>
+    			</div>
+    			</el-scrollbar>
+    			<div v-else-if="!dailyTipsHomeLoading" class="home-tile-empty">
+    				<el-text type="info" size="small">暂无今日贴士</el-text>
+    			</div>
+    		</div>
+
 </el-card>
 
-
     		<!-- 右3 BI报表 -->
-			<el-card class="column-card tool-sw-home-card home-grid-tool" shadow="hover">
+    		<el-card class="column-card tool-sw-home-card home-grid-tool" shadow="hover">
     			<template #header>
     				<div class="card-header card-header--split">
     					<span class="card-title">
@@ -631,7 +608,7 @@
 
 
 
-			
+
 
     		<!-- <el-card class="column-card column-card--sso home-grid-sso" shadow="hover">
     		<template #header>
@@ -716,6 +693,8 @@
 
 <script lang="ts">
 import { toRefs, reactive, defineComponent, ref, computed, watch, nextTick, onMounted, onActivated, onBeforeUnmount } from 'vue';
+import { storeToRefs } from 'pinia';
+import { useUserInfo } from '/@/stores/userInfo';
 import { useRoute, useRouter } from 'vue-router';
 import type { RouteRecordName, RouteRecordNormalized } from 'vue-router';
 import { ElMessage } from 'element-plus';
@@ -729,7 +708,7 @@ import {
 	ArrowLeft,
 	ArrowRight,
 	Link,
-	ChatDotRound,
+	UserFilled,
 	DataAnalysis,
 	Collection,
 	Platform,
@@ -756,7 +735,7 @@ import {
 } from '/@/views/party_committee/routes';
 import { getBaseURL } from '/@/utils/baseUrl';
 import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/tool_software/api';
-import { GetAuthorizedList as getAiAssistantAuthorizedList } from '/@/views/aiKnowledge/aiChat/api';
+
 import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_report/biReportViewer/api';
 import * as dailyTipsApi from '/@/views/daily_tips/api';
 import { getSsoAppLinksPublic } from '/@/views/sso_apps/api';
@@ -1079,7 +1058,7 @@ export default defineComponent({
 		ArrowLeft,
 		ArrowRight,
 		Link,
-		ChatDotRound,
+		UserFilled,
 		DataAnalysis,
 		Collection,
 		Platform,
@@ -1099,6 +1078,8 @@ export default defineComponent({
 		const route = useRoute();
 
 		let bulletinPollTimer: ReturnType<typeof setInterval> | null = null;
+
+			const { userInfos } = storeToRefs(useUserInfo());
 
 		const state = reactive({
 			iamConfig: {
@@ -1193,19 +1174,6 @@ export default defineComponent({
 			}
 		};
 
-		const fetchAiAssistantHome = async () => {
-			state.aiAssistantHomeLoading = true;
-			try {
-				const res: any = await getAiAssistantAuthorizedList();
-				const list = (res?.data ?? []) as { id: number; name: string; iframe_url: string }[];
-				state.aiAssistantHomeRows = Array.isArray(list) ? list : [];
-			} catch {
-				state.aiAssistantHomeRows = [];
-			} finally {
-				state.aiAssistantHomeLoading = false;
-			}
-		};
-
 		const openHomeEmbedItem = (row: { name?: string; iframe_url?: string }, label: string) => {
 			const url = row?.iframe_url?.trim();
 			if (!url) {
@@ -1214,11 +1182,6 @@ export default defineComponent({
 			}
 			window.open(url, '_blank', 'noopener,noreferrer');
 		};
-
-		const openAiAssistantItem = (row: { id: number; name: string; iframe_url: string }) => {
-			openHomeEmbedItem(row, '助手');
-		};
-
 		const fetchBiReportHome = async () => {
 			state.biReportHomeLoading = true;
 			try {
@@ -1276,22 +1239,6 @@ export default defineComponent({
 			return { name: r.name, path };
 		};
 
-		const goAiChatMore = () => {
-			const t = findMenuTarget((hay) => {
-				if (/aiChat|ai_chat|aiKnowledge\/aiChat/i.test(hay)) return 100;
-				if (/AI助手|ai助手|智能助手/i.test(hay)) return 72;
-				return 0;
-			});
-			if (!t || (!t.name && !pathNonEmpty(t.path))) {
-				ElMessage.warning('未找到 AI 助手菜单，请在后台配置菜单与权限');
-				return;
-			}
-			if (t.name != null && String(t.name) !== '') {
-				router.push({ name: t.name as RouteRecordName }).catch(() => {});
-				return;
-			}
-			goPath(t.path);
-		};
 
 		const goBiReportMore = () => {
 			const t = findMenuTarget((hay) => {
@@ -1374,6 +1321,10 @@ export default defineComponent({
 			} finally {
 				state.dailyTipsHomeLoading = false;
 			}
+		};
+
+		const goPersonalCenter = () => {
+			router.push({ name: 'personal' as RouteRecordName }).catch(() => {});
 		};
 
 		const goDailyTipsMore = () => {
@@ -1583,7 +1534,6 @@ export default defineComponent({
 		onMounted(() => {
 			loadIAMConfig();
 			fetchInboxPreview();
-			fetchAiAssistantHome();
 			fetchBiReportHome();
 			fetchBulletinHome();
 			fetchPartyBulletinHome();
@@ -1601,7 +1551,6 @@ export default defineComponent({
 
 		onActivated(() => {
 			fetchInboxPreview();
-			fetchAiAssistantHome();
 			fetchBiReportHome();
 			fetchBulletinHome();
 			fetchPartyBulletinHome();
@@ -1669,11 +1618,11 @@ export default defineComponent({
 			showBulletinCarousel,
 			hoverPreview,
 			partyListMeta,
-			openAiAssistantItem,
-			goAiChatMore,
 			openBiReportItem,
 			goBiReportMore,
+			userInfos,
 			// ssoAppLinks now from state (toRefs)
+			goPersonalCenter,
 			goDailyTipsMore,
 			openDailyTipDetail,
 			fetchDailyTipsHome,
@@ -1842,6 +1791,71 @@ export default defineComponent({
 	flex: 1 1 auto;
 	min-height: 0;
 }
+
+
+	/* 个人信息卡片 */
+	.home-grid-profile :deep(.el-card__body) {
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.profile-card-body {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		padding: 20px 12px 16px;
+		height: 100%;
+		width: 100%;
+		box-sizing: border-box;
+	}
+
+	.profile-avatar {
+		width: 100px;
+		height: 100px;
+		border-radius: 50%;
+		overflow: hidden;
+		background: var(--el-fill-color-light);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		margin-bottom: 12px;
+
+		img {
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+		}
+
+		.profile-avatar-default {
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+		}
+	}
+
+	.profile-name {
+		font-size: 15px;
+		font-weight: 600;
+		color: var(--el-text-color-primary);
+		line-height: 1.4;
+		margin-bottom: 6px;
+	}
+
+	.profile-dept {
+		font-size: 12px;
+		color: var(--el-text-color-secondary);
+		line-height: 1.4;
+		margin-bottom: 18px;
+	}
+
+	.profile-btn {
+		width: 140px;
+	}
 
 .home-tile-empty {
 	padding: 12px 4px 16px;
@@ -2939,4 +2953,3 @@ export default defineComponent({
 .tip-card__time { font-size: 10px; color: var(--el-text-color-placeholder); margin-left: auto; flex-shrink: 0; }
 .tip-card__link { font-size: 12px; color: var(--el-text-color-placeholder); display: flex; align-items: center; gap: 3px; margin-left: auto; flex-shrink: 0; transition: color .22s ease; }
 </style>
-
