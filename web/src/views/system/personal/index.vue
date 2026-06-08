@@ -110,7 +110,7 @@
           </el-row>
         </div>
         </el-row>
-        <el-row>
+<!--         <el-row>
           <div style="margin-top: 15px">
             <div class="home-card-item" :style="{ height: '185px', background: smokeTextBgColor, display: 'flex', alignItems: 'center', padding: '20px'}">
             <div class="smoke-text-container">
@@ -120,7 +120,8 @@
             </div>
           </div>
           </div>
-        </el-row>
+        </el-row> -->
+
 			</el-col>
 
 			<!-- 消息通知 -->

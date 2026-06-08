@@ -153,8 +153,10 @@ export default {
   },
     personal:{
         PersonalInfo:'Personal Information',
-        PersonalInfo1:' Idleness is the root of all evil.',
-        PersonalInfo2:'DVAdmin is an efficient and user-friendly backend management system developed based on Django and Vue.js, primarily designed for rapidly building management backends for enterprise-level web applications. Utilizing a front-end and back-end separation architecture, it provides a comprehensive set of out-of-the-box functional modules, assisting developers and businesses in reducing development costs and enhancing management efficiency. (Note: The prompt text can be changed by modifying the personal.PersonalInfo2 file located in the src/i18n/lang/ directory under the frontend directory.)',
+        PersonalInfo1: ' Idleness is the root of all evil.',
+        PersonalInfo2:'Positive and self-motivated.',
+
+        // PersonalInfo2:'DVAdmin is an efficient and user-friendly backend management system developed based on Django and Vue.js, primarily designed for rapidly building management backends for enterprise-level web applications. Utilizing a front-end and back-end separation architecture, it provides a comprehensive set of out-of-the-box functional modules, assisting developers and businesses in reducing development costs and enhancing management efficiency. (Note: The prompt text can be changed by modifying the personal.PersonalInfo2 file located in the src/i18n/lang/ directory under the frontend directory.)',
         MyInfo:'My Info',
         UpdateInfo:'Update My Info',
         AccountSecurity:'Account Security',

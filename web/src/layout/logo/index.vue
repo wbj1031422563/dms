@@ -48,22 +48,22 @@ const siteLogo = computed(() => {
 
 <style scoped lang="scss">
 .layout-logo {
-	width: 240px;
-	height: 50px;
+	width: 260px;
+	height: 64px;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	gap: 8px;
+	gap: 10px;
 	box-shadow: rgb(0 21 41 / 2%) 0px 1px 4px;
 	color: var(--el-color-primary);
-	font-size: 16px;
+	font-size: 18px;
 	cursor: pointer;
 	animation: logoAnimation 0.3s ease-in-out;
 
 	.layout-logo-title {
 		white-space: nowrap;
 		display: inline-block;
-		font-size: 17px;
+		font-size: 19px;
 		font-weight: 600;
 		line-height: 1;
 	}
@@ -75,9 +75,9 @@ const siteLogo = computed(() => {
 	}
 
 	&-medium-img {
-		height: 38px;
+		height: 50px;
 		width: auto;
-		max-width: 150px;
+		max-width: 160px;
 		object-fit: contain;
 		flex-shrink: 0;
 	}
@@ -85,15 +85,15 @@ const siteLogo = computed(() => {
 
 .layout-logo-size {
 	width: 100%;
-	height: 50px;
+	height: 64px;
 	display: flex;
 	cursor: pointer;
 	animation: logoAnimation 0.3s ease-in-out;
 
 	&-img {
-		height: 38px;
+		height: 50px;
 		width: auto;
-		max-width: 48px;
+		max-width: 56px;
 		object-fit: contain;
 		margin: auto;
 	}
