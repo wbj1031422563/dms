@@ -330,7 +330,7 @@ class PartyCommitteeAdminViewSet(SoftDeleteViewSet):
         item = None
         if item_id:
             item = PartyCommitteeItem.objects.filter(
-                id=item_id, creator=request.user, is_deleted=False
+                id=item_id, is_deleted=False
             ).first()
             if not item:
                 return ErrorResponse(msg="宣传条目不存在或无权限")
@@ -391,7 +391,7 @@ class PartyCommitteeAdminViewSet(SoftDeleteViewSet):
         item = None
         if item_id:
             item = PartyCommitteeItem.objects.filter(
-                id=item_id, creator=request.user, is_deleted=False
+                id=item_id, is_deleted=False
             ).first()
             if not item:
                 return ErrorResponse(msg="宣传条目不存在或无权限")
