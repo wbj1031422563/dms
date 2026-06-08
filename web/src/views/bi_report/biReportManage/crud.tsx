@@ -1,6 +1,13 @@
 import * as api from './api';
 import { dict, PageQuery, AddReq, DelReq, EditReq, CreateCrudOptionsProps, CreateCrudOptionsRet } from '@fast-crud/fast-crud';
 import { auth } from '/@/utils/authFunction';
+import { ElMessage } from 'element-plus';
+
+const ICON_OPTIONS = [
+  'DataAnalysis', 'Histogram', 'TrendCharts', 'PieChart', 'Grid',
+  'Document', 'Files', 'Notebook', 'Setting', 'Monitor', 'Platform',
+  'Connection', 'Link', 'Flag', 'Promotion', 'Management',
+];
 
 export const createCrudOptions = function ({
 	context,
@@ -207,6 +214,24 @@ export const createCrudOptions = function ({
 					form: {
 						component: { span: 24, rows: 3, placeholder: '{"键": "值"}' },
 						helper: 'JSON 对象格式',
+					},
+				},
+				icon: {
+					title: "图标",
+					type: "dict-select",
+					dict: dict({ data: ICON_OPTIONS.map(n => ({ label: n, value: n })) }),
+					column: { width: 130 },
+					form: { value: "DataAnalysis", component: { placeholder: "选择图标", filterable: true } },
+				},
+				icon_image: {
+					title: "自定义图标",
+					type: "input",
+					column: { width: 120 },
+					form: {
+						col: { span: 24 },
+						value: "",
+						component: { placeholder: "上传后自动填入图片路径" },
+						helper: "上传图片优先显示；留空则使用上方图标名",
 					},
 				},
 				memo: {

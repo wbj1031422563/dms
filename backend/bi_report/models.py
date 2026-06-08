@@ -22,6 +22,14 @@ class BiReport(SoftDeleteCoreModel):
         help_text="状态",
     )
     memo = models.TextField(blank=True, null=True, verbose_name="备注", help_text="备注")
+    icon = models.CharField(
+        max_length=32, blank=True, default="DataAnalysis",
+        verbose_name="图标", help_text="Element Plus 图标名，如 DataAnalysis, Histogram, TrendCharts 等"
+    )
+    icon_image = models.CharField(
+        max_length=512, blank=True, default="",
+        verbose_name="自定义图标", help_text="上传的图片路径（优先于 icon 字段）"
+    )
     tags = models.JSONField(default=list, blank=True, verbose_name="标签", help_text="标签列表")
     metadata = models.JSONField(default=dict, blank=True, verbose_name="自定义属性", help_text="自定义键值对")
     is_all = models.BooleanField(
