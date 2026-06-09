@@ -34,3 +34,4 @@ minio==7.2.15
 itsdangerous>=2.1.2,<3
 # 兼容依赖
 six==1.16.0
+user-agents==2.2.0
