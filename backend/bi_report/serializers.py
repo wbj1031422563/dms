@@ -62,6 +62,7 @@ class BiReportWriteSerializer(CustomModelSerializer):
         model = BiReport
         fields = (
             "id",
+            "type",
             "name",
             "iframe_url",
             "sort",

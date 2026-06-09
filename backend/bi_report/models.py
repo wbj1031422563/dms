@@ -12,6 +12,14 @@ class BiReport(SoftDeleteCoreModel):
         (STATUS_DISABLED, "停用"),
         (STATUS_ENABLED, "启用"),
     )
+    TYPE_CHOICES = (
+        ("bi_report", "BI报表"),
+        ("ai_assistant", "AI助手"),
+    )
+    type = models.CharField(
+        max_length=20, default="bi_report", choices=TYPE_CHOICES,
+        verbose_name="类型", help_text="条目类型：BI报表 / AI助手",
+    )
     name = models.CharField(max_length=128, verbose_name="报表名称", help_text="报表名称")
     iframe_url = models.TextField(verbose_name="第三方报表地址", help_text="第三方报表地址")
     sort = models.IntegerField(default=0, verbose_name="排序", help_text="排序")

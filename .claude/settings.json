@@ -5,7 +5,10 @@
       "Bash(timeout 20 npx vite --force)",
       "Bash(timeout 15 npx vite --force)",
       "Bash(timeout 15 npx vite)",
-      "Bash(timeout 10 npx vite)"
+      "Bash(timeout 10 npx vite)",
+      "Bash(git commit -m 'docs: 项目环境分析与内网部署方案 — 依赖清单/镜像版本/Docker打包/CentOS7兼容 *)",
+      "Bash(git commit -m 'feat: 导出项目完整数据库SQL文件 dms.sql \\(1.1MB\\) *)",
+      "Bash(git commit -m 'feat: 新增生产环境 docker-compose.prod.yml \\(Volume挂载版\\) *)"
     ]
   }
 }
