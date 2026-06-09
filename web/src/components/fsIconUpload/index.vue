@@ -45,11 +45,22 @@ import { ref } from 'vue';
 import { Plus } from '@element-plus/icons-vue';
 import { VueCropper } from 'vue-cropper';
 import 'vue-cropper/dist/index.css';
-import { UploadIcon } from '/@/views/sso_apps/api';
+import { UploadIcon as ssoUploadIcon } from '/@/views/sso_apps/api';
 import { ElMessage } from 'element-plus';
 
-const props = defineProps<{ modelValue: string }>();
+const props = withDefaults(
+	defineProps<{
+		modelValue: string;
+		uploadFn?: (file: File) => Promise<any>;
+	}>(),
+	{ uploadFn: undefined }
+);
 const emit = defineEmits(['update:modelValue']);
+
+/** 实际使用的上传函数：优先用传入的，否则用 SSO 默认的 */
+function resolveUploadFn(): (file: File) => Promise<any> {
+	return props.uploadFn ?? ssoUploadIcon;
+}
 
 const cropperVisible = ref(false);
 const cropperImg = ref('');
@@ -70,7 +81,8 @@ const handleCropConfirm = async () => {
   cropperRef.value.getCropBlob(async (blob: Blob) => {
     try {
       const file = new File([blob], `icon_${Date.now()}.png`, { type: 'image/png' });
-      const res: any = await UploadIcon(file);
+      const uploadFn = resolveUploadFn();
+      const res: any = await uploadFn(file);
       if (res?.code === 2000 && res.data?.url) {
         emit('update:modelValue', res.data.url);
         ElMessage.success('图标上传成功');

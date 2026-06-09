@@ -1,3 +1,20 @@
+					icon_image: {
+						title: "自定义图标",
+						type: "input",
+						column: {
+							width: 80,
+							component: {
+								name: "fs-image",
+								style: { width: "48px", height: "48px", borderRadius: "8px", objectFit: "contain" },
+							},
+						},
+						form: {
+							col: { span: 24 },
+							value: "",
+							component: { show: false },
+							helper: "点击上传图片（80×80 裁剪），优先于上方图标名显示",
+						},
+					},
 import * as api from './api';
 import { dict, PageQuery, AddReq, DelReq, EditReq, CreateCrudOptionsProps, CreateCrudOptionsRet } from '@fast-crud/fast-crud';
 import { auth } from '/@/utils/authFunction';
