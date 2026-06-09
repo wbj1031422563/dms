@@ -38,8 +38,9 @@
     							@click.prevent="openBiReportItem(row)"
     						>
     							<span class="sso-app-tile-icon" aria-hidden="true">
-    								<el-icon><DataAnalysis /></el-icon>
-    							</span>
+									<img v-if="row.icon_image" :src="row.icon_image" class="sso-app-tile-custom-icon" alt="" />
+									<el-icon v-else><component :is="row.icon || 'DataAnalysis'" /></el-icon>
+								</span>
     							<span class="sso-app-tile-name">{{ row.name || '—' }}</span>
     						</a>
     					</li>
@@ -1104,7 +1105,7 @@ export default defineComponent({
 			bulletinMarqueePaused: false,
 			aiAssistantHomeRows: [] as { id: number; name: string; iframe_url: string }[],
 			aiAssistantHomeLoading: false,
-			biReportHomeRows: [] as { id: number; name: string; iframe_url: string }[],
+			biReportHomeRows: [] as { id: number; name: string; iframe_url: string; icon?: string; icon_image?: string }[],
 			biReportHomeLoading: false,
 			dailyTipsHomeRows: [] as any[],
 			dailyTipsHomeLoading: false,

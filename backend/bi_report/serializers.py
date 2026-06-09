@@ -50,13 +50,23 @@ class BiReportAuthorizedSerializer(CustomModelSerializer):
     """当前用户可见的报表（下拉 / iframe）"""
     class Meta:
         model = BiReport
-        fields = ("id", "name", "iframe_url", "sort")
+        fields = ("id", "name", "iframe_url", "sort", "icon", "icon_image")
 
 class BiReportWriteSerializer(CustomModelSerializer):
     """创建/更新基础信息：授权字段（target_user/target_role/target_dept/is_all）
     通过专用 grant_auth / revoke_auth 端点管理，在此处为只读以防普通编辑操作越权。
     须将 creator / dept_belong_id 纳入 fields（只读），以便 CustomModelSerializer.create
     写入审计与归属字段；否则「仅本人数据权限」下列表无法匹配到新建记录。"""
+
+    def validate_icon(self, value):
+        """图标不能为空/null，清空时退回默认值"""
+        if not value or not str(value).strip():
+            return "DataAnalysis"
+        return value
+
+    def validate_icon_image(self, value):
+        """自定义图标可以为空"""
+        return value or ""
 
     class Meta:
         model = BiReport
