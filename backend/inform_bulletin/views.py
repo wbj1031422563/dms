@@ -341,7 +341,7 @@ class BulletinAdminViewSet(SoftDeleteViewSet):
         bulletin = None
         if bulletin_id:
             bulletin = BulletinItem.objects.filter(
-                id=bulletin_id, creator=request.user, is_deleted=False
+                id=bulletin_id, is_deleted=False
             ).first()
             if not bulletin:
                 return ErrorResponse(msg="宣传条目不存在或无权限")
@@ -402,7 +402,7 @@ class BulletinAdminViewSet(SoftDeleteViewSet):
         bulletin = None
         if bulletin_id:
             bulletin = BulletinItem.objects.filter(
-                id=bulletin_id, creator=request.user, is_deleted=False
+                id=bulletin_id, is_deleted=False
             ).first()
             if not bulletin:
                 return ErrorResponse(msg="宣传条目不存在或无权限")
@@ -470,7 +470,7 @@ class BulletinAdminViewSet(SoftDeleteViewSet):
         bulletin = None
         if bulletin_id:
             bulletin = BulletinItem.objects.filter(
-                id=bulletin_id, creator=request.user, is_deleted=False
+                id=bulletin_id, is_deleted=False
             ).first()
             if not bulletin:
                 return ErrorResponse(msg="宣传条目不存在或无权限")
