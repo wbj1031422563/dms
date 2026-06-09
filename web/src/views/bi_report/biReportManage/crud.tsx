@@ -1,20 +1,3 @@
-					icon_image: {
-						title: "自定义图标",
-						type: "input",
-						column: {
-							width: 80,
-							component: {
-								name: "fs-image",
-								style: { width: "48px", height: "48px", borderRadius: "8px", objectFit: "contain" },
-							},
-						},
-						form: {
-							col: { span: 24 },
-							value: "",
-							component: { show: false },
-							helper: "点击上传图片（80×80 裁剪），优先于上方图标名显示",
-						},
-					},
 import * as api from './api';
 import { dict, PageQuery, AddReq, DelReq, EditReq, CreateCrudOptionsProps, CreateCrudOptionsRet } from '@fast-crud/fast-crud';
 import { auth } from '/@/utils/authFunction';
@@ -234,21 +217,27 @@ export const createCrudOptions = function ({
 					},
 				},
 				icon: {
-					title: "图标",
-					type: "dict-select",
+					title: '图标',
+					type: 'dict-select',
 					dict: dict({ data: ICON_OPTIONS.map(n => ({ label: n, value: n })) }),
 					column: { width: 130 },
-					form: { value: "DataAnalysis", component: { placeholder: "选择图标", filterable: true } },
+					form: { value: 'DataAnalysis', component: { placeholder: '选择图标', filterable: true } },
 				},
 				icon_image: {
-					title: "自定义图标",
-					type: "input",
-					column: { width: 120 },
+					title: '自定义图标',
+					type: 'input',
+					column: {
+						width: 80,
+						component: {
+							name: 'fs-image',
+							style: { width: '48px', height: '48px', borderRadius: '8px', objectFit: 'contain' },
+						},
+					},
 					form: {
 						col: { span: 24 },
-						value: "",
-						component: { placeholder: "上传后自动填入图片路径" },
-						helper: "上传图片优先显示；留空则使用上方图标名",
+						value: '',
+						component: { show: false },
+						helper: '点击上传图片（80×80 裁剪），优先于上方图标名显示',
 					},
 				},
 				memo: {
