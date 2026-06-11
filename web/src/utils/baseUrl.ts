@@ -45,6 +45,37 @@ export const getBaseURL = function (url: null | string = null, isHost: null | bo
 	return baseURL;
 };
 
+/** 本地 /media/ 路径：开发环境拼 API 主机，生产环境走站点根路径（Nginx /media） */
+function resolveLocalMediaPath(mediaPath: string): string {
+	const apiBase = String(import.meta.env.VITE_API_URL || '');
+	if (apiBase.startsWith('http')) {
+		return getBaseURL(mediaPath);
+	}
+	return mediaPath;
+}
+
+/**
+ * 媒体资源访问 URL（封面、自定义图标、富文本插图等）
+ * - /media/... 本地文件
+ * - http(s)://... MinIO / OSS 等（原样返回；遗留绝对地址会尝试提取 /media/ 段）
+ * - 其他相对路径走 getBaseURL
+ */
+export function getMediaURL(url: string | null | undefined): string {
+	const s = (url ?? '').trim();
+	if (!s) return '';
+	if (/^(https?):\/\//i.test(s)) {
+		const mediaIdx = s.indexOf('/media/');
+		if (mediaIdx >= 0) {
+			return resolveLocalMediaPath(s.slice(mediaIdx));
+		}
+		return s;
+	}
+	if (s.startsWith('/media/') || s.startsWith('media/')) {
+		return resolveLocalMediaPath(s.startsWith('/') ? s : `/${s}`);
+	}
+	return getBaseURL(s);
+}
+
 export const getWsBaseURL = function () {
 	let baseURL = import.meta.env.VITE_API_URL as any;
 	let param = baseURL.split('/')[3] || '';

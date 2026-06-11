@@ -18,6 +18,7 @@ import '@wangeditor/editor/dist/css/style.css';
 import { Editor } from '@wangeditor/editor-for-vue';
 import type { IDomEditor } from '@wangeditor/editor';
 import { nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { getMediaURL } from '/@/utils/baseUrl';
 
 const props = withDefaults(
 	defineProps<{
@@ -56,6 +57,12 @@ function normalizeReadonlyHtml(html: string): string {
 		};
 
 		doc.querySelectorAll('img, video, iframe, embed, object').forEach(stripSizeAttrs);
+		doc.querySelectorAll('img[src], video[src], source[src]').forEach((node) => {
+			const raw = node.getAttribute('src');
+			if (!raw) return;
+			const resolved = getMediaURL(raw);
+			if (resolved) node.setAttribute('src', resolved);
+		});
 		doc.querySelectorAll('video').forEach((el) => {
 			el.setAttribute('controls', '');
 			el.setAttribute('playsinline', '');

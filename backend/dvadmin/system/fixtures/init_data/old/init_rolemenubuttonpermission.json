@@ -1,0 +1,944 @@
+[
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyCatalog:DownImport",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyRequisition:Delete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyRequisition:Create",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyRequisition:Export",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyRequisition:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyRequisition:Submit",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyRequisition:Update",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyRequisition:Cancel",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyRequisition:Retrieve",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyCatalog:Delete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyCatalog:Create",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyCatalog:Import",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyCatalog:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyCatalog:Export",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyCatalog:Update",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyCatalog:BatchDelete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "OfficeSupplyCatalog:Retrieve",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinCategory:Create",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinCategory:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinCategory:Delete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinCategory:Update",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinCategory:BatchDelete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinCategory:Retrieve",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinManage:UploadCover",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinManage:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinManage:Offline",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinManage:Archive",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinManage:UploadImage",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinManage:Delete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinManage:BatchDelete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinManage:Update",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinManage:Publish",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinManage:Create",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "bulletinManage:Retrieve",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeCategory:Create",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeCategory:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeCategory:Delete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeCategory:Update",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeCategory:BatchDelete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeCategory:Retrieve",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeManage:BatchDelete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeManage:UploadImage",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeManage:Delete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeManage:Revoke",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeManage:Update",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeManage:Publish",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeManage:Create",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeManage:Retrieve",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeManage:Archive",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeManage:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "noticeManage:ReadStats",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "flowTodo:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "flowCC:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "flowSubmitted:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "flowIdo:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "biReportManage:MultipleDelete",
+        "data_range": "1",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "biReportManage:GrantAuth",
+        "data_range": "1",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "file:Delete",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "file:Update",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "file:BatchDelete",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "file:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "file:Retrieve",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "downloadCenter:Delete",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "downloadCenter:BatchDelete",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "downloadCenter:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "OfficeSupplyRequisition:Export",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "file:BatchDelete",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "downloadCenter:BatchDelete",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "aiAssistantManage:Retrieve",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "aiAssistantManage:MultipleDelete",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "aiAssistantManage:Delete",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "aiAssistantManage:GrantAuth",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "aiAssistantManage:Update",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "aiAssistantManage:AuthScope",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "aiAssistantManage:RevokeAuth",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "toolSoftwareManage:ChunkUploadedParts",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "toolSoftwareManage:Create",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "toolSoftwareManage:DownloadAll",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "toolSoftwareManage:ChunkAbort",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "toolSoftwareManage:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "toolSoftwareManage:ChunkInit",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "toolSoftwareManage:ChunkPresign",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "toolSoftwareManage:Update",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "toolSoftwareManage:ChunkComplete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "toolSoftwareManage:Delete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "toolSoftwareManage:BatchDelete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "toolSoftwareManage:Retrieve",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "messageCenter:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "biReportManage:Delete",
+        "data_range": "1",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "biReportManage:Create",
+        "data_range": "1",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "biReportManage:RevokeAuth",
+        "data_range": "1",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "biReportManage:AuthScope",
+        "data_range": "1",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "biReportManage:Search",
+        "data_range": "1",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "biReportManage:Update",
+        "data_range": "1",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "biReportManage:Retrieve",
+        "data_range": "1",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "toolSoftwareManage:DownloadAll",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "aiAssistantManage:GrantAuth",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "aiAssistantManage:AuthScope",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "aiAssistantManage:RevokeAuth",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "biReportManage:MultipleDelete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "aiAssistantManage:Update",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "aiAssistantManage:Retrieve",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "aiAssistantManage:Delete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "aiAssistantManage:Copy",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "aiAssistantManage:Create",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "aiAssistantManage:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "biReportManage:Import",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "biReportManage:Export",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "biReportManage:Create",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "biReportManage:GrantAuth",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "biReportManage:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "biReportManage:Delete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "biReportManage:AuthScope",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "biReportManage:Update",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "biReportManage:RevokeAuth",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "biReportManage:Retrieve",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "dept:SearchAll",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "dept:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "user:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "toolSoftwareManage:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "toolSoftwareManage:Retrieve",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "OfficeSupplyRequisition:Create",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "OfficeSupplyRequisition:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "OfficeSupplyRequisition:Delete",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "OfficeSupplyRequisition:Submit",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "OfficeSupplyRequisition:Update",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "OfficeSupplyRequisition:Cancel",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "OfficeSupplyRequisition:Retrieve",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "flowCC:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "flowSubmitted:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "flowIdo:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "flowTodo:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "file:Delete",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "file:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "file:Update",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "file:Retrieve",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "downloadCenter:Delete",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "downloadCenter:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "messageCenter:Create",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "messageCenter:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "messageCenter:Update",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "messageCenter:Delete",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "public",
+        "menu_button__value": "messageCenter:Retrieve",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "role:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "dept:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "user:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "CrudDemoModelViewSet:Export",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "CrudDemoModelViewSet:Import",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "CrudDemoModelViewSet:Copy",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "CrudDemoModelViewSet:Delete",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "CrudDemoModelViewSet:Create",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "CrudDemoModelViewSet:Search",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "CrudDemoModelViewSet:Update",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "CrudDemoModelViewSet:Retrieve",
+        "data_range": "3",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "aiAssistantManage:Create",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "aiAssistantManage:Search",
+        "data_range": "0",
+        "dept": []
+    },
+    {
+        "role__key": "admin",
+        "menu_button__value": "menu:Search",
+        "data_range": "3",
+        "dept": []
+    }
+]

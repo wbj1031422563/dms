@@ -1,7 +1,9 @@
+import { h } from 'vue';
 import * as api from './api';
 import { dict, PageQuery, AddReq, DelReq, EditReq, CreateCrudOptionsProps, CreateCrudOptionsRet } from '@fast-crud/fast-crud';
 import { auth } from '/@/utils/authFunction';
 import { ElMessage } from 'element-plus';
+import { getMediaURL } from '/@/utils/baseUrl';
 
 const ICON_OPTIONS = [
   'DataAnalysis', 'Histogram', 'TrendCharts', 'PieChart', 'Grid',
@@ -228,9 +230,15 @@ export const createCrudOptions = function ({
 					type: 'input',
 					column: {
 						width: 80,
-						component: {
-							name: 'fs-image',
-							style: { width: '48px', height: '48px', borderRadius: '8px', objectFit: 'contain' },
+						align: 'center',
+						cellRender: ({ row }: any) => {
+							const url = (row?.icon_image || '').trim();
+							if (!url) return '-';
+							return h('img', {
+								src: getMediaURL(url),
+								style: 'width:48px;height:48px;border-radius:8px;object-fit:contain;',
+								alt: '',
+							});
 						},
 					},
 					form: {

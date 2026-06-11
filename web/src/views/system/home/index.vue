@@ -38,7 +38,7 @@
     							@click.prevent="openBiReportItem(row)"
     						>
     							<span class="sso-app-tile-icon" aria-hidden="true">
-									<img v-if="row.icon_image" :src="row.icon_image" class="sso-app-tile-custom-icon" alt="" />
+									<img v-if="row.icon_image" :src="iconImageSrc(row.icon_image)" class="sso-app-tile-custom-icon" alt="" />
 									<el-icon v-else><component :is="row.icon || 'DataAnalysis'" /></el-icon>
 								</span>
     							<span class="sso-app-tile-name">{{ row.name || '—' }}</span>
@@ -74,7 +74,7 @@
     									:style="{ '--tile-accent': app.color || '#409EFF' }"
     								>
     									<span class="sso-app-tile-icon" aria-hidden="true">
-    										<img v-if="app.icon_image" :src="app.icon_image" class="sso-app-tile-custom-icon" alt="" />
+    										<img v-if="app.icon_image" :src="iconImageSrc(app.icon_image)" class="sso-app-tile-custom-icon" alt="" />
     									<el-icon v-else><component :is="app.icon || 'Link'" /></el-icon>
     									</span>
     									<span class="sso-app-tile-name">{{ app.name }}</span>
@@ -635,7 +635,7 @@
     									:style="{ '--tile-accent': app.color || '#409EFF' }"
     								>
     									<span class="sso-app-tile-icon" aria-hidden="true">
-    										<img v-if="app.icon_image" :src="app.icon_image" class="sso-app-tile-custom-icon" alt="" />
+    										<img v-if="app.icon_image" :src="iconImageSrc(app.icon_image)" class="sso-app-tile-custom-icon" alt="" />
     									<el-icon v-else><component :is="app.icon || 'Link'" /></el-icon>
     									</span>
     									<span class="sso-app-tile-name">{{ app.name }}</span>
@@ -734,7 +734,7 @@ import {
 	PARTY_COMMITTEE_PUBLIC_PATH,
 	PARTY_COMMITTEE_PUBLIC_DETAIL_NAME,
 } from '/@/views/party_committee/routes';
-import { getBaseURL } from '/@/utils/baseUrl';
+import { getBaseURL, getMediaURL } from '/@/utils/baseUrl';
 import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/tool_software/api';
 
 import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_report/biReportViewer/api';
@@ -1373,9 +1373,9 @@ export default defineComponent({
 		};
 
 		const partyCoverSrc = (row: any) => {
-			const u = (row?.cover || '').trim();
+			const u = ((row?.cover_url as string) || (row?.cover as string) || '').trim();
 			if (!u) return '';
-			return getBaseURL(u);
+			return getMediaURL(u);
 		};
 
 		const fetchToolSoftwareHome = async () => {
@@ -1527,9 +1527,15 @@ export default defineComponent({
 		};
 
 		const bulletinCoverSrc = (row: any) => {
-			const u = (row?.cover || '').trim();
+			const u = ((row?.cover_url as string) || (row?.cover as string) || '').trim();
 			if (!u) return '';
-			return getBaseURL(u);
+			return getMediaURL(u);
+		};
+
+		const iconImageSrc = (url?: string) => {
+			const u = (url || '').trim();
+			if (!u) return '';
+			return getMediaURL(u);
 		};
 
 		onMounted(() => {
@@ -1610,6 +1616,7 @@ export default defineComponent({
 			openInboxDetail,
 			openBulletinDetail,
 			bulletinCoverSrc,
+			iconImageSrc,
 			bulletinHomeListPreview,
 			bulletinCompactMeta,
 			goPartyBulletinMore,

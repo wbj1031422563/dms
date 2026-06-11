@@ -2,8 +2,20 @@
 from rest_framework import serializers
 from django_restql.fields import DynamicSerializerMethodField
 
+from application import dispatch
 from ai_knowledge.models import AiAssistant
+from dvadmin.utils.minio_storage import minio_build_url
 from dvadmin.utils.serializers import CustomModelSerializer
+
+
+def _icon_image_display_url(obj) -> str:
+    raw = (getattr(obj, "icon_image", None) or "").strip()
+    if not raw:
+        return ""
+    engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+    if engine == "minio":
+        return minio_build_url(raw)
+    return raw
 
 
 class AiAssistantSerializer(CustomModelSerializer):
@@ -11,6 +23,10 @@ class AiAssistantSerializer(CustomModelSerializer):
     user_info = DynamicSerializerMethodField()
     dept_info = DynamicSerializerMethodField()
     auth_scope_summary = serializers.SerializerMethodField(read_only=True)
+    icon_image = serializers.SerializerMethodField(read_only=True)
+
+    def get_icon_image(self, obj):
+        return _icon_image_display_url(obj)
 
     def get_auth_scope_summary(self, obj: AiAssistant):
         if obj.is_all:
@@ -51,6 +67,10 @@ class AiAssistantSerializer(CustomModelSerializer):
 
 class AiAssistantAuthorizedSerializer(CustomModelSerializer):
     """当前用户可见的助手（下拉 / iframe）"""
+    icon_image = serializers.SerializerMethodField(read_only=True)
+
+    def get_icon_image(self, obj):
+        return _icon_image_display_url(obj)
 
     class Meta:
         model = AiAssistant

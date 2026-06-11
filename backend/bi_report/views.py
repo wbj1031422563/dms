@@ -2,18 +2,20 @@ import os
 import time
 import hashlib
 import re
+from django.core.files.storage import default_storage
 from django.db.models import Q,F,Value,CharField
 from drf_yasg import openapi
 from rest_framework.decorators import action
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework.permissions import IsAuthenticated
 
+from application import dispatch, settings
 from dvadmin.system.models import Dept, Role, RoleMenuButtonPermission, Users
+from dvadmin.utils.minio_storage import minio_upload, minio_build_url
 from bi_report.models import BiReport
 from bi_report.serializers import BiReportSerializer, BiReportWriteSerializer, BiReportAuthorizedSerializer
 from dvadmin.utils.viewset import CustomModelViewSet
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse, SuccessResponse
-from application import settings
 
 def _user_sees_all_enabled_reports(user) -> bool:
     """仅 Django 超级用户可在 authorized_list 中看到全部已启用报表。"""
@@ -200,20 +202,29 @@ class BiReportViewSet(CustomModelViewSet):
 
     @action(methods=["post"], detail=False, url_path="upload_icon")
     def upload_icon(self, request):
-        """上传自定义图标"""
+        """上传自定义图标，根据系统配置走 MinIO / OSS / 本地存储"""
         file_obj = request.FILES.get("file")
         if not file_obj:
             return ErrorResponse(msg="请选择文件")
         ext = os.path.splitext(file_obj.name)[1] or ".png"
         name = hashlib.md5((file_obj.name + str(time.time())).encode()).hexdigest()[:12] + ext
-        icon_dir = os.path.join(settings.MEDIA_ROOT, "bi_report_icons")
-        os.makedirs(icon_dir, exist_ok=True)
-        dest = os.path.join(icon_dir, name)
-        with open(dest, "wb") as f:
-            for chunk in file_obj.chunks():
-                f.write(chunk)
-        url = f"/media/bi_report_icons/{name}"
-        return DetailResponse(data={"url": url}, msg="上传成功")
+        file_engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+        try:
+            if file_engine == "oss":
+                from dvadmin.utils.aliyunoss import ali_oss_upload
+                file_url = ali_oss_upload(file_obj, file_name=name)
+            elif file_engine == "cos":
+                from dvadmin.utils.tencentcos import tencent_cos_upload
+                file_url = tencent_cos_upload(file_obj, file_name=name)
+            elif file_engine == "minio":
+                file_url = minio_upload(file_obj, file_name=name)
+            else:
+                path = default_storage.save(f"bi_report_icons/{name}", file_obj)
+                file_url = f"{settings.MEDIA_URL}{path}".replace("//", "/")
+        except Exception:
+            return ErrorResponse(msg="图标上传失败")
+        display_url = minio_build_url(file_url) if file_engine == "minio" else file_url
+        return DetailResponse(data={"url": file_url, "display_url": display_url}, msg="上传成功")
 
     @action(methods=["GET"], detail=False, url_path="auth_options/users", permission_classes=[IsAuthenticated])    
     def auth_option_users(self, request):

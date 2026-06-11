@@ -8,7 +8,7 @@
       action="#"
     >
       <div class="icon-upload-box">
-        <img v-if="modelValue" :src="modelValue" class="icon-upload-preview" />
+        <img v-if="modelValue" :src="previewSrc" class="icon-upload-preview" />
         <el-icon v-else class="icon-upload-placeholder"><Plus /></el-icon>
       </div>
       <el-button text type="primary" size="small" style="margin-left:12px">
@@ -41,12 +41,13 @@
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
 import { Plus } from '@element-plus/icons-vue';
 import { VueCropper } from 'vue-cropper';
 import 'vue-cropper/dist/index.css';
 import { UploadIcon as ssoUploadIcon } from '/@/views/sso_apps/api';
 import { ElMessage } from 'element-plus';
+import { getMediaURL } from '/@/utils/baseUrl';
 
 const props = withDefaults(
 	defineProps<{
@@ -56,6 +57,8 @@ const props = withDefaults(
 	{ uploadFn: undefined }
 );
 const emit = defineEmits(['update:modelValue']);
+
+const previewSrc = computed(() => (props.modelValue ? getMediaURL(props.modelValue) : ''));
 
 /** 实际使用的上传函数：优先用传入的，否则用 SSO 默认的 */
 function resolveUploadFn(): (file: File) => Promise<any> {

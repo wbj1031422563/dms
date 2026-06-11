@@ -1189,6 +1189,23 @@
                         "model": "FileList"
                     }
                 ]
+            },
+            {
+                "name": "单点登录管理",
+                "icon": "fa fa-braille",
+                "sort": 4,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/sso_apps",
+                "component": "sso_apps/index",
+                "component_name": "/sso_apps_management",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 9,
+                "children": [],
+                "menu_button": [],
+                "menu_field": []
             }
         ],
         "menu_button": [],
@@ -1733,6 +1750,58 @@
                         "method": 3
                     }
                 ],
+                "menu_field": []
+            }
+        ],
+        "menu_button": [],
+        "menu_field": []
+    },
+    {
+        "name": "图库",
+        "icon": "ele-AddLocation",
+        "sort": 8,
+        "is_link": false,
+        "is_catalog": true,
+        "web_path": "/gallery",
+        "component": "",
+        "component_name": "",
+        "status": true,
+        "cache": true,
+        "visible": true,
+        "parent": null,
+        "children": [
+            {
+                "name": "图库图片",
+                "icon": "",
+                "sort": 1,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/gallery/index",
+                "component": "gallery/index",
+                "component_name": "gallery/index",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 52,
+                "children": [],
+                "menu_button": [],
+                "menu_field": []
+            },
+            {
+                "name": "图库管理",
+                "icon": "",
+                "sort": 2,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/gallery/manage",
+                "component": "gallery/manage/index",
+                "component_name": "/gallery/manage",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 52,
+                "children": [],
+                "menu_button": [],
                 "menu_field": []
             }
         ],
@@ -2528,182 +2597,9 @@
         "menu_field": []
     },
     {
-        "name": "党委信息宣传",
-        "icon": "ele-Reading",
-        "sort": 12,
-        "is_link": false,
-        "is_catalog": true,
-        "web_path": "/party_committee",
-        "component": "",
-        "component_name": "",
-        "status": true,
-        "cache": true,
-        "visible": true,
-        "parent": null,
-        "children": [
-            {
-                "name": "党委信息管理",
-                "icon": "ele-EditPen",
-                "sort": 1,
-                "is_link": false,
-                "is_catalog": false,
-                "web_path": "/party_committee/partyCommitteeManage",
-                "component": "party_committee/committee_manage/index",
-                "component_name": "partyCommitteeManage",
-                "status": true,
-                "cache": true,
-                "visible": true,
-                "parent": null,
-                "children": [],
-                "menu_button": [
-                    {
-                        "name": "查询",
-                        "value": "partyCommitteeManage:Search",
-                        "api": "/api/party_committee/admin/items/",
-                        "method": 0
-                    },
-                    {
-                        "name": "详情",
-                        "value": "partyCommitteeManage:Retrieve",
-                        "api": "/api/party_committee/admin/items/{id}/",
-                        "method": 0
-                    },
-                    {
-                        "name": "新增",
-                        "value": "partyCommitteeManage:Create",
-                        "api": "/api/party_committee/admin/items/",
-                        "method": 1
-                    },
-                    {
-                        "name": "发布",
-                        "value": "partyCommitteeManage:Publish",
-                        "api": "/api/party_committee/admin/items/{id}/publish/",
-                        "method": 1
-                    },
-                    {
-                        "name": "下架",
-                        "value": "partyCommitteeManage:Offline",
-                        "api": "/api/party_committee/admin/items/{id}/offline/",
-                        "method": 1
-                    },
-                    {
-                        "name": "归档",
-                        "value": "partyCommitteeManage:Archive",
-                        "api": "/api/party_committee/admin/items/{id}/archive/",
-                        "method": 1
-                    },
-                    {
-                        "name": "正文图片上传",
-                        "value": "partyCommitteeManage:UploadImage",
-                        "api": "/api/party_committee/admin/items/upload_editor_image/",
-                        "method": 1
-                    },
-                    {
-                        "name": "封面上传",
-                        "value": "partyCommitteeManage:UploadCover",
-                        "api": "/api/party_committee/admin/items/upload_cover_image/",
-                        "method": 1
-                    },
-                    {
-                        "name": "编辑",
-                        "value": "partyCommitteeManage:Update",
-                        "api": "/api/party_committee/admin/items/{id}/",
-                        "method": 2
-                    },
-                    {
-                        "name": "删除",
-                        "value": "partyCommitteeManage:Delete",
-                        "api": "/api/party_committee/admin/items/{id}/",
-                        "method": 3
-                    },
-                    {
-                        "name": "批量删除",
-                        "value": "partyCommitteeManage:BatchDelete",
-                        "api": "/api/party_committee/admin/items/multiple_delete/",
-                        "method": 3
-                    }
-                ],
-                "menu_field": []
-            },
-            {
-                "name": "党委宣传分类",
-                "icon": "fa fa-superpowers",
-                "sort": 2,
-                "is_link": false,
-                "is_catalog": false,
-                "web_path": "/party_committee/partyCommitteeCategory",
-                "component": "party_committee/committee_category/index",
-                "component_name": "partyCommitteeCategory",
-                "status": true,
-                "cache": true,
-                "visible": true,
-                "parent": null,
-                "children": [],
-                "menu_button": [
-                    {
-                        "name": "查询",
-                        "value": "partyCommitteeCategory:Search",
-                        "api": "/api/party_committee/admin/categories/",
-                        "method": 0
-                    },
-                    {
-                        "name": "详情",
-                        "value": "partyCommitteeCategory:Retrieve",
-                        "api": "/api/party_committee/admin/categories/{id}/",
-                        "method": 0
-                    },
-                    {
-                        "name": "新增",
-                        "value": "partyCommitteeCategory:Create",
-                        "api": "/api/party_committee/admin/categories/",
-                        "method": 1
-                    },
-                    {
-                        "name": "编辑",
-                        "value": "partyCommitteeCategory:Update",
-                        "api": "/api/party_committee/admin/categories/{id}/",
-                        "method": 2
-                    },
-                    {
-                        "name": "删除",
-                        "value": "partyCommitteeCategory:Delete",
-                        "api": "/api/party_committee/admin/categories/{id}/",
-                        "method": 3
-                    },
-                    {
-                        "name": "批量删除",
-                        "value": "partyCommitteeCategory:BatchDelete",
-                        "api": "/api/party_committee/admin/categories/multiple_delete/",
-                        "method": 3
-                    }
-                ],
-                "menu_field": []
-            },
-            {
-                "name": "党委宣传查看",
-                "icon": "fa fa-wpexplorer",
-                "sort": 3,
-                "is_link": false,
-                "is_catalog": false,
-                "web_path": "/party_committee/partyCommitteePublic",
-                "component": "party_committee/committee_public/index",
-                "component_name": "partyCommitteePublic",
-                "status": true,
-                "cache": true,
-                "visible": true,
-                "parent": null,
-                "children": [],
-                "menu_button": [],
-                "menu_field": []
-            }
-        ],
-        "menu_button": [],
-        "menu_field": []
-    },
-    {
-        "name": "业务流程",
+        "name": "日常申请",
         "icon": "ele-Guide",
-        "sort": 13,
+        "sort": 12,
         "is_link": false,
         "is_catalog": true,
         "web_path": "/business_flow",
@@ -2875,6 +2771,228 @@
         "menu_field": []
     },
     {
+        "name": "党委信息宣传",
+        "icon": "ele-Reading",
+        "sort": 12,
+        "is_link": false,
+        "is_catalog": true,
+        "web_path": "/party_committee",
+        "component": "",
+        "component_name": "",
+        "status": true,
+        "cache": true,
+        "visible": true,
+        "parent": null,
+        "children": [
+            {
+                "name": "党委信息管理",
+                "icon": "ele-EditPen",
+                "sort": 1,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/party_committee/partyCommitteeManage",
+                "component": "party_committee/committee_manage/index",
+                "component_name": "partyCommitteeManage",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 55,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "partyCommitteeManage:Search",
+                        "api": "/api/party_committee/admin/items/",
+                        "method": 0
+                    },
+                    {
+                        "name": "详情",
+                        "value": "partyCommitteeManage:Retrieve",
+                        "api": "/api/party_committee/admin/items/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "新增",
+                        "value": "partyCommitteeManage:Create",
+                        "api": "/api/party_committee/admin/items/",
+                        "method": 1
+                    },
+                    {
+                        "name": "发布",
+                        "value": "partyCommitteeManage:Publish",
+                        "api": "/api/party_committee/admin/items/{id}/publish/",
+                        "method": 1
+                    },
+                    {
+                        "name": "下架",
+                        "value": "partyCommitteeManage:Offline",
+                        "api": "/api/party_committee/admin/items/{id}/offline/",
+                        "method": 1
+                    },
+                    {
+                        "name": "归档",
+                        "value": "partyCommitteeManage:Archive",
+                        "api": "/api/party_committee/admin/items/{id}/archive/",
+                        "method": 1
+                    },
+                    {
+                        "name": "正文图片上传",
+                        "value": "partyCommitteeManage:UploadImage",
+                        "api": "/api/party_committee/admin/items/upload_editor_image/",
+                        "method": 1
+                    },
+                    {
+                        "name": "封面上传",
+                        "value": "partyCommitteeManage:UploadCover",
+                        "api": "/api/party_committee/admin/items/upload_cover_image/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "partyCommitteeManage:Update",
+                        "api": "/api/party_committee/admin/items/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "partyCommitteeManage:Delete",
+                        "api": "/api/party_committee/admin/items/{id}/",
+                        "method": 3
+                    },
+                    {
+                        "name": "批量删除",
+                        "value": "partyCommitteeManage:BatchDelete",
+                        "api": "/api/party_committee/admin/items/multiple_delete/",
+                        "method": 3
+                    }
+                ],
+                "menu_field": []
+            },
+            {
+                "name": "党委宣传分类",
+                "icon": "fa fa-superpowers",
+                "sort": 2,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/party_committee/partyCommitteeCategory",
+                "component": "party_committee/committee_category/index",
+                "component_name": "partyCommitteeCategory",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 55,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "partyCommitteeCategory:Search",
+                        "api": "/api/party_committee/admin/categories/",
+                        "method": 0
+                    },
+                    {
+                        "name": "详情",
+                        "value": "partyCommitteeCategory:Retrieve",
+                        "api": "/api/party_committee/admin/categories/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "新增",
+                        "value": "partyCommitteeCategory:Create",
+                        "api": "/api/party_committee/admin/categories/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "partyCommitteeCategory:Update",
+                        "api": "/api/party_committee/admin/categories/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "partyCommitteeCategory:Delete",
+                        "api": "/api/party_committee/admin/categories/{id}/",
+                        "method": 3
+                    },
+                    {
+                        "name": "批量删除",
+                        "value": "partyCommitteeCategory:BatchDelete",
+                        "api": "/api/party_committee/admin/categories/multiple_delete/",
+                        "method": 3
+                    }
+                ],
+                "menu_field": []
+            },
+            {
+                "name": "党委宣传查看",
+                "icon": "fa fa-wpexplorer",
+                "sort": 3,
+                "is_link": false,
+                "is_catalog": false,
+                "web_path": "/party_committee/partyCommitteePublic",
+                "component": "party_committee/committee_public/index",
+                "component_name": "partyCommitteePublic",
+                "status": true,
+                "cache": true,
+                "visible": true,
+                "parent": 55,
+                "children": [],
+                "menu_button": [
+                    {
+                        "name": "查询",
+                        "value": "partyCommitteePublic:Search",
+                        "api": "/api/partyCommitteePublic/",
+                        "method": 0
+                    },
+                    {
+                        "name": "详情",
+                        "value": "partyCommitteePublic:Retrieve",
+                        "api": "/api/partyCommitteePublic/{id}/",
+                        "method": 0
+                    },
+                    {
+                        "name": "导出",
+                        "value": "partyCommitteePublic:Export",
+                        "api": "/api/partyCommitteePublic/export_data/",
+                        "method": 0
+                    },
+                    {
+                        "name": "新增",
+                        "value": "partyCommitteePublic:Create",
+                        "api": "/api/partyCommitteePublic/",
+                        "method": 1
+                    },
+                    {
+                        "name": "复制",
+                        "value": "partyCommitteePublic:Copy",
+                        "api": "/api/partyCommitteePublic/",
+                        "method": 1
+                    },
+                    {
+                        "name": "导入",
+                        "value": "partyCommitteePublic:Import",
+                        "api": "/api/partyCommitteePublic/import_data/",
+                        "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "partyCommitteePublic:Update",
+                        "api": "/api/partyCommitteePublic/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "partyCommitteePublic:Delete",
+                        "api": "/api/partyCommitteePublic/{id}/",
+                        "method": 3
+                    }
+                ],
+                "menu_field": []
+            }
+        ],
+        "menu_button": [],
+        "menu_field": []
+    },
+    {
         "name": "日常贴士",
         "icon": "ele-Sunny",
         "sort": 13,
@@ -2884,7 +3002,7 @@
         "component": "",
         "component_name": "",
         "status": true,
-        "cache": true,
+        "cache": false,
         "visible": true,
         "parent": null,
         "children": [
@@ -2900,7 +3018,7 @@
                 "status": true,
                 "cache": true,
                 "visible": true,
-                "parent": null,
+                "parent": 61,
                 "children": [],
                 "menu_button": [
                     {
@@ -2931,7 +3049,7 @@
                 "menu_field": []
             },
             {
-                "name": "后台管理",
+                "name": "贴士管理",
                 "icon": "ele-Edit",
                 "sort": 2,
                 "is_link": false,
@@ -2942,7 +3060,7 @@
                 "status": true,
                 "cache": true,
                 "visible": true,
-                "parent": null,
+                "parent": 61,
                 "children": [],
                 "menu_button": [
                     {
@@ -2964,24 +3082,6 @@
                         "method": 1
                     },
                     {
-                        "name": "编辑",
-                        "value": "dailyTipsManage:Update",
-                        "api": "/api/daily_tips/{id}/",
-                        "method": 2
-                    },
-                    {
-                        "name": "删除",
-                        "value": "dailyTipsManage:Delete",
-                        "api": "/api/daily_tips/{id}/",
-                        "method": 3
-                    },
-                    {
-                        "name": "批量删除",
-                        "value": "dailyTipsManage:BatchDelete",
-                        "api": "/api/daily_tips/multiple_delete/",
-                        "method": 3
-                    },
-                    {
                         "name": "发布",
                         "value": "dailyTipsManage:Publish",
                         "api": "/api/daily_tips/{id}/publish/",
@@ -2998,6 +3098,24 @@
                         "value": "dailyTipsManage:Upload",
                         "api": "/api/daily_tips/upload_attachment/",
                         "method": 1
+                    },
+                    {
+                        "name": "编辑",
+                        "value": "dailyTipsManage:Update",
+                        "api": "/api/daily_tips/{id}/",
+                        "method": 2
+                    },
+                    {
+                        "name": "删除",
+                        "value": "dailyTipsManage:Delete",
+                        "api": "/api/daily_tips/{id}/",
+                        "method": 3
+                    },
+                    {
+                        "name": "批量删除",
+                        "value": "dailyTipsManage:BatchDelete",
+                        "api": "/api/daily_tips/multiple_delete/",
+                        "method": 3
                     }
                 ],
                 "menu_field": []

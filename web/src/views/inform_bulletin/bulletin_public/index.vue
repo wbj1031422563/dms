@@ -75,7 +75,7 @@ import { onActivated, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import * as api from '/@/views/inform_bulletin/api';
 import { BULLETIN_PUBLIC_DETAIL_NAME } from '/@/views/inform_bulletin/routes';
-import { getBaseURL } from '/@/utils/baseUrl';
+import { getMediaURL } from '/@/utils/baseUrl';
 
 const router = useRouter();
 const route = useRoute();
@@ -152,9 +152,9 @@ function onResetSearch() {
 }
 
 function rowCoverSrc(row: any) {
-	const u = (row?.cover || '').trim();
+	const u = ((row?.cover_url as string) || (row?.cover as string) || '').trim();
 	if (!u) return '';
-	return getBaseURL(u);
+	return getMediaURL(u);
 }
 
 function openDetail(row: any) {

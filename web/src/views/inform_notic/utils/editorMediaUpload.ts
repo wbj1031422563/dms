@@ -1,7 +1,7 @@
 import { ElLoading, ElMessage } from 'element-plus';
 import type { LoadingInstance } from 'element-plus/es/components/loading/src/types';
 import { request } from '/@/utils/service';
-import { getBaseURL } from '/@/utils/baseUrl';
+import { getMediaURL } from '/@/utils/baseUrl';
 import { Session } from '/@/utils/storage';
 
 /** 正文图片单文件上限 */
@@ -134,7 +134,7 @@ async function uploadEditorMedia(file: File, ctx: EditorMediaUploadContext): Pro
 			ElMessage.error('上传失败：未返回文件地址');
 			return null;
 		}
-		return getBaseURL(raw);
+		return getMediaURL(raw);
 	} finally {
 		loading?.close();
 	}

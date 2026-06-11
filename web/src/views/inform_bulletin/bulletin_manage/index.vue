@@ -121,7 +121,7 @@
 import { computed, onActivated, onMounted, reactive, ref, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type UploadRequestOptions } from 'element-plus';
-import { getBaseURL } from '/@/utils/baseUrl';
+import { getMediaURL } from '/@/utils/baseUrl';
 import * as api from '/@/views/inform_bulletin/api';
 import { bulletinManageDetailPath } from '/@/views/inform_bulletin/routes';
 import BulletinWangEditor5 from '/@/views/inform_bulletin/components/BulletinWangEditor5.vue';
@@ -244,10 +244,10 @@ const form = reactive({
 const coverDisplaySrc = ref('');
 const coverPreviewSrc = computed(() => {
 	const d = (coverDisplaySrc.value || '').trim();
-	if (d) return getBaseURL(d);
+	if (d) return getMediaURL(d);
 	const c = (form.cover || '').trim();
 	if (!c) return '';
-	return getBaseURL(c);
+	return getMediaURL(c);
 });
 
 function clearCover() {

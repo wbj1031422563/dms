@@ -411,7 +411,14 @@
                 "parent": 6,
                 "title": "登录网站logo",
                 "key": "site_logo",
-                "value": null,
+                "value": [
+                    {
+                        "uid": 1779852579312,
+                        "url": "http://192.168.8.222:9000/dms/media/attachments/7f2476f9b8f34864bfde15ed522b4612/logo.png",
+                        "name": "logo.png",
+                        "status": "success"
+                    }
+                ],
                 "sort": 2,
                 "status": true,
                 "data_options": null,
@@ -425,7 +432,7 @@
                 "parent": 6,
                 "title": "登录页背景图",
                 "key": "login_background",
-                "value": null,
+                "value": [],
                 "sort": 3,
                 "status": true,
                 "data_options": null,

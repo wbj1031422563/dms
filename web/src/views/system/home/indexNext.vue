@@ -525,7 +525,7 @@ import {
 	PARTY_COMMITTEE_PUBLIC_PATH,
 	PARTY_COMMITTEE_PUBLIC_DETAIL_NAME,
 } from '/@/views/party_committee/routes';
-import { getBaseURL } from '/@/utils/baseUrl';
+import { getMediaURL } from '/@/utils/baseUrl';
 import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/tool_software/api';
 import { GetAuthorizedList as getAiAssistantAuthorizedList } from '/@/views/aiKnowledge/aiChat/api';
 import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_report/biReportViewer/api';
@@ -1127,9 +1127,9 @@ export default defineComponent({
 		};
 
 		const partyCoverSrc = (row: any) => {
-			const u = (row?.cover || '').trim();
+			const u = ((row?.cover_url as string) || (row?.cover as string) || '').trim();
 			if (!u) return '';
-			return getBaseURL(u);
+			return getMediaURL(u);
 		};
 
 		const fetchToolSoftwareHome = async () => {
@@ -1281,9 +1281,9 @@ export default defineComponent({
 		};
 
 		const bulletinCoverSrc = (row: any) => {
-			const u = (row?.cover || '').trim();
+			const u = ((row?.cover_url as string) || (row?.cover as string) || '').trim();
 			if (!u) return '';
-			return getBaseURL(u);
+			return getMediaURL(u);
 		};
 
 		onMounted(() => {

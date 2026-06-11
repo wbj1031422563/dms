@@ -1,0 +1,16 @@
+# DMS 离线部署 - Django/Celery 运行时镜像
+# Python 3.10 + requirements.txt（backend 源码通过 volume 挂载）
+FROM python:3.10.13-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc default-libmysqlclient-dev pkg-config libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /backend
+
+COPY backend/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt \
+    -i https://mirrors.aliyun.com/pypi/simple/
+
+EXPOSE 8000
+CMD ["uvicorn", "application.asgi:application", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]

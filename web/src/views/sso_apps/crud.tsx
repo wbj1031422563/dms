@@ -1,8 +1,10 @@
+import { h } from 'vue';
 import * as api from './api';
 import { AddReq, DelReq, EditReq, CreateCrudOptionsProps, CreateCrudOptionsRet, dict } from '@fast-crud/fast-crud';
 import { auth } from '/@/utils/authFunction';
 import { ref, nextTick } from 'vue';
 import XEUtils from 'xe-utils';
+import { getMediaURL } from '/@/utils/baseUrl';
 
 const ICON_OPTIONS = [
   'Link', 'ChatDotRound', 'Key', 'Download', 'Reading', 'Flag', 'Bell',
@@ -90,7 +92,19 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
         },
         icon_image: {
           title: '自定义图标', type: 'input',
-          column: { width: 100 },
+          column: {
+            width: 80,
+            align: 'center',
+            cellRender: ({ row }: any) => {
+              const url = (row?.icon_image || '').trim();
+              if (!url) return '-';
+              return h('img', {
+                src: getMediaURL(url),
+                style: 'width:48px;height:48px;border-radius:8px;object-fit:contain;',
+                alt: '',
+              });
+            },
+          },
           form: {
             col: { span: 24 },
             value: '',

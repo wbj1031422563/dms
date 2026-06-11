@@ -142,36 +142,36 @@ export default defineComponent({
 			});
 		};
 		const loginClick = async () => {
-			if (!formRef.value) return
-			await formRef.value.validate((valid: any) => {
-				if (valid) {
-					loginApi.login({ ...state.ruleForm, password: Md5.hashStr(state.ruleForm.password) }).then((res: any) => {
-						if (res.code === 2000) {
-              const {data} = res
-              Cookies.set('username', res.data.username);
-              Session.set('token', res.data.access);
-              useUserInfo().setPwdChangeCount(data.pwd_change_count)
-							if (!themeConfig.value.isRequestRoutes) {
-								// 前端控制路由，2、请注意执行顺序
-								initFrontEndControlRoutes();
-								loginSuccess();
-							} else {
-								// 模拟后端控制路由，isRequestRoutes 为 true，则开启后端控制路由
-								// 添加完动态路由，再进行 router 跳转，否则可能报错 No match found for location with path "/"
-								initBackEndControlRoutes();
-								// 执行完 initBackEndControlRoutes，再执行 signInSuccess
-								loginSuccess();
-							}
-						}
-					}).catch((err: any) => {
-						// 登录错误之后，刷新验证码
-						refreshCaptcha();
-					});
-				} else {
-					errorMessage("请填写登录信息")
+			if (!formRef.value) return;
+			await formRef.value.validate(async (valid: any) => {
+				if (!valid) {
+					errorMessage('请填写登录信息');
+					return;
 				}
-			})
-
+				state.loading.signIn = true;
+				try {
+					const res: any = await loginApi.login({
+						...state.ruleForm,
+						password: Md5.hashStr(state.ruleForm.password),
+					});
+					if (res.code === 2000) {
+						const { data } = res;
+						Cookies.set('username', data.username);
+						Session.set('token', data.access);
+						useUserInfo().setPwdChangeCount(data.pwd_change_count);
+						if (!themeConfig.value.isRequestRoutes) {
+							await initFrontEndControlRoutes();
+						} else {
+							await initBackEndControlRoutes();
+						}
+						loginSuccess();
+					}
+				} catch {
+					refreshCaptcha();
+				} finally {
+					state.loading.signIn = false;
+				}
+			});
 		};
 
 
@@ -191,7 +191,6 @@ export default defineComponent({
         } else {
         	router.push('/');
         }
-        state.loading.signIn = true;
         const signInText = t('message.signInText');
         ElMessage.success(`${currentTimeInfo}，${signInText}`);
 			// 添加 loading，防止第一次进入界面时出现短暂空白

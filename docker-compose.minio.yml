@@ -1,0 +1,177 @@
+# ============================================================
+# DMS 生产环境 Docker Compose — 含 MinIO 对象存储
+# ============================================================
+# 适用场景：内网 CentOS 7 服务器，镜像预先导入（离线部署）
+#
+# 服务清单（共 6 个）：
+#   dvadmin3-web      Nginx 前端          177.10.0.11  :8080
+#   dvadmin3-django   Django/Uvicorn 后端  177.10.0.12  :8000
+#   dvadmin3-mysql    MySQL 8.0           177.10.0.13  :3306
+#   dvadmin3-celery   Celery 异步任务      177.10.0.14
+#   dvadmin3-redis    Redis 缓存/队列      177.10.0.15  :6379
+#   dvadmin3-minio    MinIO 对象存储       177.10.0.16  :9000 :9001
+#
+# 首次部署步骤：
+#   1. 在服务器上执行：docker load -i dms-all-images.tar
+#   2. 编辑 .env（MYSQL_PASSWORD / REDIS_PASSWORD / MINIO_ROOT_PASSWORD）
+#   3. 编辑 backend/conf/env.py（DATABASE_HOST / REDIS_HOST / MINIO_HOST 等）
+#   4. docker compose -f docker-compose.minio.yml up -d
+#   5. docker compose -f docker-compose.minio.yml exec dvadmin3-django python manage.py migrate
+#   6. docker compose -f docker-compose.minio.yml exec dvadmin3-django python manage.py init
+#
+# 日常更新：
+#   - 前端改动  → 替换 web/dist/ → 刷新浏览器（无需重启容器）
+#   - 后端改动  → 替换 backend/ → restart django celery
+#   - Nginx 配置 → 替换 my.conf → nginx -s reload
+# ============================================================
+
+version: "3"
+
+services:
+
+  # ==================== 前端 Nginx ====================
+  dvadmin3-web:
+    image: dms-nginx:v1
+    container_name: dvadmin3-web
+    ports:
+      - "8080:8080"
+    volumes:
+      # 前端构建产物（替换后刷新浏览器即生效，无需重启）
+      - ./web/dist:/usr/share/nginx/html
+      # Nginx 配置（改代理规则后执行 nginx -s reload）
+      - ./docker_env/nginx/my.conf:/etc/nginx/conf.d/default.conf
+      # 媒体文件（Nginx 直接 serve）
+      - ./backend/media:/backend/media
+    environment:
+      TZ: Asia/Shanghai
+    restart: always
+    networks:
+      network:
+        ipv4_address: 177.10.0.11
+
+  # ==================== Django 后端 ====================
+  dvadmin3-django:
+    image: dms-django:v1
+    container_name: dvadmin3-django
+    working_dir: /backend
+    depends_on:
+      - dvadmin3-mysql
+      - dvadmin3-redis
+      - dvadmin3-minio
+    volumes:
+      # 源码挂载（改 Python 代码直接替换文件后 restart）
+      - ./backend:/backend
+      # 离线 wheel 包（新增 pip 依赖时放入此目录）
+      - ./wheels:/wheels
+      # 日志
+      - ./logs/log:/var/log
+    environment:
+      PYTHONUNBUFFERED: 1
+      TZ: Asia/Shanghai
+    ports:
+      - "8000:8000"
+    restart: always
+    networks:
+      network:
+        ipv4_address: 177.10.0.12
+
+  # ==================== Celery 异步任务 ====================
+  dvadmin3-celery:
+    image: dms-django:v1
+    container_name: dvadmin3-celery
+    working_dir: /backend
+    command: celery -A application worker -B --loglevel=info
+    depends_on:
+      - dvadmin3-mysql
+      - dvadmin3-redis
+      - dvadmin3-minio
+    volumes:
+      - ./backend:/backend
+      - ./wheels:/wheels
+      - ./logs/log:/var/log
+    environment:
+      PYTHONUNBUFFERED: 1
+      TZ: Asia/Shanghai
+    restart: always
+    networks:
+      network:
+        ipv4_address: 177.10.0.14
+
+  # ==================== MySQL 8.0 ====================
+  dvadmin3-mysql:
+    image: mysql:8.0.35
+    container_name: dvadmin3-mysql
+    privileged: true
+    restart: always
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_DATABASE: "dms"
+      TZ: Asia/Shanghai
+    command:
+      --wait_timeout=31536000
+      --interactive_timeout=31536000
+      --max_connections=1000
+      --default-authentication-plugin=mysql_native_password
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+    volumes:
+      - ./docker_env/mysql/data:/var/lib/mysql
+      - ./docker_env/mysql/conf.d:/etc/mysql/conf.d
+      - ./docker_env/mysql/logs:/logs
+    networks:
+      network:
+        ipv4_address: 177.10.0.13
+
+  # ==================== Redis 6.2 ====================
+  dvadmin3-redis:
+    image: redis:6.2.14-alpine
+    container_name: dvadmin3-redis
+    restart: always
+    environment:
+      - TZ=Asia/Shanghai
+    ports:
+      - "6379:6379"
+    sysctls:
+      - net.core.somaxconn=1024
+    volumes:
+      - ./docker_env/redis/data:/data
+      - ./docker_env/redis/redis.conf:/etc/redis/redis.conf
+    command: /bin/sh -c "echo 'vm.overcommit_memory = 1' >> /etc/sysctl.conf && redis-server /etc/redis/redis.conf --appendonly yes --requirepass ${REDIS_PASSWORD}"
+    privileged: true
+    networks:
+      network:
+        ipv4_address: 177.10.0.15
+
+  # ==================== MinIO 对象存储 ====================
+  dvadmin3-minio:
+    image: minio/minio:RELEASE.2024-01-16T16-07-38Z
+    container_name: dvadmin3-minio
+    restart: always
+    ports:
+      - "9000:9000"    # S3 API（Django / 前端直传）
+      - "9001:9001"    # Web 控制台（浏览器访问）
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      # MinIO 数据持久化（重要！勿删）
+      - ./docker_env/minio/data:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      network:
+        ipv4_address: 177.10.0.16
+
+networks:
+  network:
+    ipam:
+      driver: default
+      config:
+        - subnet: '177.10.0.0/16'

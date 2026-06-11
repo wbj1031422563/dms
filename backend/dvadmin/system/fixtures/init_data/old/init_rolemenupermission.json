@@ -1,0 +1,302 @@
+[
+    {
+        "role__key": "public",
+        "menu__web_path": "/ai_knowledge",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/ai_knowledge/ai_chat",
+        "menu__component_name": "aiChat"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/ai_knowledge",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/ai_knowledge/ai_chat",
+        "menu__component_name": "aiChat"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/ai_knowledge/ai_assisantManage",
+        "menu__component_name": "aiAssistantManage"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/crud_demo",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/crud_demo/CrudDemoModelViewSet",
+        "menu__component_name": "CrudDemoModelViewSet"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/system",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/menu",
+        "menu__component_name": "menu"
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/office_business/office_supply_requisition",
+        "menu__component_name": "OfficeSupplyRequisition"
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/business_flow",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/office_business",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/system",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/downloadCenter",
+        "menu__component_name": "downloadCenter"
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/messageCenter",
+        "menu__component_name": "messageCenter"
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/file",
+        "menu__component_name": "file"
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/bi_report/bi_search",
+        "menu__component_name": "biReportViewer"
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/bi_report",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/workflow",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/flowTodo",
+        "menu__component_name": "flowTodo"
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/flowIdo",
+        "menu__component_name": "flowIdo"
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/flowCC",
+        "menu__component_name": "flowCC"
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/flowSubmitted",
+        "menu__component_name": "flowSubmitted"
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/tool_software",
+        "menu__component_name": "toolSoftwareManage"
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/inform_notic",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/inform_notic/informNoticMessage",
+        "menu__component_name": "noticeInbox"
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/inform_bulletin",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/inform_bulletin/informBulletinPublic",
+        "menu__component_name": "bulletinPublic"
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/party_committee",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "public",
+        "menu__web_path": "/party_committee/partyCommitteePublic",
+        "menu__component_name": "partyCommitteePublic"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/bi_report/bi_search",
+        "menu__component_name": "biReportViewer"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/bi_report/bi_report_manage",
+        "menu__component_name": "biReportManage"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/downloadCenter",
+        "menu__component_name": "downloadCenter"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/file",
+        "menu__component_name": "file"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/messageCenter",
+        "menu__component_name": "messageCenter"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/tool_software",
+        "menu__component_name": "toolSoftwareManage"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/bi_report",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/workflow",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/flowTodo",
+        "menu__component_name": "flowTodo"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/flowIdo",
+        "menu__component_name": "flowIdo"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/flowSubmitted",
+        "menu__component_name": "flowSubmitted"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/flowCC",
+        "menu__component_name": "flowCC"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/inform_notic",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/inform_notic/informNoticManage",
+        "menu__component_name": "noticeManage"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/inform_notic/informNoticCateory",
+        "menu__component_name": "noticeCategory"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/inform_notic/informNoticMessage",
+        "menu__component_name": "noticeInbox"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/inform_notic/inform_notic_audit_log",
+        "menu__component_name": "noticeAuditLog"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/inform_bulletin",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/inform_bulletin/informBulletinManage",
+        "menu__component_name": "bulletinManage"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/infrom_bulletin/informBulletinCategory",
+        "menu__component_name": "bulletinCategory"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/inform_bulletin/informBulletinPublic",
+        "menu__component_name": "bulletinPublic"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/party_committee",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/party_committee/partyCommitteeManage",
+        "menu__component_name": "partyCommitteeManage"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/party_committee/partyCommitteeCategory",
+        "menu__component_name": "partyCommitteeCategory"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/party_committee/partyCommitteePublic",
+        "menu__component_name": "partyCommitteePublic"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/office_business",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/business_flow",
+        "menu__component_name": ""
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/office_bussiness/office_supply_catalog",
+        "menu__component_name": "OfficeSupplyCatalog"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/office_business/office_supply_requisition",
+        "menu__component_name": "OfficeSupplyRequisition"
+    },
+    {
+        "role__key": "admin",
+        "menu__web_path": "/generalConfig",
+        "menu__component_name": ""
+    }
+]

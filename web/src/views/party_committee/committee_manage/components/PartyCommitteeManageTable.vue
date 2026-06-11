@@ -96,12 +96,12 @@
 </template>
 
 <script lang="ts" setup>
-import { getBaseURL } from '/@/utils/baseUrl';
+import { getMediaURL } from '/@/utils/baseUrl';
 
 function manageCoverSrc(row: any) {
 	const u = ((row?.cover_url as string) || (row?.cover as string) || '').trim();
 	if (!u) return '';
-	return getBaseURL(u);
+	return getMediaURL(u);
 }
 
 const props = defineProps<{

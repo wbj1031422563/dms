@@ -1,14 +1,32 @@
 from rest_framework import serializers
 from django_restql.fields import DynamicSerializerMethodField
 
+from application import dispatch
 from bi_report.models import BiReport
+from dvadmin.utils.minio_storage import minio_build_url
 from dvadmin.utils.serializers import CustomModelSerializer
+
+
+def _icon_image_display_url(obj) -> str:
+    """将 icon_image 的存储键转为可访问 URL"""
+    raw = (getattr(obj, "icon_image", None) or "").strip()
+    if not raw:
+        return ""
+    engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+    if engine == "minio":
+        return minio_build_url(raw)
+    return raw
+
 
 class BiReportSerializer(CustomModelSerializer):
     role_info = DynamicSerializerMethodField()
     user_info = DynamicSerializerMethodField()
     dept_info = DynamicSerializerMethodField()
     auth_scope_summary = serializers.SerializerMethodField(read_only=True)
+    icon_image = serializers.SerializerMethodField(read_only=True)
+
+    def get_icon_image(self, obj):
+        return _icon_image_display_url(obj)
 
     def get_auth_scope_summary(self, obj: BiReport):
         if obj.is_all:
@@ -48,6 +66,11 @@ class BiReportSerializer(CustomModelSerializer):
 
 class BiReportAuthorizedSerializer(CustomModelSerializer):
     """当前用户可见的报表（下拉 / iframe）"""
+    icon_image = serializers.SerializerMethodField(read_only=True)
+
+    def get_icon_image(self, obj):
+        return _icon_image_display_url(obj)
+
     class Meta:
         model = BiReport
         fields = ("id", "name", "iframe_url", "sort", "icon", "icon_image")
