@@ -184,7 +184,8 @@ MEDIA_URL = "/media/"  # 访问示例：/media/gallery/original/xxx.jpg
 # ================================================= #
 # ***************** MinIO 配置  ******************* #
 # ================================================= #
-_MINIO_HOST = locals().get("MINIO_HOST", "10.4.1.161")
+#_MINIO_HOST = locals().get("MINIO_HOST", "10.4.1.161")
+_MINIO_HOST = locals().get("MINIO_HOST", "192.168.8.222")
 _MINIO_PORT = locals().get("MINIO_PORT", 9000)
 MINIO_ENDPOINT = f"{_MINIO_HOST}:{_MINIO_PORT}"
 MINIO_ACCESS_KEY = locals().get("MINIO_ACCESS_KEY", "minioadmin")

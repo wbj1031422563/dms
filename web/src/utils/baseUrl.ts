@@ -54,16 +54,46 @@ function resolveLocalMediaPath(mediaPath: string): string {
 	return mediaPath;
 }
 
+/** MinIO 对象键常见形态：/{bucket}/media/...，勿当作本站 /media/ 本地路径 */
+function isExternalBucketMediaUrl(url: string): boolean {
+	try {
+		return /\/[^/]+\/media\//.test(new URL(url).pathname);
+	} catch {
+		return false;
+	}
+}
+
+function getApiOrigin(): string | null {
+	const apiBase = String(import.meta.env.VITE_API_URL || '');
+	if (!apiBase.startsWith('http')) return null;
+	try {
+		return new URL(getBaseURL()).origin;
+	} catch {
+		return null;
+	}
+}
+
 /**
  * 媒体资源访问 URL（封面、自定义图标、富文本插图等）
  * - /media/... 本地文件
- * - http(s)://... MinIO / OSS 等（原样返回；遗留绝对地址会尝试提取 /media/ 段）
+ * - http(s)://... MinIO / OSS 等（原样返回；同域遗留绝对地址会尝试提取 /media/ 段）
  * - 其他相对路径走 getBaseURL
  */
 export function getMediaURL(url: string | null | undefined): string {
 	const s = (url ?? '').trim();
 	if (!s) return '';
 	if (/^(https?):\/\//i.test(s)) {
+		if (isExternalBucketMediaUrl(s)) {
+			return s;
+		}
+		try {
+			const apiOrigin = getApiOrigin();
+			if (apiOrigin && new URL(s).origin !== apiOrigin) {
+				return s;
+			}
+		} catch {
+			return s;
+		}
 		const mediaIdx = s.indexOf('/media/');
 		if (mediaIdx >= 0) {
 			return resolveLocalMediaPath(s.slice(mediaIdx));
