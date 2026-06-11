@@ -1,34 +1,61 @@
 import { defineAsyncComponent, AsyncComponentLoader } from 'vue';
 export let pluginsAll: any = [];
-// 扫描插件目录并注册插件
+
 export const scanAndInstallPlugins = (app: any) => {
-	const components = import.meta.glob('./**/*.ts');
-	const pluginNames = new Set();
-	// 遍历对象并注册异步组件
-	for (const [key, value] of Object.entries(components)) {
-		const name = key.slice(key.lastIndexOf('/') + 1, key.lastIndexOf('.'));
-		app.component(name, defineAsyncComponent(value as AsyncComponentLoader));
-		const pluginsName = key.match(/\/([^\/]*)\//)?.[1];
-		pluginNames.add(pluginsName);
-	}
-	const dreamComponents = import.meta.glob('/node_modules/@great-dream/**/*.ts');
-	// 遍历对象并注册异步组件
-	for (let [key, value] of Object.entries(dreamComponents)) {
-		key = key.replace('node_modules/@great-dream/', '');
-		const name = key.slice(key.lastIndexOf('/') + 1, key.lastIndexOf('.'));
-		app.component(name, defineAsyncComponent(value as AsyncComponentLoader));
-		const pluginsName = key.match(/\/([^\/]*)\//)?.[1];
-		pluginNames.add(pluginsName);
-	}
-	pluginsAll = Array.from(pluginNames);
-	console.log('已发现插件：', pluginsAll);
-	for (const pluginName of pluginsAll) {
-		const plugin = import(`./${pluginName}/index.ts`);
-		plugin.then((module) => {
-			app.use(module.default)
-			console.log(`${pluginName}插件已加载`)
-		}).catch((error) => {
-			console.log(`${pluginName}插件下无index.ts`)
-		})
+	try {
+		const components = import.meta.glob('./**/*.ts', { eager: false });
+		const pluginNames = new Set<string>();
+		for (const [key, value] of Object.entries(components)) {
+			try {
+				const name = key.slice(key.lastIndexOf('/') + 1, key.lastIndexOf('.'));
+				app.component(name, defineAsyncComponent(value as AsyncComponentLoader));
+				const pluginsName = key.match(/\/([^/]*)\//)?.[1];
+				if (pluginsName) pluginNames.add(pluginsName);
+			} catch (e) {
+				console.warn('Plugin component scan skip:', key, e);
+			}
+		}
+
+		try {
+			const dreamComponents = import.meta.glob('/node_modules/@great-dream/**/*.ts', { eager: false });
+			for (let [key, value] of Object.entries(dreamComponents)) {
+				try {
+					key = key.replace('node_modules/@great-dream/', '');
+					const name = key.slice(key.lastIndexOf('/') + 1, key.lastIndexOf('.'));
+					app.component(name, defineAsyncComponent(value as AsyncComponentLoader));
+					const pluginsName = key.match(/\/([^/]*)\//)?.[1];
+					if (pluginsName) pluginNames.add(pluginsName);
+				} catch (e) {
+					console.warn('Dream plugin scan skip:', key, e);
+				}
+			}
+		} catch (e) {
+			console.warn('Dream plugin scan failed:', e);
+		}
+
+		pluginsAll = Array.from(pluginNames);
+		console.log('discoverPlugins:', pluginsAll.join(' '));
+
+		for (const pluginName of pluginsAll) {
+			try {
+				const plugin = import(`./${pluginName}/index.ts`);
+				plugin.then((module: any) => {
+					try {
+						if (module && module.default) {
+							app.use(module.default);
+						}
+						console.log(`${pluginName} loaded`);
+					} catch (e) {
+						console.warn(`${pluginName} install failed:`, e);
+					}
+				}).catch((_error: any) => {
+					console.log(`${pluginName}: no index.ts (optional)`);
+				});
+			} catch (e) {
+				console.warn(`${pluginName} import skipped:`, e);
+			}
+		}
+	} catch (e) {
+		console.warn('Plugin scanner failed, app continues:', e);
 	}
 };

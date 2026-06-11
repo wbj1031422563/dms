@@ -21,6 +21,7 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
     const productDict = { url: '/api/product/products/', method: 'get', value: 'id', label: 'name' };
     const versionDict = { url: '/api/product/versions/', method: 'get', value: 'id', label: 'version' };
     const viewTypeDict = { url: '/api/product/view-types/', method: 'get', value: 'id', label: 'name' };
+    const imageDict = { url: '/api/gallery/images/?limit=200', method: 'get', value: 'id', label: 'title' };
 
     return {
         crudOptions: {
@@ -61,6 +62,36 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
                         rules: [{ required: true, message: '请选择产品' }],
                     },
                 },
+                product_enterprise_name: {
+                    title: '所属企业',
+                    type: 'text',
+                    form: { show: false },
+                    search: { show: true },
+                    column: {
+                        width: 120,
+                        formatter: (ctx: any) => ctx.row?.product_enterprise_name || '-',
+                    },
+                },
+                product_machine_type_name: {
+                    title: '所属机型',
+                    type: 'text',
+                    form: { show: false },
+                    search: { show: true },
+                    column: {
+                        width: 120,
+                        formatter: (ctx: any) => ctx.row?.product_machine_type_name || '-',
+                    },
+                },
+                product_platform_name: {
+                    title: '所属平台',
+                    type: 'text',
+                    form: { show: false },
+                    search: { show: true },
+                    column: {
+                        width: 120,
+                        formatter: (ctx: any) => ctx.row?.product_platform_name || '-',
+                    },
+                },
                 version: {
                     title: '版本',
                     type: 'dict-select',
@@ -82,17 +113,26 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
                     },
                 },
                 gallery_image: {
-                    title: '图库图片ID',
-                    type: 'number',
+                    title: '图库图片',
+                    type: 'dict-select',
+                    dict: { ...imageDict } as any,
                     search: { show: true },
                     column: {
-                        width: 110,
-                        align: 'center',
-                        formatter: (ctx: any) => ctx.row?.image_title || ('#' + (ctx.row?.gallery_image ?? '')),
+                        width: 160,
+                        formatter: (ctx: any) => {
+                            const title = ctx.row?.image_title;
+                            const id = ctx.row?.gallery_image;
+                            if (title) return `${title} (#${id})`;
+                            return id ? `#${id}` : '-';
+                        },
                     },
                     form: {
-                        rules: [{ required: true, message: '请输入要绑定的图库图片ID' }],
-                        helper: '在图库中查看到图片ID后填入；后续可改为图片选择器',
+                        rules: [{ required: true, message: '请选择图库图片' }],
+                        component: {
+                            filterable: true,
+                            placeholder: '输入图片标题搜索',
+                        } as any,
+                        helper: '搜索图库图片标题进行绑定（支持模糊搜索）',
                     },
                 },
                 thumbnail_url: {

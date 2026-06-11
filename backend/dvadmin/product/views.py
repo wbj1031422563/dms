@@ -39,7 +39,9 @@ def _to_int(value):
 
 class ProductViewSet(CustomModelViewSet):
     """产品管理"""
-    queryset = Product.objects.all()
+    queryset = Product.objects.select_related(
+        "enterprise", "machine_type", "platform",
+    ).all()
     serializer_class = ProductSerializer
     search_fields = ["name", "code", "description"]
     ordering_fields = ["sort", "id", "create_datetime"]
@@ -59,7 +61,7 @@ class ProductViewSet(CustomModelViewSet):
 
 class ProductVersionViewSet(CustomModelViewSet):
     """产品版本管理"""
-    queryset = ProductVersion.objects.all()
+    queryset = ProductVersion.objects.select_related("product").all()
     serializer_class = ProductVersionSerializer
     search_fields = ["version", "code", "description"]
     ordering_fields = ["sort", "id", "create_datetime", "release_date"]
@@ -94,7 +96,14 @@ class ProductViewTypeViewSet(CustomModelViewSet):
 
 class ProductAssetViewSet(CustomModelViewSet):
     """产品-图片绑定记录管理"""
-    queryset = ProductAsset.objects.all()
+    queryset = ProductAsset.objects.select_related(
+        "product__enterprise",
+        "product__machine_type",
+        "product__platform",
+        "version",
+        "view_type",
+        "gallery_image",
+    ).all()
     serializer_class = ProductAssetSerializer
     search_fields = []
     ordering_fields = ["sort", "id", "create_datetime", "is_main"]

@@ -20,7 +20,7 @@ import { NextLoading } from '/@/utils/loading';
  */
 export async function initFrontEndControlRoutes() {
 	// 界面 loading 动画开始执行
-	if (window.nextLoading === undefined) NextLoading.start();
+	if (!window.nextLoading) NextLoading.start();
 	// 无 token 停止执行下一步
 	if (!Session.get('token')) return false;
 	// 触发初始化用户信息 pinia

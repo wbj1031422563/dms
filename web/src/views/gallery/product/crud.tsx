@@ -76,6 +76,24 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
                         width: 140,
                         formatter: (ctx: any) => ctx.row?.enterprise_name || '-',
                     },
+                    form: {
+                        // 选择企业后，重置机型/平台并联动过滤机型选项
+                        valueChange(_key: string, _value: any, form: any, { getColumn, immediate }: any) {
+                            if (immediate) return; // 编辑回显时不触发重置
+                            form.machine_type = undefined;
+                            form.platform = undefined;
+                            // 动态更新机型下拉的 API 过滤参数
+                            const mtCol = getColumn('machine_type');
+                            if (mtCol) {
+                                mtCol.dict = {
+                                    ...machineTypeDict,
+                                    url: _value
+                                        ? `/api/gallery/machine-types/?enterprise=${_value}`
+                                        : '/api/gallery/machine-types/',
+                                };
+                            }
+                        },
+                    },
                 },
                 machine_type: {
                     title: '所属机型',
@@ -85,6 +103,22 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
                     column: {
                         width: 140,
                         formatter: (ctx: any) => ctx.row?.machine_type_name || '-',
+                    },
+                    form: {
+                        // 选择机型后，重置平台并联动过滤平台选项
+                        valueChange(_key: string, _value: any, form: any, { getColumn, immediate }: any) {
+                            if (immediate) return;
+                            form.platform = undefined;
+                            const pfCol = getColumn('platform');
+                            if (pfCol) {
+                                pfCol.dict = {
+                                    ...platformDict,
+                                    url: _value
+                                        ? `/api/gallery/platforms/?business=${_value}`
+                                        : '/api/gallery/platforms/',
+                                };
+                            }
+                        },
                     },
                 },
                 platform: {

@@ -195,7 +195,8 @@ export default defineComponent({
 			}
 			
 			ElMessage.success(`${currentTimeInfo}，IAM统一认证登录成功`);
-			NextLoading.start();
+			// 如果 initBackEndControlRoutes / initFrontEndControlRoutes 已经启动了 loading 则跳过
+			if (!window.nextLoading) NextLoading.start();
 		};
 
 		// 检查SSO状态

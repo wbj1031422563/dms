@@ -89,7 +89,7 @@ class GalleryMachineTypeViewSet(CustomModelViewSet):
     图库机型管理（可增删改查，供前端筛选与表单使用）
     """
 
-    queryset = GalleryMachineType.objects.all()
+    queryset = GalleryMachineType.objects.select_related("enterprise").all()
     serializer_class = GalleryMachineTypeSerializer
     search_fields = ["name"]
     ordering = ["sort", "id"]
@@ -111,7 +111,7 @@ class GalleryPlatformViewSet(CustomModelViewSet):
     图库平台管理（可增删改查，供前端筛选与表单使用）
     """
 
-    queryset = GalleryPlatform.objects.all()
+    queryset = GalleryPlatform.objects.select_related("business").all()
     serializer_class = GalleryPlatformSerializer
     search_fields = ["name"]
     ordering = ["sort", "id"]
@@ -133,7 +133,7 @@ class GalleryThemeViewSet(CustomModelViewSet):
     图库主题管理（可增删改查，供前端筛选与表单使用）
     """
 
-    queryset = GalleryTheme.objects.all()
+    queryset = GalleryTheme.objects.select_related("parent_platform").all()
     serializer_class = GalleryThemeSerializer
     search_fields = ["name"]
     ordering = ["sort", "id"]

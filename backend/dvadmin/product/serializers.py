@@ -48,6 +48,12 @@ class ProductViewTypeSerializer(CustomModelSerializer):
 class ProductAssetSerializer(CustomModelSerializer):
     product_name = serializers.CharField(
         source="product.name", read_only=True, default="")
+    product_enterprise_name = serializers.CharField(
+        source="product.enterprise.name", read_only=True, default="")
+    product_machine_type_name = serializers.CharField(
+        source="product.machine_type.name", read_only=True, default="")
+    product_platform_name = serializers.CharField(
+        source="product.platform.name", read_only=True, default="")
     version_name = serializers.CharField(
         source="version.version", read_only=True, default="")
     view_type_name = serializers.CharField(

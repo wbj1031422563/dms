@@ -39,7 +39,7 @@ def _cover_display_url(obj: BulletinItem) -> str:
     raw = (getattr(obj, "cover", None) or "").strip()
     if not raw:
         return ""
-    engine = dispatch.get_system_config_values("file_storage.file_engine") or "local"
+    engine = getattr(settings, "FILE_ENGINE", None) or dispatch.get_system_config_values("file_storage.file_engine") or "local"
     if engine == "minio":
         return minio_build_url(raw)
     return raw

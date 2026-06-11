@@ -172,6 +172,7 @@ class ProductAsset(CoreModel):
         verbose_name_plural = verbose_name
         db_table = "dvadmin_product_asset"
         ordering = ("-is_main", "sort", "-id")
+        unique_together = (("product", "gallery_image", "version", "view_type"),)
 
     def __str__(self):
         return f"{self.product_id}-{self.gallery_image_id}"

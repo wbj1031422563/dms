@@ -485,13 +485,13 @@
           </el-select>
         </el-form-item>
 
-        <el-divider content-position="left">绑定到产品版本（单条精准）</el-divider>
-        <el-form-item label="产品" required>
+        <el-divider content-position="left">绑定到产品版本（可选）</el-divider>
+        <el-form-item label="产品">
           <el-select
             v-model="imageBindForm.product"
             filterable
             clearable
-            placeholder="选择产品"
+            placeholder="选择产品（可选）"
             class="full-width"
             @change="onImageBindProductChange"
           >
@@ -499,12 +499,12 @@
           </el-select>
           <el-button link type="primary" style="margin-left: 8px" @click="goProduct">管理产品</el-button>
         </el-form-item>
-        <el-form-item label="产品版本" required>
+        <el-form-item label="产品版本">
           <el-select
             v-model="imageBindForm.version"
             filterable
             clearable
-            placeholder="选择版本"
+            placeholder="选择版本（可选）"
             class="full-width"
           >
             <el-option
@@ -803,24 +803,24 @@
           : '将该图库图片绑定到指定产品版本（会新增 ProductAsset 记录，可用于版本回溯）。'"
       />
       <el-form :model="bindForm" label-width="110px">
-        <el-form-item label="产品" required>
+        <el-form-item label="产品">
           <el-select
             v-model="bindForm.product"
             filterable
             clearable
-            placeholder="选择产品"
+            placeholder="选择产品（可选，建议填写）"
             class="full-width"
             @change="onBindProductChange"
           >
             <el-option v-for="p in productOptions" :key="p.id" :label="p.name" :value="p.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="产品版本" required>
+        <el-form-item label="产品版本">
           <el-select
             v-model="bindForm.version"
             filterable
             clearable
-            placeholder="选择版本（建议必选）"
+            placeholder="选择版本（可选）"
             class="full-width"
           >
             <el-option
@@ -1355,10 +1355,10 @@ const imageBindForm = ref<any>({
 });
 
 function formatVersionLabel(v: any) {
-  const code = v?.version_code || v?.version || v?.name || `#${v?.id}`;
+  // ProductVersion 模型字段: version(版本号), code(版本编码), release_date(发布日期)
+  const label = v?.code || v?.version || `#${v?.id}`;
   const dt = v?.release_date ? String(v.release_date) : '';
-  const cur = v?.is_current ? '（当前）' : '';
-  return dt ? `${code} - ${dt}${cur}` : `${code}${cur}`;
+  return dt ? `${label} - ${dt}` : label;
 }
 
 async function loadProductOptions() {
@@ -1433,13 +1433,9 @@ function onImageBindProductChange() {
 async function submitBindSingleInEdit() {
   if (!editingImageId.value) return;
   const productId = imageBindForm.value.product;
-  const versionId = imageBindForm.value.version;
+  const versionId = imageBindForm.value.version || null;
   if (!productId) {
-    ElMessage.warning('请选择产品');
-    return;
-  }
-  if (!versionId) {
-    ElMessage.warning('请选择产品版本');
+    ElMessage.warning('请选择产品后再绑定（版本为可选项）');
     return;
   }
 
@@ -1447,7 +1443,7 @@ async function submitBindSingleInEdit() {
   try {
     await api.CreateProductAsset({
       product: productId,
-      version: versionId,
+      version: versionId || undefined,
       view_type: imageBindForm.value.view_type || undefined,
       sort: Number(imageBindForm.value.sort || 1),
       is_main: !!imageBindForm.value.is_main,
@@ -1464,19 +1460,15 @@ async function submitBindSingleInEdit() {
 
 async function submitBind() {
   const productId = bindForm.value.product;
-  const versionId = bindForm.value.version;
+  const versionId = bindForm.value.version || null;
   if (!productId) {
-    ElMessage.warning('请选择产品');
-    return;
-  }
-  if (!versionId) {
-    ElMessage.warning('请选择产品版本（建议必选，用于版本回溯）');
+    ElMessage.warning('请选择产品后再绑定（版本为可选项）');
     return;
   }
 
   const payloadBase: any = {
     product: productId,
-    version: versionId,
+    version: versionId || undefined,
     view_type: bindForm.value.view_type || undefined,
     sort: Number(bindForm.value.sort || 1),
     is_main: bindMode.value === 'single' ? !!bindForm.value.is_main : false
