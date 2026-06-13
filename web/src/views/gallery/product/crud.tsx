@@ -7,6 +7,25 @@ import {
     CreateCrudOptionsProps,
     CreateCrudOptionsRet,
 } from '@fast-crud/fast-crud';
+import { request } from '/@/utils/service';
+
+// 手动加载下拉数据
+let enterpriseData: any[] = [];
+let machineTypeData: any[] = [];
+let platformData: any[] = [];
+
+async function loadDictData() {
+    try {
+        const [eRes, mRes, pRes] = await Promise.all([
+            request({ url: '/api/gallery/enterprises/', method: 'get' }),
+            request({ url: '/api/gallery/machine-types/', method: 'get' }),
+            request({ url: '/api/gallery/platforms/', method: 'get' }),
+        ]);
+        enterpriseData = eRes?.data || eRes?.data?.data || eRes?.data?.results || [];
+        machineTypeData = mRes?.data || mRes?.data?.data || mRes?.data?.results || [];
+        platformData = pRes?.data || pRes?.data?.data || pRes?.data?.results || [];
+    } catch(e) { console.error('加载产品字典失败', e); }
+}
 
 export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProps): CreateCrudOptionsRet {
     const pageRequest = async (query: PageQuery) => await api.GetList(query);
@@ -17,9 +36,11 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
     const delRequest = async ({ row }: DelReq) => await api.DelObj(row.id);
     const addRequest = async ({ form }: AddReq) => await api.AddObj(form);
 
-    const enterpriseDict = { url: '/api/gallery/enterprises/', method: 'get', value: 'id', label: 'name' };
-    const machineTypeDict = { url: '/api/gallery/machine-types/', method: 'get', value: 'id', label: 'name' };
-    const platformDict = { url: '/api/gallery/platforms/', method: 'get', value: 'id', label: 'name' };
+    loadDictData();
+
+    const enterpriseDict = { data: enterpriseData, value: 'id', label: 'name' };
+    const machineTypeDict = { data: machineTypeData, value: 'id', label: 'name' };
+    const platformDict = { data: platformData, value: 'id', label: 'name' };
 
     return {
         crudOptions: {
@@ -77,19 +98,16 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
                         formatter: (ctx: any) => ctx.row?.enterprise_name || '-',
                     },
                     form: {
-                        // 选择企业后，重置机型/平台并联动过滤机型选项
                         valueChange(_key: string, _value: any, form: any, { getColumn, immediate }: any) {
-                            if (immediate) return; // 编辑回显时不触发重置
+                            if (immediate) return;
                             form.machine_type = undefined;
                             form.platform = undefined;
-                            // 动态更新机型下拉的 API 过滤参数
                             const mtCol = getColumn('machine_type');
                             if (mtCol) {
                                 mtCol.dict = {
-                                    ...machineTypeDict,
-                                    url: _value
-                                        ? `/api/gallery/machine-types/?enterprise=${_value}`
-                                        : '/api/gallery/machine-types/',
+                                    data: _value ? machineTypeData.filter((m: any) => m.enterprise == _value) : machineTypeData,
+                                    value: 'id',
+                                    label: 'name',
                                 };
                             }
                         },
@@ -105,17 +123,15 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
                         formatter: (ctx: any) => ctx.row?.machine_type_name || '-',
                     },
                     form: {
-                        // 选择机型后，重置平台并联动过滤平台选项
                         valueChange(_key: string, _value: any, form: any, { getColumn, immediate }: any) {
                             if (immediate) return;
                             form.platform = undefined;
                             const pfCol = getColumn('platform');
                             if (pfCol) {
                                 pfCol.dict = {
-                                    ...platformDict,
-                                    url: _value
-                                        ? `/api/gallery/platforms/?business=${_value}`
-                                        : '/api/gallery/platforms/',
+                                    data: _value ? platformData.filter((p: any) => p.business == _value) : platformData,
+                                    value: 'id',
+                                    label: 'name',
                                 };
                             }
                         },

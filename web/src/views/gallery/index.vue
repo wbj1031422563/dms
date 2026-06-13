@@ -687,7 +687,8 @@ async function fetchBlob(url: string) {
 }
 
 async function downloadOne(img: any) {
-  const url = img?.image_url || img?.thumbnail_url || img?.video_url;
+  const isVideo = img?.media_type === 'video';
+  const url = isVideo ? (img?.video_url || img?.image_url) : (img?.image_url || img?.thumbnail_url || img?.video_url);
   if (!url) {
     ElMessage.warning('媒体地址为空');
     return;
@@ -695,7 +696,11 @@ async function downloadOne(img: any) {
   try {
     downloading.value = true;
     const blob = await fetchBlob(url);
-    const ext = guessExtFromUrl(url);
+    let ext = guessExtFromUrl(url);
+    // 视频文件强制用正确的扩展名
+    if (img?.media_type === 'video' && !/^(mp4|webm|mov|avi|mkv|m4v)$/i.test(ext)) {
+      ext = 'mp4';
+    }
     const base = sanitizeFileName(img?.title || `image_${img?.id || ''}`) || 'image';
     saveAs(blob, `${base}.${ext}`);
   } catch (e) {
@@ -717,13 +722,17 @@ async function downloadImagesAsZip(list: any[], zipName: string) {
     const folder = zip.folder(sanitizeFileName(zipName) || 'gallery')!;
     let ok = 0;
     for (const img of list) {
-      const url = img?.image_url || img?.thumbnail_url || img?.video_url;
+      const isVideo = img?.media_type === 'video';
+  const url = isVideo ? (img?.video_url || img?.image_url) : (img?.image_url || img?.thumbnail_url || img?.video_url);
       if (!url) continue;
       try {
         const blob = await fetchBlob(url);
-        const ext = guessExtFromUrl(url);
+        let ext2 = guessExtFromUrl(url);
+        if (img?.media_type === 'video' && !/^(mp4|webm|mov|avi|mkv|m4v)$/i.test(ext2)) {
+          ext2 = 'mp4';
+        }
         const base = sanitizeFileName(img?.title || `image_${img?.id || ''}`) || `image_${img?.id || ''}`;
-        folder.file(`${base}.${ext}`, blob);
+        folder.file(`${base}.${ext2}`, blob);
         ok += 1;
       } catch (e) {
         console.warn('下载单张失败', img?.id, e);

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """富文本正文插图/视频上传大小校验（通知、宣传栏、党委宣传共用）"""
 
-EDITOR_IMAGE_MAX_BYTES = 5 * 1024 * 1024
+EDITOR_IMAGE_MAX_BYTES = 30 * 1024 * 1024
 EDITOR_VIDEO_MAX_BYTES = 200 * 1024 * 1024
 
 _VIDEO_EXTENSIONS = (".mp4", ".webm", ".mov", ".avi", ".mkv", ".m4v", ".mpeg", ".mpg")

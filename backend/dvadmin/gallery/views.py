@@ -66,6 +66,7 @@ class GalleryEnterpriseViewSet(CustomModelViewSet):
     """
     图库企业管理（可增删改查，供前端级联筛选与字典维护）
     """
+    extra_filter_class = []
 
     queryset = GalleryEnterprise.objects.all()
     serializer_class = GalleryEnterpriseSerializer

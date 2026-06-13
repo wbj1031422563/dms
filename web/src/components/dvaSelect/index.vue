@@ -31,7 +31,7 @@ function getData(params) {
     url: props.dict.url,
     params: params
   }).then(res => {
-    dataList.value = res.data
+    dataList.value = (props.dict as any).getData ? (props.dict as any).getData(res) : (res?.data?.data || res?.data?.results || res?.data || [])
   })
 
 }
@@ -76,7 +76,8 @@ watch(
           id: props.modelValue
         }
       }).then(res => {
-        const dataList = res.data
+        const raw = (props.dict as any).getData ? (props.dict as any).getData(res) : (res?.data?.data || res?.data?.results || res?.data || []);
+        const dataList = raw
         console.log(dataList)
         if (dataList && dataList.length === 1) {
           data.value = dataList[0][selectProps.value.label]
@@ -104,7 +105,7 @@ function onDataChange(value) {
 
 if (props.dict.url instanceof Function) {
   request(props.dict.url).then((res) => {
-    options.value = res.data
+    options.value = (props.dict as any).getData ? (props.dict as any).getData(res) : (res?.data?.data || res?.data?.results || res?.data || [])
   })
 } else {
   selectProps.value.label = props.dict.label
@@ -112,7 +113,7 @@ if (props.dict.url instanceof Function) {
   request({
     url: props.dict.url
   }).then((res) => {
-    options.value = res.data
+    options.value = (props.dict as any).getData ? (props.dict as any).getData(res) : (res?.data?.data || res?.data?.results || res?.data || [])
   })
 }
 

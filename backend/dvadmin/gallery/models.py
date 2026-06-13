@@ -372,12 +372,14 @@ class GalleryImage(CoreModel):
         import tempfile
         import logging
         from dvadmin.utils.minio_storage import minio_download_bytes
-        
+        from dvadmin.gallery.storage import _to_minio_object_key
+
         logger = logging.getLogger(__name__)
-        
+
         try:
-            # 获取视频内容
-            video_bytes = minio_download_bytes(self.video.name)
+            # 获取视频内容（需要补全 media/ 前缀匹配 MinIO 实际路径）
+            object_key = _to_minio_object_key(self.video.name)
+            video_bytes = minio_download_bytes(object_key)
             if not video_bytes:
                 logger.error(f"从 MinIO 下载视频失败 (ID: {self.pk}): 内容为空")
                 return None
@@ -466,7 +468,7 @@ class GalleryImage(CoreModel):
 
         logger = logging.getLogger(__name__)
         
-        path = self._video_local_path()
+        path = self._video_local_path(download_if_needed=True)
         if not path:
             self.processing_info = {
                 **(self.processing_info or {}),

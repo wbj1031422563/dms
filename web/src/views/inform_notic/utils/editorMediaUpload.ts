@@ -5,7 +5,7 @@ import { getMediaURL } from '/@/utils/baseUrl';
 import { Session } from '/@/utils/storage';
 
 /** 正文图片单文件上限 */
-export const EDITOR_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const EDITOR_IMAGE_MAX_BYTES = 30 * 1024 * 1024;
 /** 正文视频单文件上限 */
 export const EDITOR_VIDEO_MAX_BYTES = 200 * 1024 * 1024;
 

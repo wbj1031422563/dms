@@ -265,7 +265,7 @@
                           class="video-poster"
                           alt=""
                         />
-                        <div v-else class="image-error"><el-icon><Picture /></el-icon></div>
+                        <div v-else class="image-error video-fallback"><el-icon><VideoCamera /></el-icon></div>
                         <span class="video-play-badge">▶</span>
                       </div>
                     </template>
@@ -308,6 +308,7 @@
                       </el-button>
                       <el-button text size="small" @click="setAsCover(img)">封面</el-button>
                       <el-button text size="small" @click="openImageDialog(img)">编辑</el-button>
+                      <el-button text size="small" @click="downloadFile(img)">下载</el-button>
                       <el-button text type="danger" size="small" @click="confirmDeleteImage(img)">删除</el-button>
                     </div>
                   </div>
@@ -661,7 +662,7 @@
     >
       <el-form ref="platformFormRef" :model="platformForm" label-width="96px">
         <el-form-item label="平台名称" required>
-          <el-input v-model="platformForm.name" placeholder="如：官网PC、APP、H5" />
+          <el-input v-model="platformForm.name" placeholder="  " />
         </el-form-item>
         <el-form-item label="所属业务">
           <el-select
@@ -894,7 +895,7 @@ import { useRouter } from 'vue-router';
 import { GALLERY_PUBLIC_PATH } from '../routes';
 import type { FormInstance, FormRules, UploadRequestOptions } from 'element-plus';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Search, Picture, CircleCheckFilled, RemoveFilled } from '@element-plus/icons-vue';
+import { Search, Picture, CircleCheckFilled, RemoveFilled, VideoCamera } from '@element-plus/icons-vue';
 import * as api from '../api';
 import {
   galleryImageApiPrefix,
@@ -1939,6 +1940,26 @@ function confirmDeleteAlbum(album: any) {
     .catch(() => {});
 }
 
+function downloadFile(img: any) {
+  // 视频优先用 video_url，图片用 image_url
+  const isVideo = img.media_type === 'video';
+  const url = isVideo ? (img.video_url || img.image_url) : (img.image_url || img.thumbnail_url);
+  if (!url) { ElMessage.warning('无可下载的文件'); return; }
+  // 从 URL 提取原始文件扩展名
+  const urlParts = url.split('?')[0].split('/');
+  const rawName = urlParts[urlParts.length - 1] || '';
+  const ext = rawName.lastIndexOf('.') > 0 ? rawName.slice(rawName.lastIndexOf('.')) : (isVideo ? '.mp4' : '');
+  const baseName = (img.title || 'file').replace(/\.[^.]+$/, '');
+  const filename = baseName + ext;
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.target = '_blank';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
 function confirmDeleteImage(img: any) {
   ElMessageBox.confirm('确定删除该图片吗？', '提示', {
     type: 'warning'
@@ -2404,7 +2425,7 @@ $shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
 .type-badge.video-badge {
   position: absolute;
   left: 8px;
-  top: 8px;
+  bottom: 8px;
   background: rgba(99, 102, 241, 0.9);
   color: #fff;
   font-size: 11px;
@@ -2498,6 +2519,7 @@ $shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
 
 .image-item-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 
