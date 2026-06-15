@@ -257,8 +257,13 @@ class DailyTipCategoryViewSet(SoftDeleteViewSet):
 
 class DailyTipViewSet(SoftDeleteViewSet):
 
-    """日常贴士：单 ViewSet，读写权限由菜单按钮与 get_queryset 区分。"""
+    """日常贴士：单 ViewSet，读写权限由菜单按钮与 get_queryset 区分。
 
+    注意：日常贴士面向全员可见，不按部门隔离数据。
+    设为 extra_filter_class = [] 以禁用基类的 DataLevelPermissionMargeFilter。
+    """
+
+    extra_filter_class = []  # 禁用部门级数据过滤（贴士为全员可见）
 
 
     queryset = DailyTip.objects.all()
