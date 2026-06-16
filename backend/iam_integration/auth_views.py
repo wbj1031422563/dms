@@ -16,6 +16,15 @@ from .config import get_iam_config
 
 logger = logging.getLogger(__name__)
 
+# 尝试导入角色集成模块（如果未安装则回退到基础版本）
+try:
+    from iam_role_integration.integration import sync_or_create_iam_user_with_roles
+
+    _HAS_ROLE_INTEGRATION = True
+except ImportError:
+    _HAS_ROLE_INTEGRATION = False
+    logger.warning("iam_role_integration 未安装，IAM 登录将不自动同步角色")
+
 
 def get_client_ip(request):
     """获取客户端IP"""
@@ -44,11 +53,36 @@ def parse_iam_error_message(result):
     return '认证失败'
 
 
-def sync_or_create_iam_user(iam_username, iam_display_name='', iam_email='', iam_mobile=''):
+def sync_or_create_iam_user(iam_username, iam_display_name='', iam_email='', iam_mobile='',
+                          iam_roles=None, iam_token_id='', remote_ip=''):
     """
-    同步或创建IAM用户，首次创建时分配默认角色。
+    同步或创建 IAM 用户，首次创建时分配默认角色。
+
+    如果 iam_role_integration 已安装，则同时同步 IAM 角色；
+    否则回退为基础版本（仅分配默认角色）。
+
+    :param iam_username:   IAM 用户名
+    :param iam_display_name: 显示名称
+    :param iam_email:      邮箱
+    :param iam_mobile:     手机号
+    :param iam_roles:      IAM 角色列表（来自 spRoleList）
+    :param iam_token_id:   IAM 认证票据
+    :param remote_ip:      客户端 IP
     :return: (user, created)
     """
+    if _HAS_ROLE_INTEGRATION:
+        user, created, _summary = sync_or_create_iam_user_with_roles(
+            iam_username=iam_username,
+            iam_display_name=iam_display_name,
+            iam_email=iam_email,
+            iam_mobile=iam_mobile,
+            iam_roles=iam_roles,
+            iam_token_id=iam_token_id,
+            remote_ip=remote_ip,
+        )
+        return user, created
+
+    # 回退：基础版本（无角色同步）
     user, created = Users.objects.get_or_create(
         username=iam_username,
         defaults={
@@ -122,15 +156,23 @@ class IAMLoginView(APIView):
         # 获取IAM用户信息
         token_id = result.get('tokenId')
         attributes = result.get('attributes', {})
-        
+
         iam_username = attributes.get('loginName', username)
         iam_display_name = attributes.get('displayName', '')
         iam_email = attributes.get('mail', '')
         iam_mobile = attributes.get('mobile', '')
-        
+        # IAM 返回的角色列表（可能是 list[str] 或 list[dict]）
+        sp_role_list = attributes.get('spRoleList') or []
+
         try:
             user, created = sync_or_create_iam_user(
-                iam_username, iam_display_name, iam_email, iam_mobile
+                iam_username=iam_username,
+                iam_display_name=iam_display_name,
+                iam_email=iam_email,
+                iam_mobile=iam_mobile,
+                iam_roles=sp_role_list if sp_role_list else None,
+                iam_token_id=token_id or '',
+                remote_ip=remote_ip,
             )
             logger.info(f"IAM登录成功: username={iam_username}, created={created}")
         except Exception as e:
@@ -274,22 +316,30 @@ class IAMTokenLoginView(APIView):
             }, status=status.HTTP_401_UNAUTHORIZED)
         
         attributes = user_result.get('data', {}).get('attributes', {})
-        
+
         iam_username = attributes.get('loginName', '')
         iam_display_name = attributes.get('displayName', '')
         iam_email = attributes.get('mail', '')
         iam_mobile = attributes.get('mobile', '')
-        
+        # IAM 返回的角色列表
+        sp_role_list = attributes.get('spRoleList') or []
+
         if not iam_username:
             return Response({
                 'code': 4003,
                 'msg': '无法获取用户名',
                 'data': None
             }, status=status.HTTP_401_UNAUTHORIZED)
-        
+
         try:
             user, created = sync_or_create_iam_user(
-                iam_username, iam_display_name, iam_email, iam_mobile
+                iam_username=iam_username,
+                iam_display_name=iam_display_name,
+                iam_email=iam_email,
+                iam_mobile=iam_mobile,
+                iam_roles=sp_role_list if sp_role_list else None,
+                iam_token_id=token_id or '',
+                remote_ip=remote_ip,
             )
             logger.info(f"IAM Token登录成功: username={iam_username}, created={created}")
         except Exception as e:
