@@ -65,6 +65,7 @@ class IAMRoleMapping(CoreModel):
     )
 
     class Meta:
+        app_label = 'iam_role_integration'
         db_table = table_prefix + "iam_role_mapping"
         verbose_name = "IAM角色映射表"
         verbose_name_plural = verbose_name
@@ -124,6 +125,7 @@ class IAMDeptMapping(CoreModel):
     )
 
     class Meta:
+        app_label = 'iam_role_integration'
         db_table = table_prefix + "iam_dept_mapping"
         verbose_name = "IAM部门映射表"
         verbose_name_plural = verbose_name
@@ -213,6 +215,7 @@ class RoleSyncLog(CoreModel):
     )
 
     class Meta:
+        app_label = 'iam_role_integration'
         db_table = table_prefix + "iam_role_sync_log"
         verbose_name = "IAM角色同步日志"
         verbose_name_plural = verbose_name

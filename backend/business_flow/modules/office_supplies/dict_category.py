@@ -22,25 +22,28 @@ def office_supply_category_label(value: Any) -> str:
 
 def office_supply_category_import_label_map() -> dict[str, str]:
     """导入模板：{字典子项 label: value}。"""
-    from dvadmin.system.models import Dictionary
+    try:
+        from dvadmin.system.models import Dictionary
 
-    parent = (
-        Dictionary.objects.filter(
-            value=OFFICE_SUPPLY_CATEGORY_DICT_CODE,
-            is_value=False,
-            status=True,
+        parent = (
+            Dictionary.objects.filter(
+                value=OFFICE_SUPPLY_CATEGORY_DICT_CODE,
+                is_value=False,
+                status=True,
+            )
+            .order_by("id")
+            .first()
         )
-        .order_by("id")
-        .first()
-    )
-    if not parent:
+        if not parent:
+            return {}
+        out: dict[str, str] = {}
+        for row in Dictionary.objects.filter(
+            parent_id=parent.id, status=True, is_value=True
+        ).order_by("sort", "id"):
+            lab = (row.label or "").strip()
+            if not lab or row.value is None:
+                continue
+            out[lab] = str(row.value).strip()
+        return out
+    except Exception:
         return {}
-    out: dict[str, str] = {}
-    for row in Dictionary.objects.filter(
-        parent_id=parent.id, status=True, is_value=True
-    ).order_by("sort", "id"):
-        lab = (row.label or "").strip()
-        if not lab or row.value is None:
-            continue
-        out[lab] = str(row.value).strip()
-    return out

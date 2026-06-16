@@ -5,7 +5,7 @@ IAM 数据同步接口视图
 import json
 import logging
 from django.views import View
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.utils.decorators import method_decorator
 from django.db import transaction
@@ -18,38 +18,53 @@ logger = logging.getLogger(__name__)
 
 
 class IAMBaseView(View):
-    """IAM接口基类"""
-    
+    """IAM接口基类 — 支持 SM4 加密请求/响应"""
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.bim_remote_user = get_iam_config('BIM_REMOTE_USER')
         self.bim_remote_pwd = get_iam_config('BIM_REMOTE_PWD')
         self.sm4_key = get_iam_config('SM4_KEY')
-    
+
+    def _try_sm4_decrypt(self, body: str) -> dict:
+        """尝试 SM4 解密 body，返回 JSON dict；失败返回 None"""
+        body = (body or '').strip()
+        if not body:
+            return None
+        try:
+            sm4 = SM4(self.sm4_key.encode('utf-8')[:16].ljust(16, b'\0'))
+            decrypted = sm4.decrypt_from_hex(body)
+            return json.loads(decrypted.decode('utf-8'))
+        except Exception:
+            return None
+
+    def _sm4_encrypt_response(self, data: dict) -> bytes:
+        """加密响应 JSON"""
+        plain = json.dumps(data, ensure_ascii=False)
+        sm4 = SM4(self.sm4_key.encode('utf-8')[:16].ljust(16, b'\0'))
+        return sm4.encrypt_to_hex(plain).encode('utf-8')
+
     def parse_request(self, request):
         """
-        解析请求
+        解析请求：先尝试 SM4 解密，失败则按明文 JSON 解析
         :return: (success, data_dict, error_msg)
         """
         try:
-            # 尝试解析JSON
+            body = request.body.decode('utf-8')
+            # 先尝试 SM4 解密
+            data = self._try_sm4_decrypt(body)
+            if data is not None:
+                logger.info("IAM请求已SM4解密")
+                return True, data, None
+            # 回退：尝试明文 JSON
             if request.content_type and 'application/json' in request.content_type:
-                data = json.loads(request.body.decode('utf-8'))
-            else:
-                # 表单数据
-                data = request.POST.dict() or {}
-                # 也尝试从body获取JSON
-                if request.body:
-                    try:
-                        data = json.loads(request.body.decode('utf-8'))
-                    except:
-                        pass
-            
-            return True, data, None
+                data = json.loads(body)
+                return True, data, None
+            return True, {}, None
         except Exception as e:
             logger.error(f"解析请求失败: {str(e)}")
             return False, None, f"解析请求失败: {str(e)}"
-    
+
     def authenticate(self, data):
         """
         验证授权信息
@@ -58,29 +73,28 @@ class IAMBaseView(View):
         """
         bim_remote_user = data.get('bimRemoteUser', '')
         bim_remote_pwd = data.get('bimRemotePwd', '')
-        
+
         if bim_remote_user != self.bim_remote_user:
             return False, "授权用户名无效"
-        
+
         if bim_remote_pwd != self.bim_remote_pwd:
             return False, "授权密码无效"
-        
+
         return True, None
-    
+
     def verify_signature(self, data):
         """
-        验证签名
-        :param data: 请求数据
+        验证签名（SM3）
+        :param data: 请求数据（会移出 signature 字段）
         :return: (success, error_msg)
         """
-        signature = data.get('signature', '')
+        signature = data.pop('signature', '')
         if not signature:
             return False, "签名不能为空"
-        
-        # 验证签名
+
         if not verify_signature(data, signature, self.sm4_key):
             return False, "签名验证失败"
-        
+
         return True, None
     
     def decrypt_data(self, data):
@@ -102,22 +116,24 @@ class IAMBaseView(View):
         return data
     
     def success_response(self, bim_request_id, result_code='0', message='success', **extra):
-        """成功响应"""
+        """成功响应（SM4 加密）"""
         response_data = {
             'bimRequestId': bim_request_id,
             'resultCode': result_code,
             'message': message,
             **extra
         }
-        return JsonResponse(response_data)
-    
+        encrypted = self._sm4_encrypt_response(response_data)
+        return HttpResponse(encrypted, content_type='text/plain; charset=utf-8')
+
     def error_response(self, bim_request_id, error_code='500', message='error'):
-        """错误响应"""
-        return JsonResponse({
+        """错误响应（SM4 加密）"""
+        encrypted = self._sm4_encrypt_response({
             'bimRequestId': bim_request_id,
             'resultCode': error_code,
             'message': message
         })
+        return HttpResponse(encrypted, content_type='text/plain; charset=utf-8')
 
 
 @method_decorator(csrf_exempt, name='dispatch')
@@ -138,9 +154,14 @@ class SchemaServiceView(IAMBaseView):
     def post(self, request):
         success, data, error = self.parse_request(request)
         if not success:
-            return JsonResponse({'resultCode': '500', 'message': error})
+            return HttpResponse(self._sm4_encrypt_response({'resultCode': '500', 'message': error}), content_type='text/plain; charset=utf-8')
 
         bim_request_id = data.get('bimRequestId', '')
+
+        # 验证签名 (SM3)
+        sig_success, sig_error = self.verify_signature(data)
+        if not sig_success:
+            return self.error_response(bim_request_id, '401', sig_error)
 
         # 验证授权
         auth_success, auth_error = self.authenticate(data)
@@ -219,7 +240,8 @@ class SchemaServiceView(IAMBaseView):
         logger.info(f"SchemaService 响应: account={len(account_schema)}字段, "
                     f"organization={len(organization_schema)}字段, "
                     f"role={len(role_schema)}字段")
-        return JsonResponse(response_data)
+        encrypted = self._sm4_encrypt_response(response_data)
+        return HttpResponse(encrypted, content_type='text/plain; charset=utf-8')
 
 
 @method_decorator(csrf_exempt, name='dispatch')
@@ -236,7 +258,7 @@ class UserCreateServiceView(IAMBaseView):
     def post(self, request):
         success, data, error = self.parse_request(request)
         if not success:
-            return JsonResponse({'resultCode': '500', 'message': error})
+            return HttpResponse(self._sm4_encrypt_response({'resultCode': '500', 'message': error}), content_type='text/plain; charset=utf-8')
 
         bim_request_id = data.get('bimRequestId', '')
 
@@ -395,7 +417,7 @@ class UserUpdateServiceView(IAMBaseView):
     def post(self, request):
         success, data, error = self.parse_request(request)
         if not success:
-            return JsonResponse({'resultCode': '500', 'message': error})
+            return HttpResponse(self._sm4_encrypt_response({'resultCode': '500', 'message': error}), content_type='text/plain; charset=utf-8')
 
         bim_request_id = data.get('bimRequestId', '')
 
@@ -538,7 +560,7 @@ class UserDeleteServiceView(IAMBaseView):
     def post(self, request):
         success, data, error = self.parse_request(request)
         if not success:
-            return JsonResponse({'resultCode': '500', 'message': error})
+            return HttpResponse(self._sm4_encrypt_response({'resultCode': '500', 'message': error}), content_type='text/plain; charset=utf-8')
         
         bim_request_id = data.get('bimRequestId', '')
         
@@ -580,7 +602,7 @@ class QueryAllUserIdsServiceView(IAMBaseView):
     def post(self, request):
         success, data, error = self.parse_request(request)
         if not success:
-            return JsonResponse({'resultCode': '500', 'message': error})
+            return HttpResponse(self._sm4_encrypt_response({'resultCode': '500', 'message': error}), content_type='text/plain; charset=utf-8')
         
         bim_request_id = data.get('bimRequestId', '')
         
@@ -593,12 +615,14 @@ class QueryAllUserIdsServiceView(IAMBaseView):
             # 获取所有用户ID
             user_ids = list(Users.objects.filter(is_active=True).values_list('id', flat=True))
             
-            return JsonResponse({
+            response_data = {
                 'bimRequestId': bim_request_id,
                 'resultCode': '0',
                 'message': 'success',
                 'userIdList': [str(uid) for uid in user_ids]
-            })
+            }
+            encrypted = self._sm4_encrypt_response(response_data)
+            return HttpResponse(encrypted, content_type='text/plain; charset=utf-8')
             
         except Exception as e:
             logger.error(f"查询用户ID列表失败: {str(e)}")
@@ -615,7 +639,7 @@ class QueryUserByIdServiceView(IAMBaseView):
     def post(self, request):
         success, data, error = self.parse_request(request)
         if not success:
-            return JsonResponse({'resultCode': '500', 'message': error})
+            return HttpResponse(self._sm4_encrypt_response({'resultCode': '500', 'message': error}), content_type='text/plain; charset=utf-8')
 
         bim_request_id = data.get('bimRequestId', '')
 
@@ -675,12 +699,14 @@ class QueryUserByIdServiceView(IAMBaseView):
                 'code': org_code,
             }
 
-            return JsonResponse({
+            response_data = {
                 'bimRequestId': bim_request_id,
                 'resultCode': '0',
                 'message': 'success',
                 'account': account_data
-            })
+            }
+            encrypted = self._sm4_encrypt_response(response_data)
+            return HttpResponse(encrypted, content_type='text/plain; charset=utf-8')
 
         except Users.DoesNotExist:
             return self.error_response(bim_request_id, '404', f'用户ID {bim_uid} 不存在')

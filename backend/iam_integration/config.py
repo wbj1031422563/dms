@@ -27,11 +27,11 @@ IAM_ENTITY_ID = _env("IAM_ENTITY_ID", IAM_APP_ID)
 # ================================================================
 # BIM 数据同步 — 授权凭据（DMS 提供给 IAM）
 # ================================================================
-BIM_REMOTE_USER = _env("IAM_SYNC_REMOTE_USER", "bim_dvadmin")
-BIM_REMOTE_PWD = _env("IAM_SYNC_REMOTE_PWD", "DvAdmin@2024#Secure")
+BIM_REMOTE_USER = _env("IAM_SYNC_REMOTE_USER", "dms_bim_sync")
+BIM_REMOTE_PWD = _env("IAM_SYNC_REMOTE_PWD", "Dms#Bim@Sync!2026#Kx9")
 
-# SM4 加密密钥（16位，须与 IAM 一致）
-SM4_KEY = _env("IAM_SYNC_SM4_KEY", "JLB6L6MJVIT5Z7IL")
+# SM4 加密密钥（16位，须与 IAM 协商一致）
+SM4_KEY = _env("IAM_SYNC_SM4_KEY", "K7M2XQ9FVT3BGL6R")
 
 # 是否验证 BIM 请求签名
 BIM_SIGNATURE_VERIFY = _env_bool("IAM_SYNC_SIGNATURE_VERIFY", False)

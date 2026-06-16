@@ -67,6 +67,7 @@ INSTALLED_APPS = [
 My_APPS = [
     "crud_demo",
     "iam_integration",
+    "iam_role_integration.apps.IamRoleIntegrationConfig",
     "task_input",
     "ai_knowledge.apps.AiKnowledgeConfig",
     "tool_software",
@@ -95,6 +96,8 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "dvadmin.utils.middleware.ApiLoggingMiddleware",
+    "iam_role_integration.middleware.IAMRoleRefreshMiddleware",
+    "iam_role_integration.middleware.RoleCacheWarmupMiddleware",
 ]
 
 ROOT_URLCONF = "application.urls"

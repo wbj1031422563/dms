@@ -121,6 +121,7 @@ const categoryChips = computed(() => [
 	...categories.value.map((c) => ({
 		value: c.code,
 		label: c.name,
+		
 		color: parseAccent(c.color),
 	})),
 ]);
