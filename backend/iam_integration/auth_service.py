@@ -53,8 +53,8 @@ class IAMAuthService:
         """
         url = self._get_url('authenticate')
         
-        # 加密密码
-        encrypted_password = self._encrypt_password(password)
+        # 生产环境明文传输（HTTPS已加密，SM4加密切勿开启）
+        encrypted_password = password
         
         params = {
             'appId': self.app_id,

@@ -26,6 +26,7 @@ def sync_or_create_iam_user_with_roles(
     iam_roles: list = None,
     iam_token_id: str = '',
     remote_ip: str = '',
+    form_username: str = '',
 ) -> Tuple[Users, bool, Dict]:
     """
     同步或创建 IAM 用户，同时同步 IAM 角色（增强版）
@@ -36,25 +37,46 @@ def sync_or_create_iam_user_with_roles(
     3. 更新用户的本地角色关联
     4. 写入角色缓存
 
-    :param iam_username: IAM 用户名
+    :param iam_username: IAM 返回的 loginName（可能是工号）
     :param iam_display_name: IAM 显示名称
     :param iam_email: 邮箱
     :param iam_mobile: 手机号
     :param iam_roles: IAM 角色列表（如果为 None 且有 tokenId，则主动从 IAM 拉取）
     :param iam_token_id: IAM 认证票据
     :param remote_ip: 客户端 IP
+    :param form_username: 用户登录表单输入的用户名（用于兜底匹配 BIM 推送账号）
     :return: (user, created, role_sync_summary)
     """
-    user, created = Users.objects.get_or_create(
-        username=iam_username,
-        defaults={
-            'name': iam_display_name or iam_username,
-            'email': iam_email or None,
-            'mobile': iam_mobile or None,
-            'is_active': True,
-            'user_type': 0,
-        }
-    )
+    # 多字段匹配：IAM 可能返回工号而非用户名
+    user = Users.objects.filter(username=iam_username).first()
+    if not user and form_username and form_username != iam_username:
+        user = Users.objects.filter(username=form_username).first()
+    if not user:
+        user = Users.objects.filter(first_name=iam_username).first()
+    if not user and form_username:
+        user = Users.objects.filter(first_name=form_username).first()
+
+    created = False
+    if user:
+        # 已有用户：更新信息
+        if iam_display_name:
+            user.name = iam_display_name
+        if iam_email:
+            user.email = iam_email
+        if iam_mobile:
+            user.mobile = iam_mobile
+        user.save()
+    else:
+        # 新建用户
+        created = True
+        user = Users.objects.create(
+            username=iam_username,
+            name=iam_display_name or iam_username,
+            email=iam_email or None,
+            mobile=iam_mobile or None,
+            is_active=True,
+            user_type=0,
+        )
 
     role_summary = {
         'synced': False,

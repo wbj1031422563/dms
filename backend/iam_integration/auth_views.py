@@ -8,6 +8,7 @@ from django.utils.decorators import method_decorator
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.views import APIView
 from rest_framework.response import Response
+from rest_framework.renderers import JSONRenderer
 from rest_framework import status
 
 from dvadmin.system.models import Users, Role
@@ -54,20 +55,21 @@ def parse_iam_error_message(result):
 
 
 def sync_or_create_iam_user(iam_username, iam_display_name='', iam_email='', iam_mobile='',
-                          iam_roles=None, iam_token_id='', remote_ip=''):
+                          iam_roles=None, iam_token_id='', remote_ip='', form_username=''):
     """
     同步或创建 IAM 用户，首次创建时分配默认角色。
 
     如果 iam_role_integration 已安装，则同时同步 IAM 角色；
     否则回退为基础版本（仅分配默认角色）。
 
-    :param iam_username:   IAM 用户名
+    :param iam_username:   IAM 返回的 loginName（可能是工号）
     :param iam_display_name: 显示名称
     :param iam_email:      邮箱
     :param iam_mobile:     手机号
     :param iam_roles:      IAM 角色列表（来自 spRoleList）
     :param iam_token_id:   IAM 认证票据
     :param remote_ip:      客户端 IP
+    :param form_username:  用户登录表单输入的用户名（用于兜底匹配）
     :return: (user, created)
     """
     if _HAS_ROLE_INTEGRATION:
@@ -79,29 +81,52 @@ def sync_or_create_iam_user(iam_username, iam_display_name='', iam_email='', iam
             iam_roles=iam_roles,
             iam_token_id=iam_token_id,
             remote_ip=remote_ip,
+            form_username=form_username,
         )
         return user, created
 
     # 回退：基础版本（无角色同步）
-    user, created = Users.objects.get_or_create(
-        username=iam_username,
-        defaults={
-            'name': iam_display_name or iam_username,
-            'email': iam_email or None,
-            'mobile': iam_mobile or None,
-            'is_active': True,
-            'user_type': 0,
-        }
-    )
+    # 多字段匹配：IAM 可能返回工号而非用户名，先按 username 查，再按 first_name(工号) 查
+    user = Users.objects.filter(username=iam_username).first()
+    if not user and form_username and form_username != iam_username:
+        user = Users.objects.filter(username=form_username).first()
+    if not user:
+        user = Users.objects.filter(first_name=iam_username).first()
+    if not user and form_username:
+        user = Users.objects.filter(first_name=form_username).first()
+
+    created = False
+    if user:
+        # 已有用户：更新信息
+        user.name = iam_display_name or user.name
+        if iam_email:
+            user.email = iam_email
+        if iam_mobile:
+            user.mobile = iam_mobile
+        user.save()
+    else:
+        # 新建用户
+        created = True
+        user = Users.objects.create(
+            username=iam_username,
+            name=iam_display_name or iam_username,
+            email=iam_email or None,
+            mobile=iam_mobile or None,
+            is_active=True,
+            user_type=0,
+        )
 
     if created:
-        default_role_name = get_iam_config('DEFAULT_ROLE_NAME', '普通用户')
-        try:
-            default_role = Role.objects.get(name=default_role_name)
+        # 优先按 key="public" 查找，找不到再按 name 兜底
+        default_role = Role.objects.filter(key="public").first()
+        if not default_role:
+            default_role_name = get_iam_config('DEFAULT_ROLE_NAME', '用户')
+            default_role = Role.objects.filter(name=default_role_name).first()
+        if default_role:
             user.role.add(default_role)
-            logger.info(f"IAM新用户 {iam_username} 已分配默认角色: {default_role_name}")
-        except Role.DoesNotExist:
-            logger.error(f"默认角色 '{default_role_name}' 不存在，用户 {iam_username} 没有角色!")
+            logger.info(f"IAM新用户 {iam_username} 已分配默认角色: {default_role.name}")
+        else:
+            logger.error(f"默认角色不存在，用户 {iam_username} 没有角色!")
     else:
         user.name = iam_display_name or user.name
         if iam_email:
@@ -121,7 +146,12 @@ class IAMLoginView(APIView):
     """
     authentication_classes = []
     permission_classes = []
-    
+    renderer_classes = [JSONRenderer]
+
+    def get(self, request):
+        """GET 请求返回 405，避免触发 Browsable API 模板渲染"""
+        return Response({'code': 4050, 'msg': '请使用 POST 登录'}, status=status.HTTP_405_METHOD_NOT_ALLOWED)
+
     def post(self, request):
         """
         IAM登录
@@ -143,7 +173,7 @@ class IAMLoginView(APIView):
         
         # 调用IAM认证服务
         success, result = iam_auth_service.full_authenticate(username, password, remote_ip)
-        
+
         if not success:
             error_msg = parse_iam_error_message(result)
             logger.warning(f"IAM登录失败: username={username}, error={error_msg}")
@@ -152,7 +182,7 @@ class IAMLoginView(APIView):
                 'msg': error_msg,
                 'data': None
             }, status=status.HTTP_401_UNAUTHORIZED)
-        
+
         # 获取IAM用户信息
         token_id = result.get('tokenId')
         attributes = result.get('attributes', {})
@@ -173,6 +203,7 @@ class IAMLoginView(APIView):
                 iam_roles=sp_role_list if sp_role_list else None,
                 iam_token_id=token_id or '',
                 remote_ip=remote_ip,
+                form_username=username,  # 登录表单输入的用户名，用于兜底匹配 BIM 推送的拼音账号
             )
             logger.info(f"IAM登录成功: username={iam_username}, created={created}")
         except Exception as e:
@@ -182,12 +213,17 @@ class IAMLoginView(APIView):
                 'msg': '同步用户信息失败',
                 'data': None
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
+
         refresh = RefreshToken.for_user(user)
-        
+
         # 生成 setIDPCookie URL 供前端调用写入SSO Cookie
         set_cookie_url = iam_auth_service.get_set_cookie_url(token_id, remote_ip)
-        
+
+        # 组织信息
+        user_dept = getattr(user, "dept", None)
+        dept_info = {"dept_id": user_dept.id, "dept_name": user_dept.name} if user_dept else {}
+        role_info = list(getattr(user, "role", None).values("id", "name", "key")) if getattr(user, "role", None) else []
+
         return Response({
             'code': 2000,
             'msg': '登录成功',
@@ -202,6 +238,8 @@ class IAMLoginView(APIView):
                     'name': user.name,
                     'email': user.email,
                     'mobile': user.mobile,
+                    'dept_info': dept_info,
+                    'role_info': role_info,
                 }
             }
         })
@@ -248,27 +286,30 @@ class IAMSSOView(APIView):
         如果用户在IAM已登录，返回tokenId用于本地登录
         """
         remote_ip = get_client_ip(request)
-        
-        success, result = iam_auth_service.get_idp_token(remote_ip)
-        
-        if success and result.get('data', {}).get('isValid'):
-            token_id = result.get('data', {}).get('tokenId')
-            return Response({
-                'code': 2000,
-                'msg': 'SSO有效',
-                'data': {
-                    'hasSSO': True,
-                    'tokenId': token_id
-                }
-            })
-        else:
-            return Response({
-                'code': 2001,
-                'msg': '无有效SSO会话',
-                'data': {
-                    'hasSSO': False
-                }
-            })
+
+        try:
+            success, result = iam_auth_service.get_idp_token(remote_ip)
+
+            if success and isinstance(result, dict) and result.get('data', {}).get('isValid'):
+                token_id = result.get('data', {}).get('tokenId')
+                return Response({
+                    'code': 2000,
+                    'msg': 'SSO有效',
+                    'data': {
+                        'hasSSO': True,
+                        'tokenId': token_id
+                    }
+                })
+        except Exception:
+            pass
+
+        return Response({
+            'code': 2000,
+            'msg': 'ok',
+            'data': {
+                'hasSSO': False
+            }
+        })
 
 
 @method_decorator(csrf_exempt, name='dispatch')
@@ -340,6 +381,7 @@ class IAMTokenLoginView(APIView):
                 iam_roles=sp_role_list if sp_role_list else None,
                 iam_token_id=token_id or '',
                 remote_ip=remote_ip,
+                form_username=iam_username,  # Token登录无表单输入，用 IAM 返回的用户名兜底
             )
             logger.info(f"IAM Token登录成功: username={iam_username}, created={created}")
         except Exception as e:

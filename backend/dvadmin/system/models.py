@@ -74,6 +74,16 @@ class Users(CoreModel, AbstractUser):
         blank=True,
         help_text="关联部门",
     )
+    section_dept = models.ForeignKey(
+        to="Dept",
+        verbose_name="所属科室",
+        on_delete=models.SET_NULL,
+        db_constraint=False,
+        null=True,
+        blank=True,
+        help_text="关联科室（IAM sectionBm）",
+        related_name="section_users",
+    )
     manage_dept = models.ManyToManyField(
         to="Dept",
         verbose_name="管理部门",
