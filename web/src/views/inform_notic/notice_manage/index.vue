@@ -60,17 +60,7 @@
 					</el-select>
 				</el-form-item>
 				<el-form-item v-if="form.scope_type === 0" label="目标用户" prop="target_user">
-					<div v-loading="userOptionsLoading" class="target-user-transfer-wrap">
-						<el-transfer
-							v-model="form.target_user"
-							:data="userTransferData"
-							:props="{ key: 'key', label: 'label' }"
-							filterable
-							:filter-method="filterTransferUser"
-							filter-placeholder="输入姓名/账号搜索用户"
-							:titles="['可选用户', '已选用户']"
-						/>
-					</div>
+					<TargetUserPicker v-model="form.target_user" />
 				</el-form-item>
 				<el-form-item v-if="form.scope_type === 1" label="目标角色" prop="target_role">
 					<el-select
@@ -151,12 +141,13 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type UploadRequestOptions } from 'element-plus';
 import * as api from '/@/views/inform_notic/api';
 import { NOTICE_MANAGE_DETAIL_NAME } from '/@/views/inform_notic/routes';
-import { GetList as getUserList, GetDept } from '/@/views/system/user/api';
+import { GetDept } from '/@/views/system/user/api';
 import { request } from '/@/utils/service';
 import NoticeWangEditor5 from '/@/views/inform_notic/components/NoticeWangEditor5.vue';
 import '/@/views/inform_notic/styles/wang-editor-drawer.scss';
 import NoticeManageQueryPanel from './components/NoticeManageQueryPanel.vue';
 import NoticeManageTable from './components/NoticeManageTable.vue';
+import TargetUserPicker from './components/TargetUserPicker.vue';
 
 /** 无实质正文（含仅空段落）视为空；含图片则不为空 */
 function isRichContentEmpty(html: string | null | undefined): boolean {
@@ -242,11 +233,9 @@ const rules: FormRules = {
 	],
 };
 
-const userTransferData = ref<{ key: number; label: string }[]>([]);
 const roleOptions = ref<any[]>([]);
 const deptFlat = ref<{ label: string; value: number }[]>([]);
 const categoryOptions = ref<any[]>([]);
-const userOptionsLoading = ref(false);
 const roleOptionsLoading = ref(false);
 
 const statsVisible = ref(false);
@@ -274,41 +263,6 @@ function flattenDeptTree(list: any[], path: string[] = []) {
 	return result;
 }
 
-async function loadAllUserOptions() {
-	userOptionsLoading.value = true;
-	try {
-		const pageSize = 200;
-		let currentPage = 1;
-		let loadedTotal = 0;
-		let expectedTotal = Number.MAX_SAFE_INTEGER;
-		const allUsers: any[] = [];
-		while (loadedTotal < expectedTotal) {
-			const res: any = await getUserList({
-				page: currentPage,
-				limit: pageSize,
-			} as any);
-			const chunk = res.data || [];
-			allUsers.push(...chunk);
-			loadedTotal += chunk.length;
-			expectedTotal = Number(res.total ?? loadedTotal);
-			if (!chunk.length) {
-				break;
-			}
-			currentPage += 1;
-		}
-		userTransferData.value = allUsers.map((u) => ({
-			key: Number(u.id),
-			label: `${u.name || '-'} (${u.username || '-'})`,
-		}));
-	} finally {
-		userOptionsLoading.value = false;
-	}
-}
-
-function filterTransferUser(query: string, item: { key: number; label: string }) {
-	return item.label.toLowerCase().includes((query || "").toLowerCase());
-}
-
 async function searchRoleOptions(keyword = '') {
 	roleOptionsLoading.value = true;
 	try {
@@ -327,7 +281,7 @@ async function loadMetaOptions() {
 	const [depts, cats] = await Promise.all([GetDept({}), api.categoryGetList({ page: 1, limit: 200 } as any)]);
 	deptFlat.value = flattenDeptTree(depts.data || []);
 	categoryOptions.value = cats.data || [];
-	await Promise.all([loadAllUserOptions(), searchRoleOptions('')]);
+	await searchRoleOptions('');
 }
 
 async function fetchList() {
@@ -619,75 +573,5 @@ watch(statusTab, () => {
 }
 .notice-content-form-item :deep(.notice-wang5-editor) {
 	width: 100%;
-}
-.target-user-transfer-wrap :deep(.el-transfer) {
-	display: flex;
-	align-items: center;
-	gap: 12px;
-}
-.target-user-transfer-wrap :deep(.el-transfer-panel) {
-	width: calc(50% - 30px);
-	border: 1px solid var(--el-border-color-light);
-	border-radius: 10px;
-	overflow: hidden;
-	background: var(--el-fill-color-blank);
-	box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
-}
-.target-user-transfer-wrap :deep(.el-transfer-panel__header) {
-	height: 44px;
-	padding: 0 12px;
-	background: var(--el-fill-color-light);
-	border-bottom: 1px solid var(--el-border-color-lighter);
-}
-.target-user-transfer-wrap :deep(.el-transfer-panel__header .el-checkbox) {
-	width: 100%;
-}
-.target-user-transfer-wrap :deep(.el-transfer-panel__header .el-checkbox__label) {
-	font-weight: 600;
-	color: var(--el-text-color-primary);
-}
-.target-user-transfer-wrap :deep(.el-transfer-panel__body) {
-	height: 320px;
-}
-.target-user-transfer-wrap :deep(.el-transfer-panel__filter) {
-	padding: 10px 10px 8px;
-}
-.target-user-transfer-wrap :deep(.el-transfer-panel__list) {
-	height: 250px;
-	padding: 0 6px 6px;
-}
-.target-user-transfer-wrap :deep(.el-transfer-panel__item) {
-	margin: 0;
-	padding: 0 8px;
-	border-radius: 6px;
-}
-.target-user-transfer-wrap :deep(.el-transfer-panel__item:hover) {
-	background: var(--el-fill-color-light);
-}
-.target-user-transfer-wrap :deep(.el-transfer__buttons) {
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-}
-.target-user-transfer-wrap :deep(.el-transfer__button) {
-	margin: 0 !important;
-	border-radius: 8px;
-	padding: 10px 12px;
-}
-.target-user-transfer-wrap :deep(.el-transfer__button .el-icon) {
-	font-size: 14px;
-}
-@media (max-width: 1400px) {
-	.target-user-transfer-wrap :deep(.el-transfer) {
-		flex-direction: column;
-		align-items: stretch;
-	}
-	.target-user-transfer-wrap :deep(.el-transfer-panel) {
-		width: 100%;
-	}
-	.target-user-transfer-wrap :deep(.el-transfer__buttons) {
-		flex-direction: row;
-		justify-content: center;
-	}
 }
 </style>
