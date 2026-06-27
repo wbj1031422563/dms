@@ -223,17 +223,33 @@ class FlowInfoViewSet(CustomModelViewSet):
         content_type = None
         if instance.content_type:
             content_type = f"{instance.content_type.app_label}.{instance.content_type.model}"
+        process = FlowNode.get_flow_node(instance)
+        if not process:
+            process = [{
+                "id": "node_root",
+                "type": "Start",
+                "name": "发起人",
+                "parentId": None,
+                "childId": None,
+                "props": {},
+            }]
         data = {
             "id": instance.id,
             "content_type": content_type,
-            "formConf": instance.form_conf,
-            "icon": instance.icon,
+            "formConf": instance.form_conf or {
+                "conf": {"labelPosition": "right", "labelWidth": 100, "size": "default"},
+                "components": [],
+            },
+            "icon": instance.icon or {
+                "name": "file-icons:omnigraffle",
+                "bgc": "#4C87F3",
+                "color": "#FFFFFF",
+            },
             "name": instance.name,
             "operation": instance.operation,
-            "process": FlowNode.get_flow_node(instance),
+            "process": process,
             "remark": instance.description,
         }
-        # 获取节点数据
         return DetailResponse(data=data, msg="获取成功")
 
     @action(methods=['POST'], detail=True, permission_classes=[IsAuthenticated])

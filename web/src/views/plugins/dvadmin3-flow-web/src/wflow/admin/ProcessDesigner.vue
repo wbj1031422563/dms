@@ -33,7 +33,8 @@ const props = defineProps({
 
 //加载的时候判断，赋默认值
 onBeforeMount(() => {
-  if (processData.value.length === 0){
+  const nodes = processData.value
+  if (!Array.isArray(nodes) || nodes.length === 0) {
     processData.value = [nodeType.Start.create()]
   }
 })

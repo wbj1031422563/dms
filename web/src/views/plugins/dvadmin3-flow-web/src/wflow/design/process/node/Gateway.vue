@@ -13,7 +13,7 @@ const props = defineProps({
 
 const emit = defineEmits(nodeMixin.emits)
 defineExpose({ validate })
-const node = ref()
+const nodeRefs = ref()
 
 /**
  * 插入节点
@@ -104,14 +104,14 @@ function select(nd, i){
 }
 
 function validate(errs){
-  if (Array.isArray(node.value)) {
-    node.value.forEach(ref => {
-      if (ref.validate) {
-        ref.validate(errs)
+  if (Array.isArray(nodeRefs.value)) {
+    nodeRefs.value.forEach((item) => {
+      if (item?.validate) {
+        item.validate(errs)
       }
     })
-  } else if (node.value && node.value.validate){
-    node.value.validate(errs)
+  } else if (nodeRefs.value?.validate) {
+    nodeRefs.value.validate(errs)
   }
 }
 
@@ -127,7 +127,7 @@ function validate(errs){
             'w-p-branch-item-r': i === modelValue.branch.length - 1}">
         <div>
           <!--构造分支头节点-->
-          <component ref="node" :readonly="readonly" v-model="modelValue.props.branch[i]" :index="i"
+          <component ref="nodeRefs" :readonly="readonly" v-model="modelValue.props.branch[i]" :index="i"
                      :moveRn="i < modelValue.branch.length - (modelValue.props.type !== 'Parallel' ? 2 : 1)"
                      :moveLn="i > 0" :is="NodeComponents[modelValue.props.type]"
                      :isDefault="i === modelValue.branch.length - 1 && modelValue.props.type !== 'Parallel'"
@@ -135,10 +135,10 @@ function validate(errs){
                      @delete="deleteBranch(i)" @copy="copyBranch(i)"
                      @move-l="moveL(i)" @move-r="moveR(i)" @select="nd => select(nd, i)"/>
           <!--渲染分支-->
-          <template v-for="(node, bi) in nodes" :key="bi + '_bi'">
+          <template v-for="(nodeItem, bi) in nodes" :key="bi + '_bi'">
             <!--分支里面继续遍历-->
-            <component ref="node" :readonly="readonly" v-model="modelValue.branch[i][bi]"
-                       :is="NodeComponents[node.type]" :branch="nodes" :index="bi"
+            <component ref="nodeRefs" :readonly="readonly" v-model="modelValue.branch[i][bi]"
+                       :is="NodeComponents[nodeItem.type]" :branch="nodes" :index="bi"
                        @insertNode="insertNode" @delete="deleteNode(nodes, bi)"
                        @select="nd => emit('select', nd)"/>
           </template>

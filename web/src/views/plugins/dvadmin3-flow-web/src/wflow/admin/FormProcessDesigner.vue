@@ -1,5 +1,5 @@
 <script setup>
-import {computed, onMounted, reactive, ref, getCurrentInstance} from "vue";
+import {computed, reactive, ref} from "vue";
 import FromDesigner from "../design/form/FormDesigner.vue";
 import ProcessDesigner from "./ProcessDesigner.vue";
 import BaseSetting from "./BaseSetting.vue";
@@ -9,27 +9,28 @@ import WDialog from "../common/WDialog.vue";
 import request from '../../api/request'
 import nodeType from "../design/process/ProcessNodes.js"
 
-const _this = getCurrentInstance()
+const emit = defineEmits(['onClose'])
+
 const active = ref('BASE')
 const validVisible = ref(false)
-//几个设置页面的ref
 const validIndex = ref(0)
 const baseRef = ref()
 const formRef = ref()
 const processRef = ref()
 const plusRef = ref()
+const stepRefMap = {
+  baseRef,
+  processRef,
+  formRef,
+  plusRef,
+}
 const validRefs = ref([
   {_ref: 'baseRef', name: '基础设置', status: ''},
-  // {_ref: 'form', name: '表单设计', status: ''},
   {_ref: 'processRef', name: '流程设计', status: ''},
-  // {_ref: 'plus', name: '扩展设置', status: ''}
 ])
-//校验结果
 const validResult = ref({})
 
-const activePd = computed(() => {
-  return active.value === 'PROCESS'
-})
+const activePd = computed(() => active.value === 'PROCESS')
 
 const validIcon = computed(() => {
   if (!validResult.value.finished) {
@@ -40,7 +41,7 @@ const validIcon = computed(() => {
     return 'warning'
   }
 })
-//错误信息
+
 const errTitle = computed(() => {
   if (validResult.value.finished && !validResult.value.success) {
     return (validResult.value.title + ` (${validResult.value.errs.length}项错误)`)
@@ -49,10 +50,9 @@ const errTitle = computed(() => {
 })
 
 const props = defineProps({
-  modelValue:Object
+  modelValue: Object
 })
 
-//设计器数据
 const designDataInit = reactive({
   name: '未命名流程',
   icon: {
@@ -61,24 +61,33 @@ const designDataInit = reactive({
     color: '#FFFFFF'
   },
   groupId: null,
-  content_type:null,
-  operation:null,
+  content_type: null,
+  operation: null,
   formConf: {
     conf: {
-      labelPosition: 'right',//标签位置
-      labelWidth: 100,//标签宽度，
+      labelPosition: 'right',
+      labelWidth: 100,
       size: 'default'
     },
     components: []
   },
-  //流程json
   process: [nodeType.Start.create()],
   remark: null
 })
 
-const designData = computed(()=>{
-  console.log(333, designDataInit)
-  return props.modelValue || designDataInit
+const designData = computed(() => props.modelValue || designDataInit)
+
+const formItems = computed(() => designData.value?.formConf?.components ?? [])
+
+const processNodes = computed({
+  get() {
+    const process = designData.value?.process
+    return Array.isArray(process) ? process : designDataInit.process
+  },
+  set(val) {
+    const target = props.modelValue || designDataInit
+    target.process = val
+  },
 })
 
 function switchMenu(index) {
@@ -86,26 +95,24 @@ function switchMenu(index) {
 }
 
 function doSave(publish = false) {
-	return request({
-		url: '/api/dvadmin3_flow/flow_info/',
-		method: 'post',
-		data: designData.value,
-	}).then((res) => {
-		ElMessage.success('保存成功');
-		// 提交发布
-		if (publish) {
-			request({
-				url: '/api/dvadmin3_flow/flow_info/' + designData.value.id + '/publish/',
-				method: 'post',
-				data: {},
-			}).then((res) => {
-				ElMessage.success('发布成功');
-			});
-		}
-	});
+  return request({
+    url: '/api/dvadmin3_flow/flow_info/',
+    method: 'post',
+    data: designData.value,
+  }).then(() => {
+    ElMessage.success('保存成功');
+    if (publish) {
+      return request({
+        url: '/api/dvadmin3_flow/flow_info/' + designData.value.id + '/publish/',
+        method: 'post',
+        data: {},
+      }).then(() => {
+        ElMessage.success('发布成功');
+      });
+    }
+  });
 }
 
-//分步校验流程表单设计
 async function validate() {
   validVisible.value = true
   validIndex.value = 0
@@ -120,10 +127,13 @@ async function validate() {
   validRefs.value.forEach(v => v.status = '')
   for (let i = 0; i < validRefs.value.length; i++) {
     validIndex.value = i
-    //阻塞一下
     await new Promise((resolve) => setTimeout(resolve, 500));
-    console.log("this.refs",_this.refs)
-    await _this.refs[validRefs.value[validIndex.value]._ref].validate()
+    const stepKey = validRefs.value[validIndex.value]._ref
+    const stepRef = stepRefMap[stepKey]
+    if (!stepRef?.value?.validate) {
+      throw new Error(`未找到校验组件: ${stepKey}`)
+    }
+    await stepRef.value.validate()
     validRefs.value[validIndex.value].status = 'success'
   }
 }
@@ -134,14 +144,13 @@ function publish() {
   }).catch(errs => {
     reloadValidResult(false)
     validRefs.value[validIndex.value].status = 'error'
-    console.log(errs)
     if (Array.isArray(errs)) {
       validResult.value.errs.push(...errs)
     }
   })
 }
-//重置校验结果
-function reloadValidResult(isSuccess){
+
+function reloadValidResult(isSuccess) {
   validResult.value.finished = true
   validResult.value.success = isSuccess
   validResult.value.desc = ''
@@ -160,15 +169,14 @@ function doAfter() {
   }
 }
 
-//关闭流程设计
-const onClose = () => {
-  ElMessageBox.confirm('确定关闭流程设计？',{
+function onClose() {
+  ElMessageBox.confirm('确定关闭流程设计？', {
     confirmButtonText: '确定',
     cancelButtonText: '取消',
     type: 'warning',
-  }).then(()=>{
-    _this.emit('onClose')
-  }).catch(()=>{
+  }).then(() => {
+    emit('onClose')
+  }).catch(() => {
     ElMessage.error('已取消')
   })
 }
@@ -181,15 +189,13 @@ const onClose = () => {
       <el-header style="padding: 0">
         <el-menu :default-active="active" class="w-designer-menu" mode="horizontal" @select="switchMenu">
           <div>
-            <el-button icon="ArrowLeft" circle  @click="onClose"></el-button>
-            <iconify :icon="designData.icon.name" class="w-process-icon"
-                     :style="{'background': designData.icon.bgc, color: designData.icon.color}"/>
+            <el-button icon="ArrowLeft" circle @click="onClose"></el-button>
+            <iconify :icon="designData.icon?.name || 'file-icons:omnigraffle'" class="w-process-icon"
+                     :style="{'background': designData.icon?.bgc || '#4C87F3', color: designData.icon?.color || '#FFFFFF'}"/>
             <el-text>{{ designData.name }}</el-text>
           </div>
           <el-menu-item index="BASE">基础设置</el-menu-item>
-<!--          <el-menu-item index="FORM">② 表单设计</el-menu-item>-->
           <el-menu-item index="PROCESS">流程设计</el-menu-item>
-<!--          <el-menu-item index="PLUS">④ 扩展设置</el-menu-item>-->
           <div>
             <el-button icon="FolderChecked" @click="doSave()" round>保存</el-button>
             <el-button icon="Promotion" type="primary" @click="publish" round>发布</el-button>
@@ -199,8 +205,8 @@ const onClose = () => {
       <el-main :class="{'w-designer-container': true, 'w-no-padding': active === 'FORM'}">
         <base-setting ref="baseRef" v-model="designData" v-show="active === 'BASE'"/>
         <from-designer ref="formRef" v-model="designData.formConf" v-show="active === 'FORM'"/>
-        <process-designer ref="processRef" :formItems="designData.formConf.components" v-model="designData.process" :designData="designData"
-                          :active="activePd" v-show="activePd" />
+        <process-designer ref="processRef" :formItems="formItems" v-model="processNodes" :designData="designData"
+                          :active="activePd" v-show="activePd"/>
         <plus-setting ref="plusRef" v-model="designData" v-show="active === 'PLUS'"/>
       </el-main>
     </el-container>
@@ -242,6 +248,14 @@ const onClose = () => {
 @import "../../assets/theme";
 .w-designer {
   background: #f3f3f3;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+
+  :deep(.el-container) {
+    flex: 1;
+    min-height: 0;
+  }
 
   .w-designer-menu {
     display: flex;
@@ -269,7 +283,8 @@ const onClose = () => {
 
   .w-designer-container {
     overflow: auto;
-    height: calc(100vh - 60px);
+    flex: 1;
+    min-height: 0;
   }
 
   .w-no-padding {

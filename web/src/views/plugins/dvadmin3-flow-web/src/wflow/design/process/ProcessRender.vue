@@ -19,7 +19,7 @@ const props = defineProps({
 defineEmits(['select'])
 defineExpose({validate})
 
-const node = ref()
+const nodeRefs = ref()
 
 /**
  * 删除某个元素
@@ -47,14 +47,14 @@ function insertNode(branch, i, type) {
 function validate() {
   return new Promise((resolve, reject) => {
     const errs = []
-    if (Array.isArray(node.value)) {
-      node.value.forEach(ref => {
-        if (ref.validate) {
-          ref.validate(errs)
+    if (Array.isArray(nodeRefs.value)) {
+      nodeRefs.value.forEach((item) => {
+        if (item?.validate) {
+          item.validate(errs)
         }
       })
-    } else if (node.value && node.value.validate){
-      node.value.validate(errs)
+    } else if (nodeRefs.value?.validate) {
+      nodeRefs.value.validate(errs)
     }
     if (errs.length === 0) {
       resolve()
@@ -84,10 +84,10 @@ function doZoom(sc) {
       <el-button icon="Plus" @click="doZoom(5)" circle/>
     </div>
   <div class="w-process" :style="`transform: scale(${zoom / 100})`">
-    <template v-for="(node, i) in modelValue || []" :key="node.id + node.type">
+    <template v-for="(nodeItem, i) in modelValue || []" :key="nodeItem.id + nodeItem.type">
       <component :readonly="readonly" v-model="modelValue[i]" :branch="modelValue" :index="i"
-                 @select="nd => $emit('select', nd)" ref="node"
-                 :is="NodeComponents[node.type]" @delete="deleteNode" @insertNode="insertNode"/>
+                 @select="nd => $emit('select', nd)" ref="nodeRefs"
+                 :is="NodeComponents[nodeItem.type]" @delete="deleteNode" @insertNode="insertNode"/>
     </template>
     <div class="w-process-end">流程结束</div>
   </div>
