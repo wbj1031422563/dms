@@ -185,8 +185,12 @@ def _filter_category(qs, request, *, manager: bool):
 
 class DailyTipCategoryViewSet(SoftDeleteViewSet):
 
-    """贴士分类管理。"""
+    """贴士分类管理。
 
+    分类为全员共享配置，不按部门隔离；禁用 DataLevelPermissionMargeFilter。
+    """
+
+    extra_filter_class = []  # 与 DailyTipViewSet 一致，分类不按部门过滤
 
 
     queryset = DailyTipCategory.objects.all()
