@@ -4,7 +4,7 @@ import time
 from django.core.cache import cache
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django.http import FileResponse, Http404
 from django.utils.text import get_valid_filename
 from django.utils import timezone
@@ -101,6 +101,9 @@ class NoticeViewSet(SoftDeleteViewSet):
                 "target_dept",
                 "target_role",
             ).select_related("category")
+        else:
+            # 列表页 category_name 依赖 category 外键，必须 select_related 避免 N+1
+            qs = qs.select_related("category")
         return qs
 
     def perform_create(self, serializer):
@@ -158,15 +161,18 @@ class NoticeViewSet(SoftDeleteViewSet):
         dept_belong = str(getattr(request.user, "dept_id", "") or "")
         minio_urls: list[str] = []
         with transaction.atomic():
-            for notice in qs:
-                NoticeAuditLog.objects.create(
-                    notice=notice,
+            notices_list = list(qs)
+            NoticeAuditLog.objects.bulk_create([
+                NoticeAuditLog(
+                    notice=n,
                     action="delete",
                     operator=request.user,
                     detail="批量软删除",
                     creator=request.user,
                     modifier=modifier,
                 )
+                for n in notices_list
+            ])
             qs.update(is_deleted=True)
             NoticeRecipient.objects.filter(
                 notice_id__in=notice_ids, is_deleted=False
@@ -429,9 +435,12 @@ class NoticeViewSet(SoftDeleteViewSet):
     @action(methods=["get"], detail=True, permission_classes=[IsAuthenticated])
     def read_stats(self, request, pk=None):
         instance = self.get_object()
-        qs = NoticeRecipient.objects.filter(notice=instance)
-        total = qs.count()
-        read = qs.filter(read_status="read").count()
+        result = NoticeRecipient.objects.filter(notice=instance).aggregate(
+            total=Count("id"),
+            read=Count("id", filter=Q(read_status="read")),
+        )
+        total = result["total"]
+        read = result["read"]
         return DetailResponse(
             data={
                 "total": total,

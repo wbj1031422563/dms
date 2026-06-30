@@ -4,6 +4,7 @@ import time
 
 from django.core.cache import cache
 from django.db import transaction
+from django.db.models import Count, Q
 from django.utils import timezone
 
 from application import dispatch
@@ -76,25 +77,32 @@ def publish_notice(notice: Notice, request):
 
     if notice.notice_type == "urgent":
         brief = (notice.content or "")[:100]
-        for uid in user_ids:
-            unread = NoticeRecipient.objects.filter(
-                recipient_id=uid,
+        # 批量查询所有目标用户的未读数，一条 SQL 替代 N+1
+        unread_counts: dict[int, int] = dict(
+            NoticeRecipient.objects.filter(
+                recipient_id__in=user_ids,
                 read_status="unread",
                 notice__status="published",
-            ).count()
+            )
+            .values("recipient_id")
+            .annotate(cnt=Count("id"))
+            .values_list("recipient_id", "cnt")
+        )
+        publish_at_str = str(notice.publish_at)
+        for uid in user_ids:
             websocket_push(
                 uid,
                 {
                     "sender": "system",
                     "contentType": "NOTICE_URGENT",
                     "content": "您有一条紧急通知",
-                    "unread": unread,
+                    "unread": unread_counts.get(uid, 0),
                     "notice": {
                         "notice_id": notice.id,
                         "title": notice.title,
                         "brief": brief,
                         "notice_type": "urgent",
-                        "publish_at": str(notice.publish_at),
+                        "publish_at": publish_at_str,
                     },
                 },
             )
@@ -215,10 +223,14 @@ def sync_notice_standalone_attachments(notice, attachments_data, user):
         return
     modifier = str(user.id)
     dept = str(getattr(user, "dept_id", "") or "")
-    existing_ids = set(
-        standalone_notice_attachments_qs(notice).values_list("id", flat=True)
-    )
-    keep_ids = set()
+    existing_map: dict[int, NoticeAttachment] = {
+        att.id: att for att in standalone_notice_attachments_qs(notice)
+    }
+    existing_ids = set(existing_map.keys())
+    keep_ids: set[int] = set()
+    to_update: list[NoticeAttachment] = []
+    to_create: list[NoticeAttachment] = []
+
     for idx, item in enumerate(attachments_data or []):
         att_id = item.get("id")
         file_url = (item.get("file_url") or "").strip()
@@ -228,29 +240,41 @@ def sync_notice_standalone_attachments(notice, attachments_data, user):
         sort_val = item.get("sort", idx)
         mime_type = normalize_mime_type(item.get("mime_type") or "")
         if att_id and att_id in existing_ids:
-            NoticeAttachment.objects.filter(id=att_id, notice=notice).update(
-                file_name=file_name,
-                file_url=file_url,
-                sort=sort_val,
-                mime_type=mime_type,
-                modifier=modifier,
-                dept_belong_id=dept,
-            )
+            att = existing_map[att_id]
+            att.file_name = file_name
+            att.file_url = file_url
+            att.sort = sort_val
+            att.mime_type = mime_type
+            att.modifier = modifier
+            att.dept_belong_id = dept
+            to_update.append(att)
             keep_ids.add(att_id)
         else:
-            att = NoticeAttachment.objects.create(
-                notice=notice,
-                kind="download",
-                file_name=file_name,
-                file_url=file_url,
-                file_size=item.get("file_size"),
-                mime_type=mime_type,
-                sort=sort_val,
-                creator=user,
-                modifier=modifier,
-                dept_belong_id=dept,
+            to_create.append(
+                NoticeAttachment(
+                    notice=notice,
+                    kind="download",
+                    file_name=file_name,
+                    file_url=file_url,
+                    file_size=item.get("file_size"),
+                    mime_type=mime_type,
+                    sort=sort_val,
+                    creator=user,
+                    modifier=modifier,
+                    dept_belong_id=dept,
+                )
             )
+
+    if to_update:
+        NoticeAttachment.objects.bulk_update(
+            to_update,
+            fields=["file_name", "file_url", "sort", "mime_type", "modifier", "dept_belong_id"],
+        )
+    if to_create:
+        created = NoticeAttachment.objects.bulk_create(to_create)
+        for att in created:
             keep_ids.add(att.id)
+
     remove_ids = existing_ids - keep_ids
     if not remove_ids:
         return
