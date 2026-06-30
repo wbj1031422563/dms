@@ -411,8 +411,10 @@ class NoticeViewSet(SoftDeleteViewSet):
         instance = self.get_object()
         if instance.status not in {"published", "revoked"}:
             return ErrorResponse(msg="仅已发布或已撤回状态可归档")
+        now = timezone.now()
         instance.status = "archived"
-        instance.save(update_fields=["status"])
+        instance.update_datetime = now
+        instance.save(update_fields=["status", "update_datetime"])
         NoticeAuditLog.objects.create(
             notice=instance,
             action="archive",

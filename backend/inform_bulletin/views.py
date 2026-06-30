@@ -224,9 +224,14 @@ class BulletinAdminViewSet(SoftDeleteViewSet):
         qs = _filter_bulletins_by_category_param(qs, self.request)
         if title:
             qs = qs.filter(title__icontains=title)
-        return qs.select_related("category").order_by(
-            "-weight", "-update_datetime", "-id"
-        )
+        qs = qs.select_related("category")
+        if status == "published":
+            return qs.order_by("-weight", "-publish_at", "-id")
+        if status == "draft":
+            return qs.order_by("-create_datetime", "-id")
+        if status in {"offline", "archived"}:
+            return qs.order_by("-update_datetime", "-id")
+        return qs.order_by("-weight", "-update_datetime", "-id")
 
     def perform_create(self, serializer):
         super().perform_create(serializer)
@@ -316,8 +321,10 @@ class BulletinAdminViewSet(SoftDeleteViewSet):
         instance = self.get_object()
         if instance.status != "published":
             return ErrorResponse(msg="仅已发布状态可下架")
+        now = timezone.now()
         instance.status = "offline"
-        instance.save(update_fields=["status"])
+        instance.update_datetime = now
+        instance.save(update_fields=["status", "update_datetime"])
         return DetailResponse(msg="下架成功")
 
     @action(methods=["post"], detail=True, permission_classes=[IsAuthenticated])
@@ -325,8 +332,10 @@ class BulletinAdminViewSet(SoftDeleteViewSet):
         instance = self.get_object()
         if instance.status not in {"published", "offline"}:
             return ErrorResponse(msg="仅已发布或已下架状态可归档")
+        now = timezone.now()
         instance.status = "archived"
-        instance.save(update_fields=["status"])
+        instance.update_datetime = now
+        instance.save(update_fields=["status", "update_datetime"])
         return DetailResponse(msg="归档成功")
 
     @action(methods=["post"], detail=False, permission_classes=[IsAuthenticated])

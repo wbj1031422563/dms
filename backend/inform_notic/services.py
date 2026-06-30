@@ -117,8 +117,10 @@ def publish_notice(notice: Notice, request):
 @transaction.atomic
 def revoke_notice(notice: Notice, request):
     """撤回：更新状态、紧急通知推送撤回、审计日志。"""
+    now = timezone.now()
     notice.status = "revoked"
-    notice.save(update_fields=["status"])
+    notice.update_datetime = now
+    notice.save(update_fields=["status", "update_datetime"])
 
     if notice.notice_type == "urgent":
         user_ids = NoticeRecipient.objects.filter(notice=notice).values_list(
