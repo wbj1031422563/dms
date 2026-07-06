@@ -37,6 +37,11 @@
 		<div class="layout-navbars-breadcrumb-user-icon" @click="onLayoutSetingClick">
 			<i class="icon-skin iconfont" :title="$t('message.user.title3')"></i>
 		</div>
+		<div class="layout-navbars-breadcrumb-user-icon" @click="onFeedbackClick" title="问题反馈">
+			<el-icon>
+				<ele-ChatLineRound />
+			</el-icon>
+		</div>
 		<div class="layout-navbars-breadcrumb-user-icon">
 			<el-popover placement="bottom" trigger="hover" transition="el-zoom-in-top" :width="300" :persistent="false">
 				<template #reference>
@@ -93,12 +98,14 @@
 				<el-dropdown-menu>
 					<el-dropdown-item command="/home">{{ $t('message.user.dropdown1') }}</el-dropdown-item>
 					<el-dropdown-item command="/personal">{{ $t('message.user.dropdown2') }}</el-dropdown-item>
+					<el-dropdown-item command="feedbackMy">我的反馈</el-dropdown-item>
 					<el-dropdown-item command="/versionUpgradeLog">更新日志</el-dropdown-item>
 					<el-dropdown-item divided command="logOut">{{ $t('message.user.dropdown5') }}</el-dropdown-item>
 				</el-dropdown-menu>
 			</template>
 		</el-dropdown>
 		<Search ref="searchRef" />
+		<FeedbackDialog ref="feedbackRef" />
 	</div>
 </template>
 
@@ -122,6 +129,7 @@ import { getBaseURL } from '/@/utils/baseUrl';
 // 引入组件
 const UserNews = defineAsyncComponent(() => import('/@/layout/navBars/breadcrumb/userNews.vue'));
 const Search = defineAsyncComponent(() => import('/@/layout/navBars/breadcrumb/search.vue'));
+const FeedbackDialog = defineAsyncComponent(() => import('/@/components/feedback/FeedbackDialog.vue'));
 
 // 定义变量内容
 const { locale, t } = useI18n();
@@ -131,6 +139,7 @@ const storesThemeConfig = useThemeConfig();
 const { userInfos } = storeToRefs(stores);
 const { themeConfig } = storeToRefs(storesThemeConfig);
 const searchRef = ref();
+const feedbackRef = ref();
 const state = reactive({
 	isScreenfull: false,
 	disabledI18n: 'zh-cn',
@@ -178,6 +187,10 @@ const onScreenfullClick = () => {
 const onLayoutSetingClick = () => {
 	mittBus.emit('openSetingsDrawer');
 };
+// 问题反馈
+const onFeedbackClick = () => {
+	feedbackRef.value?.open('submit');
+};
 // 下拉菜单点击时
 const onHandleCommandClick = (path: string) => {
 	if (path === 'logOut') {
@@ -214,6 +227,8 @@ const onHandleCommandClick = (path: string) => {
 			.catch(() => {});
 	} else if (path === 'wareHouse') {
 		window.open('https://gitee.com/huge-dream/django-vue3-admin');
+	} else if (path === 'feedbackMy') {
+		feedbackRef.value?.open('my');
 	} else {
 		router.push(path);
 	}

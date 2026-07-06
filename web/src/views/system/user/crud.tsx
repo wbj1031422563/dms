@@ -280,16 +280,16 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
                     },
                     type: 'dict-select',
                     dict: dict({
-                        url: '/api/system/role/',
+                        url: '/api/system/role/all_role/',
                         value: 'id',
                         label: 'name',
                     }),
                     column: {
                         minWidth: 200, //最小列宽
-                        // formatter({ value, row, index }) {
-                        //     const values = row.role_info.map((item: any) => item.name);
-                        //     return values.join(',')
-                        // }
+                        formatter({ row }) {
+                            if (!row.role_info?.length) return '';
+                            return row.role_info.map((item: any) => item.name).join(',');
+                        }
                     },
                     form: {
                         rules: [

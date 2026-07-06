@@ -1,0 +1,68 @@
+[
+  {
+    "name": "帮助中心",
+    "icon": "ele-QuestionFilled",
+    "sort": 14,
+    "is_link": false,
+    "is_catalog": true,
+    "web_path": "/help_center",
+    "component": "",
+    "component_name": "",
+    "status": true,
+    "cache": false,
+    "visible": true,
+    "parent": null,
+    "children": [
+      {
+        "name": "反馈管理",
+        "icon": "ele-ChatLineRound",
+        "sort": 1,
+        "is_link": false,
+        "is_catalog": false,
+        "web_path": "/feedback/manage",
+        "component": "feedback/manage/index",
+        "component_name": "feedbackManage",
+        "status": true,
+        "cache": true,
+        "visible": true,
+        "parent": null,
+        "children": [],
+        "menu_button": [
+          {
+            "name": "查询",
+            "value": "feedbackManage:Search",
+            "api": "/api/feedback/",
+            "method": 0
+          },
+          {
+            "name": "详情",
+            "value": "feedbackManage:Retrieve",
+            "api": "/api/feedback/{id}/",
+            "method": 0
+          },
+          {
+            "name": "修改",
+            "value": "feedbackManage:Update",
+            "api": "/api/feedback/{id}/",
+            "method": 2
+          },
+          {
+            "name": "删除",
+            "value": "feedbackManage:Delete",
+            "api": "/api/feedback/{id}/",
+            "method": 3
+          },
+          {
+            "name": "标记解决",
+            "value": "feedbackManage:Resolve",
+            "api": "/api/feedback/{id}/resolve/",
+            "method": 1
+          }
+        ],
+        "menu_field": []
+      }
+    ],
+    "menu_button": [],
+    "menu_field": []
+  }
+]

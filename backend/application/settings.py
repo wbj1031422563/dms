@@ -78,6 +78,7 @@ My_APPS = [
     "business_flow",
     "sso_apps",
     "bi_report",
+    "feedback",
     "dvadmin.gallery",
     "dvadmin.product",
 ]

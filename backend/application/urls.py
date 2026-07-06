@@ -154,6 +154,7 @@ My_Urls = (
         path('', include('business_flow.urls')),
         path('', include('sso_apps.urls')),
         path('', include('bi_report.urls')),
+        path('', include('feedback.urls')),
         path('api/gallery/', include('dvadmin.gallery.urls')),
         path('api/product/', include('dvadmin.product.urls')),
         ]

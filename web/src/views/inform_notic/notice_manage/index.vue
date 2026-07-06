@@ -267,11 +267,17 @@ async function searchRoleOptions(keyword = '') {
 	roleOptionsLoading.value = true;
 	try {
 		const res: any = await request({
-			url: '/api/system/role/',
+			url: '/api/system/role/all_role/',
 			method: 'get',
-			params: { page: 1, limit: 50, search: keyword?.trim() || undefined },
 		});
-		roleOptions.value = res.data || [];
+		const all = res.data || [];
+		const kw = keyword?.trim().toLowerCase();
+		roleOptions.value = kw
+			? all.filter(
+					(r: any) =>
+						r.name?.toLowerCase().includes(kw) || r.key?.toLowerCase().includes(kw)
+				)
+			: all;
 	} finally {
 		roleOptionsLoading.value = false;
 	}

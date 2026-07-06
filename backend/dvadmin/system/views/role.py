@@ -123,6 +123,13 @@ class RoleViewSet(CustomModelViewSet, FastCrudMixin,FieldPermissionMixin):
     update_serializer_class = RoleCreateUpdateSerializer
     search_fields = ['name', 'key']
 
+    @action(methods=["GET"], detail=False, permission_classes=[IsAuthenticated])
+    def all_role(self, request, *args, **kwargs):
+        """返回全部角色（不分页），供用户管理等下拉选择使用"""
+        queryset = self.filter_queryset(self.get_queryset())
+        data = queryset.order_by('sort').values('id', 'name', 'key')
+        return DetailResponse(data=data, msg="获取成功")
+
     @action(methods=['PUT'], detail=True, permission_classes=[IsAuthenticated])
     def set_role_users(self, request, pk):
         """
