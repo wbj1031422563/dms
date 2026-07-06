@@ -17,6 +17,10 @@ export function getMyFeedback(params?: { page?: number; limit?: number }) {
 	return request({ url: BASE + '/my/', method: 'get', params });
 }
 
+export function getMyFeedbackDetail(id: number) {
+	return request({ url: BASE + '/' + id + '/my_detail/', method: 'get' });
+}
+
 export function uploadFeedbackAttachment(file: File) {
 	const formData = new FormData();
 	formData.append('file', file);

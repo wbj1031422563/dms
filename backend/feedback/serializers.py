@@ -3,8 +3,22 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from dvadmin.system.models import Users
+from dvadmin.utils.content_attachment import build_attachment_display_url
 from dvadmin.utils.serializers import CustomModelSerializer
 from feedback.models import Feedback
+
+
+def enrich_feedback_attachments(attachments):
+  if not attachments:
+    return []
+  result = []
+  for att in attachments:
+    if not isinstance(att, dict):
+      continue
+    url = (att.get("url") or "").strip()
+    display_url = (att.get("display_url") or "").strip() or build_attachment_display_url(url)
+    result.append({**att, "display_url": display_url})
+  return result
 
 
 class FeedbackSerializer(CustomModelSerializer):
@@ -49,6 +63,11 @@ class FeedbackSerializer(CustomModelSerializer):
       return None
     return Users.objects.filter(id=obj.handler_id).values_list("name", flat=True).first()
 
+  def to_representation(self, instance):
+    data = super().to_representation(instance)
+    data["attachments"] = enrich_feedback_attachments(data.get("attachments"))
+    return data
+
 
 class FeedbackSubmitSerializer(CustomModelSerializer):
   class Meta:
@@ -89,6 +108,11 @@ class FeedbackManageSerializer(CustomModelSerializer):
       "resolved_at",
     ]
     read_only_fields = ["id", "resolved_at"]
+
+  def to_representation(self, instance):
+    data = super().to_representation(instance)
+    data["attachments"] = enrich_feedback_attachments(data.get("attachments"))
+    return data
 
   def update(self, instance, validated_data):
     new_status = validated_data.get("status", instance.status)

@@ -1,5 +1,5 @@
 import * as api from './api';
-import { EditReq, CreateCrudOptionsProps, CreateCrudOptionsRet, dict } from '@fast-crud/fast-crud';
+import { EditReq, DelReq, CreateCrudOptionsProps, CreateCrudOptionsRet, dict } from '@fast-crud/fast-crud';
 import { auth } from '/@/utils/authFunction';
 import { ElMessage, ElMessageBox } from 'element-plus';
 
@@ -23,18 +23,19 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
 		form.id = row.id;
 		return await api.UpdateObj(form);
 	};
+	const delRequest = async ({ row }: DelReq) => await api.DelObj(row.id);
 
 	return {
 		crudOptions: {
-			request: { pageRequest, editRequest },
+			request: { pageRequest, editRequest, delRequest },
 			actionbar: { buttons: { add: { show: false } } },
 			rowHandle: {
 				fixed: 'right',
-				width: 200,
+				width: 240,
 				buttons: {
 					view: { type: 'text', show: auth('feedbackManage:Retrieve') },
 					edit: { type: 'text', show: auth('feedbackManage:Update') },
-					remove: { show: false },
+					remove: { type: 'text', show: auth('feedbackManage:Delete') },
 					resolve: {
 						text: '标记解决',
 						type: 'text',
@@ -88,6 +89,23 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
 					type: 'textarea',
 					column: { minWidth: 200, showOverflowTooltip: true },
 					form: { show: false },
+				},
+				attachments: {
+					title: '截图附件',
+					type: 'text',
+					column: {
+						width: 90,
+						align: 'center',
+						formatter: (ctx: any) => {
+							const list = ctx.row?.attachments;
+							if (!Array.isArray(list) || !list.length) return '-';
+							return `${list.length} 张`;
+						},
+					},
+					form: {
+						col: { span: 24 },
+						component: { name: 'div' },
+					},
 				},
 				status: {
 					title: '状态',

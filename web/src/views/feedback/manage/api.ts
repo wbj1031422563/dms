@@ -14,6 +14,10 @@ export function UpdateObj(data: any) {
 	return request({ url: BASE + '/' + data.id + '/', method: 'put', data });
 }
 
+export function DelObj(id: number) {
+	return request({ url: BASE + '/' + id + '/', method: 'delete' });
+}
+
 export function ResolveFeedback(id: number, reply?: string) {
 	return request({ url: BASE + '/' + id + '/resolve/', method: 'post', data: { reply } });
 }

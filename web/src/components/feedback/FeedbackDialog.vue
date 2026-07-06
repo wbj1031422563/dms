@@ -44,7 +44,7 @@
 									上传截图
 								</el-button>
 							</el-upload>
-							<span class="upload-tip">最多 5 张，单张不超过 10MB</span>
+							<span class="upload-tip">最多 5 张，单张不超过 30MB</span>
 						</div>
 						<div v-if="form.attachments.length" class="attachment-list">
 							<div v-for="(item, idx) in form.attachments" :key="idx" class="attachment-item">
@@ -67,9 +67,15 @@
 			</el-tab-pane>
 
 			<el-tab-pane label="我的反馈" name="my">
-				<div v-loading="myLoading" class="my-feedback-list">
+				<!-- 列表 -->
+				<div v-if="!myDetail" v-loading="myLoading" class="my-feedback-list">
 					<el-empty v-if="!myLoading && !myList.length" description="暂无反馈记录" />
-					<div v-for="item in myList" :key="item.id" class="my-feedback-item">
+					<div
+						v-for="item in myList"
+						:key="item.id"
+						class="my-feedback-item"
+						@click="openMyDetail(item)"
+					>
 						<div class="my-feedback-head">
 							<span class="my-feedback-title">{{ item.title }}</span>
 							<el-tag :type="statusTagType(item.status)" size="small">{{ item.status_label }}</el-tag>
@@ -77,14 +83,69 @@
 						<div class="my-feedback-meta">
 							<span>{{ item.feedback_type_label }}</span>
 							<span>{{ item.create_datetime }}</span>
+							<span v-if="item.attachments?.length" class="my-feedback-att">{{ item.attachments.length }} 张截图</span>
 						</div>
-						<div class="my-feedback-content">{{ item.content }}</div>
-						<div v-if="item.reply" class="my-feedback-reply">
-							<strong>处理回复：</strong>{{ item.reply }}
+						<div class="my-feedback-preview">{{ item.content }}</div>
+						<div class="my-feedback-action">
+							<el-button text type="primary" size="small" @click.stop="openMyDetail(item)">查看详情</el-button>
 						</div>
 					</div>
 					<div v-if="myTotal > myList.length" class="load-more">
 						<el-button text type="primary" :loading="myLoading" @click="loadMoreMy">加载更多</el-button>
+					</div>
+				</div>
+
+				<!-- 详情 -->
+				<div v-else v-loading="myDetailLoading" class="my-feedback-detail">
+					<div class="my-detail-back">
+						<el-button text type="primary" @click="closeMyDetail">
+							<el-icon><ArrowLeft /></el-icon>
+							返回列表
+						</el-button>
+					</div>
+					<div class="my-detail-section">
+						<div class="my-detail-row">
+							<span class="my-detail-label">问题类型</span>
+							<span>{{ myDetail.feedback_type_label }}</span>
+						</div>
+						<div class="my-detail-row">
+							<span class="my-detail-label">处理状态</span>
+							<el-tag :type="statusTagType(myDetail.status)" size="small">{{ myDetail.status_label }}</el-tag>
+						</div>
+						<div class="my-detail-row">
+							<span class="my-detail-label">提交时间</span>
+							<span>{{ myDetail.create_datetime }}</span>
+						</div>
+						<div v-if="myDetail.resolved_at" class="my-detail-row">
+							<span class="my-detail-label">解决时间</span>
+							<span>{{ myDetail.resolved_at }}</span>
+						</div>
+					</div>
+					<div class="my-detail-block">
+						<div class="my-detail-label">标题</div>
+						<div class="my-detail-title">{{ myDetail.title }}</div>
+					</div>
+					<div class="my-detail-block">
+						<div class="my-detail-label">详细描述</div>
+						<div class="my-detail-content">{{ myDetail.content }}</div>
+					</div>
+					<div v-if="myDetail.attachments?.length" class="my-detail-block">
+						<div class="my-detail-label">截图附件</div>
+						<div class="attachment-list">
+							<el-image
+								v-for="(att, idx) in myDetail.attachments"
+								:key="idx"
+								:src="attachmentSrc(att)"
+								fit="cover"
+								class="attachment-thumb"
+								:preview-src-list="detailPreviewList"
+								:initial-index="idx"
+							/>
+						</div>
+					</div>
+					<div v-if="myDetail.reply" class="my-detail-reply">
+						<div class="my-detail-label">处理回复</div>
+						<div class="my-detail-reply-text">{{ myDetail.reply }}</div>
 					</div>
 				</div>
 			</el-tab-pane>
@@ -95,9 +156,11 @@
 <script setup lang="ts" name="FeedbackDialog">
 import { computed, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { ArrowLeft } from '@element-plus/icons-vue';
 import type { FormInstance, FormRules, UploadRequestOptions } from 'element-plus';
 import { ElMessage } from 'element-plus';
-import { getMyFeedback, submitFeedback, uploadFeedbackAttachment } from '/@/api/feedback';
+import { getMyFeedback, getMyFeedbackDetail, submitFeedback, uploadFeedbackAttachment } from '/@/api/feedback';
+import { getMediaURL } from '/@/utils/baseUrl';
 
 const visible = ref(false);
 const activeTab = ref<'submit' | 'my'>('submit');
@@ -129,6 +192,17 @@ const myList = ref<any[]>([]);
 const myLoading = ref(false);
 const myPage = ref(1);
 const myTotal = ref(0);
+const myDetail = ref<any | null>(null);
+const myDetailLoading = ref(false);
+
+const detailPreviewList = computed(() =>
+	(myDetail.value?.attachments || []).map((a: any) => attachmentSrc(a)).filter(Boolean)
+);
+
+function attachmentSrc(att: { display_url?: string; url?: string }) {
+	const raw = (att?.display_url || att?.url || '').trim();
+	return raw ? getMediaURL(raw) : '';
+}
 
 const statusTagType = (status: string) => {
 	const map: Record<string, string> = {
@@ -154,7 +228,15 @@ const resetForm = () => {
 	formRef.value?.clearValidate();
 };
 
+const FEEDBACK_IMAGE_MAX_BYTES = 30 * 1024 * 1024;
+
 const onUploadImage = async (options: UploadRequestOptions) => {
+	const file = options.file as File;
+	if (file.size > FEEDBACK_IMAGE_MAX_BYTES) {
+		const currentMb = (file.size / (1024 * 1024)).toFixed(1);
+		ElMessage.error(`截图大小不能超过 30MB（当前约 ${currentMb}MB）`);
+		return;
+	}
 	uploading.value = true;
 	try {
 		const res: any = await uploadFeedbackAttachment(options.file as File);
@@ -216,6 +298,24 @@ const loadMoreMy = async () => {
 	await fetchMyList(false);
 };
 
+const openMyDetail = async (item: any) => {
+	myDetailLoading.value = true;
+	myDetail.value = item;
+	try {
+		const res: any = await getMyFeedbackDetail(item.id);
+		myDetail.value = res?.data || res;
+	} catch {
+		ElMessage.error('加载详情失败');
+		myDetail.value = null;
+	} finally {
+		myDetailLoading.value = false;
+	}
+};
+
+const closeMyDetail = () => {
+	myDetail.value = null;
+};
+
 const open = (tab: 'submit' | 'my' = 'submit') => {
 	activeTab.value = tab;
 	visible.value = true;
@@ -228,12 +328,17 @@ const open = (tab: 'submit' | 'my' = 'submit') => {
 
 const onClosed = () => {
 	activeTab.value = 'submit';
+	myDetail.value = null;
 };
 
 watch(activeTab, (tab) => {
 	if (tab === 'my' && visible.value) {
 		myPage.value = 1;
+		myDetail.value = null;
 		fetchMyList(true);
+	}
+	if (tab === 'submit') {
+		myDetail.value = null;
 	}
 });
 
@@ -285,10 +390,18 @@ defineExpose({ open });
 	min-height: 200px;
 }
 .my-feedback-item {
-	padding: 12px 0;
-	border-bottom: 1px solid var(--el-border-color-lighter);
+	padding: 12px;
+	margin-bottom: 10px;
+	border: 1px solid var(--el-border-color-lighter);
+	border-radius: 8px;
+	cursor: pointer;
+	transition: border-color 0.2s, box-shadow 0.2s;
+	&:hover {
+		border-color: var(--el-color-primary-light-5);
+		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+	}
 	&:last-child {
-		border-bottom: none;
+		margin-bottom: 0;
 	}
 }
 .my-feedback-head {
@@ -307,24 +420,78 @@ defineExpose({ open });
 }
 .my-feedback-meta {
 	display: flex;
-	gap: 12px;
+	flex-wrap: wrap;
+	gap: 8px 12px;
 	font-size: 12px;
 	color: var(--el-text-color-secondary);
 	margin-bottom: 8px;
 }
-.my-feedback-content {
+.my-feedback-att {
+	color: var(--el-color-primary);
+}
+.my-feedback-preview {
 	font-size: 13px;
 	color: var(--el-text-color-regular);
-	line-height: 1.6;
+	line-height: 1.5;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+.my-feedback-action {
+	margin-top: 6px;
+	text-align: right;
+}
+.my-feedback-detail {
+	min-height: 200px;
+}
+.my-detail-back {
+	margin-bottom: 12px;
+}
+.my-detail-section {
+	padding: 12px;
+	background: var(--el-fill-color-lighter);
+	border-radius: 8px;
+	margin-bottom: 16px;
+}
+.my-detail-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	font-size: 13px;
+	& + & {
+		margin-top: 8px;
+	}
+}
+.my-detail-block {
+	margin-bottom: 16px;
+}
+.my-detail-label {
+	font-size: 12px;
+	color: var(--el-text-color-secondary);
+	margin-bottom: 6px;
+}
+.my-detail-title {
+	font-size: 15px;
+	font-weight: 600;
+	line-height: 1.5;
+}
+.my-detail-content {
+	font-size: 13px;
+	color: var(--el-text-color-regular);
+	line-height: 1.7;
 	white-space: pre-wrap;
 }
-.my-feedback-reply {
-	margin-top: 8px;
-	padding: 8px 10px;
+.my-detail-reply {
+	padding: 12px;
 	background: var(--el-fill-color-light);
-	border-radius: 6px;
+	border-radius: 8px;
+}
+.my-detail-reply-text {
 	font-size: 13px;
-	line-height: 1.5;
+	line-height: 1.6;
+	white-space: pre-wrap;
 }
 .load-more {
 	text-align: center;
