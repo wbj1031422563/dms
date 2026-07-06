@@ -103,9 +103,10 @@ class FeedbackViewSet(SoftDeleteViewSet):
 
   @action(detail=True, methods=["get"], url_path="my_detail", permission_classes=[IsAuthenticated])
   def my_detail(self, request, pk=None):
-    instance = self.get_object()
-    if instance.creator_id != request.user.id:
-      return ErrorResponse(msg="无权查看该反馈")
+    # 不走 get_object() / 数据权限过滤器，避免 MenuButton 未配置时 queryset 为空导致 404
+    instance = self.queryset.filter(id=pk, creator_id=request.user.id).first()
+    if not instance:
+      return ErrorResponse(msg="反馈不存在或无权查看")
     return DetailResponse(data=FeedbackSerializer(instance, request=request).data)
 
   @action(detail=False, methods=["post"], url_path="upload_attachment", permission_classes=[IsAuthenticated])
