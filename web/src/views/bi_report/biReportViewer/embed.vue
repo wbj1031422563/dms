@@ -1,27 +1,24 @@
 <template>
-	<fs-page>
-		<div class="bi-report-embed-page">
-			<div class="bi-report-embed-toolbar">
-				<el-button @click="navigateBack">返回</el-button>
-				<span v-if="reportName" class="bi-report-embed-title">{{ reportName }}</span>
-			</div>
-			<div v-loading="loading" class="bi-report-embed-body">
-				<iframe
-					v-if="iframeUrl"
-					:src="iframeUrl"
-					class="bi-report-embed-iframe"
-					:title="reportName || '智析看板'"
-				/>
-				<el-empty v-else-if="!loading" description="报表不存在或暂无访问权限" />
-			</div>
-		</div>
-	</fs-page>
+	<div v-loading="loading" class="bi-report-embed-page">
+		<!-- <div class="bi-report-embed-toolbar">
+			<el-button size="small" @click="navigateBack">返回</el-button>
+			<span v-if="reportName" class="bi-report-embed-title">{{ reportName }}</span>
+		</div> -->
+		<iframe
+			v-if="iframeUrl"
+			:src="iframeUrl"
+			class="bi-report-embed-iframe"
+			:title="reportName || '智析看板'"
+		/>
+		<el-empty v-else-if="!loading" class="bi-report-embed-empty" description="报表不存在或暂无访问权限" />
+	</div>
 </template>
 
 <script lang="ts" setup name="biReportEmbedView">
-import { ref, watch } from 'vue';
+import { onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
+import { NextLoading } from '/@/utils/loading';
 import { GetAuthorizedList } from './api';
 
 interface ReportItem {
@@ -50,6 +47,10 @@ function navigateBack(mode: 'push' | 'replace' = 'push') {
 		} catch {
 			/* ignore */
 		}
+	}
+	if (window.opener) {
+		window.close();
+		return;
 	}
 	nav({ path: '/home' }).catch(() => {});
 }
@@ -91,44 +92,56 @@ watch(
 	},
 	{ immediate: true },
 );
+
+onMounted(() => {
+	NextLoading.done();
+});
 </script>
 
 <style scoped>
 .bi-report-embed-page {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
-	height: calc(100vh - 120px);
-	min-height: 480px;
-	padding: 8px;
-	box-sizing: border-box;
+	position: fixed;
+	inset: 0;
+	overflow: hidden;
+	background: var(--el-bg-color);
 }
 
 .bi-report-embed-toolbar {
+	position: absolute;
+	top: 8px;
+	left: 8px;
+	z-index: 2;
 	display: flex;
 	align-items: center;
-	gap: 12px;
-	flex-shrink: 0;
+	gap: 8px;
+	padding: 4px 10px;
+	border-radius: 6px;
+	background: rgba(255, 255, 255, 0.92);
+	box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
+	backdrop-filter: blur(4px);
 }
 
 .bi-report-embed-title {
-	font-size: 15px;
+	font-size: 14px;
 	font-weight: 600;
 	color: var(--el-text-color-primary);
-}
-
-.bi-report-embed-body {
-	flex: 1;
-	min-height: 0;
-	display: flex;
-	flex-direction: column;
+	max-width: 40vw;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .bi-report-embed-iframe {
+	display: block;
 	width: 100%;
-	flex: 1;
-	min-height: 400px;
-	border: 1px solid var(--el-border-color-lighter);
-	border-radius: 4px;
+	height: 100%;
+	border: none;
+}
+
+.bi-report-embed-empty {
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 }
 </style>

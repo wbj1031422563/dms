@@ -738,7 +738,7 @@ import { getBaseURL, getMediaURL } from '/@/utils/baseUrl';
 import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/tool_software/api';
 
 import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_report/biReportViewer/api';
-import { BI_REPORT_EMBED_VIEW_NAME } from '/@/views/bi_report/routes';
+import { openBiReportEmbedInNewTab } from '/@/views/bi_report/routes';
 import * as dailyTipsApi from '/@/views/daily_tips/api';
 import { getSsoAppLinksPublic } from '/@/views/sso_apps/api';
 import {
@@ -1202,13 +1202,7 @@ export default defineComponent({
 				ElMessage.warning(`「${row?.name || '报表'}」暂无访问地址`);
 				return;
 			}
-			router
-				.push({
-					name: BI_REPORT_EMBED_VIEW_NAME,
-					params: { reportId: String(row.id) },
-					query: { from: encodeURIComponent(route.fullPath) },
-				})
-				.catch(() => {});
+			openBiReportEmbedInNewTab(row.id);
 		};
 
 		const findMenuTarget = (scoreFn: (hay: string) => number): { name?: RouteRecordName; path: string } | null => {

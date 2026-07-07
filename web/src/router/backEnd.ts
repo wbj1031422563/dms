@@ -41,7 +41,7 @@ import {
 	dailyTipsCenterListFallbackRoute,
 	dailyTipsManageDetailRoute,
 } from '/@/views/daily_tips/routes';
-import { biReportEmbedViewRoute } from '/@/views/bi_report/routes';
+import { BI_REPORT_EMBED_VIEW_NAME, biReportEmbedViewRoute } from '/@/views/bi_report/routes';
 import { formatTwoStageRoutes, formatFlatteningRoutes, router } from '/@/router/index';
 import { useRoutesList } from '/@/stores/routesList';
 import { useTagsViewRoutes } from '/@/stores/tagsViewRoutes';
@@ -80,6 +80,13 @@ function menuHasRoutePath(routes: any[] | undefined, target: string): boolean {
 		if (menuHasRoutePath(r.children, target)) return true;
 	}
 	return false;
+}
+
+/** 智析看板嵌入页注册为框架外全屏路由，新标签页打开时不带侧边栏 */
+function registerBiReportEmbedRoute() {
+	if (!router.hasRoute(BI_REPORT_EMBED_VIEW_NAME)) {
+		router.addRoute(biReportEmbedViewRoute);
+	}
 }
 
 /**
@@ -147,7 +154,6 @@ export async function initBackEndControlRoutes() {
 	}
 	dailyTipsExtras.push(dailyTipsCenterDetailRoute);
 	dailyTipsExtras.push(dailyTipsManageDetailRoute);
-	const biReportExtras: RouteRecordRaw[] = [biReportEmbedViewRoute];
 	dynamicRoutes[0].children = [
 		...frameInRoutes,
 		...informNoticExtras,
@@ -156,10 +162,10 @@ export async function initBackEndControlRoutes() {
 		...officeSuppliesExtras,
 		...galleryExtras,
 		...dailyTipsExtras,
-		...biReportExtras,
 	];
 	// 添加动态路由
 	await setAddRoute();
+	registerBiReportEmbedRoute();
 	// 设置路由到 vuex routesList 中（已处理成多级嵌套路由）及缓存多级嵌套数组处理后的一维数组
 	await setFilterMenuAndCacheTagsViewRoutes();
 }
@@ -175,6 +181,7 @@ export async function setRouters(){
 	frameOutRouter.forEach((item:any)=>{
 		router.addRoute(item)
 	})
+	registerBiReportEmbedRoute();
 	const storesRoutesList = useRoutesList(pinia);
 	storesRoutesList.setRoutesList([...dynamicRoutes[0].children,...frameOutRouter]);
 	const storesTagsView = useTagsViewRoutes(pinia);
