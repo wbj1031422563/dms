@@ -41,6 +41,7 @@ import {
 	dailyTipsCenterListFallbackRoute,
 	dailyTipsManageDetailRoute,
 } from '/@/views/daily_tips/routes';
+import { biReportEmbedViewRoute } from '/@/views/bi_report/routes';
 import { formatTwoStageRoutes, formatFlatteningRoutes, router } from '/@/router/index';
 import { useRoutesList } from '/@/stores/routesList';
 import { useTagsViewRoutes } from '/@/stores/tagsViewRoutes';
@@ -146,6 +147,7 @@ export async function initBackEndControlRoutes() {
 	}
 	dailyTipsExtras.push(dailyTipsCenterDetailRoute);
 	dailyTipsExtras.push(dailyTipsManageDetailRoute);
+	const biReportExtras: RouteRecordRaw[] = [biReportEmbedViewRoute];
 	dynamicRoutes[0].children = [
 		...frameInRoutes,
 		...informNoticExtras,
@@ -154,6 +156,7 @@ export async function initBackEndControlRoutes() {
 		...officeSuppliesExtras,
 		...galleryExtras,
 		...dailyTipsExtras,
+		...biReportExtras,
 	];
 	// 添加动态路由
 	await setAddRoute();
