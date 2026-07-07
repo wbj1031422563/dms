@@ -119,7 +119,11 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
 				},
 				creator_name: {
 					title: '提交人',
-					type: 'text',
+					type: 'input',
+					search: {
+						show: true,
+						component: { placeholder: '请输入提交人姓名/账号', clearable: true },
+					},
 					column: { width: 100 },
 					form: { show: false },
 				},
@@ -145,7 +149,11 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
 				},
 				handler_name: {
 					title: '处理人',
-					type: 'text',
+					type: 'input',
+					search: {
+						show: true,
+						component: { placeholder: '请输入处理人姓名/账号', clearable: true },
+					},
 					column: { width: 100 },
 					form: { show: false },
 				},

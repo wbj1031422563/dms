@@ -7,6 +7,7 @@ from django.db.models import Q
 from django.http import FileResponse, Http404
 from django.utils.text import get_valid_filename
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from drf_yasg.utils import swagger_auto_schema
 from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
 from rest_framework import mixins, viewsets
@@ -73,6 +74,20 @@ def _filter_items_by_category_param(qs, request):
     return qs
 
 
+def _filter_by_publish_at_range(qs, request, field_name="publish_at"):
+    publish_at_start = request.query_params.get("publish_at_start")
+    publish_at_end = request.query_params.get("publish_at_end")
+    if publish_at_start:
+        dt = parse_datetime(publish_at_start)
+        if dt:
+            qs = qs.filter(**{f"{field_name}__gte": dt})
+    if publish_at_end:
+        dt = parse_datetime(publish_at_end)
+        if dt:
+            qs = qs.filter(**{f"{field_name}__lte": dt})
+    return qs
+
+
 class PartyCommitteePublicViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
     """全员可读：首页党委区、列表、详情。"""
 
@@ -109,6 +124,7 @@ class PartyCommitteePublicViewSet(mixins.RetrieveModelMixin, viewsets.GenericVie
         title = (request.query_params.get("title") or "").strip()
         if title:
             qs = qs.filter(title__icontains=title)
+        qs = _filter_by_publish_at_range(qs, request)
         page = self.paginate_queryset(qs)
         if page is not None:
             ser = PartyCommitteePublicListSerializer(page, many=True, request=request)

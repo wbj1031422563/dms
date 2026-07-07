@@ -48,7 +48,7 @@
 
 <script setup lang="ts" name="layoutTagsView">
 import { defineAsyncComponent, reactive, onMounted, computed, ref, nextTick, onBeforeUpdate, onBeforeMount, onUnmounted, watch } from 'vue';
-import { useRoute, useRouter, onBeforeRouteUpdate } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import Sortable from 'sortablejs';
 import { ElMessage } from 'element-plus';
 import { storeToRefs } from 'pinia';
@@ -240,15 +240,24 @@ const refreshCurrentTagsView = async (fullPath: string) => {
 	mittBus.emit('onTagsViewRefreshRouterView', fullPath);
 	if (item.meta?.isKeepAlive) storesKeepALiveNames.addCachedView(item);
 };
+// 判断关闭的标签是否为当前正在浏览的页面
+const isClosingCurrentRoute = (path: string) => {
+	if (getThemeConfig.value.isShareTagsView) {
+		return state.routePath === path;
+	}
+	const currentHighlight = setTagsViewHighlight(route);
+	return state.routeActive === path || currentHighlight === path;
+};
 // 3、关闭当前 tagsView：如果是设置了固定的（isAffix），不可以关闭
 const closeCurrentTagsView = (path: string) => {
 	state.tagsViewList.map((v: RouteItem, k: number, arr: RouteItems) => {
 		if (!v.meta?.isAffix) {
 			if (getThemeConfig.value.isShareTagsView ? v.path === path : v.url === path) {
+				const closingCurrent = isClosingCurrentRoute(path);
 				storesKeepALiveNames.delCachedView(v);
 				state.tagsViewList.splice(k, 1);
 				setTimeout(() => {
-					if (state.tagsViewList.length === k && getThemeConfig.value.isShareTagsView ? state.routePath === path : state.routeActive === path) {
+					if (state.tagsViewList.length === k && closingCurrent) {
 						// 最后一个且高亮时
 						if (arr[arr.length - 1].meta.isDynamic) {
 							// 动态路由（xxx/:id/:name"）
@@ -261,7 +270,7 @@ const closeCurrentTagsView = (path: string) => {
 						}
 					} else {
 						// 非最后一个且高亮时，跳转到下一个
-						if (state.tagsViewList.length !== k && getThemeConfig.value.isShareTagsView ? state.routePath === path : state.routeActive === path) {
+						if (state.tagsViewList.length !== k && closingCurrent) {
 							if (arr[k].meta.isDynamic) {
 								// 动态路由（xxx/:id/:name"）
 								router.push({ name: arr[k].name, params: arr[k].params });
@@ -412,7 +421,12 @@ const transUrlParams = (v: RouteItem) => {
 };
 // 处理 tagsView 高亮（多标签详情时使用，单标签详情未使用）
 const setTagsViewHighlight = (v: RouteToFrom) => {
-	let params = v.query && Object.keys(v.query).length > 0 ? v.query : v.params;
+	// 动态路由以 params 区分标签；`from` 等 query 不参与高亮 key，避免详情页从首页跳入时无法高亮
+	const params = v.meta?.isDynamic
+		? v.params
+		: v.query && Object.keys(v.query).length > 0
+			? v.query
+			: v.params;
 	if (!params || Object.keys(params).length <= 0) return v.path;
 	let path = '';
 	for (let i in params) {
@@ -569,13 +583,19 @@ onMounted(() => {
 	getTagsViewRoutes();
 	initSortable();
 });
-// 路由更新时（组件内生命钩子）
-onBeforeRouteUpdate(async (to) => {
+// 同步当前路由与 tagsView（layout 内组件非 router-view 子级，onBeforeRouteUpdate 不会触发）
+const syncTagsViewWithRoute = async (to: RouteToFrom = route) => {
 	state.routeActive = setTagsViewHighlight(to);
 	state.routePath = to.meta.isDynamic ? to.meta.isDynamicPath : to.path;
-	await addTagsView(to.path, <RouteToFrom>to);
+	await addTagsView(to.path, to);
 	getTagsRefsIndex(getThemeConfig.value.isShareTagsView ? state.routePath : state.routeActive);
-});
+};
+watch(
+	() => route.fullPath,
+	() => {
+		syncTagsViewWithRoute(route);
+	}
+);
 // 监听路由的变化，动态赋值给 tagsView
 watch(
 	pinia.state,

@@ -9,17 +9,6 @@
 			<el-button @click="fetchList">刷新</el-button>
 		</div>
 		<el-form :inline="true" class="query-form">
-			<el-form-item label="分类">
-				<el-select
-					v-model="categoryId"
-					clearable
-					placeholder="全部"
-					style="width: 160px"
-					@change="onCategoryChange"
-				>
-					<el-option v-for="opt in categoryOptions" :key="String(opt.id)" :label="opt.name" :value="opt.id" />
-				</el-select>
-			</el-form-item>
 			<el-form-item label="标题">
 				<el-input
 					v-model="keyword"
@@ -27,6 +16,17 @@
 					placeholder="关键词"
 					style="width: 220px"
 					@keyup.enter="onSearch"
+				/>
+			</el-form-item>
+			<el-form-item label="发布时间">
+				<el-date-picker
+					v-model="publishRange"
+					type="datetimerange"
+					value-format="YYYY-MM-DD HH:mm:ss"
+					range-separator="至"
+					start-placeholder="开始时间"
+					end-placeholder="结束时间"
+					style="width: 360px"
 				/>
 			</el-form-item>
 			<el-form-item>
@@ -51,8 +51,6 @@
 				</template>
 			</el-table-column>
 			<el-table-column prop="title" label="标题" min-width="200" show-overflow-tooltip />
-			<el-table-column prop="category_name" label="分类" width="120" show-overflow-tooltip />
-			<el-table-column prop="summary" label="摘要" min-width="180" show-overflow-tooltip />
 			<el-table-column prop="publish_at" label="发布时间" width="170" />
 		</el-table>
 
@@ -86,49 +84,22 @@ const page = ref(1);
 const limit = ref(10);
 const total = ref(0);
 const keyword = ref('');
-const categoryId = ref<number | undefined>(undefined);
-const categoryOptions = ref<{ id: number; name: string }[]>([]);
-
-function mergeCategoryOptionsFromRows(list: any[]) {
-	const map = new Map<number, string>();
-	for (const opt of categoryOptions.value) {
-		map.set(opt.id, opt.name);
-	}
-	for (const r of list || []) {
-		const id = r?.category;
-		const name = (r?.category_name || '').trim();
-		if (id != null && name) map.set(Number(id), name);
-	}
-	categoryOptions.value = [...map.entries()]
-		.map(([id, name]) => ({ id, name }))
-		.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
-}
-
-async function loadCategoryOptions() {
-	try {
-		const res: any = await api.bulletinPublicList({ page: 1, limit: 200 });
-		const list = res.data || [];
-		mergeCategoryOptionsFromRows(list);
-	} catch {
-		/* 列表页不阻断 */
-	}
-}
+const publishRange = ref<string[]>([]);
 
 async function fetchList() {
 	loading.value = true;
 	try {
+		const [publishStart, publishEnd] = publishRange.value || [];
 		const q: Record<string, any> = {
 			page: page.value,
 			limit: limit.value,
 			title: keyword.value.trim() || undefined,
 		};
-		if (categoryId.value != null) {
-			q.category_id = categoryId.value;
-		}
+		if (publishStart) q.publish_at_start = publishStart;
+		if (publishEnd) q.publish_at_end = publishEnd;
 		const res: any = await api.bulletinPublicList(q);
 		rows.value = res.data || [];
 		total.value = res.total ?? 0;
-		mergeCategoryOptionsFromRows(rows.value);
 	} finally {
 		loading.value = false;
 	}
@@ -139,14 +110,9 @@ function onSearch() {
 	fetchList();
 }
 
-function onCategoryChange() {
-	page.value = 1;
-	fetchList();
-}
-
 function onResetSearch() {
 	keyword.value = '';
-	categoryId.value = undefined;
+	publishRange.value = [];
 	page.value = 1;
 	fetchList();
 }
@@ -173,22 +139,11 @@ function onRowClick(row: any, column: any) {
 	openDetail(row);
 }
 
-function applyCategoryFromRouteQuery() {
-	const qName = String(route.query.category_name || '').trim();
-	if (!qName) return;
-	const opt = categoryOptions.value.find((c) => c.name === qName);
-	if (opt) categoryId.value = opt.id;
-}
-
-onMounted(async () => {
-	await loadCategoryOptions();
-	applyCategoryFromRouteQuery();
+onMounted(() => {
 	fetchList();
 });
 
-onActivated(async () => {
-	await loadCategoryOptions();
-	applyCategoryFromRouteQuery();
+onActivated(() => {
 	fetchList();
 });
 </script>

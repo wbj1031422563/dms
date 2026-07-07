@@ -6,6 +6,7 @@ import time
 import django_filters
 from django.core.files.storage import default_storage
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
@@ -29,11 +30,40 @@ class FeedbackFilter(django_filters.FilterSet):
   title = django_filters.CharFilter(field_name="title", lookup_expr="icontains")
   feedback_type = django_filters.CharFilter(field_name="feedback_type")
   status = django_filters.CharFilter(field_name="status")
+  creator_name = django_filters.CharFilter(method="filter_creator_name")
+  creator = django_filters.CharFilter(method="filter_creator_name")
+  handler_name = django_filters.CharFilter(method="filter_handler_name")
+  handler = django_filters.CharFilter(method="filter_handler_name")
   create_datetime = django_filters.DateTimeFromToRangeFilter(field_name="create_datetime")
+
+  def filter_creator_name(self, queryset, name, value):
+    keyword = (value or "").strip()
+    if not keyword:
+      return queryset
+    return queryset.filter(
+      Q(creator__name__icontains=keyword) | Q(creator__username__icontains=keyword)
+    )
+
+  def filter_handler_name(self, queryset, name, value):
+    keyword = (value or "").strip()
+    if not keyword:
+      return queryset
+    return queryset.filter(
+      Q(handler__name__icontains=keyword) | Q(handler__username__icontains=keyword)
+    )
 
   class Meta:
     model = Feedback
-    fields = ["feedback_type", "status"]
+    fields = [
+      "feedback_type",
+      "status",
+      "title",
+      "creator_name",
+      "creator",
+      "handler_name",
+      "handler",
+      "create_datetime",
+    ]
 
 
 class FeedbackViewSet(SoftDeleteViewSet):
