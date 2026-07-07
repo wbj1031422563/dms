@@ -31,7 +31,33 @@ const props = withDefaults(
 
 const SIZE_STYLE_PROPS = /^(width|height|min-width|max-width|min-height|max-height)$/i;
 
-/** 去掉图片/媒体及包裹节点的固定宽高，避免撑破居中阅读栏 */
+/** 去掉媒体节点上的固有尺寸属性；图片保留编辑态 inline 宽高（如 width: 30%） */
+function stripMediaSizeAttrs(el: Element) {
+	const tag = el.tagName.toLowerCase();
+	const isImg = tag === 'img';
+
+	el.removeAttribute('width');
+	el.removeAttribute('height');
+
+	const style = el.getAttribute('style');
+	if (!style) return;
+
+	const kept = style
+		.split(';')
+		.map((s) => s.trim())
+		.filter((s) => {
+			if (!s) return false;
+			const colon = s.indexOf(':');
+			const prop = colon >= 0 ? s.slice(0, colon).trim() : '';
+			if (!prop) return false;
+			// 图片在编辑器中缩放的宽高需原样保留
+			if (isImg && SIZE_STYLE_PROPS.test(prop)) return true;
+			return !SIZE_STYLE_PROPS.test(prop);
+		});
+	if (kept.length) el.setAttribute('style', kept.join('; '));
+	else el.removeAttribute('style');
+}
+
 function normalizeReadonlyHtml(html: string): string {
 	const raw = (html || '').trim();
 	if (!raw) return '';
@@ -39,24 +65,7 @@ function normalizeReadonlyHtml(html: string): string {
 	try {
 		const doc = new DOMParser().parseFromString(raw, 'text/html');
 
-		const stripSizeAttrs = (el: Element) => {
-			el.removeAttribute('width');
-			el.removeAttribute('height');
-			const style = el.getAttribute('style');
-			if (!style) return;
-			const kept = style
-				.split(';')
-				.map((s) => s.trim())
-				.filter((s) => {
-					if (!s) return false;
-					const prop = s.split(':')[0]?.trim() ?? '';
-					return prop && !SIZE_STYLE_PROPS.test(prop);
-				});
-			if (kept.length) el.setAttribute('style', kept.join('; '));
-			else el.removeAttribute('style');
-		};
-
-		doc.querySelectorAll('img, video, iframe, embed, object').forEach(stripSizeAttrs);
+		doc.querySelectorAll('img, video, iframe, embed, object').forEach(stripMediaSizeAttrs);
 		doc.querySelectorAll('img[src], video[src], source[src]').forEach((node) => {
 			const raw = node.getAttribute('src');
 			if (!raw) return;
@@ -74,7 +83,9 @@ function normalizeReadonlyHtml(html: string): string {
 			const hasMediaChild = !!htmlEl.querySelector('img, video, iframe, embed, object');
 			const hasBgImage = /background(-image)?\s*:/i.test(style);
 			if (!hasMediaChild && !hasBgImage) return;
-			stripSizeAttrs(el);
+			// 子图已带编辑宽高时，勿清掉包裹层尺寸相关样式
+			const imgWithEditorSize = htmlEl.querySelector('img[style*="width"], img[style*="height"]');
+			if (!imgWithEditorSize) stripMediaSizeAttrs(el);
 			if (hasBgImage) {
 				htmlEl.style.backgroundSize = 'contain';
 				htmlEl.style.backgroundRepeat = 'no-repeat';
@@ -97,7 +108,6 @@ const editorConfig = {
 	autoFocus: false,
 };
 
-/** 编辑器渲染后再次收紧媒体尺寸（wangEditor 可能回写 inline width） */
 function markVideoPlaybackFailed(video: HTMLVideoElement) {
 	const wrap = video.parentElement;
 	if (!wrap || wrap.querySelector('.notice-video-playback-hint')) return;
@@ -115,10 +125,13 @@ function applyMediaConstraints(editor: IDomEditor | null) {
 		if (!root) return;
 		root.querySelectorAll('img, video, iframe, embed, object').forEach((node) => {
 			const el = node as HTMLElement;
+			const isImg = el.tagName.toLowerCase() === 'img';
 			el.removeAttribute('width');
 			el.removeAttribute('height');
-			el.style.width = '';
-			el.style.height = '';
+			if (!isImg) {
+				el.style.width = '';
+				el.style.height = '';
+			}
 			el.style.maxWidth = '100%';
 		});
 		root.querySelectorAll('video').forEach((node) => {
@@ -135,7 +148,10 @@ function applyMediaConstraints(editor: IDomEditor | null) {
 		root.querySelectorAll('[data-w-e-type="image"], [style]').forEach((node) => {
 			const el = node as HTMLElement;
 			if (!el.querySelector('img, video, iframe')) return;
-			el.style.width = '';
+			const img = el.querySelector('img') as HTMLElement | null;
+			if (!img?.style.width && !img?.style.height) {
+				el.style.width = '';
+			}
 			el.style.maxWidth = '100%';
 		});
 	} catch {
@@ -241,11 +257,12 @@ onBeforeUnmount(() => {
 
 .notice-html-readonly :deep([data-slate-editor] img),
 .notice-html-readonly :deep([data-slate-editor] iframe) {
-	display: block;
+	display: inline-block;
+	vertical-align: middle;
 	max-width: 100% !important;
-	width: auto !important;
-	height: auto !important;
-	margin: 12px auto;
+	height: auto;
+	margin-top: 12px;
+	margin-bottom: 12px;
 	border-radius: 4px;
 	box-sizing: border-box;
 	object-fit: contain;
@@ -277,9 +294,7 @@ onBeforeUnmount(() => {
 .notice-html-readonly :deep([data-w-e-type='image']),
 .notice-html-readonly :deep([data-slate-editor] span:has(> img)),
 .notice-html-readonly :deep([data-slate-editor] div:has(> img)) {
-	display: block !important;
 	max-width: 100% !important;
-	width: auto !important;
 	box-sizing: border-box;
 }
 
