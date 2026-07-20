@@ -2,7 +2,7 @@
 	<div class="office-requisition layout-padding">
 		<div class="layout-padding-auto layout-padding-view">
 			<el-row class="ml10 mb10" :gutter="10">
-				<el-col :span="6">
+				<el-col :span="5">
 					<el-input
 						v-model="filters.search"
 						clearable
@@ -10,10 +10,22 @@
 						@keyup.enter="onSearch"
 					/>
 				</el-col>
-				<el-col :span="4">
+				<el-col :span="3">
 					<el-select v-model="filters.status" clearable placeholder="状态" style="width: 100%" @change="fetchList">
 						<el-option v-for="o in STATUS_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
 					</el-select>
+				</el-col>
+				<el-col :span="8">
+					<el-date-picker
+						v-model="filters.createRange"
+						type="datetimerange"
+						value-format="YYYY-MM-DD HH:mm:ss"
+						range-separator="至"
+						start-placeholder="创建开始时间"
+						end-placeholder="创建结束时间"
+						style="width: 100%"
+						@change="onSearch"
+					/>
 				</el-col>
 				<el-col :span="8">
 					<el-button type="primary" v-auth="'OfficeSupplyRequisition:Create'" @click="openCreate">新建领用单</el-button>
@@ -361,6 +373,7 @@ const total = ref(0);
 const filters = reactive({
 	search: '',
 	status: '' as number | '' | null,
+	createRange: [] as string[],
 });
 
 type LineRow = {
@@ -581,12 +594,15 @@ function onCategoryChange(index: number) {
 async function fetchList() {
 	loading.value = true;
 	try {
+		const [createStart, createEnd] = filters.createRange || [];
 		const params: Record<string, unknown> = {
 			page: page.value,
 			limit: limit.value,
 		};
 		if (filters.search?.trim()) params.search = filters.search.trim();
 		if (filters.status !== '' && filters.status !== null) params.status = filters.status;
+		if (createStart) params.create_datetime_start = createStart;
+		if (createEnd) params.create_datetime_end = createEnd;
 		const res: any = await api.GetList(params);
 		rows.value = res.data || [];
 		total.value = res.total ?? 0;
@@ -614,9 +630,12 @@ function onSearch() {
 }
 
 function onExport() {
+	const [createStart, createEnd] = filters.createRange || [];
 	const params: Record<string, unknown> = {};
 	if (filters.search?.trim()) params.search = filters.search.trim();
 	if (filters.status !== '' && filters.status !== null) params.status = filters.status;
+	if (createStart) params.create_datetime_start = createStart;
+	if (createEnd) params.create_datetime_end = createEnd;
 	void api.exportRequisitions(params);
 }
 

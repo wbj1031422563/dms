@@ -17,7 +17,9 @@ class OfficeSupplyRequisitionFilter(django_filters.FilterSet):
     """领用单列表筛选（与前端 query 参数对齐）"""
 
     status = django_filters.NumberFilter(field_name="status")
+    create_datetime_start = django_filters.DateTimeFilter(field_name="create_datetime", lookup_expr="gte")
+    create_datetime_end = django_filters.DateTimeFilter(field_name="create_datetime", lookup_expr="lte")
 
     class Meta:
         model = OfficeSupplyRequisition
-        fields = ("status",)
+        fields = ("status", "create_datetime_start", "create_datetime_end")
