@@ -221,10 +221,8 @@ class BulletinAdminViewSet(SoftDeleteViewSet):
     retrieve_serializer_class = BulletinAdminDetailSerializer
 
     def get_queryset(self):
+        # 与工具软件管理一致：不按创建人硬过滤，可见范围由角色数据权限决定
         qs = BulletinItem.objects.filter(is_deleted=False)
-        user = self.request.user
-        if not getattr(user, "is_superuser", False):
-            qs = qs.filter(creator=user)
         status = self.request.query_params.get("status")
         lifecycle = (self.request.query_params.get("lifecycle") or "").strip()
         title = (self.request.query_params.get("title") or "").strip()
