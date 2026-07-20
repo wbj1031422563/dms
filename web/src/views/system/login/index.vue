@@ -21,12 +21,12 @@
 					<div class="login-right-warp-main-form">
 						<div v-if="!state.isScan">
 							<el-tabs v-model="state.tabsActiveName">
+								<!--iam统一身份认证登录-->
+								<el-tab-pane label="统一身份认证" name="iam">
+									<IAMLogin />
+								</el-tab-pane>
 								<el-tab-pane :label="$t('message.label.one1')" name="account">
 									<Account />
-								</el-tab-pane>
-                                <!--iam统一身份认证登录-->
-								<el-tab-pane label="统一身份认证" name="iam" >
-									<IAMLogin />
 								</el-tab-pane>
 
 								<!-- TODO 手机号码登录未接入，展示隐藏 -->
@@ -97,7 +97,7 @@ import _ from "lodash-es";
 const storesThemeConfig = useThemeConfig();
 const { themeConfig } = storeToRefs(storesThemeConfig);
 const state = reactive({
-	tabsActiveName: 'account',
+	tabsActiveName: 'iam',
 	isScan: false,
 });
 

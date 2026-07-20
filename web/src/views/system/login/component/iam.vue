@@ -22,13 +22,16 @@
 				</template>
 			</el-input>
 		</el-form-item>
-		<el-form-item class="login-animation3">
+		<el-form-item class="login-animation3 login-remember">
+			<el-checkbox v-model="rememberPassword">记住账号密码</el-checkbox>
+		</el-form-item>
+		<el-form-item class="login-animation4">
 			<el-button type="primary" class="login-content-submit" round @click="loginClick"
 				:loading="loading.signIn">
 				<span>统一认证登录</span>
 			</el-button>
 		</el-form-item>
-		<div class="iam-tips login-animation4">
+		<div class="iam-tips login-animation5">
 			<el-text type="info" size="small">
 				<el-icon><ele-InfoFilled /></el-icon>
 				使用统一身份管理系统(iam)账号登录
@@ -46,13 +49,31 @@ import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '/@/stores/themeConfig';
 import { initFrontEndControlRoutes } from '/@/router/frontEnd';
 import { initBackEndControlRoutes } from '/@/router/backEnd';
-import { Session } from '/@/utils/storage';
+import { Local, Session } from '/@/utils/storage';
 import { formatAxis } from '/@/utils/formatTime';
 import { NextLoading } from '/@/utils/loading';
 import * as loginApi from '/@/views/system/login/api';
 import { useUserInfo } from '/@/stores/userInfo';
 import { DictionaryStore } from '/@/stores/dictionary';
 import { SystemConfigStore } from '/@/stores/systemConfig';
+
+const IAM_REMEMBER_KEY = 'login_iam_remember';
+
+const encodePwd = (pwd: string) => {
+	try {
+		return btoa(unescape(encodeURIComponent(pwd)));
+	} catch {
+		return '';
+	}
+};
+
+const decodePwd = (pwd: string) => {
+	try {
+		return decodeURIComponent(escape(atob(pwd)));
+	} catch {
+		return '';
+	}
+};
 
 export default defineComponent({
 	name: 'loginIAM',
@@ -64,6 +85,7 @@ export default defineComponent({
 		const router = useRouter();
 		const state = reactive({
 			isShowPassword: false,
+			rememberPassword: true,
 			ruleForm: {
 				username: '',
 				password: '',
@@ -139,6 +161,30 @@ export default defineComponent({
 		};
 
 		// IAM登录
+		const saveRememberedAccount = () => {
+			if (state.rememberPassword) {
+				Local.set(IAM_REMEMBER_KEY, {
+					username: state.ruleForm.username,
+					password: encodePwd(state.ruleForm.password),
+				});
+			} else {
+				Local.remove(IAM_REMEMBER_KEY);
+			}
+		};
+
+		const loadRememberedAccount = () => {
+			try {
+				const saved = Local.get(IAM_REMEMBER_KEY);
+				if (saved?.username) {
+					state.ruleForm.username = saved.username;
+					state.ruleForm.password = decodePwd(saved.password || '');
+					state.rememberPassword = true;
+				}
+			} catch {
+				Local.remove(IAM_REMEMBER_KEY);
+			}
+		};
+
 		const loginClick = async () => {
 			if (!formRef.value) return;
 			await formRef.value.validate(async (valid: any) => {
@@ -152,6 +198,7 @@ export default defineComponent({
 						
 					if (res.code === 2000) {
 						const { data } = res;
+						saveRememberedAccount();
 						Cookies.set('username', data.user.username);
 						Session.set('token', data.access);
 						Session.set('iamTokenId', data.tokenId);
@@ -232,6 +279,7 @@ export default defineComponent({
 		};
 
 		onMounted(() => {
+			loadRememberedAccount();
 			loadIAMConfig();
 			SystemConfigStore().getSystemConfigs();
 			// 尝试SSO自动登录
@@ -254,7 +302,15 @@ export default defineComponent({
 .login-content-form {
 	margin-top: 20px;
 
-	@for $i from 1 through 4 {
+	.login-remember {
+		margin-bottom: 0;
+
+		:deep(.el-form-item__content) {
+			justify-content: flex-start;
+		}
+	}
+
+	@for $i from 1 through 5 {
 		.login-animation#{$i} {
 			opacity: 0;
 			animation-name: error-num;

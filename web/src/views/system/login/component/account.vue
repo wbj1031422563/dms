@@ -38,7 +38,10 @@
 				</el-button>
 			</el-col>
 		</el-form-item>
-		<el-form-item class="login-animation4">
+		<el-form-item class="login-animation4 login-remember">
+			<el-checkbox v-model="rememberPassword">{{ $t('message.account.rememberPassword') }}</el-checkbox>
+		</el-form-item>
+		<el-form-item class="login-animation5">
 			<el-button type="primary" class="login-content-submit" round @click="loginClick"
 				:loading="loading.signIn">
 				<span>{{ $t('message.account.accountBtnText') }}</span>
@@ -63,7 +66,7 @@ import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '/@/stores/themeConfig';
 import { initFrontEndControlRoutes } from '/@/router/frontEnd';
 import { initBackEndControlRoutes } from '/@/router/backEnd';
-import { Session } from '/@/utils/storage';
+import { Local, Session } from '/@/utils/storage';
 import { formatAxis } from '/@/utils/formatTime';
 import { NextLoading } from '/@/utils/loading';
 import * as loginApi from '/@/views/system/login/api';
@@ -75,6 +78,24 @@ import { Md5 } from 'ts-md5';
 import { errorMessage } from '/@/utils/message';
 import {getBaseURL} from "/@/utils/baseUrl";
 
+const ACCOUNT_REMEMBER_KEY = 'login_account_remember';
+
+const encodePwd = (pwd: string) => {
+	try {
+		return btoa(unescape(encodeURIComponent(pwd)));
+	} catch {
+		return '';
+	}
+};
+
+const decodePwd = (pwd: string) => {
+	try {
+		return decodeURIComponent(escape(atob(pwd)));
+	} catch {
+		return '';
+	}
+};
+
 export default defineComponent({
 	name: 'loginAccount',
 	setup() {
@@ -85,6 +106,7 @@ export default defineComponent({
 		const router = useRouter();
 		const state = reactive({
 			isShowPassword: false,
+			rememberPassword: true,
 			ruleForm: {
 				username: '',
 				password: '',
@@ -141,6 +163,30 @@ export default defineComponent({
 				state.ruleForm.captchaKey = ret.data.key;
 			});
 		};
+		const saveRememberedAccount = () => {
+			if (state.rememberPassword) {
+				Local.set(ACCOUNT_REMEMBER_KEY, {
+					username: state.ruleForm.username,
+					password: encodePwd(state.ruleForm.password),
+				});
+			} else {
+				Local.remove(ACCOUNT_REMEMBER_KEY);
+			}
+		};
+
+		const loadRememberedAccount = () => {
+			try {
+				const saved = Local.get(ACCOUNT_REMEMBER_KEY);
+				if (saved?.username) {
+					state.ruleForm.username = saved.username;
+					state.ruleForm.password = decodePwd(saved.password || '');
+					state.rememberPassword = true;
+				}
+			} catch {
+				Local.remove(ACCOUNT_REMEMBER_KEY);
+			}
+		};
+
 		const loginClick = async () => {
 			if (!formRef.value) return
 			await formRef.value.validate((valid: any) => {
@@ -148,6 +194,7 @@ export default defineComponent({
 					loginApi.login({ ...state.ruleForm, password: Md5.hashStr(state.ruleForm.password) }).then(async (res: any) => {
 						if (res.code === 2000) {
               const {data} = res
+							saveRememberedAccount();
               Cookies.set('username', res.data.username);
               Session.set('token', res.data.access);
               useUserInfo().setPwdChangeCount(data.pwd_change_count)
@@ -199,6 +246,7 @@ export default defineComponent({
 			if (!window.nextLoading) NextLoading.start();
 		};
 		onMounted(() => {
+			loadRememberedAccount();
 			getCaptcha();
 			//获取系统配置
 			SystemConfigStore().getSystemConfigs();
@@ -249,7 +297,15 @@ export default defineComponent({
 		font-size: 12px !important; // Element Plus large尺寸的默认字体大小
 	}
 
-	@for $i from 1 through 4 {
+	.login-remember {
+		margin-bottom: 0;
+
+		:deep(.el-form-item__content) {
+			justify-content: flex-start;
+		}
+	}
+
+	@for $i from 1 through 5 {
 		.login-animation#{$i} {
 			opacity: 0;
 			animation-name: error-num;

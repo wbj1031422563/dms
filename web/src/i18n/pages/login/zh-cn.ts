@@ -17,6 +17,7 @@ export default {
 		accountPlaceholder4:'请输入新密码',
 		accountPlaceholder5:'请再次输入新密码',
 		accountBtnText: '登 录',
+		rememberPassword: '记住账号密码',
 	},
 	mobile: {
 		placeholder1: '请输入手机号',

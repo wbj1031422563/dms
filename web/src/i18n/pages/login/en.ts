@@ -15,6 +15,7 @@ export default {
 		accountPlaceholder2: 'Please enter your login password',
 		accountPlaceholder3: 'Please enter the verification code',
 		accountBtnText: 'Sign in',
+		rememberPassword: 'Remember account & password',
 	},
 	mobile: {
 		placeholder1: 'Please input mobile phone number',

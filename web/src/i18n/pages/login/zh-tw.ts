@@ -15,6 +15,7 @@ export default {
 		accountPlaceholder2: '請輸入登入密碼',
 		accountPlaceholder3: '請輸入驗證碼',
 		accountBtnText: '登入',
+		rememberPassword: '記住賬號密碼',
 	},
 	mobile: {
 		placeholder1: '請輸入手機號',
