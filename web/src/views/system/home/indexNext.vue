@@ -556,10 +556,10 @@ const DAILY_TIPS_ICON_MAP: Record<string, typeof CoffeeCup> = {
 const BULLETIN_HOME_LIST_PREVIEW = 8;
 
 /** 首页党委宣传预览条数（与资讯快报一致，供封面轮播使用） */
-const PARTY_COMMITTEE_HOME_LIMIT = 18;
+const PARTY_COMMITTEE_HOME_LIMIT = 50;
 
 /** 首页宣传跑马灯条数(与后端home接口一致量级) */
-const BULLETIN_HOME_LIMIT = 18;
+const BULLETIN_HOME_LIMIT = 50;
 
 /** 静默刷新宣传数据间隔（毫秒），非实时推送 */
 const BULLETIN_HOME_POLL_MS = 10 * 60 * 1000;

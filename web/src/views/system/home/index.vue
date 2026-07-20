@@ -759,12 +759,12 @@ const DAILY_TIPS_HOME_LIMIT = 5;
 const BULLETIN_HOME_LIST_PREVIEW = 8;
 
 /** 首页党委宣传预览条数（封面轮播使用） */
-const PARTY_COMMITTEE_HOME_LIMIT = 18;
+const PARTY_COMMITTEE_HOME_LIMIT = 50;
 
 const HOME_CAROUSEL_THRESHOLD = 5;
 
 /** 首页宣传跑马灯条数(与后端home接口一致量级) */
-const BULLETIN_HOME_LIMIT = 18;
+const BULLETIN_HOME_LIMIT = 50;
 
 /** 静默刷新宣传数据间隔（毫秒），非实时推送 */
 const BULLETIN_HOME_POLL_MS = 10 * 60 * 1000;

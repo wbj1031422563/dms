@@ -103,9 +103,9 @@ class PartyCommitteePublicViewSet(mixins.RetrieveModelMixin, viewsets.GenericVie
     @action(detail=False, methods=["get"], url_path="home")
     def home(self, request):
         try:
-            limit = int(request.query_params.get("limit", 15))
+            limit = int(request.query_params.get("limit", 50))
         except ValueError:
-            limit = 15
+            limit = 50
         limit = max(1, min(limit, 50))
         qs = (
             _published_visible_qs()
