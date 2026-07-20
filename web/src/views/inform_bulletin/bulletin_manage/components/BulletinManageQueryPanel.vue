@@ -49,6 +49,30 @@
 				<el-option label="已过期" value="expired" />
 			</el-select>
 		</el-form-item>
+		<el-form-item label="发布时间">
+			<el-date-picker
+				:model-value="filters.publishRange"
+				type="datetimerange"
+				value-format="YYYY-MM-DD HH:mm:ss"
+				range-separator="至"
+				start-placeholder="开始时间"
+				end-placeholder="结束时间"
+				style="width: 360px"
+				@update:model-value="onPublishRangeChange"
+			/>
+		</el-form-item>
+		<el-form-item label="创建时间">
+			<el-date-picker
+				:model-value="filters.createRange"
+				type="datetimerange"
+				value-format="YYYY-MM-DD HH:mm:ss"
+				range-separator="至"
+				start-placeholder="开始时间"
+				end-placeholder="结束时间"
+				style="width: 360px"
+				@update:model-value="onCreateRangeChange"
+			/>
+		</el-form-item>
 		<el-form-item>
 			<el-button type="primary" @click="$emit('search')">查询</el-button>
 			<el-button @click="$emit('reset')">重置</el-button>
@@ -63,6 +87,8 @@ type QueryFilters = {
 	title: string;
 	categoryId: number | '' | null;
 	lifecycle: 'all' | 'active' | 'expired';
+	publishRange: string[];
+	createRange: string[];
 };
 
 const props = defineProps<{
@@ -96,6 +122,14 @@ function onCategoryChange(value: number | '' | null | undefined) {
 
 function onLifecycleChange(value: 'all' | 'active' | 'expired' | undefined) {
 	emit('update:filters', { ...props.filters, lifecycle: value || 'all' });
+}
+
+function onPublishRangeChange(value: string[] | null) {
+	emit('update:filters', { ...props.filters, publishRange: value || [] });
+}
+
+function onCreateRangeChange(value: string[] | null) {
+	emit('update:filters', { ...props.filters, createRange: value || [] });
 }
 </script>
 

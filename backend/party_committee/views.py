@@ -74,18 +74,22 @@ def _filter_items_by_category_param(qs, request):
     return qs
 
 
-def _filter_by_publish_at_range(qs, request, field_name="publish_at"):
-    publish_at_start = request.query_params.get("publish_at_start")
-    publish_at_end = request.query_params.get("publish_at_end")
-    if publish_at_start:
-        dt = parse_datetime(publish_at_start)
+def _filter_by_datetime_range(qs, request, field_name, start_key, end_key):
+    start = request.query_params.get(start_key)
+    end = request.query_params.get(end_key)
+    if start:
+        dt = parse_datetime(start)
         if dt:
             qs = qs.filter(**{f"{field_name}__gte": dt})
-    if publish_at_end:
-        dt = parse_datetime(publish_at_end)
+    if end:
+        dt = parse_datetime(end)
         if dt:
             qs = qs.filter(**{f"{field_name}__lte": dt})
     return qs
+
+
+def _filter_by_publish_at_range(qs, request, field_name="publish_at"):
+    return _filter_by_datetime_range(qs, request, field_name, "publish_at_start", "publish_at_end")
 
 
 class PartyCommitteePublicViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
@@ -235,6 +239,10 @@ class PartyCommitteeAdminViewSet(SoftDeleteViewSet):
         qs = _filter_items_by_category_param(qs, self.request)
         if title:
             qs = qs.filter(title__icontains=title)
+        qs = _filter_by_publish_at_range(qs, self.request)
+        qs = _filter_by_datetime_range(
+            qs, self.request, "create_datetime", "create_datetime_start", "create_datetime_end"
+        )
         qs = qs.select_related("category")
         if status == "published":
             return qs.order_by("-weight", "-publish_at", "-id")

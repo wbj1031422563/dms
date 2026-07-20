@@ -216,6 +216,8 @@ const filters = reactive({
 	title: '',
 	categoryId: '' as number | '' | null,
 	lifecycle: 'all' as 'all' | 'active' | 'expired',
+	publishRange: [] as string[],
+	createRange: [] as string[],
 });
 
 const drawerVisible = ref(false);
@@ -294,11 +296,17 @@ async function loadCategoryOptions() {
 async function fetchList() {
 	loading.value = true;
 	try {
+		const [publishStart, publishEnd] = filters.publishRange || [];
+		const [createStart, createEnd] = filters.createRange || [];
 		const q: Record<string, any> = {
 			page: page.value,
 			limit: limit.value,
 			status: statusTab.value,
 			title: filters.title?.trim() || undefined,
+			publish_at_start: publishStart || undefined,
+			publish_at_end: publishEnd || undefined,
+			create_datetime_start: createStart || undefined,
+			create_datetime_end: createEnd || undefined,
 		};
 		if (statusTab.value === 'published' && filters.lifecycle !== 'all') {
 			q.lifecycle = filters.lifecycle;
@@ -327,6 +335,8 @@ function onResetSearch() {
 	filters.title = '';
 	filters.categoryId = '';
 	filters.lifecycle = 'all';
+	filters.publishRange = [];
+	filters.createRange = [];
 	page.value = 1;
 	fetchList();
 }
@@ -342,10 +352,18 @@ function onStatusTabUpdate(value: typeof statusTab.value) {
 	}
 }
 
-function onFiltersUpdate(value: { title: string; categoryId: number | '' | null; lifecycle: 'all' | 'active' | 'expired' }) {
+function onFiltersUpdate(value: {
+	title: string;
+	categoryId: number | '' | null;
+	lifecycle: 'all' | 'active' | 'expired';
+	publishRange: string[];
+	createRange: string[];
+}) {
 	filters.title = value.title || '';
 	filters.categoryId = value.categoryId === undefined ? '' : value.categoryId;
 	filters.lifecycle = value.lifecycle || 'all';
+	filters.publishRange = value.publishRange || [];
+	filters.createRange = value.createRange || [];
 }
 
 function onPageUpdate(value: number) {
