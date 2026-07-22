@@ -18,5 +18,7 @@ onMounted(() => {
 <style scoped>
 .crud-tab-wrap {
 	padding: 8px 0;
+	height: calc(100vh - 360px);
+	min-height: 400px;
 }
 </style>

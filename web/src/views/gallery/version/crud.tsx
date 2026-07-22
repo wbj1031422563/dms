@@ -9,14 +9,9 @@ import {
 } from '@fast-crud/fast-crud';
 import { request } from '/@/utils/service';
 
+// 页面加载时立即预拉取产品下拉数据
 let productData: any[] = [];
-
-async function loadProductData() {
-    try {
-        const res = await request({ url: '/api/product/products/', method: 'get' });
-        productData = res?.data || res?.data?.data || res?.data?.results || [];
-    } catch(e) { console.error('加载产品列表失败', e); }
-}
+request({ url: '/api/product/products/', method: 'get' }).then((r: any) => { productData = r?.data ?? []; });
 
 export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProps): CreateCrudOptionsRet {
     const pageRequest = async (query: PageQuery) => await api.GetList(query);
@@ -27,11 +22,11 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
     const delRequest = async ({ row }: DelReq) => await api.DelObj(row.id);
     const addRequest = async ({ form }: AddReq) => await api.AddObj(form);
 
-    loadProductData();
     const productDict = { data: productData, value: 'id', label: 'name' };
 
     return {
         crudOptions: {
+            container: { is: 'fs-layout-card' },
             request: { pageRequest, addRequest, editRequest, delRequest },
             actionbar: { buttons: { add: { show: true } } },
             rowHandle: {

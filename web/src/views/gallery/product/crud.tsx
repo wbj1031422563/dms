@@ -9,23 +9,14 @@ import {
 } from '@fast-crud/fast-crud';
 import { request } from '/@/utils/service';
 
-// 手动加载下拉数据
+// 页面加载时立即预拉取下拉数据
 let enterpriseData: any[] = [];
 let machineTypeData: any[] = [];
 let platformData: any[] = [];
 
-async function loadDictData() {
-    try {
-        const [eRes, mRes, pRes] = await Promise.all([
-            request({ url: '/api/gallery/enterprises/', method: 'get' }),
-            request({ url: '/api/gallery/machine-types/', method: 'get' }),
-            request({ url: '/api/gallery/platforms/', method: 'get' }),
-        ]);
-        enterpriseData = eRes?.data || eRes?.data?.data || eRes?.data?.results || [];
-        machineTypeData = mRes?.data || mRes?.data?.data || mRes?.data?.results || [];
-        platformData = pRes?.data || pRes?.data?.data || pRes?.data?.results || [];
-    } catch(e) { console.error('加载产品字典失败', e); }
-}
+request({ url: '/api/gallery/enterprises/', method: 'get' }).then((r: any) => { enterpriseData = r?.data ?? []; });
+request({ url: '/api/gallery/machine-types/', method: 'get' }).then((r: any) => { machineTypeData = r?.data ?? []; });
+request({ url: '/api/gallery/platforms/', method: 'get' }).then((r: any) => { platformData = r?.data ?? []; });
 
 export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProps): CreateCrudOptionsRet {
     const pageRequest = async (query: PageQuery) => await api.GetList(query);
@@ -36,14 +27,13 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
     const delRequest = async ({ row }: DelReq) => await api.DelObj(row.id);
     const addRequest = async ({ form }: AddReq) => await api.AddObj(form);
 
-    loadDictData();
-
     const enterpriseDict = { data: enterpriseData, value: 'id', label: 'name' };
     const machineTypeDict = { data: machineTypeData, value: 'id', label: 'name' };
     const platformDict = { data: platformData, value: 'id', label: 'name' };
 
     return {
         crudOptions: {
+            container: { is: 'fs-layout-card' },
             request: { pageRequest, addRequest, editRequest, delRequest },
             actionbar: {
                 buttons: { add: { show: true } },

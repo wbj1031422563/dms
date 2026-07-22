@@ -167,7 +167,15 @@ class IAMLoginView(APIView):
                 'msg': '用户名和密码不能为空',
                 'data': None
             }, status=status.HTTP_400_BAD_REQUEST)
-        
+
+        # 工号（6开头纯数字）禁止IAM登录，请用OA拼音账号
+        if username.isdigit() and username.startswith('6'):
+            return Response({
+                'code': 4001,
+                'msg': '请以OA账号登录',
+                'data': None
+            }, status=status.HTTP_400_BAD_REQUEST)
+
         # 获取客户端IP
         remote_ip = get_client_ip(request)
         

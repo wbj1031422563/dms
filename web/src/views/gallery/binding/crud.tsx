@@ -25,6 +25,7 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
 
     return {
         crudOptions: {
+            container: { is: 'fs-layout-card' },
             request: { pageRequest, addRequest, editRequest, delRequest },
             actionbar: { buttons: { add: { show: true } } },
             rowHandle: {

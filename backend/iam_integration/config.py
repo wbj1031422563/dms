@@ -20,8 +20,8 @@ def _env(name: str, default: str = "") -> str:
 # ================================================================
 # 认证中心
 # ================================================================
-IAM_HOST = _env("IAM_HOST", "https://iamtest.weichai.com")
-IAM_APP_ID = _env("IAM_APP_ID", "dvadmin_app")
+IAM_HOST = _env("IAM_HOST", "https://iam.weichai.com")
+IAM_APP_ID = _env("IAM_APP_ID", "LovolDMS")
 IAM_ENTITY_ID = _env("IAM_ENTITY_ID", IAM_APP_ID)
 
 # ================================================================
