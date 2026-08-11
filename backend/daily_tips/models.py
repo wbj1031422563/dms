@@ -264,6 +264,103 @@ class DailyTip(SoftDeleteCoreModel):
 
 
 
+class DutySchedule(SoftDeleteCoreModel):
+    """领导值班排班数据。
+
+    每条记录 = 某人在某日的值班安排。
+    支持多人同日值班（每人一条记录）。
+    通过 category 关联到日常贴士分类体系（建议创建分类 code=duty_schedule）。
+    """
+
+    DUTY_TYPE_CHOICES = (
+        ("leader", "领导值班"),
+        ("holiday", "节假日值班"),
+        ("night", "夜班值班"),
+        ("other", "其他"),
+    )
+
+    TIME_SLOT_CHOICES = (
+        ("all_day", "全天"),
+        ("morning", "上午"),
+        ("afternoon", "下午"),
+        ("night", "夜间"),
+    )
+
+    duty_date = models.DateField(
+        verbose_name="值班日期",
+        help_text="值班日期（自然日）",
+        db_index=True,
+    )
+    leader_name = models.CharField(
+        max_length=64,
+        verbose_name="值班人员",
+        help_text="值班领导姓名",
+    )
+    leader_title = models.CharField(
+        max_length=128,
+        blank=True,
+        default="",
+        verbose_name="职务",
+        help_text="职务/部门",
+    )
+    leader_phone = models.CharField(
+        max_length=32,
+        blank=True,
+        default="",
+        verbose_name="联系电话",
+        help_text="联系电话",
+    )
+    duty_type = models.CharField(
+        max_length=16,
+        choices=DUTY_TYPE_CHOICES,
+        default="leader",
+        verbose_name="值班类型",
+        help_text="领导值班 / 节假日值班 / 夜班值班 / 其他",
+    )
+    time_slot = models.CharField(
+        max_length=16,
+        choices=TIME_SLOT_CHOICES,
+        default="all_day",
+        verbose_name="时段",
+        help_text="全天 / 上午 / 下午 / 夜间",
+    )
+    remark = models.TextField(
+        blank=True,
+        default="",
+        verbose_name="备注",
+        help_text="值班备注/注意事项",
+    )
+    user = models.ForeignKey(
+        "system.Users",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_constraint=False,
+        related_name="duty_schedules",
+        verbose_name="关联用户",
+        help_text="关联系统用户，用于首页推送个人信息",
+    )
+    sort = models.IntegerField(
+        default=1,
+        verbose_name="排序",
+        help_text="同日多人时按排序展示",
+    )
+
+    class Meta:
+        db_table = table_prefix + "daily_tip_duty_schedule"
+        verbose_name = "领导值班排班"
+        verbose_name_plural = verbose_name
+        ordering = ("duty_date", "sort", "id")
+        indexes = [
+            models.Index(fields=["duty_date"]),
+            models.Index(fields=["duty_date", "duty_type"]),
+        ]
+        unique_together = (("duty_date", "leader_name", "time_slot"),)
+
+    def __str__(self):
+        return f"{self.duty_date} {self.leader_name} ({self.get_duty_type_display()})"
+
+
 class DailyTipAttachment(SoftDeleteCoreModel):
 
     """日常贴士附件。"""

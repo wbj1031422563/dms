@@ -54,6 +54,26 @@ export const dailyTipsManageDetailRoute: RouteRecordRaw = {
 	},
 };
 
+/** 领导值班排班管理 */
+export const DUTY_SCHEDULE_PATH = '/daily_tips/duty_schedule';
+export const DUTY_SCHEDULE_NAME = 'dutyScheduleManage';
+
+export const dutyScheduleRoute: RouteRecordRaw = {
+	path: DUTY_SCHEDULE_PATH,
+	name: DUTY_SCHEDULE_NAME,
+	component: () => import('/@/views/daily_tips/duty_schedule/index.vue'),
+	meta: {
+		title: '值班排班',
+		isLink: '',
+		isHide: false,
+		isKeepAlive: true,
+		isAffix: false,
+		isIframe: false,
+		icon: 'Calendar',
+		roles: ['admin'],
+	},
+};
+
 export function dailyTipsCenterDetailPath(tipId: string | number) {
 	return `/daily_tips/center/detail/${tipId}`;
 }

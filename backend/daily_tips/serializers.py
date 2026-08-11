@@ -12,7 +12,7 @@ from rest_framework import serializers
 
 from application import dispatch
 
-from daily_tips.models import DailyTip, DailyTipAttachment, DailyTipCategory
+from daily_tips.models import DailyTip, DailyTipAttachment, DailyTipCategory, DutySchedule
 
 from daily_tips.services import build_attachment_display_url, normalize_mime_type
 
@@ -74,6 +74,35 @@ class DailyTipCategorySerializer(CustomModelSerializer):
 
 
 
+
+
+class DutyScheduleSerializer(CustomModelSerializer):
+    """领导值班排班序列化器"""
+
+    # 覆盖模型层的 CharField(choices=...) 为普通 CharField，允许前端输入自定义值班类型
+    duty_type = serializers.CharField(max_length=32, required=False, default="leader")
+    time_slot = serializers.CharField(max_length=32, required=False, default="all_day")
+
+    duty_type_label = serializers.SerializerMethodField(read_only=True)
+    time_slot_label = serializers.SerializerMethodField(read_only=True)
+
+    class Meta:
+        model = DutySchedule
+        fields = "__all__"
+        read_only_fields = ["id"]
+
+    def get_duty_type_label(self, obj):
+        return obj.get_duty_type_display() if obj.duty_type in dict(DutySchedule.DUTY_TYPE_CHOICES) else obj.duty_type
+
+    def get_time_slot_label(self, obj):
+        return obj.get_time_slot_display() if obj.time_slot in dict(DutySchedule.TIME_SLOT_CHOICES) else obj.time_slot
+
+
+class DutyScheduleCalendarSerializer(serializers.Serializer):
+    """日历视图聚合返回 — 按日期分组"""
+    date = serializers.DateField()
+    day_of_week = serializers.CharField()  # 周一/周二...
+    schedules = DutyScheduleSerializer(many=True)
 
 
 class DailyTipAttachmentSerializer(CustomModelSerializer):

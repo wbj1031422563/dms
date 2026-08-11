@@ -2,6 +2,7 @@
 	<fs-page>
 		<div class="toolbar">
 			<el-button type="primary" @click="openCreate">新增贴士</el-button>
+			<el-button type="success" @click="goDutySchedule">领导排班</el-button>
 			<el-button @click="categoryDialogVisible = true">分类管理</el-button>
 			<el-button type="danger" :disabled="!selectedIds.length" @click="batchDel">批量删除</el-button>
 			<el-button @click="fetchList">刷新</el-button>
@@ -256,6 +257,7 @@
 
 <script lang="ts" setup name="dailyTipsManage">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import {
 	ElMessage,
 	ElMessageBox,
@@ -264,7 +266,13 @@ import {
 	type UploadRequestOptions,
 } from 'element-plus';
 import * as api from '/@/views/daily_tips/api';
+import { DUTY_SCHEDULE_PATH } from '/@/views/daily_tips/routes';
 import DailyTipWangEditor5 from '/@/views/daily_tips/components/DailyTipWangEditor5.vue';
+
+const router = useRouter();
+function goDutySchedule() {
+	router.push(DUTY_SCHEDULE_PATH);
+}
 
 function formatPublishDate(val: string | null | undefined): string {
 	if (!val) return '';

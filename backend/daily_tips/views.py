@@ -1,8 +1,14 @@
 # -*- coding: utf-8 -*-
 
+import calendar as cal_module
+
 import mimetypes
 
 import os
+
+from collections import defaultdict
+
+from datetime import date, timedelta
 
 
 
@@ -32,7 +38,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 
 from application import dispatch
 
-from daily_tips.models import DailyTip, DailyTipAttachment, DailyTipCategory
+from daily_tips.models import DailyTip, DailyTipAttachment, DailyTipCategory, DutySchedule
 
 from daily_tips.serializers import (
 
@@ -45,6 +51,10 @@ from daily_tips.serializers import (
     DailyTipListSerializer,
 
     DailyTipWriteSerializer,
+
+    DutyScheduleSerializer,
+
+    DutyScheduleCalendarSerializer,
 
 )
 
@@ -892,6 +902,37 @@ class DailyTipViewSet(SoftDeleteViewSet):
 
 
 
+    @action(detail=False, methods=["get"], url_path="duty_calendar", permission_classes=[IsAuthenticated])
+    def duty_calendar(self, request):
+        """排班日历：按年月返回贴士分类为'领导排班'的排班数据"""
+        year = int(request.query_params.get("year", timezone.now().year))
+        month = int(request.query_params.get("month", timezone.now().month))
+        import calendar
+        from django.db.models import Q
+
+        _, last_day = calendar.monthrange(year, month)
+        start = f"{year}-{month:02d}-01"
+        end = f"{year}-{month:02d}-{last_day:02d}"
+
+        tips = DailyTip.objects.filter(
+            is_deleted=False,
+            status="published",
+            category__name__in=("领导排班", "值班排班", "排班"),
+            publish_at__date__gte=start,
+            publish_at__date__lte=end,
+        ).select_related("category").order_by("publish_at")
+
+        schedule = []
+        for t in tips:
+            schedule.append({
+                "id": t.id,
+                "date": t.publish_at.strftime("%Y-%m-%d"),
+                "title": t.title,
+                "summary": t.summary or "",
+                "category": t.category.name if t.category else "",
+            })
+        return DetailResponse(data={"year": year, "month": month, "schedules": schedule}, msg="获取成功")
+
     def destroy(self, request, *args, **kwargs):
 
         instance = self.get_object()
@@ -946,4 +987,239 @@ class DailyTipViewSet(SoftDeleteViewSet):
 
         return SuccessResponse(data=[], msg="删除成功")
 
+
+# ═════════════════════════════════════════════════════════════
+# 领导值班排班 ViewSet
+# ═════════════════════════════════════════════════════════════
+
+_WEEKDAY_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+
+
+class DutyScheduleViewSet(SoftDeleteViewSet):
+    """领导值班排班管理 + 日历视图"""
+
+    queryset = DutySchedule.objects.select_related().all()
+    serializer_class = DutyScheduleSerializer
+    create_serializer_class = DutyScheduleSerializer
+    update_serializer_class = DutyScheduleSerializer
+    search_fields = ["leader_name", "leader_title", "remark"]
+    ordering_fields = ["duty_date", "sort", "id", "create_datetime"]
+    filter_fields = ["duty_type", "time_slot"]
+
+    def get_permissions(self):
+        if self.action in ("calendar", "today", "list", "retrieve"):
+            return [IsAuthenticated()]
+        return [IsAuthenticated(), CustomPermission()]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        duty_type = (self.request.query_params.get("duty_type") or "").strip()
+        time_slot = (self.request.query_params.get("time_slot") or "").strip()
+        leader_name = (self.request.query_params.get("leader_name") or "").strip()
+        if duty_type:
+            qs = qs.filter(duty_type=duty_type)
+        if time_slot:
+            qs = qs.filter(time_slot=time_slot)
+        if leader_name:
+            qs = qs.filter(leader_name__icontains=leader_name)
+        return qs
+
+    # ── 日历视图：按月返回 ──
+
+    @swagger_auto_schema(operation_summary="值班日历（按月）")
+    @action(detail=False, methods=["get"], url_path="calendar")
+    def calendar(self, request):
+        """GET /api/duty_schedules/calendar/?year=2026&month=7"""
+        try:
+            year = int(request.query_params.get("year", date.today().year))
+            month = int(request.query_params.get("month", date.today().month))
+        except (TypeError, ValueError):
+            return ErrorResponse(msg="year / month 须为有效数字")
+
+        month = max(1, min(month, 12))
+
+        # 当月所有排班
+        schedules = list(
+            DutySchedule.objects.filter(
+                duty_date__year=year, duty_date__month=month, is_deleted=False
+            ).order_by("duty_date", "sort")
+        )
+
+        # 按日期分组
+        grouped = defaultdict(list)
+        for s in schedules:
+            grouped[str(s.duty_date)].append(s)
+
+        # 构建日历数据
+        cal = cal_module.Calendar()
+        month_days = cal.itermonthdates(year, month)
+
+        days = []
+        for d in month_days:
+            key = str(d)
+            day_schedules = grouped.get(key, [])
+            days.append({
+                "date": key,
+                "day_of_week": _WEEKDAY_NAMES[d.weekday()],
+                "is_current_month": d.month == month,
+                "is_today": d == date.today(),
+                "count": len(day_schedules),
+                "schedules": DutyScheduleSerializer(
+                    day_schedules, many=True, request=request
+                ).data,
+            })
+
+        return DetailResponse(data={
+            "year": year,
+            "month": month,
+            "days": days,
+            "total": len(schedules),
+        }, msg="获取成功")
+
+    # ── 今日值班 ──
+
+    @swagger_auto_schema(operation_summary="今日值班")
+    @action(detail=False, methods=["get"], url_path="today")
+    def today(self, request):
+        """返回今日值班人员列表，供首页卡片使用"""
+        today = local_today()
+        schedules = DutySchedule.objects.filter(
+            duty_date=today, is_deleted=False
+        ).order_by("sort")
+
+        return DetailResponse(data={
+            "date": str(today),
+            "day_of_week": _WEEKDAY_NAMES[today.weekday()],
+            "count": schedules.count(),
+            "schedules": DutyScheduleSerializer(
+                schedules, many=True, request=request
+            ).data,
+        }, msg="获取成功")
+
+    # ── 批量创建（快速录入整月排班） ──
+
+    @swagger_auto_schema(operation_summary="批量创建排班")
+    @action(detail=False, methods=["post"], url_path="bulk_create")
+    def bulk_create(self, request):
+        """
+        批量创建排班记录。
+        body: {
+            "items": [
+                {"duty_date":"2026-07-01","leader_name":"张三",...},
+                ...
+            ]
+        }
+        """
+        items = request.data.get("items") or []
+        if not isinstance(items, list) or not items:
+            return ErrorResponse(msg="请提供 items（数组）")
+
+        created = []
+        failed = []
+        for i, item in enumerate(items):
+            try:
+                ser = DutyScheduleSerializer(data=item, request=request)
+                ser.is_valid(raise_exception=True)
+                obj = ser.save()
+                created.append({"id": obj.id, "duty_date": str(obj.duty_date),
+                                "leader_name": obj.leader_name})
+            except Exception as e:
+                failed.append({"index": i, "error": str(e), "item": item})
+
+        msg = f"成功创建 {len(created)} 条"
+        if failed:
+            msg += f"，失败 {len(failed)} 条"
+        return DetailResponse(data={
+            "created": created, "failed": failed, "created_count": len(created),
+        }, msg=msg)
+
+    # ── 指定日期范围查询 ──
+
+    @swagger_auto_schema(operation_summary="日期范围查询排班")
+    @action(detail=False, methods=["get"], url_path="range")
+    def date_range(self, request):
+        """GET /api/duty_schedules/range/?from=2026-07-01&to=2026-07-31"""
+        date_from = (request.query_params.get("from") or "").strip()
+        date_to = (request.query_params.get("to") or "").strip()
+        if not date_from or not date_to:
+            return ErrorResponse(msg="请提供 from 和 to（YYYY-MM-DD）")
+
+        try:
+            d_from = date.fromisoformat(date_from)
+            d_to = date.fromisoformat(date_to)
+        except (ValueError, TypeError):
+            return ErrorResponse(msg="日期格式须为 YYYY-MM-DD")
+
+        schedules = DutySchedule.objects.filter(
+            duty_date__gte=d_from, duty_date__lte=d_to, is_deleted=False
+        ).order_by("duty_date", "sort")
+
+        return DetailResponse(data={
+            "from": date_from, "to": date_to,
+            "count": schedules.count(),
+            "schedules": DutyScheduleSerializer(
+                schedules, many=True, request=request
+            ).data,
+        }, msg="获取成功")
+
+    # ── 我的值班（首页个人推送） ──
+
+    @swagger_auto_schema(operation_summary="我的值班（首页个人推送）")
+    @action(detail=False, methods=["get"], url_path="me")
+    def my_schedule(self, request):
+        """返回当前登录用户的未来值班安排，供首页个人卡片使用"""
+        user = request.user
+        if not user or not user.is_authenticated:
+            return ErrorResponse(msg="请先登录")
+
+        today = local_today()
+        # 今天及未来的值班
+        schedules = DutySchedule.objects.filter(
+            user=user,
+            duty_date__gte=today,
+            is_deleted=False,
+        ).order_by("duty_date", "sort")
+
+        # 最近一次值班
+        upcoming = schedules.first()
+        # 未来30天内值班次数
+        future_end = today + timedelta(days=30)
+        count_30d = schedules.filter(duty_date__lte=future_end).count()
+
+        return DetailResponse(data={
+            "user": {"id": user.id, "username": user.username, "name": user.name},
+            "today": str(today),
+            "total_upcoming": schedules.count(),
+            "count_30d": count_30d,
+            "next_duty": DutyScheduleSerializer(
+                upcoming, request=request
+            ).data if upcoming else None,
+            "upcoming": DutyScheduleSerializer(
+                schedules[:30], many=True, request=request
+            ).data,
+        }, msg="获取成功")
+
+    # ── 值班要求（全局文本，管理员可编辑） ──
+
+    DUTY_REQUIREMENT_KEY = "duty_schedule.requirement"
+
+    @swagger_auto_schema(operation_summary="获取值班要求")
+    @action(detail=False, methods=["get"], url_path="requirement")
+    def get_requirement(self, request):
+        """获取全局值班要求文本（所有登录用户可读）"""
+        text = dispatch.get_system_config_values(self.DUTY_REQUIREMENT_KEY) or ""
+        return DetailResponse(data={"content": str(text).strip()}, msg="获取成功")
+
+    @swagger_auto_schema(operation_summary="更新值班要求")
+    @action(detail=False, methods=["put"], url_path="requirement")
+    def update_requirement(self, request):
+        """更新全局值班要求文本（仅管理员）"""
+        content = (request.data.get("content") or "").strip()
+        from dvadmin.system.models import SystemConfig
+        obj, _ = SystemConfig.objects.update_or_create(
+            key=self.DUTY_REQUIREMENT_KEY,
+            defaults={"value": content, "title": "值班要求", "status": True},
+        )
+        dispatch.refresh_system_config()
+        return DetailResponse(data={"content": content}, msg="保存成功")
 

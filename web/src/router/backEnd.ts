@@ -40,6 +40,7 @@ import {
 	dailyTipsCenterDetailRoute,
 	dailyTipsCenterListFallbackRoute,
 	dailyTipsManageDetailRoute,
+	dutyScheduleRoute,
 } from '/@/views/daily_tips/routes';
 import { BI_REPORT_EMBED_VIEW_NAME, biReportEmbedViewRoute } from '/@/views/bi_report/routes';
 import { formatTwoStageRoutes, formatFlatteningRoutes, router } from '/@/router/index';
@@ -154,6 +155,7 @@ export async function initBackEndControlRoutes() {
 	}
 	dailyTipsExtras.push(dailyTipsCenterDetailRoute);
 	dailyTipsExtras.push(dailyTipsManageDetailRoute);
+	dailyTipsExtras.push(dutyScheduleRoute);
 	dynamicRoutes[0].children = [
 		...frameInRoutes,
 		...informNoticExtras,

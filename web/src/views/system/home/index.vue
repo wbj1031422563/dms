@@ -66,7 +66,7 @@
     						<ul class="sso-app-grid" aria-label="业务系统快捷入口">
     							<li v-for="(app, idx) in ssoAppLinks" :key="idx">
     								<a
-    									:href="app.url"
+    									:href="app.iam_target_system_id ? '/api/sso_app_links/' + app.id + '/iam_redirect/' : app.url"
     									class="sso-app-tile"
     									target="_blank"
     									rel="noopener noreferrer"
@@ -527,7 +527,17 @@
     					</div>
     				</div>
     			</template>
-    		<div class="daily-tips-home-pane" v-loading="dailyTipsHomeLoading">
+    		<!-- 我的值班（仅有关联排班时显示） -->
+		<div v-if="dutyUpcoming && dutyUpcoming.duty_date" class="duty-banner" @click="goDutySchedule">
+			<div class="duty-banner-left">
+				<el-icon :size="18"><Calendar /></el-icon>
+				<span class="duty-banner-label">下次值班</span>
+				<strong>{{ dutyUpcoming.duty_date }}</strong>
+				<el-tag size="small" type="primary" style="margin-left:4px">{{ dutyUpcoming.duty_type_label || dutyUpcoming.duty_type }}</el-tag>
+			</div>
+			<el-button text type="primary" size="small">查看排班</el-button>
+		</div>
+		<div class="daily-tips-home-pane" v-loading="dailyTipsHomeLoading">
     			<el-scrollbar v-if="dailyTipsHomeRows.length" class="daily-tips-home-scroll">
     			<div class="tip-grid-wrap">
     				<div class="tip-grid">
@@ -627,7 +637,7 @@
     						<ul class="sso-app-grid" aria-label="业务系统快捷入口">
     							<li v-for="(app, idx) in ssoAppLinks" :key="idx">
     								<a
-    									:href="app.url"
+    									:href="app.iam_target_system_id ? '/api/sso_app_links/' + app.id + '/iam_redirect/' : app.url"
     									class="sso-app-tile"
     									target="_blank"
     									rel="noopener noreferrer"
@@ -740,10 +750,12 @@ import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/
 import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_report/biReportViewer/api';
 import { openBiReportEmbedInNewTab } from '/@/views/bi_report/routes';
 import * as dailyTipsApi from '/@/views/daily_tips/api';
+import * as dutyScheduleApi from '/@/views/daily_tips/duty_schedule/api';
 import { getSsoAppLinksPublic } from '/@/views/sso_apps/api';
 import {
 	DAILY_TIPS_CENTER_PATH,
 	DAILY_TIPS_CENTER_DETAIL_NAME,
+	DUTY_SCHEDULE_PATH,
 } from '/@/views/daily_tips/routes';
 
 /** 首页通知栏每类固定条数与列表可视行数 */
@@ -1053,6 +1065,7 @@ export default defineComponent({
 	components: {
 		Key,
 		Bell,
+		Calendar,
 		Download,
 		Sunny,
 		Flag,
@@ -1110,6 +1123,7 @@ export default defineComponent({
 			biReportHomeLoading: false,
 			dailyTipsHomeRows: [] as any[],
 			dailyTipsHomeLoading: false,
+			dutyUpcoming: null as any,
 			dailyTipsCenterPath: DAILY_TIPS_CENTER_PATH,
 			ssoAppLinks: [] as { name: string; url: string; icon: string; color: string }[],
 		});
@@ -1348,6 +1362,18 @@ export default defineComponent({
 				.catch(() => {});
 		};
 
+		const fetchMyDuty = async () => {
+			try {
+				const res: any = await dutyScheduleApi.getMySchedule();
+				const data = res?.data ?? res;
+				state.dutyUpcoming = data?.next_duty || null;
+			} catch { state.dutyUpcoming = null; }
+		};
+
+		const goDutySchedule = () => {
+			router.push(DUTY_SCHEDULE_PATH).catch(() => {});
+		};
+
 		const fetchPartyBulletinHome = async () => {
 			state.partyBulletinHomeLoading = true;
 			try {
@@ -1551,11 +1577,13 @@ export default defineComponent({
 			fetchPartyBulletinHome();
 			fetchToolSoftwareHome();
 			fetchDailyTipsHome();
+			fetchMyDuty();
 			fetchSsoAppLinks();
 			bulletinPollTimer = setInterval(() => {
 				fetchBulletinHome();
 				fetchPartyBulletinHome();
 				fetchDailyTipsHome();
+				fetchMyDuty();
 			}, BULLETIN_HOME_POLL_MS);
 			partyMarquee.setupResizeObserver();
 			bulletinMarquee.setupResizeObserver();
@@ -1639,6 +1667,7 @@ export default defineComponent({
 			goDailyTipsMore,
 			openDailyTipDetail,
 			fetchDailyTipsHome,
+			goDutySchedule,
 		};
 	},
 });
@@ -2356,6 +2385,17 @@ export default defineComponent({
 }
 
 .tool-sw-home-pane,
+.duty-banner {
+	display: flex; align-items: center; justify-content: space-between;
+	padding: 8px 12px; margin: 0 8px;
+	background: linear-gradient(135deg, rgba(64,158,255,.08), rgba(13,148,136,.06));
+	border-radius: 8px; cursor: pointer;
+	transition: background .2s;
+	&:hover { background: linear-gradient(135deg, rgba(64,158,255,.14), rgba(13,148,136,.10)); }
+	.duty-banner-left { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+	.duty-banner-label { color: #64748b; }
+}
+
 .daily-tips-home-pane {
 	--home-split-row-h: 44px;
 	flex: 1;
