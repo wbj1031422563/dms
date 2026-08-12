@@ -537,6 +537,16 @@
 			</div>
 			<el-button text type="primary" size="small">查看排班</el-button>
 		</div>
+		<!-- 我的值班 -->
+		<div v-if="dutyUpcoming && dutyUpcoming.duty_date" class="duty-banner" @click="openMyDutyDialog">
+			<div class="duty-banner-left">
+				<el-icon :size="18"><Calendar /></el-icon>
+				<span class="duty-banner-label">下次值班</span>
+				<strong>{{ dutyUpcoming.duty_date }}</strong>
+				<el-tag size="small" type="primary" style="margin-left:4px">{{ dutyUpcoming.duty_type_label || dutyUpcoming.duty_type }}</el-tag>
+			</div>
+			<el-button text type="primary" size="small">我的排班</el-button>
+		</div>
 		<div class="daily-tips-home-pane" v-loading="dailyTipsHomeLoading">
     			<el-scrollbar v-if="dailyTipsHomeRows.length" class="daily-tips-home-scroll">
     			<div class="tip-grid-wrap">
@@ -712,6 +722,7 @@ import { ElMessage } from 'element-plus';
 import {
 	Key,
 	Bell,
+	Calendar,
 	Download,
 	Sunny,
 	Flag,
@@ -750,6 +761,7 @@ import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/
 import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_report/biReportViewer/api';
 import { openBiReportEmbedInNewTab } from '/@/views/bi_report/routes';
 import * as dailyTipsApi from '/@/views/daily_tips/api';
+import * as dutyScheduleApi from '/@/views/daily_tips/duty_schedule/api';
 import * as dutyScheduleApi from '/@/views/daily_tips/duty_schedule/api';
 import { getSsoAppLinksPublic } from '/@/views/sso_apps/api';
 import {
@@ -1122,6 +1134,9 @@ export default defineComponent({
 			biReportHomeRows: [] as { id: number; name: string; iframe_url: string; icon?: string; icon_image?: string }[],
 			biReportHomeLoading: false,
 			dailyTipsHomeRows: [] as any[],
+			dutyUpcoming: null as any,
+			myDutyVisible: false,
+			myDutyList: [] as any[],
 			dailyTipsHomeLoading: false,
 			dutyUpcoming: null as any,
 			dailyTipsCenterPath: DAILY_TIPS_CENTER_PATH,
@@ -1596,6 +1611,7 @@ export default defineComponent({
 			fetchPartyBulletinHome();
 			fetchToolSoftwareHome();
 			fetchDailyTipsHome();
+			fetchMyDuty();
 			fetchSsoAppLinks();
 			partyMarquee.setupResizeObserver();
 			bulletinMarquee.setupResizeObserver();
@@ -1665,6 +1681,7 @@ export default defineComponent({
 			// ssoAppLinks now from state (toRefs)
 			goPersonalCenter,
 			goDailyTipsMore,
+				openMyDutyDialog,
 			openDailyTipDetail,
 			fetchDailyTipsHome,
 			goDutySchedule,
@@ -1804,6 +1821,22 @@ export default defineComponent({
 }
 
 .tool-sw-home-card :deep(.el-card__body),
+
+.duty-banner {
+	display: flex; align-items: center; justify-content: space-between;
+	padding: 8px 12px; margin: 0 8px 4px;
+	background: linear-gradient(135deg, rgba(64,158,255,.08), rgba(13,148,136,.06));
+	border-radius: 8px; cursor: pointer;
+	transition: background .2s;
+}
+.duty-banner:hover { background: linear-gradient(135deg, rgba(64,158,255,.14), rgba(13,148,136,.10)); }
+.duty-banner-left { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.duty-banner-label { color: #64748b; }
+.my-duty-list { display: flex; flex-direction: column; gap: 8px; }
+.my-duty-item { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
+.my-duty-date { font-weight: 600; min-width: 100px; }
+.my-duty-info { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.my-duty-remark { color: #94a3b8; font-size: 12px; }
 .daily-tips-home-card :deep(.el-card__body) {
 	flex: 1;
 	min-height: 0;

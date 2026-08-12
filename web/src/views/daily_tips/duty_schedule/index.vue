@@ -62,10 +62,25 @@
         <template #date-cell="{ data }">
           <div
             class="cal-day"
-            :class="{ 'is-today': isToday(data.date), 'has-duty': getDaySchedules(data.date).length > 0 }"
+            :class="{
+              'is-today': isToday(data.date),
+              'has-duty': getDaySchedules(data.date).length > 0,
+              'is-weekend': lunarCache[dateKey(data.date)]?.isWeekend && !lunarCache[dateKey(data.date)]?.holiday,
+              'is-holiday': lunarCache[dateKey(data.date)]?.isOff,
+              'is-workday': lunarCache[dateKey(data.date)]?.isWorkday,
+            }"
             @click="onDateClick(data.date)"
           >
-            <span class="cal-day-num">{{ data.date.getDate() }}</span>
+            <div class="cal-day-top">
+              <span class="cal-day-num">{{ data.date.getDate() }}</span>
+              <span v-if="lunarCache[dateKey(data.date)]?.isOff" class="cal-holiday-tag">
+                {{ lunarCache[dateKey(data.date)].holiday }}
+              </span>
+              <span v-else-if="lunarCache[dateKey(data.date)]?.isWorkday" class="cal-workday-tag">
+                {{ lunarCache[dateKey(data.date)].holiday }}<span style="font-size:9px">调休</span>
+              </span>
+              <span v-else class="cal-lunar">{{ lunarCache[dateKey(data.date)]?.lunarDay }}</span>
+            </div>
             <template v-if="getDaySchedules(data.date).length">
               <span
                 v-for="s in getDaySchedules(data.date)"
@@ -76,6 +91,9 @@
                 {{ s.leader_name }}
               </span>
             </template>
+            <span v-if="lunarCache[dateKey(data.date)]?.jieQi" class="cal-jieqi">
+              {{ lunarCache[dateKey(data.date)].jieQi }}
+            </span>
           </div>
         </template>
       </el-calendar>
@@ -217,6 +235,7 @@ import { ref, computed, onMounted } from 'vue';
 import { ArrowLeft, ArrowRight, InfoFilled, Edit } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import * as api from './api';
+import { Lunar, HolidayUtil } from 'lunar-javascript';
 import { request } from '/@/utils/service';
 
 const dayMap: Record<number, string> = { 0: '日', 1: '一', 2: '二', 3: '三', 4: '四', 5: '五', 6: '六' };
@@ -248,6 +267,8 @@ const listMonth = ref('');
 const listKeyword = ref('');
 const userOptions = ref<any[]>([]);
 const userSearchLoading = ref(false);
+
+// 值班要求
 const requirementOpen = ref<string[]>([]);
 const requirementContent = ref('');
 const editingRequirement = ref(false);
@@ -338,6 +359,48 @@ function goToday() {
   fetchCalendar();
 }
 
+// 节假日/阴历/节气缓存
+const lunarCache = ref<Record<string, { lunarDay: string; holiday: string; isOff: boolean; isWeekend: boolean; jieQi: string }>>({});
+
+function buildLunarCache(year: number, month: number) {
+  const map: Record<string, any> = {};
+  const daysInMonth = new Date(year, month, 0).getDate();
+  let prevLunarMonth = '';
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dt = new Date(year, month - 1, d);
+    const key = dateKey(dt);
+    const dow = dt.getDay();
+    const isWeekend = dow === 0 || dow === 6;
+    let holiday = '';
+    let isOff = false;
+    let isWorkday = false;
+    try {
+      const h = HolidayUtil.getHoliday(year, month, d);
+      if (h) {
+        holiday = h.getName();
+        isOff = !h.isWork();
+        isWorkday = h.isWork();
+      }
+    } catch { /* ignore */ }
+    let lunarDay = '';
+    let jieQi = '';
+    let lunarMonth = '';
+    try {
+      const lunar = Lunar.fromDate(dt);
+      lunarDay = lunar.getDayInChinese();
+      jieQi = lunar.getJieQi() || '';
+      lunarMonth = lunar.getMonthInChinese();
+    } catch { /* ignore */ }
+    // 月初第一天或阴历月份变更时显示月份
+    if (d === 1 || (lunarMonth && lunarMonth !== prevLunarMonth)) {
+      lunarDay = lunarMonth + '月' + lunarDay;
+    }
+    prevLunarMonth = lunarMonth;
+    map[key] = { lunarDay, holiday, isOff, isWeekend, jieQi, isWorkday };
+  }
+  lunarCache.value = map;
+}
+
 async function fetchCalendar() {
   try {
     const res: any = await api.getCalendar(currentYear.value, currentMonth.value);
@@ -348,6 +411,7 @@ async function fetchCalendar() {
     });
     calendarSchedules.value = map;
   } catch (e) { console.error('fetchCalendar', e); }
+  buildLunarCache(currentYear.value, currentMonth.value);
 }
 
 function onDateClick(date: Date) {
@@ -561,17 +625,38 @@ onMounted(() => {
 .calendar-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .calendar-month { font-size: 16px; font-weight: 600; min-width: 120px; text-align: center; }
 .cal-day {
-  min-height: 64px; padding: 4px; cursor: pointer; border-radius: 6px;
+  min-height: 70px; padding: 4px; cursor: pointer; border-radius: 6px;
   &:hover { background: #f1f5f9; }
-  &.is-today { background: rgba(13,148,136,.08); }
-  &.has-duty { background: rgba(64,158,255,.05); }
-  .cal-day-num { font-size: 13px; color: #64748b; }
+  &.is-today { background: rgba(13,148,136,.10); }
+  &.has-duty { background: rgba(64,158,255,.08); }
+  &.is-weekend { background: #f9fafb; }
+  &.is-holiday { background: rgba(239,68,68,.06); }
+  &.is-workday { background: rgba(245,158,11,.08); }
+  .cal-day-top { display: flex; align-items: baseline; gap: 3px; flex-wrap: wrap; margin-bottom: 2px; }
+  .cal-day-num { font-size: 14px; font-weight: 600; color: #334155; }
+  .is-weekend & .cal-day-num { color: #94a3b8; }
+  .is-holiday & .cal-day-num { color: #ef4444; }
+  .is-workday & .cal-day-num { color: #f59e0b; }
+  .cal-holiday-tag {
+    font-size: 10px; color: #ef4444; font-weight: 600; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; max-width: 48px;
+  }
+  .cal-workday-tag {
+    font-size: 10px; color: #f59e0b; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 48px;
+  }
+  .cal-lunar { font-size: 10px; color: #c0c4cc; }
+  .cal-jieqi {
+    display: block; font-size: 10px; color: #67c23a; margin-top: 1px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
   .cal-duty-tag {
-    display: block; font-size: 11px; padding: 1px 4px; border-radius: 3px; margin-top: 2px;
-    color: #fff;
+    display: block; font-size: 11px; padding: 1px 5px; border-radius: 3px; margin-top: 2px;
+    color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     &.tag-leader { background: #409eff; }
-    &.tag-holiday { background: #e6a23c; }
+    &.tag-holiday-duty { background: #e6a23c; }
     &.tag-night { background: #6366f1; }
+    &.tag-weekend { background: #8b5cf6; }
     &.tag-other { background: #909399; }
   }
 }
