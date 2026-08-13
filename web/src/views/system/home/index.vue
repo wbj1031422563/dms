@@ -527,17 +527,7 @@
     					</div>
     				</div>
     			</template>
-    		<!-- 我的值班（仅有关联排班时显示） -->
-		<div v-if="dutyUpcoming && dutyUpcoming.duty_date" class="duty-banner" @click="goDutySchedule">
-			<div class="duty-banner-left">
-				<el-icon :size="18"><Calendar /></el-icon>
-				<span class="duty-banner-label">下次值班</span>
-				<strong>{{ dutyUpcoming.duty_date }}</strong>
-				<el-tag size="small" type="primary" style="margin-left:4px">{{ dutyUpcoming.duty_type_label || dutyUpcoming.duty_type }}</el-tag>
-			</div>
-			<el-button text type="primary" size="small">查看排班</el-button>
-		</div>
-		<!-- 我的值班 -->
+    		<!-- 我的值班 -->
 		<div v-if="dutyUpcoming && dutyUpcoming.duty_date" class="duty-banner" @click="openMyDutyDialog">
 			<div class="duty-banner-left">
 				<el-icon :size="18"><Calendar /></el-icon>
@@ -761,7 +751,6 @@ import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/
 import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_report/biReportViewer/api';
 import { openBiReportEmbedInNewTab } from '/@/views/bi_report/routes';
 import * as dailyTipsApi from '/@/views/daily_tips/api';
-import * as dutyScheduleApi from '/@/views/daily_tips/duty_schedule/api';
 import * as dutyScheduleApi from '/@/views/daily_tips/duty_schedule/api';
 import { getSsoAppLinksPublic } from '/@/views/sso_apps/api';
 import {
@@ -1138,7 +1127,6 @@ export default defineComponent({
 			myDutyVisible: false,
 			myDutyList: [] as any[],
 			dailyTipsHomeLoading: false,
-			dutyUpcoming: null as any,
 			dailyTipsCenterPath: DAILY_TIPS_CENTER_PATH,
 			ssoAppLinks: [] as { name: string; url: string; icon: string; color: string }[],
 		});
@@ -1383,6 +1371,14 @@ export default defineComponent({
 				const data = res?.data ?? res;
 				state.dutyUpcoming = data?.next_duty || null;
 			} catch { state.dutyUpcoming = null; }
+		};
+		const openMyDutyDialog = async () => {
+			state.myDutyVisible = true;
+			try {
+				const res: any = await dutyScheduleApi.getMySchedule();
+				const data = res?.data ?? res;
+				state.myDutyList = data?.upcoming || [];
+			} catch { state.myDutyList = []; }
 		};
 
 		const goDutySchedule = () => {
