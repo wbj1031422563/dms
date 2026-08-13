@@ -100,7 +100,10 @@
 
       <!-- 选中日期的详情 -->
       <div v-if="selectedDaySchedules.length" class="day-detail-panel">
-        <h4>{{ selectedDateStr }} 值班安排</h4>
+        <div class="day-detail-header">
+          <h4>{{ selectedDateStr }} 值班安排</h4>
+          <el-button type="primary" size="small" @click="openAddDialog(selectedDate)">新增排班</el-button>
+        </div>
         <div v-for="s in selectedDaySchedules" :key="s.id" class="duty-item">
           <div class="duty-info">
             <strong>{{ s.leader_name }}</strong>
@@ -666,6 +669,10 @@ onMounted(() => {
   margin-top: 16px; padding: 16px; background: #f8fafc; border-radius: 8px;
   h4 { margin: 0 0 8px; font-size: 15px; }
   &.day-empty { text-align: center; padding: 24px; cursor: pointer; &:hover { background: #f1f5f9; } }
+}
+.day-detail-header {
+  display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;
+  h4 { margin: 0; font-size: 15px; }
 }
 .duty-item {
   display: flex; justify-content: space-between; align-items: center;
