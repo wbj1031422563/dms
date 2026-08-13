@@ -423,8 +423,10 @@ async function fetchList() {
   try {
     const params: any = { limit: 200 };
     if (listMonth.value) {
-      params.duty_date__gte = listMonth.value + '-01';
-      params.duty_date__lte = listMonth.value + '-31';
+      const [y, m] = listMonth.value.split('-').map(Number);
+      const lastDay = new Date(y, m, 0).getDate();
+      params.duty_date__gte = `${listMonth.value}-01`;
+      params.duty_date__lte = `${listMonth.value}-${String(lastDay).padStart(2, '0')}`;
     }
     if (listKeyword.value) params.leader_name = listKeyword.value;
     const res: any = await api.getList(params);

@@ -1016,12 +1016,18 @@ class DutyScheduleViewSet(SoftDeleteViewSet):
         duty_type = (self.request.query_params.get("duty_type") or "").strip()
         time_slot = (self.request.query_params.get("time_slot") or "").strip()
         leader_name = (self.request.query_params.get("leader_name") or "").strip()
+        date_from = (self.request.query_params.get("duty_date__gte") or "").strip()
+        date_to = (self.request.query_params.get("duty_date__lte") or "").strip()
         if duty_type:
             qs = qs.filter(duty_type=duty_type)
         if time_slot:
             qs = qs.filter(time_slot=time_slot)
         if leader_name:
             qs = qs.filter(leader_name__icontains=leader_name)
+        if date_from:
+            qs = qs.filter(duty_date__gte=date_from)
+        if date_to:
+            qs = qs.filter(duty_date__lte=date_to)
         return qs
 
     # ── 日历视图：按月返回 ──
