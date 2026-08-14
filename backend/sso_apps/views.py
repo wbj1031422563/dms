@@ -1,13 +1,22 @@
 import os
 import time
 import hashlib
+import logging
+import requests
+from urllib.parse import urlencode
+
 from django.core.files.storage import default_storage
+from django.shortcuts import redirect
 from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
+
 from application import dispatch, settings
-from dvadmin.utils.json_response import DetailResponse
+from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 from dvadmin.utils.minio_storage import minio_upload, minio_build_url
 from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
 from sso_apps.models import SsoAppLink
+
+logger = logging.getLogger(__name__)
 from sso_apps.serializers import SsoAppLinkSerializer, SsoAppLinkCreateUpdateSerializer
 
 
@@ -26,8 +35,9 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
         from sso_apps.serializers import _icon_image_display_url
         qs = SsoAppLink.objects.filter(is_enabled=True).order_by("sort", "id")
         data = [
-            {"name": obj.name, "url": obj.url, "icon": obj.icon, "color": obj.color,
-             "icon_image": _icon_image_display_url(obj)}
+            {"id": obj.id, "name": obj.name, "url": obj.url, "icon": obj.icon, "color": obj.color,
+             "icon_image": _icon_image_display_url(obj),
+             "iam_target_system_id": obj.iam_target_system_id}
             for obj in qs
         ]
         return DetailResponse(data=data)
@@ -57,6 +67,89 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
             return DetailResponse(msg="图标上传失败")
         display_url = minio_build_url(file_url) if file_engine == "minio" else file_url
         return DetailResponse(data={"url": file_url, "display_url": display_url})
+
+    @action(detail=True, methods=["get"], url_path="iam_redirect", permission_classes=[IsAuthenticated])
+    def iam_redirect(self, request, pk=None):
+        """获取IAM SSO安全码并跳转到目标系统。
+
+        SSO 免密流程：
+        1. 前端从登录响应中保存的 iamTokenId（Session）随请求传入
+        2. 后端用 tokenId 向 IAM 换取用户 accountId
+        3. 用 accountId + 目标系统ID 向 IAM 申请一次性 SSO 安全码
+        4. 携带 ssoCode 跳转目标系统，目标系统凭安全码免密登录
+        """
+        link = self.get_object()
+        if not link.iam_target_system_id:
+            # 无IAM系统ID，直接跳转原地址
+            return redirect(link.url)
+
+        # 从查询参数获取前端保存的 IAM 票据（优先），其次尝试用户对象上的属性
+        iam_token_id = (request.query_params.get("iamTokenId") or "").strip()
+        if not iam_token_id:
+            iam_token_id = str(getattr(request.user, "iam_token_id", "") or "").strip()
+
+        if not iam_token_id:
+            logger.warning(
+                f"SSO跳转失败: 未找到 IAM 票据 (link={link.name}, user={request.user.username})，"
+                f"将直接跳转目标系统登录页"
+            )
+            return redirect(link.url)
+
+        remote_ip = request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip() \
+            or request.META.get("REMOTE_ADDR", "127.0.0.1")
+
+        # 1) 校验票据并拉取用户属性
+        iam_account_id = ""
+        try:
+            from iam_integration.iam_client import (
+                get_idp_user_attributes,
+                is_idp_token_valid,
+            )
+            if not is_idp_token_valid(iam_token_id, remote_ip):
+                logger.warning(f"SSO跳转失败: IAM 票据无效或已过期 (link={link.name})")
+                return redirect(link.url)
+            raw = get_idp_user_attributes(iam_token_id, remote_ip)
+            attrs = raw.get("attributes") or {}
+            # accountId 字段名可能有多种形态，逐一尝试
+            iam_account_id = (
+                str(attrs.get("accountId") or "")
+                or str(attrs.get("account_id") or "")
+                or str(attrs.get("uid") or "")
+                or str(attrs.get("employeeNumber") or "")
+            ).strip()
+        except Exception as e:
+            logger.warning(f"获取IAM accountId失败: {e}")
+
+        if not iam_account_id:
+            logger.warning(
+                f"SSO跳转失败: IAM 属性中未找到 accountId (link={link.name}, user={request.user.username})"
+            )
+            return redirect(link.url)
+
+        # 2) 向 IAM 申请一次性 SSO 安全码
+        try:
+            iam_host = getattr(settings, "IAM_BASE_URL", "https://iam.weichai.com")
+            iam_app_id = getattr(settings, "IAM_APP_ID", "LovolDMS")
+            code_url = f"{iam_host}/apphub/account/getSSOSecurityCode"
+            resp = requests.post(code_url, data={
+                "targetSystemId": link.iam_target_system_id,
+                "accountId": iam_account_id,
+                "appId": iam_app_id,
+            }, timeout=10)
+            if resp.status_code == 200:
+                result = resp.json()
+                security_code = result.get("data", {}).get("securityCode", "")
+                if security_code:
+                    sep = "&" if "?" in link.url else "?"
+                    logger.info(
+                        f"SSO免密跳转成功: link={link.name}, user={request.user.username}, "
+                        f"targetSystem={link.iam_target_system_id}"
+                    )
+                    return redirect(f"{link.url}{sep}ssoCode={security_code}")
+        except Exception as e:
+            logger.warning(f"获取IAM SSO安全码失败: {e}")
+
+        return redirect(link.url)
 
     @action(detail=False, methods=["put"], url_path="batch_sort")
     def batch_sort(self, request):

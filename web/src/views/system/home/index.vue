@@ -1,4 +1,4 @@
-<template>
+﻿<template>
 <div class="home-container">
 		<div class="home-columns-grid">
 			<div class="home-col-stack home-col-stack--side">
@@ -66,7 +66,7 @@
     						<ul class="sso-app-grid" aria-label="业务系统快捷入口">
     							<li v-for="(app, idx) in ssoAppLinks" :key="idx">
     								<a
-    									:href="app.iam_target_system_id ? '/api/sso_app_links/' + app.id + '/iam_redirect/' : app.url"
+    									:href="ssoAppHref(app)"
     									class="sso-app-tile"
     									target="_blank"
     									rel="noopener noreferrer"
@@ -637,7 +637,7 @@
     						<ul class="sso-app-grid" aria-label="业务系统快捷入口">
     							<li v-for="(app, idx) in ssoAppLinks" :key="idx">
     								<a
-    									:href="app.iam_target_system_id ? '/api/sso_app_links/' + app.id + '/iam_redirect/' : app.url"
+    									:href="ssoAppHref(app)"
     									class="sso-app-tile"
     									target="_blank"
     									rel="noopener noreferrer"
@@ -746,6 +746,7 @@ import {
 	PARTY_COMMITTEE_PUBLIC_DETAIL_NAME,
 } from '/@/views/party_committee/routes';
 import { getBaseURL, getMediaURL } from '/@/utils/baseUrl';
+import { Session } from '/@/utils/storage';
 import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/tool_software/api';
 
 import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_report/biReportViewer/api';
@@ -1580,6 +1581,13 @@ export default defineComponent({
 			return getMediaURL(u);
 		};
 
+		/** SSO 应用跳转地址：IAM 接入的系统附带 iamTokenId，后端换安全码免密跳转 */
+		const ssoAppHref = (app: any) => {
+			if (!app?.iam_target_system_id) return app?.url || '#';
+			const token = Session.get('iamTokenId') || '';
+			return `/api/sso_app_links/${app.id}/iam_redirect/?iamTokenId=${encodeURIComponent(token)}`;
+		};
+
 		onMounted(() => {
 			loadIAMConfig();
 			fetchInboxPreview();
@@ -1662,6 +1670,7 @@ export default defineComponent({
 			openBulletinDetail,
 			bulletinCoverSrc,
 			iconImageSrc,
+			ssoAppHref,
 			bulletinHomeListPreview,
 			bulletinCompactMeta,
 			goPartyBulletinMore,
