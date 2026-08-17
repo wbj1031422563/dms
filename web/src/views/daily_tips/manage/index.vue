@@ -107,21 +107,21 @@
 				</el-form-item>
 				<el-form-item label="接收范围" prop="scope_type">
 					<el-select v-model="form.scope_type" style="width: 100%" @change="onScopeChange">
-						<el-option :value="0" label="全员" />
-						<el-option :value="1" label="指定用户" />
+						<el-option :value="0" label="指定用户" />
 						<el-option :value="2" label="按部门" />
-						<el-option :value="3" label="指定用户+部门" />
+						<el-option :value="3" label="全员" />
+						<el-option :value="4" label="指定用户+部门" />
 					</el-select>
 				</el-form-item>
 				<el-form-item
-					v-if="form.scope_type === 1 || form.scope_type === 3"
+					v-if="form.scope_type === 0 || form.scope_type === 4"
 					label="目标用户"
 					prop="target_user"
 				>
 					<TargetUserPicker v-model="form.target_user" />
 				</el-form-item>
 				<el-form-item
-					v-if="form.scope_type === 2 || form.scope_type === 3"
+					v-if="form.scope_type === 2 || form.scope_type === 4"
 					label="目标部门"
 					prop="target_dept"
 				>
@@ -297,20 +297,20 @@
 			<el-form :model="rePushForm" label-width="110px">
 				<el-form-item label="接收范围">
 					<el-select v-model="rePushForm.scope_type" style="width: 100%" @change="onRePushScopeChange">
-						<el-option :value="0" label="全员" />
-						<el-option :value="1" label="指定用户" />
+						<el-option :value="0" label="指定用户" />
 						<el-option :value="2" label="按部门" />
-						<el-option :value="3" label="指定用户+部门" />
+						<el-option :value="3" label="全员" />
+						<el-option :value="4" label="指定用户+部门" />
 					</el-select>
 				</el-form-item>
 				<el-form-item
-					v-if="rePushForm.scope_type === 1 || rePushForm.scope_type === 3"
+					v-if="rePushForm.scope_type === 0 || rePushForm.scope_type === 4"
 					label="目标用户"
 				>
 					<TargetUserPicker v-model="rePushForm.target_user" />
 				</el-form-item>
 				<el-form-item
-					v-if="rePushForm.scope_type === 2 || rePushForm.scope_type === 3"
+					v-if="rePushForm.scope_type === 2 || rePushForm.scope_type === 4"
 					label="目标部门"
 				>
 					<el-select
@@ -392,10 +392,9 @@ const rePushVisible = ref(false);
 const rePushLoading = ref(false);
 const rePushId = ref<number | null>(null);
 const rePushForm = reactive({
-	scope_type: 0,
+	scope_type: 3,
 	target_user: [] as number[],
 	target_dept: [] as number[],
-	target_role: [] as number[],
 });
 const formRef = ref<FormInstance>();
 const categoryColorPresets = [
@@ -429,10 +428,9 @@ const form = reactive({
 	show_on_home: true,
 	publish_start: '',
 	publish_end: '',
-	scope_type: 0,
+	scope_type: 3,
 	target_user: [] as number[],
 	target_dept: [] as number[],
-	target_role: [] as number[],
 	attachments: [] as any[],
 });
 
@@ -556,10 +554,9 @@ function resetForm() {
 		show_on_home: true,
 		publish_start: '',
 		publish_end: '',
-		scope_type: 0,
+		scope_type: 3,
 		target_user: [],
 		target_dept: [],
-		target_role: [],
 		attachments: [],
 	});
 }
@@ -587,10 +584,9 @@ async function openEdit(id: number) {
 		show_on_home: d.show_on_home,
 		publish_start: formatPublishDate(d.publish_start),
 		publish_end: formatPublishDate(d.publish_end),
-		scope_type: d.scope_type ?? 0,
+		scope_type: d.scope_type ?? 3,
 		target_user: d.target_user || [],
 		target_dept: d.target_dept || [],
-		target_role: d.target_role || [],
 		attachments: (d.attachments || []).map((a: any) => ({
 			id: a.id,
 			file_name: a.file_name,
@@ -608,9 +604,8 @@ function buildPayload() {
 	return {
 		...form,
 		id: editingId.value,
-		target_user: scope === 1 || scope === 3 ? form.target_user : [],
-		target_dept: scope === 2 || scope === 3 ? form.target_dept : [],
-		target_role: [],
+		target_user: scope === 0 || scope === 4 ? form.target_user : [],
+		target_dept: scope === 2 || scope === 4 ? form.target_dept : [],
 		attachments: form.attachments.map((a, i) => ({
 			id: a.id,
 			file_name: a.file_name,
@@ -643,9 +638,8 @@ async function submitForm() {
 
 function onScopeChange() {
 	const scope = form.scope_type;
-	if (scope !== 1 && scope !== 3) form.target_user = [];
-	if (scope !== 2 && scope !== 3) form.target_dept = [];
-	form.target_role = [];
+	if (scope !== 0 && scope !== 4) form.target_user = [];
+	if (scope !== 2 && scope !== 4) form.target_dept = [];
 }
 
 async function onPublish(id: number) {
@@ -689,17 +683,15 @@ async function onOffline(id: number) {
 
 function onRePushScopeChange() {
 	const scope = rePushForm.scope_type;
-	if (scope !== 1 && scope !== 3) rePushForm.target_user = [];
-	if (scope !== 2 && scope !== 3) rePushForm.target_dept = [];
-	rePushForm.target_role = [];
+	if (scope !== 0 && scope !== 4) rePushForm.target_user = [];
+	if (scope !== 2 && scope !== 4) rePushForm.target_dept = [];
 }
 
 function resetRePushForm() {
 	rePushId.value = null;
-	rePushForm.scope_type = 0;
+	rePushForm.scope_type = 3;
 	rePushForm.target_user = [];
 	rePushForm.target_dept = [];
-	rePushForm.target_role = [];
 }
 
 async function onRePush(row: any) {
@@ -707,17 +699,16 @@ async function onRePush(row: any) {
 	const res: any = await api.dailyTipsGetDetail(row.id);
 	const d = res?.data ?? res;
 	rePushId.value = d.id;
-	rePushForm.scope_type = d.scope_type ?? 0;
+	rePushForm.scope_type = d.scope_type ?? 3;
 	rePushForm.target_user = d.target_user || [];
 	rePushForm.target_dept = d.target_dept || [];
-	rePushForm.target_role = d.target_role || [];
 	rePushVisible.value = true;
 }
 
 async function submitRePush() {
 	if (!rePushId.value) return;
 	const scope = rePushForm.scope_type;
-	if (scope === 1 && !rePushForm.target_user.length) {
+	if (scope === 0 && !rePushForm.target_user.length) {
 		ElMessage.warning('指定用户模式下至少选择一个目标用户');
 		return;
 	}
@@ -725,7 +716,7 @@ async function submitRePush() {
 		ElMessage.warning('按部门模式下至少选择一个目标部门');
 		return;
 	}
-	if (scope === 3 && !rePushForm.target_user.length && !rePushForm.target_dept.length) {
+	if (scope === 4 && !rePushForm.target_user.length && !rePushForm.target_dept.length) {
 		ElMessage.warning('指定用户+部门模式下至少选择一个目标用户或部门');
 		return;
 	}
@@ -733,9 +724,8 @@ async function submitRePush() {
 	try {
 		await api.dailyTipsRePush(rePushId.value, {
 			scope_type: scope,
-			target_user: scope === 1 || scope === 3 ? rePushForm.target_user : [],
-			target_dept: scope === 2 || scope === 3 ? rePushForm.target_dept : [],
-			target_role: [],
+			target_user: scope === 0 || scope === 4 ? rePushForm.target_user : [],
+			target_dept: scope === 2 || scope === 4 ? rePushForm.target_dept : [],
 		});
 		ElMessage.success('补推成功');
 		rePushVisible.value = false;

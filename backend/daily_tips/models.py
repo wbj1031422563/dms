@@ -120,13 +120,15 @@ class DailyTip(SoftDeleteCoreModel):
 
     SCOPE_CHOICES = (
 
-        (0, "全员"),
+        (0, "指定用户"),
 
-        (1, "指定用户"),
+        (1, "按角色"),
 
         (2, "按部门"),
 
-        (3, "指定用户+部门"),
+        (3, "全员"),
+
+        (4, "指定用户+部门"),
 
     )
 
@@ -258,11 +260,11 @@ class DailyTip(SoftDeleteCoreModel):
 
         choices=SCOPE_CHOICES,
 
-        default=0,
+        default=3,
 
         verbose_name="接收范围",
 
-        help_text="0 全员 / 1 指定用户 / 2 按部门 / 3 指定用户+部门",
+        help_text="0 指定用户 / 1 按角色 / 2 按部门 / 3 全员 / 4 指定用户+部门",
 
     )
 
@@ -273,6 +275,8 @@ class DailyTip(SoftDeleteCoreModel):
         blank=True,
 
         db_constraint=False,
+
+        db_table="dvadmin_daily_tip_target_user",
 
         related_name="targeted_daily_tips",
 
@@ -290,27 +294,13 @@ class DailyTip(SoftDeleteCoreModel):
 
         db_constraint=False,
 
+        db_table="dvadmin_daily_tip_target_dept",
+
         related_name="targeted_daily_tips",
 
         verbose_name="目标部门",
 
         help_text="部门下所有用户接收",
-
-    )
-
-    target_role = models.ManyToManyField(
-
-        to="system.Role",
-
-        blank=True,
-
-        db_constraint=False,
-
-        related_name="targeted_daily_tips",
-
-        verbose_name="目标角色",
-
-        help_text="角色下所有用户接收（可选）",
 
     )
 
@@ -321,6 +311,8 @@ class DailyTip(SoftDeleteCoreModel):
         blank=True,
 
         db_constraint=False,
+
+        db_table="dvadmin_daily_tip_pushed_user",
 
         related_name="pushed_daily_tips",
 

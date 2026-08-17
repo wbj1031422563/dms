@@ -130,7 +130,7 @@ export default defineComponent({ name: 'BiReportAuthScopeDrawer' });
 </script>
 
 <script lang="ts" setup>
-import { ref, watch, defineComponent } from 'vue';
+import { ref, watch } from 'vue';
 import { ElMessageBox, ElInput, ElTable, ElTableColumn, ElPagination, ElButton, ElEmpty, ElCollapseTransition } from 'element-plus';
 import { UserFilled, OfficeBuilding, Avatar } from '@element-plus/icons-vue';
 import { errorNotification, successNotification } from '/@/utils/message';

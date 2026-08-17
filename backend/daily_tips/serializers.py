@@ -266,8 +266,6 @@ class DailyTipListSerializer(CustomModelSerializer):
 
             "target_dept",
 
-            "target_role",
-
             "create_datetime",
 
             "update_datetime",
@@ -342,8 +340,6 @@ class DailyTipDetailSerializer(CustomModelSerializer):
 
             "target_dept",
 
-            "target_role",
-
             "attachments",
 
             "creator_name",
@@ -417,8 +413,6 @@ class DailyTipWriteSerializer(CustomModelSerializer):
 
             "target_dept",
 
-            "target_role",
-
             "description",
 
             "attachments",
@@ -457,10 +451,10 @@ class DailyTipWriteSerializer(CustomModelSerializer):
 
         scope = attrs.get(
             "scope_type",
-            getattr(self.instance, "scope_type", 0) if self.instance else 0,
+            getattr(self.instance, "scope_type", 3) if self.instance else 3,
         )
 
-        if scope not in (0, 1, 2, 3):
+        if scope not in (0, 2, 3, 4):
             raise serializers.ValidationError({"scope_type": "无效的接收范围类型"})
 
         # 部分更新时若未传目标字段，回退到实例当前值
@@ -472,21 +466,17 @@ class DailyTipWriteSerializer(CustomModelSerializer):
             target_dept = list(self.instance.target_dept.all())
 
         if scope == 0:
-            attrs["target_user"] = []
             attrs["target_dept"] = []
-            attrs["target_role"] = []
-        elif scope == 1:
-            attrs["target_dept"] = []
-            attrs["target_role"] = []
             if not target_user:
                 raise serializers.ValidationError({"target_user": "指定用户模式下至少选择一个目标用户"})
         elif scope == 2:
             attrs["target_user"] = []
-            attrs["target_role"] = []
             if not target_dept:
                 raise serializers.ValidationError({"target_dept": "按部门模式下至少选择一个目标部门"})
         elif scope == 3:
-            attrs["target_role"] = []
+            attrs["target_user"] = []
+            attrs["target_dept"] = []
+        elif scope == 4:
             if not target_user and not target_dept:
                 raise serializers.ValidationError({"target_user": "指定用户+部门模式下至少选择一个目标用户或部门"})
 

@@ -67,7 +67,7 @@ def tip_visible_to_user(tip: DailyTip, user=None, now=None) -> bool:
 
         return True
 
-    if tip.scope_type == 0:
+    if tip.scope_type == SCOPE_ALL:
 
         return True
 
@@ -111,7 +111,7 @@ def published_visible_qs(user=None, now=None):
 
         qs = qs.filter(
 
-            Q(scope_type=0)
+            Q(scope_type=SCOPE_ALL)
 
             | Q(target_user=user)
 
@@ -332,10 +332,10 @@ def get_default_category():
 # 目标推送与补推
 # ═════════════════════════════════════════════════════════════
 
-SCOPE_ALL = 0
-SCOPE_USER = 1
+SCOPE_ALL = 3
+SCOPE_USER = 0
 SCOPE_DEPT = 2
-SCOPE_USER_DEPT = 3
+SCOPE_USER_DEPT = 4
 
 DAILY_TIP_PUSH_CONTENT_TYPE = "DAILY_TIP"
 
@@ -432,8 +432,6 @@ def _apply_target_data(tip: DailyTip, target_data: dict | None):
         tip.target_user.set(target_data["target_user"] or [])
     if "target_dept" in target_data:
         tip.target_dept.set(target_data["target_dept"] or [])
-    if "target_role" in target_data:
-        tip.target_role.set(target_data["target_role"] or [])
 
 
 @transaction.atomic

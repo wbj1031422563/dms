@@ -167,7 +167,7 @@ def _filter_by_time_range(qs, request):
 
     if tr == "week":
 
-        start = today - timezone.timedelta(days=7)
+        start = today - timedelta(days=7)
 
         return qs.filter(Q(publish_start__isnull=True) | Q(publish_start__gte=start))
 
@@ -537,7 +537,6 @@ class DailyTipViewSet(SoftDeleteViewSet):
             "scope_type": request.data.get("scope_type"),
             "target_user": request.data.get("target_user", []),
             "target_dept": request.data.get("target_dept", []),
-            "target_role": request.data.get("target_role", []),
         }
         try:
             count = re_push_tip(instance, request, target_data=target_data)
@@ -961,7 +960,6 @@ class DailyTipViewSet(SoftDeleteViewSet):
         year = int(request.query_params.get("year", timezone.now().year))
         month = int(request.query_params.get("month", timezone.now().month))
         import calendar
-        from django.db.models import Q
 
         _, last_day = calendar.monthrange(year, month)
         start = f"{year}-{month:02d}-01"
@@ -971,15 +969,16 @@ class DailyTipViewSet(SoftDeleteViewSet):
             is_deleted=False,
             status="published",
             category__name__in=("领导排班", "值班排班", "排班"),
-            publish_at__date__gte=start,
-            publish_at__date__lte=end,
-        ).select_related("category").order_by("publish_at")
+        ).filter(
+            Q(publish_start__isnull=True) | Q(publish_start__lte=end),
+            Q(publish_end__isnull=True) | Q(publish_end__gte=start),
+        ).select_related("category").order_by("publish_start", "-id")
 
         schedule = []
         for t in tips:
             schedule.append({
                 "id": t.id,
-                "date": t.publish_at.strftime("%Y-%m-%d"),
+                "date": str(t.publish_start) if t.publish_start else "",
                 "title": t.title,
                 "summary": t.summary or "",
                 "category": t.category.name if t.category else "",

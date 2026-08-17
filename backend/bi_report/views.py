@@ -355,12 +355,14 @@ class BiReportViewSet(CustomModelViewSet):
         if _user_sees_all_enabled_reports(user):
             qs = enabled
         else:
-            qs = enabled.filter(
+            query = (
                 Q(is_all=True)
                 | Q(target_user__id=user.id)
                 | Q(target_role__in=user.role.all())
-                | Q(target_dept=user.dept)
-            ).distinct()
+            )
+            if user.dept_id:
+                query |= Q(target_dept=user.dept)
+            qs = enabled.filter(query).distinct()
         qs = qs.order_by("sort", "id")
         ser = BiReportAuthorizedSerializer(qs, many=True, request=request)
         return SuccessResponse(data=ser.data, msg="获取成功")
