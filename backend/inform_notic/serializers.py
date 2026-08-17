@@ -3,6 +3,7 @@ import re
 
 from django.conf import settings
 from rest_framework import serializers
+from rest_framework.exceptions import ValidationError
 
 from application import dispatch
 from dvadmin.utils.content_attachment import build_attachment_display_url
@@ -165,6 +166,22 @@ class NoticeCreateUpdateSerializer(CustomModelSerializer):
             instance, attachments_data, self.context["request"].user
         )
         return instance
+
+    def validate(self, attrs):
+        initial = self.initial_data or {}
+        scope = attrs.get("scope_type")
+        if scope == 0 and not (initial.get("target_user") or attrs.get("target_user")):
+            raise ValidationError("指定用户模式下至少选择一个目标用户")
+        if scope == 1 and not (initial.get("target_role") or attrs.get("target_role")):
+            raise ValidationError("按角色模式下至少选择一个目标角色")
+        if scope == 2 and not (initial.get("target_dept") or attrs.get("target_dept")):
+            raise ValidationError("按部门模式下至少选择一个目标部门")
+        if scope == 4:
+            has_user = bool(initial.get("target_user") or attrs.get("target_user"))
+            has_dept = bool(initial.get("target_dept") or attrs.get("target_dept"))
+            if not has_user and not has_dept:
+                raise ValidationError("指定用户+部门模式下至少选择一个目标用户或部门")
+        return attrs
 
 
 class InboxListSerializer(CustomModelSerializer):

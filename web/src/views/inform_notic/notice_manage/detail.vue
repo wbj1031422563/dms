@@ -62,22 +62,23 @@ function statusLabel(s: string) {
 
 function scopeSummary(d: any): string {
 	const type = d.scope_type;
-	const labels: Record<number, string> = { 0: '指定用户', 1: '按角色', 2: '按部门', 3: '全员' };
+	const labels: Record<number, string> = { 0: '指定用户', 1: '按角色', 2: '按部门', 3: '全员', 4: '指定用户+部门' };
 	const base = labels[type ?? 0] ?? '—';
 	if (type === 3) return base;
-	if (type === 0) {
-		const n = (d.target_user || []).length;
-		return n ? `${base}（${n} 人）` : base;
+	const userN = (d.target_user || []).length;
+	const roleN = (d.target_role || []).length;
+	const deptN = (d.target_dept || []).length;
+	const parts: string[] = [];
+	if (type === 0 || type === 4) {
+		if (userN) parts.push(`${userN} 人`);
 	}
-	if (type === 1) {
-		const n = (d.target_role || []).length;
-		return n ? `${base}（${n} 个角色）` : base;
+	if (type === 1 || type === 4) {
+		if (roleN) parts.push(`${roleN} 个角色`);
 	}
-	if (type === 2) {
-		const n = (d.target_dept || []).length;
-		return n ? `${base}（${n} 个部门）` : base;
+	if (type === 2 || type === 4) {
+		if (deptN) parts.push(`${deptN} 个部门`);
 	}
-	return base;
+	return parts.length ? `${base}（${parts.join('，')}）` : base;
 }
 
 function navigateToManage(mode: 'push' | 'replace' = 'push') {

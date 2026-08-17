@@ -62,6 +62,22 @@ export function noticePublish(id: number | string) {
 	});
 }
 
+export function noticeBatchPublish(ids: (number | string)[]) {
+	return request({
+		url: noticesPrefix + 'batch_publish/',
+		method: 'post',
+		data: { ids },
+	});
+}
+
+export function noticeRePush(id: number | string, data: Record<string, any>) {
+	return request({
+		url: noticesPrefix + id + '/re_push/',
+		method: 'post',
+		data,
+	});
+}
+
 export function noticeRevoke(id: number | string) {
 	return request({
 		url: noticesPrefix + id + '/revoke/',

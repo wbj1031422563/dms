@@ -24,7 +24,7 @@
 		<el-table-column prop="category_name" label="分类" width="100" show-overflow-tooltip />
 		<el-table-column prop="publish_at" label="发布时间" width="170" />
 		<el-table-column prop="create_datetime" label="创建时间" width="170" />
-		<el-table-column label="操作" width="280" fixed="right">
+		<el-table-column label="操作" width="340" fixed="right">
 			<template #default="{ row }">
 				<span class="op-cell" @click.stop>
 					<el-button
@@ -53,6 +53,15 @@
 						@click="$emit('revoke', row)"
 					>
 						撤回
+					</el-button>
+					<el-button
+						v-if="row.status === 'published'"
+						type="success"
+						link
+						v-auth="'noticeManage:RePush'"
+						@click="$emit('re-push', row)"
+					>
+						补推
 					</el-button>
 					<el-button
 						v-if="row.status === 'published'"
@@ -107,6 +116,7 @@ const emit = defineEmits<{
 	(e: 'edit', row: any): void;
 	(e: 'publish', row: any): void;
 	(e: 'revoke', row: any): void;
+	(e: 're-push', row: any): void;
 	(e: 'archive', row: any): void;
 	(e: 'stats', row: any): void;
 	(e: 'delete', row: any): void;

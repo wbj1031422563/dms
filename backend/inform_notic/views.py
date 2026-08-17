@@ -40,10 +40,12 @@ from inform_notic.serializers import (
 from dvadmin.utils.content_attachment import guess_mime_type
 from inform_notic.services import (
     NOTICE_ATTACHMENT_PREVIEW_SALT,
+    batch_publish_notices,
     build_notice_attachment_preview_url,
     delete_notice_minio_objects,
     publish_notice,
     purge_notice_attachments,
+    re_push_notice,
     revoke_notice,
     user_can_access_notice_attachment,
 )
@@ -196,6 +198,36 @@ class NoticeViewSet(SoftDeleteViewSet):
         except ValueError as e:
             return ErrorResponse(msg=str(e))
         return DetailResponse(msg="发布成功")
+
+    @swagger_auto_schema(operation_summary="批量发布")
+    @action(methods=["post"], detail=False, permission_classes=[IsAuthenticated])
+    def batch_publish(self, request):
+        ids = request.data.get("ids", [])
+        if not ids:
+            return ErrorResponse(msg="请选择要发布的通知")
+        published, failed = batch_publish_notices(ids, request)
+        return DetailResponse(
+            data={"published": published, "failed": failed},
+            msg=f"成功发布 {len(published)} 条通知",
+        )
+
+    @swagger_auto_schema(operation_summary="补推通知")
+    @action(methods=["post"], detail=True, permission_classes=[IsAuthenticated])
+    def re_push(self, request, pk=None):
+        instance = self.get_object()
+        if instance.status != "published":
+            return ErrorResponse(msg="仅已发布通知可补推")
+        target_data = {
+            "scope_type": request.data.get("scope_type"),
+            "target_user": request.data.get("target_user", []),
+            "target_role": request.data.get("target_role", []),
+            "target_dept": request.data.get("target_dept", []),
+        }
+        try:
+            count = re_push_notice(instance, request, target_data=target_data)
+        except ValueError as e:
+            return ErrorResponse(msg=str(e))
+        return DetailResponse(msg=f"补推成功，新增 {count} 位接收人")
 
     @action(methods=["post"], detail=False, permission_classes=[IsAuthenticated])
     def upload_editor_image(self, request):

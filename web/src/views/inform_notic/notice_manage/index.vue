@@ -7,6 +7,7 @@
 			@update:status-tab="onStatusTabUpdate"
 			@update:filters="onFiltersUpdate"
 			@create="openCreate"
+			@batch-publish="batchPublish"
 			@batch-delete="batchDel"
 			@refresh="fetchList"
 			@search="onSearch"
@@ -25,6 +26,7 @@
 			@edit="openEdit"
 			@publish="onPublish"
 			@revoke="onRevoke"
+			@re-push="onRePush"
 			@archive="onArchive"
 			@stats="openStats"
 			@delete="onDelete"
@@ -57,9 +59,10 @@
 						<el-option :value="1" label="按角色" />
 						<el-option :value="2" label="按部门" />
 						<el-option :value="3" label="全员" />
+						<el-option :value="4" label="指定用户+部门" />
 					</el-select>
 				</el-form-item>
-				<el-form-item v-if="form.scope_type === 0" label="目标用户" prop="target_user">
+				<el-form-item v-if="form.scope_type === 0 || form.scope_type === 4" label="目标用户" prop="target_user">
 					<TargetUserPicker v-model="form.target_user" />
 				</el-form-item>
 				<el-form-item v-if="form.scope_type === 1" label="目标角色" prop="target_role">
@@ -78,7 +81,7 @@
 						<el-option v-for="r in roleOptions" :key="r.id" :label="r.name" :value="r.id" />
 					</el-select>
 				</el-form-item>
-				<el-form-item v-if="form.scope_type === 2" label="目标部门" prop="target_dept">
+				<el-form-item v-if="form.scope_type === 2 || form.scope_type === 4" label="目标部门" prop="target_dept">
 					<el-select
 						v-model="form.target_dept"
 						multiple
@@ -131,6 +134,66 @@
 				<el-descriptions-item label="已读">{{ stats.read }}</el-descriptions-item>
 				<el-descriptions-item label="未读">{{ stats.unread }}</el-descriptions-item>
 			</el-descriptions>
+		</el-dialog>
+
+		<el-dialog
+			v-model="rePushVisible"
+			title="补推通知"
+			width="680px"
+			destroy-on-close
+			@closed="resetRePushForm"
+		>
+			<el-form :model="rePushForm" label-width="110px">
+				<el-form-item label="接收范围">
+					<el-select v-model="rePushForm.scope_type" style="width: 100%" @change="onRePushScopeChange">
+						<el-option :value="0" label="指定用户" />
+						<el-option :value="1" label="按角色" />
+						<el-option :value="2" label="按部门" />
+						<el-option :value="3" label="全员" />
+						<el-option :value="4" label="指定用户+部门" />
+					</el-select>
+				</el-form-item>
+				<el-form-item
+					v-if="rePushForm.scope_type === 0 || rePushForm.scope_type === 4"
+					label="目标用户"
+				>
+					<TargetUserPicker v-model="rePushForm.target_user" />
+				</el-form-item>
+				<el-form-item v-if="rePushForm.scope_type === 1" label="目标角色">
+					<el-select
+						v-model="rePushForm.target_role"
+						multiple
+						filterable
+						remote
+						remote-show-suffix
+						:remote-method="searchRoleOptions"
+						:loading="roleOptionsLoading"
+						reserve-keyword
+						placeholder="输入角色名搜索"
+						style="width: 100%"
+					>
+						<el-option v-for="r in roleOptions" :key="r.id" :label="r.name" :value="r.id" />
+					</el-select>
+				</el-form-item>
+				<el-form-item
+					v-if="rePushForm.scope_type === 2 || rePushForm.scope_type === 4"
+					label="目标部门"
+				>
+					<el-select
+						v-model="rePushForm.target_dept"
+						multiple
+						filterable
+						placeholder="输入部门名搜索"
+						style="width: 100%"
+					>
+						<el-option v-for="d in deptFlat" :key="d.value" :label="d.label" :value="d.value" />
+					</el-select>
+				</el-form-item>
+			</el-form>
+			<template #footer>
+				<el-button @click="rePushVisible = false">取消</el-button>
+				<el-button type="primary" :loading="rePushLoading" @click="submitRePush">确定补推</el-button>
+			</template>
 		</el-dialog>
 	</fs-page>
 </template>
@@ -240,6 +303,16 @@ const roleOptionsLoading = ref(false);
 
 const statsVisible = ref(false);
 const stats = ref<{ total: number; read: number; unread: number } | null>(null);
+
+const rePushVisible = ref(false);
+const rePushLoading = ref(false);
+const rePushId = ref<number | null>(null);
+const rePushForm = reactive({
+	scope_type: 0,
+	target_user: [] as number[],
+	target_role: [] as number[],
+	target_dept: [] as number[],
+});
 
 function statusLabel(s: string) {
 	const m: Record<string, string> = {
@@ -373,9 +446,10 @@ async function resetForm() {
 }
 
 function onScopeChange() {
-	form.target_user = [];
-	form.target_role = [];
-	form.target_dept = [];
+	const scope = form.scope_type;
+	if (scope !== 0 && scope !== 4) form.target_user = [];
+	if (scope !== 1) form.target_role = [];
+	if (scope !== 2 && scope !== 4) form.target_dept = [];
 }
 
 function openDetail(row: any) {
@@ -428,16 +502,17 @@ async function openEdit(row: any) {
 }
 
 function buildPayload() {
+	const scope = form.scope_type;
 	const payload: any = {
 		title: form.title,
 		content: form.content,
 		notice_type: form.notice_type,
-		scope_type: form.scope_type,
+		scope_type: scope,
 		is_top: form.is_top,
 		category: form.category,
-		target_user: form.scope_type === 0 ? form.target_user : [],
-		target_role: form.scope_type === 1 ? form.target_role : [],
-		target_dept: form.scope_type === 2 ? form.target_dept : [],
+		target_user: scope === 0 || scope === 4 ? form.target_user : [],
+		target_role: scope === 1 ? form.target_role : [],
+		target_dept: scope === 2 || scope === 4 ? form.target_dept : [],
 		attachments: form.attachments.map((a, i) => ({
 			id: a.id,
 			file_name: a.file_name,
@@ -507,6 +582,32 @@ async function onPublish(row: any) {
 	await fetchList();
 }
 
+async function batchPublish() {
+	const eligibleIds = selectedIds.value.filter((id) => {
+		const row = rows.value.find((r) => r.id === id);
+		return row && (row.status === 'draft' || row.status === 'revoked');
+	});
+	if (!eligibleIds.length) {
+		ElMessage.warning('仅草稿或已撤回状态的通知可批量发布');
+		return;
+	}
+	const skipped = selectedIds.value.length - eligibleIds.length;
+	await ElMessageBox.confirm(
+		`确定批量发布选中的 ${eligibleIds.length} 条通知？${skipped ? `（已跳过 ${skipped} 条非草稿/非撤回）` : ''}`,
+		'确认批量发布',
+		{ type: 'warning' }
+	);
+	const res: any = await api.noticeBatchPublish(eligibleIds);
+	const failed = res.data?.failed || [];
+	if (failed.length) {
+		ElMessage.warning(`成功发布 ${res.data?.published?.length || 0} 条，失败 ${failed.length} 条`);
+	} else {
+		ElMessage.success('批量发布成功');
+	}
+	selectedIds.value = [];
+	await fetchList();
+}
+
 async function onRevoke(row: any) {
 	await ElMessageBox.confirm('撤回后接收方将不再看到该通知（紧急通知会推送撤回消息）。确定？', '确认', {
 		type: 'warning',
@@ -521,6 +622,68 @@ async function onArchive(row: any) {
 	await api.noticeArchive(row.id);
 	ElMessage.success('已归档');
 	await fetchList();
+}
+
+function onRePushScopeChange() {
+	const scope = rePushForm.scope_type;
+	if (scope !== 0 && scope !== 4) rePushForm.target_user = [];
+	if (scope !== 1) rePushForm.target_role = [];
+	if (scope !== 2 && scope !== 4) rePushForm.target_dept = [];
+}
+
+function resetRePushForm() {
+	rePushId.value = null;
+	rePushForm.scope_type = 0;
+	rePushForm.target_user = [];
+	rePushForm.target_role = [];
+	rePushForm.target_dept = [];
+}
+
+async function onRePush(row: any) {
+	await loadMetaOptions();
+	const res: any = await api.noticeGetDetail(row.id);
+	const d = res.data;
+	rePushId.value = d.id;
+	rePushForm.scope_type = d.scope_type ?? 0;
+	rePushForm.target_user = d.target_user || [];
+	rePushForm.target_role = d.target_role || [];
+	rePushForm.target_dept = d.target_dept || [];
+	rePushVisible.value = true;
+}
+
+async function submitRePush() {
+	if (!rePushId.value) return;
+	const scope = rePushForm.scope_type;
+	if (scope === 0 && !rePushForm.target_user.length) {
+		ElMessage.warning('指定用户模式下至少选择一个目标用户');
+		return;
+	}
+	if (scope === 1 && !rePushForm.target_role.length) {
+		ElMessage.warning('按角色模式下至少选择一个目标角色');
+		return;
+	}
+	if (scope === 2 && !rePushForm.target_dept.length) {
+		ElMessage.warning('按部门模式下至少选择一个目标部门');
+		return;
+	}
+	if (scope === 4 && !rePushForm.target_user.length && !rePushForm.target_dept.length) {
+		ElMessage.warning('指定用户+部门模式下至少选择一个目标用户或部门');
+		return;
+	}
+	rePushLoading.value = true;
+	try {
+		await api.noticeRePush(rePushId.value, {
+			scope_type: scope,
+			target_user: scope === 0 || scope === 4 ? rePushForm.target_user : [],
+			target_role: scope === 1 ? rePushForm.target_role : [],
+			target_dept: scope === 2 || scope === 4 ? rePushForm.target_dept : [],
+		});
+		ElMessage.success('补推成功');
+		rePushVisible.value = false;
+		await fetchList();
+	} finally {
+		rePushLoading.value = false;
+	}
 }
 
 async function onDelete(row: any) {
