@@ -62,6 +62,8 @@ from daily_tips.validators import local_today
 
 from daily_tips.services import (
 
+    batch_publish_tips,
+
     build_attachment_preview_url,
 
     delete_daily_tip_minio_objects,
@@ -75,6 +77,10 @@ from daily_tips.services import (
     published_visible_qs,
 
     purge_daily_tip_attachments,
+
+    re_push_tip,
+
+    publish_tip,
 
     tip_visible_to_user,
 
@@ -314,7 +320,14 @@ class DailyTipViewSet(SoftDeleteViewSet):
 
             return [IsAuthenticated()]
 
-        if self.action in ("publish", "offline", "upload_attachment", "upload_editor_image"):
+        if self.action in (
+            "publish",
+            "offline",
+            "batch_publish",
+            "re_push",
+            "upload_attachment",
+            "upload_editor_image",
+        ):
 
             return [IsAuthenticated(), CustomPermission()]
 
@@ -366,7 +379,7 @@ class DailyTipViewSet(SoftDeleteViewSet):
 
 
 
-        qs = published_visible_qs()
+        qs = published_visible_qs(self.request.user)
 
         qs = _filter_category(qs, self.request, manager=False)
 
@@ -420,7 +433,7 @@ class DailyTipViewSet(SoftDeleteViewSet):
 
         if not _is_daily_tip_manager(request.user):
 
-            if not tip_visible_to_user(instance):
+            if not tip_visible_to_user(instance, request.user):
 
                 return ErrorResponse(msg="贴士不存在或不可见", code=404)
 
@@ -446,7 +459,7 @@ class DailyTipViewSet(SoftDeleteViewSet):
 
         limit = max(1, min(limit, 20))
 
-        qs = published_visible_qs().filter(show_on_home=True)
+        qs = published_visible_qs(request.user).filter(show_on_home=True)
 
         tips = list(public_list_ordering(qs)[:limit])
 
@@ -462,6 +475,7 @@ class DailyTipViewSet(SoftDeleteViewSet):
 
 
 
+    @swagger_auto_schema(operation_summary="发布日常贴士")
     @action(methods=["post"], detail=True, permission_classes=[IsAuthenticated, CustomPermission])
 
     def publish(self, request, pk=None):
@@ -480,17 +494,56 @@ class DailyTipViewSet(SoftDeleteViewSet):
 
             return ErrorResponse(msg="摘要与正文至少填写一项")
 
-        instance.status = "published"
-
-        if not instance.publish_start:
-
-            instance.publish_start = local_today()
-
-        instance.save(update_fields=["status", "publish_start"])
+        target_data = request.data.get("target_data") if request.data else None
+        try:
+            publish_tip(instance, request, target_data=target_data)
+        except ValueError as e:
+            return ErrorResponse(msg=str(e))
 
         ser = DailyTipDetailSerializer(instance, request=request)
 
         return DetailResponse(data=ser.data, msg="发布成功")
+
+
+
+    @swagger_auto_schema(operation_summary="批量发布日常贴士")
+    @action(methods=["post"], detail=False, permission_classes=[IsAuthenticated, CustomPermission])
+
+    def batch_publish(self, request):
+
+        ids = request.data.get("ids", [])
+        if not ids:
+            return ErrorResponse(msg="请选择要发布的贴士")
+
+        target_data = request.data.get("target_data") if request.data else None
+        published, failed = batch_publish_tips(ids, request, target_data=target_data)
+        return DetailResponse(
+            data={"published": published, "failed": failed},
+            msg=f"成功发布 {len(published)} 条贴士",
+        )
+
+
+
+    @swagger_auto_schema(operation_summary="补推日常贴士")
+    @action(methods=["post"], detail=True, permission_classes=[IsAuthenticated, CustomPermission])
+
+    def re_push(self, request, pk=None):
+
+        instance = self.get_object()
+        if instance.status != "published":
+            return ErrorResponse(msg="仅已发布贴士可补推")
+
+        target_data = {
+            "scope_type": request.data.get("scope_type"),
+            "target_user": request.data.get("target_user", []),
+            "target_dept": request.data.get("target_dept", []),
+            "target_role": request.data.get("target_role", []),
+        }
+        try:
+            count = re_push_tip(instance, request, target_data=target_data)
+        except ValueError as e:
+            return ErrorResponse(msg=str(e))
+        return DetailResponse(msg=f"补推成功，新增 {count} 位接收人")
 
 
 
@@ -774,7 +827,7 @@ class DailyTipViewSet(SoftDeleteViewSet):
 
             return ErrorResponse(msg="附件不存在", code=404)
 
-        if not _is_daily_tip_manager(request.user) and not tip_visible_to_user(att.tip):
+        if not _is_daily_tip_manager(request.user) and not tip_visible_to_user(att.tip, request.user):
 
             return ErrorResponse(msg="无权预览该附件", code=403)
 

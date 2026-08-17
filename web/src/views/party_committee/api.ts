@@ -51,11 +51,27 @@ export function partyCommitteeAdminBatchDelete(keys: (string | number)[]) {
 	});
 }
 
-export function partyCommitteeAdminPublish(id: number | string) {
+export function partyCommitteeAdminPublish(id: number | string, data?: Record<string, any>) {
 	return request({
 		url: adminItemsPrefix + id + '/publish/',
 		method: 'post',
-		data: {},
+		data: data || {},
+	});
+}
+
+export function partyCommitteeAdminBatchPublish(ids: (number | string)[]) {
+	return request({
+		url: adminItemsPrefix + 'batch_publish/',
+		method: 'post',
+		data: { ids },
+	});
+}
+
+export function partyCommitteeAdminRePush(id: number | string, data: Record<string, any>) {
+	return request({
+		url: adminItemsPrefix + id + '/re_push/',
+		method: 'post',
+		data,
 	});
 }
 

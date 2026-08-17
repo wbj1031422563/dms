@@ -60,6 +60,15 @@
 					</el-button>
 					<el-button
 						v-if="row.status === 'published'"
+						type="success"
+						link
+						v-auth="'partyCommitteeManage:RePush'"
+						@click="$emit('re-push', row)"
+					>
+						补推
+					</el-button>
+					<el-button
+						v-if="row.status === 'published'"
 						type="warning"
 						link
 						v-auth="'partyCommitteeManage:Offline'"
@@ -118,6 +127,7 @@ const emit = defineEmits<{
 	(e: 'row-click', row: any, column: any, event?: MouseEvent): void;
 	(e: 'edit', row: any): void;
 	(e: 'publish', row: any): void;
+	(e: 're-push', row: any): void;
 	(e: 'offline', row: any): void;
 	(e: 'archive', row: any): void;
 	(e: 'delete', row: any): void;

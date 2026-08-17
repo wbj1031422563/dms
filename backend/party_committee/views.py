@@ -39,16 +39,19 @@ from party_committee.serializers import (
 from dvadmin.utils.content_attachment import guess_mime_type
 from party_committee.services import (
     PARTY_ATTACHMENT_PREVIEW_SALT,
+    batch_publish_items,
     build_party_attachment_preview_url,
     delete_party_committee_minio_objects,
+    publish_item,
     purge_party_committee_attachments,
+    re_push_item,
     user_can_access_party_attachment,
 )
 
 
-def _published_visible_qs():
+def _published_visible_qs(user=None):
     now = timezone.now()
-    return (
+    qs = (
         PartyCommitteeItem.objects.filter(
             status="published",
             is_deleted=False,
@@ -56,6 +59,29 @@ def _published_visible_qs():
         .filter(Q(expire_at__isnull=True) | Q(expire_at__gt=now))
         .select_related("category")
     )
+    if user is None or getattr(user, "is_superuser", False):
+        return qs
+
+    # 全员/legacy 默认可见；定向条目仅对目标用户可见
+    public_q = Q(scope_type__isnull=True) | Q(scope_type=3)
+    targeted_user_q = Q(scope_type=0, target_user__id=user.id)
+    targeted_dept_q = Q(
+        scope_type=2, target_dept__id=getattr(user, "dept_id", None)
+    )
+    targeted_combined_q = (
+        Q(scope_type=4)
+        & (Q(target_user__id=user.id) | Q(target_dept__id=getattr(user, "dept_id", None)))
+    )
+    targeted_role_q = Q(
+        scope_type=1, target_role__id__in=user.role.values_list("id", flat=True)
+    )
+    return qs.filter(
+        public_q
+        | targeted_user_q
+        | targeted_dept_q
+        | targeted_combined_q
+        | targeted_role_q
+    ).distinct()
 
 
 def _filter_items_by_category_param(qs, request):
@@ -101,7 +127,7 @@ class PartyCommitteePublicViewSet(mixins.RetrieveModelMixin, viewsets.GenericVie
     lookup_field = "pk"
 
     def get_queryset(self):
-        return _published_visible_qs()
+        return _published_visible_qs(self.request.user)
 
     @swagger_auto_schema(operation_summary="首页党委宣传预览")
     @action(detail=False, methods=["get"], url_path="home")
@@ -112,7 +138,7 @@ class PartyCommitteePublicViewSet(mixins.RetrieveModelMixin, viewsets.GenericVie
             limit = 50
         limit = max(1, min(limit, 50))
         qs = (
-            _published_visible_qs()
+            _published_visible_qs(request.user)
             .select_related("category")
             .filter(show_on_home=True)
             .order_by("-weight", "-publish_at", "-id")[:limit]
@@ -123,7 +149,7 @@ class PartyCommitteePublicViewSet(mixins.RetrieveModelMixin, viewsets.GenericVie
     @swagger_auto_schema(operation_summary="党委宣传列表（分页）")
     @action(detail=False, methods=["get"], url_path="list")
     def item_list(self, request):
-        qs = _published_visible_qs().order_by("-weight", "-publish_at", "-id")
+        qs = _published_visible_qs(request.user).order_by("-weight", "-publish_at", "-id")
         qs = _filter_items_by_category_param(qs, request)
         title = (request.query_params.get("title") or "").strip()
         if title:
@@ -244,6 +270,8 @@ class PartyCommitteeAdminViewSet(SoftDeleteViewSet):
             qs, self.request, "create_datetime", "create_datetime_start", "create_datetime_end"
         )
         qs = qs.select_related("category")
+        if self.action == "retrieve":
+            qs = qs.prefetch_related("target_user", "target_dept", "target_role")
         if status == "published":
             return qs.order_by("-weight", "-publish_at", "-id")
         if status == "draft":
@@ -313,6 +341,7 @@ class PartyCommitteeAdminViewSet(SoftDeleteViewSet):
         delete_party_committee_minio_objects(minio_urls)
         return SuccessResponse(data=[], msg="删除成功")
 
+    @swagger_auto_schema(operation_summary="发布")
     @action(methods=["post"], detail=True, permission_classes=[IsAuthenticated])
     def publish(self, request, pk=None):
         instance = self.get_object()
@@ -322,11 +351,57 @@ class PartyCommitteeAdminViewSet(SoftDeleteViewSet):
             return ErrorResponse(msg="标题不能为空")
         if not party_committee_has_readable_body(instance):
             return ErrorResponse(msg="发布需填写正文、外链或封面图至少其一")
-        instance.status = "published"
-        instance.publish_at = timezone.now()
-        instance.save(update_fields=["status", "publish_at"])
+
+        scope_type = request.data.get("scope_type")
+        target_user = request.data.get("target_user")
+        target_dept = request.data.get("target_dept")
+        target_role = request.data.get("target_role")
+        if scope_type is not None:
+            instance.scope_type = int(scope_type)
+            instance.save(update_fields=["scope_type"])
+        if target_user is not None:
+            instance.target_user.set(target_user or [])
+        if target_dept is not None:
+            instance.target_dept.set(target_dept or [])
+        if target_role is not None:
+            instance.target_role.set(target_role or [])
+
+        try:
+            publish_item(instance, request)
+        except ValueError as e:
+            return ErrorResponse(msg=str(e))
         ser = PartyCommitteeAdminDetailSerializer(instance, request=request)
         return DetailResponse(data=ser.data, msg="发布成功")
+
+    @swagger_auto_schema(operation_summary="批量发布")
+    @action(methods=["post"], detail=False, permission_classes=[IsAuthenticated])
+    def batch_publish(self, request):
+        ids = request.data.get("ids", [])
+        if not ids:
+            return ErrorResponse(msg="请选择要发布的党委宣传")
+        published, failed = batch_publish_items(ids, request)
+        return DetailResponse(
+            data={"published": published, "failed": failed},
+            msg=f"成功发布 {len(published)} 条党委宣传",
+        )
+
+    @swagger_auto_schema(operation_summary="补推党委宣传")
+    @action(methods=["post"], detail=True, permission_classes=[IsAuthenticated])
+    def re_push(self, request, pk=None):
+        instance = self.get_object()
+        if instance.status != "published":
+            return ErrorResponse(msg="仅已发布党委宣传可补推")
+        target_data = {
+            "scope_type": request.data.get("scope_type"),
+            "target_user": request.data.get("target_user", []),
+            "target_role": request.data.get("target_role", []),
+            "target_dept": request.data.get("target_dept", []),
+        }
+        try:
+            count = re_push_item(instance, request, target_data=target_data)
+        except ValueError as e:
+            return ErrorResponse(msg=str(e))
+        return DetailResponse(msg=f"补推成功，新增 {count} 位接收人")
 
     @action(methods=["post"], detail=True, permission_classes=[IsAuthenticated])
     def offline(self, request, pk=None):

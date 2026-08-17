@@ -95,6 +95,46 @@ class PartyCommitteeItem(SoftDeleteCoreModel):
         verbose_name="首页展示",
         help_text="是否参与首页党委宣传区",
     )
+    SCOPE_TYPE_CHOICES = (
+        (0, "指定用户"),
+        (1, "按角色"),
+        (2, "按部门"),
+        (3, "全员"),
+        (4, "指定用户+部门"),
+    )
+    scope_type = models.IntegerField(
+        choices=SCOPE_TYPE_CHOICES,
+        default=3,
+        verbose_name="接收范围类型",
+        help_text="接收范围类型：0 指定用户 / 1 角色 / 2 部门 / 3 全员 / 4 指定用户+部门",
+    )
+    target_user = models.ManyToManyField(
+        to="system.Users",
+        blank=True,
+        db_constraint=False,
+        related_name="party_committee_target_users",
+        verbose_name="目标用户",
+        help_text="scope_type=0 或 4 时指定",
+        db_table="party_committee_item_target_user",
+    )
+    target_dept = models.ManyToManyField(
+        to="system.Dept",
+        blank=True,
+        db_constraint=False,
+        related_name="party_committee_target_depts",
+        verbose_name="目标部门",
+        help_text="scope_type=2 或 4 时指定",
+        db_table="party_committee_item_target_dept",
+    )
+    target_role = models.ManyToManyField(
+        to="system.Role",
+        blank=True,
+        db_constraint=False,
+        related_name="party_committee_target_roles",
+        verbose_name="目标角色",
+        help_text="scope_type=1 时指定",
+        db_table="party_committee_item_target_role",
+    )
 
     class Meta:
         db_table = "party_committee_item"
@@ -105,6 +145,7 @@ class PartyCommitteeItem(SoftDeleteCoreModel):
             models.Index(fields=["status", "show_on_home"]),
             models.Index(fields=["publish_at"]),
             models.Index(fields=["category"]),
+            models.Index(fields=["scope_type"]),
         ]
 
 
@@ -159,3 +200,66 @@ class PartyCommitteeAttachment(SoftDeleteCoreModel):
         verbose_name = "党委宣传附件"
         verbose_name_plural = verbose_name
         ordering = ("sort", "id")
+
+
+class PartyCommitteePushRecord(SoftDeleteCoreModel):
+    """党委宣传推送记录：用于追踪已发布条目的实际接收人及补推。"""
+
+    READ_STATUS_CHOICES = (
+        ("unread", "未读"),
+        ("read", "已读"),
+    )
+    PUSH_STATUS_CHOICES = (
+        ("pending", "待推送"),
+        ("pushed", "已推送"),
+        ("failed", "推送失败"),
+    )
+
+    party_committee_item = models.ForeignKey(
+        PartyCommitteeItem,
+        on_delete=models.CASCADE,
+        db_constraint=False,
+        related_name="push_records",
+        verbose_name="关联党委宣传条目",
+        help_text="关联党委宣传条目",
+    )
+    recipient = models.ForeignKey(
+        "system.Users",
+        on_delete=models.CASCADE,
+        db_constraint=False,
+        related_name="party_committee_received",
+        verbose_name="接收人",
+        help_text="接收人",
+    )
+    read_status = models.CharField(
+        max_length=16,
+        choices=READ_STATUS_CHOICES,
+        default="unread",
+        verbose_name="阅读状态",
+        help_text="阅读状态",
+    )
+    read_at = models.DateTimeField(
+        null=True, blank=True, verbose_name="阅读时间", help_text="阅读时间"
+    )
+    push_status = models.CharField(
+        max_length=16,
+        choices=PUSH_STATUS_CHOICES,
+        default="pending",
+        verbose_name="推送状态",
+        help_text="推送状态",
+    )
+
+    class Meta:
+        db_table = "party_committee_push_record"
+        verbose_name = "党委宣传推送记录"
+        verbose_name_plural = verbose_name
+        constraints = [
+            models.UniqueConstraint(
+                fields=["party_committee_item", "recipient"],
+                name="party_committee_push_record_uniq",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["recipient", "read_status"]),
+            models.Index(fields=["party_committee_item", "read_status"]),
+        ]

@@ -1,9 +1,14 @@
-import { h } from 'vue';
+import { h, shallowRef, ref } from 'vue';
+import XEUtils from 'xe-utils';
 import * as api from './api';
-import { dict, PageQuery, AddReq, DelReq, EditReq, CreateCrudOptionsProps, CreateCrudOptionsRet } from '@fast-crud/fast-crud';
+import { dict, useCompute, PageQuery, AddReq, DelReq, EditReq, CreateCrudOptionsProps, CreateCrudOptionsRet } from '@fast-crud/fast-crud';
 import { auth } from '/@/utils/authFunction';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { getMediaURL } from '/@/utils/baseUrl';
+import { successNotification, errorNotification } from '/@/utils/message';
+import tableSelector from '/@/components/tableSelector/index.vue';
+
+const { compute } = useCompute();
 
 const ICON_OPTIONS = [
   'DataAnalysis', 'Histogram', 'TrendCharts', 'PieChart', 'Grid',
@@ -27,6 +32,100 @@ export const createCrudOptions = function ({
 	const addRequest = async ({ form }: AddReq) => {
 		return await api.AddObj(form);
 	};
+
+	const selectedRows = ref<any[]>([]);
+
+	const onSelectionChange = (changed: any[]) => {
+		const tableData = context?.crudExpose?.getTableData() || [];
+		const unChanged = tableData.filter((row: any) => !changed.includes(row));
+		XEUtils.arrayEach(changed, (item: any) => {
+			const ids = XEUtils.pluck(selectedRows.value, 'id');
+			if (!ids.includes(item.id)) {
+				selectedRows.value = XEUtils.union(selectedRows.value, [item]);
+			}
+		});
+		XEUtils.arrayEach(unChanged, (unItem: any) => {
+			selectedRows.value = XEUtils.remove(
+				selectedRows.value,
+				(item: any) => item.id !== unItem.id
+			);
+		});
+	};
+
+	const toggleRowSelection = () => {
+		const tableRef = context?.crudExpose?.getBaseTableRef?.();
+		const tableData = context?.crudExpose?.getTableData() || [];
+		const selected = XEUtils.filter(tableData, (item: any) => {
+			const ids = XEUtils.pluck(selectedRows.value, 'id');
+			return ids.includes(item.id);
+		});
+		setTimeout(() => {
+			XEUtils.arrayEach(selected, (item: any) => {
+				tableRef?.toggleRowSelection?.(item, true);
+			});
+		}, 0);
+	};
+
+	const handlePush = async (row: any) => {
+		if (!row?.id) return;
+		try {
+			await ElMessageBox.confirm(`确定推送「${row.name || row.id}」给全部授权用户？`, '推送确认', { type: 'warning' });
+		} catch {
+			return;
+		}
+		try {
+			const res: any = await api.PushReport(row.id);
+			successNotification(res?.msg || '推送成功');
+			context?.crudExpose?.doRefresh?.();
+		} catch (e: any) {
+			errorNotification(e?.msg || e?.message || '推送失败');
+		}
+	};
+
+	const handleRePush = async (row: any) => {
+		if (!row?.id) return;
+		if (row.status !== 1) {
+			errorNotification('仅启用状态的报表可补推');
+			return;
+		}
+		try {
+			await ElMessageBox.confirm(`确定补推「${row.name || row.id}」给新增授权用户？`, '补推确认', { type: 'warning' });
+		} catch {
+			return;
+		}
+		try {
+			const res: any = await api.RePushReport(row.id);
+			successNotification(res?.msg || '补推成功');
+			context?.crudExpose?.doRefresh?.();
+		} catch (e: any) {
+			errorNotification(e?.msg || e?.message || '补推失败');
+		}
+	};
+
+	const batchPush = async () => {
+		const enabledRows = selectedRows.value.filter((r: any) => r.status === 1);
+		if (!enabledRows.length) {
+			errorNotification('请先勾选至少一条已启用的报表');
+			return;
+		}
+		try {
+			await ElMessageBox.confirm(`确定批量推送选中的 ${enabledRows.length} 条已启用报表？`, '批量推送确认', { type: 'warning' });
+		} catch {
+			return;
+		}
+		try {
+			const ids = XEUtils.pluck(enabledRows, 'id');
+			const res: any = await api.BatchPush(ids);
+			successNotification(res?.msg || '批量推送完成');
+			selectedRows.value = [];
+			context?.crudExpose?.doRefresh?.();
+		} catch (e: any) {
+			errorNotification(e?.msg || e?.message || '批量推送失败');
+		}
+	};
+
+	const pushAuth = auth('biReportManage:Update') || auth('biReportManage:Push');
+
 	return {
 		crudOptions: {
 			request: {
@@ -37,14 +136,26 @@ export const createCrudOptions = function ({
 			},
 			actionbar: {
 				buttons: {
+					batchPush: {
+						text: '批量推送',
+						type: 'primary',
+						icon: 'Promotion',
+						show: pushAuth,
+						click: batchPush,
+					},
 					add: {
 						show: auth('biReportManage:Create'),
 					},
 				},
 			},
+			table: {
+				rowKey: 'id',
+				onSelectionChange,
+				onRefreshed: () => toggleRowSelection(),
+			},
 			rowHandle: {
 				fixed: 'right',
-				width: 300,
+				width: 420,
 				buttons: {
 					view: {
 						text: '查看',
@@ -53,27 +164,53 @@ export const createCrudOptions = function ({
 						order: 1,
 						show: auth('biReportManage:Retrieve'),
 					},
-					authManage: {
-						text: '授权管理',
-						type: 'text',
-						order: 2,
-						show: auth('biReportManage:Update'),
-						click: ({ row }: any) => context?.openAuthManage?.(row),
-					},
-					edit: {
-						type: 'text',
-						order: 3,
-						show: auth('biReportManage:Update'),
-					},
-					remove: {
-						iconRight: 'Delete',
-						type: 'text',
-						order: 4,
-						show: auth('biReportManage:Delete'),
-					},
+				authManage: {
+					text: '授权管理',
+					type: 'text',
+					order: 2,
+					show: auth('biReportManage:AuthScope') || auth('biReportManage:GrantAuth'),
+					click: ({ row }: any) => context?.openAuthManage?.(row),
+				},
+				push: {
+					text: '推送',
+					type: 'text',
+					iconRight: 'Promotion',
+					order: 3,
+					show: compute(({ row }: any) => row.status === 1 && pushAuth),
+					click: ({ row }: any) => handlePush(row),
+				},
+				rePush: {
+					text: '补推',
+					type: 'text',
+					iconRight: 'RefreshRight',
+					order: 4,
+					show: compute(({ row }: any) => row.status === 1 && pushAuth),
+					click: ({ row }: any) => handleRePush(row),
+				},
+				edit: {
+					type: 'text',
+					order: 5,
+					show: auth('biReportManage:Update'),
+				},
+				remove: {
+					iconRight: 'Delete',
+					type: 'text',
+					order: 6,
+					show: auth('biReportManage:Delete'),
+				},
 				},
 			},
 			columns: {
+				_selection: {
+					title: '选择',
+					form: { show: false },
+					column: {
+						type: 'selection',
+						align: 'center',
+						width: '55px',
+						columnSetDisabled: true,
+					},
+				},
 				_index: {
 					title: '序号',
 					form: { show: false },
@@ -185,21 +322,64 @@ export const createCrudOptions = function ({
 					column: { width: 170 },
 					form: { show: false },
 				},
-				target_user: {
-					title: '目标用户',
-					column: { show: false },
-					form: { show: false },
+			target_user: {
+				title: '目标用户',
+				column: { show: false },
+				form: {
+					value: [],
+					itemProps: { class: 'bi-rpt-form-table-selector' },
+					component: {
+						span: 24,
+						name: shallowRef(tableSelector),
+						vModel: 'modelValue',
+						displayLabel: compute(({ row }) => {
+							return row?.user_info ?? null;
+						}),
+						tableConfig: {
+							url: '/api/biReportManage/auth_options/users/',
+							label: 'name',
+							value: 'id',
+							isMultiple: true,
+							columns: [
+								{ prop: 'name', label: '姓名', width: 110 },
+								{ prop: 'username', label: '账号', minWidth: 120 },
+								{ prop: 'dept_name', label: '部门', minWidth: 120 },
+							],
+						},
+					},
 				},
-				target_role: {
-					title: '目标角色',
-					column: { show: false },
-					form: { show: false },
+			},
+			target_role: {
+				title: '目标角色',
+				column: { show: false },
+				form: { show: false },
+			},
+			target_dept: {
+				title: '目标部门',
+				column: { show: false },
+				form: {
+					value: [],
+					itemProps: { class: 'bi-rpt-form-table-selector' },
+					component: {
+						span: 24,
+						name: shallowRef(tableSelector),
+						vModel: 'modelValue',
+						displayLabel: compute(({ row }) => {
+							return row?.dept_info ?? null;
+						}),
+						tableConfig: {
+							url: '/api/biReportManage/auth_options/depts/',
+							label: 'name',
+							value: 'id',
+							isMultiple: true,
+							columns: [
+								{ prop: 'name', label: '部门名称', minWidth: 160 },
+								{ prop: 'parent_name', label: '上级部门', minWidth: 120 },
+							],
+						},
+					},
 				},
-				target_dept: {
-					title: '目标部门',
-					column: { show: false },
-					form: { show: false },
-				},
+			},
 				tags: {
 					title: '标签',
 					column: { show: true, minWidth: 150 },

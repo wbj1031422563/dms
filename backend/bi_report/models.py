@@ -1,6 +1,6 @@
 from django.db import models
 from dvadmin.system.models import Users,Dept,Role
-from dvadmin.utils.models import table_prefix
+from dvadmin.utils.models import CoreModel, table_prefix
 from dvadmin.utils.soft_delete_model import SoftDeleteCoreModel
 
 # Create your models here.
@@ -73,3 +73,36 @@ class BiReport(SoftDeleteCoreModel):
         verbose_name = "BI报表"
         verbose_name_plural = verbose_name
         ordering = ("sort", "id")
+
+
+class BiReportPushRecord(CoreModel):
+    """BI报表推送记录：记录每个用户已接收过某报表的推送。"""
+    report = models.ForeignKey(
+        to=BiReport,
+        on_delete=models.CASCADE,
+        db_constraint=False,
+        related_name="push_records",
+        verbose_name="报表",
+        help_text="报表",
+    )
+    user = models.ForeignKey(
+        to=Users,
+        on_delete=models.CASCADE,
+        db_constraint=False,
+        related_name="bi_report_push_records",
+        verbose_name="用户",
+        help_text="用户",
+    )
+    pushed_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name="推送时间",
+        help_text="推送时间",
+    )
+
+    class Meta:
+        app_label = "bi_report"
+        db_table = f"{table_prefix}bi_report_push_record"
+        verbose_name = "BI报表推送记录"
+        verbose_name_plural = verbose_name
+        ordering = ("-pushed_at",)
+        unique_together = ("report", "user")

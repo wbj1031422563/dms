@@ -7,9 +7,10 @@
 			:category-options="categoryOptions"
 			@update:status-tab="onStatusTabUpdate"
 			@update:filters="onFiltersUpdate"
-			@create="openCreate"
-			@batch-delete="batchDel"
-			@refresh="onToolbarRefresh"
+		@create="openCreate"
+		@batch-publish="batchPublish"
+		@batch-delete="batchDel"
+		@refresh="onToolbarRefresh"
 			@search="onSearch"
 			@reset="onResetSearch"
 		/>
@@ -23,9 +24,10 @@
 			:row-status-label="rowStatusLabel"
 			@selection-change="onSel"
 			@row-click="onRowClick"
-			@edit="openEdit"
-			@publish="onPublish"
-			@offline="onOffline"
+		@edit="openEdit"
+		@publish="onPublish"
+		@re-push="onRePush"
+		@offline="onOffline"
 			@archive="onArchive"
 			@delete="onDelete"
 			@update:page="onPageUpdate"
@@ -47,6 +49,45 @@
 				</el-form-item>
 				<el-form-item label="摘要">
 					<el-input v-model="form.summary" type="textarea" :rows="2" maxlength="500" show-word-limit placeholder="一行摘要" />
+				</el-form-item>
+				<el-form-item label="接收范围" prop="scope_type">
+					<el-select v-model="form.scope_type" style="width: 100%" @change="onScopeChange">
+						<el-option :value="0" label="指定用户" />
+						<el-option :value="1" label="按角色" />
+						<el-option :value="2" label="按部门" />
+						<el-option :value="3" label="全员" />
+						<el-option :value="4" label="指定用户+部门" />
+					</el-select>
+				</el-form-item>
+				<el-form-item v-if="form.scope_type === 0 || form.scope_type === 4" label="目标用户" prop="target_user">
+					<TargetUserPicker v-model="form.target_user" />
+				</el-form-item>
+				<el-form-item v-if="form.scope_type === 1" label="目标角色" prop="target_role">
+					<el-select
+						v-model="form.target_role"
+						multiple
+						filterable
+						remote
+						remote-show-suffix
+						:remote-method="searchRoleOptions"
+						:loading="roleOptionsLoading"
+						reserve-keyword
+						placeholder="输入角色名搜索"
+						style="width: 100%"
+					>
+						<el-option v-for="r in roleOptions" :key="r.id" :label="r.name" :value="r.id" />
+					</el-select>
+				</el-form-item>
+				<el-form-item v-if="form.scope_type === 2 || form.scope_type === 4" label="目标部门" prop="target_dept">
+					<el-select
+						v-model="form.target_dept"
+						multiple
+						filterable
+						placeholder="输入部门名搜索"
+						style="width: 100%"
+					>
+						<el-option v-for="d in deptFlat" :key="d.value" :label="d.label" :value="d.value" />
+					</el-select>
 				</el-form-item>
 				<el-form-item label="分类">
 					<el-select v-model="form.category" clearable placeholder="可选" style="width: 100%">
@@ -114,6 +155,66 @@
 				</el-form-item>
 			</el-form>
 		</el-drawer>
+
+		<el-dialog
+			v-model="rePushVisible"
+			title="补推党委宣传"
+			width="680px"
+			destroy-on-close
+			@closed="resetRePushForm"
+		>
+			<el-form :model="rePushForm" label-width="110px">
+				<el-form-item label="接收范围">
+					<el-select v-model="rePushForm.scope_type" style="width: 100%" @change="onRePushScopeChange">
+						<el-option :value="0" label="指定用户" />
+						<el-option :value="1" label="按角色" />
+						<el-option :value="2" label="按部门" />
+						<el-option :value="3" label="全员" />
+						<el-option :value="4" label="指定用户+部门" />
+					</el-select>
+				</el-form-item>
+				<el-form-item
+					v-if="rePushForm.scope_type === 0 || rePushForm.scope_type === 4"
+					label="目标用户"
+				>
+					<TargetUserPicker v-model="rePushForm.target_user" />
+				</el-form-item>
+				<el-form-item v-if="rePushForm.scope_type === 1" label="目标角色">
+					<el-select
+						v-model="rePushForm.target_role"
+						multiple
+						filterable
+						remote
+						remote-show-suffix
+						:remote-method="searchRoleOptions"
+						:loading="roleOptionsLoading"
+						reserve-keyword
+						placeholder="输入角色名搜索"
+						style="width: 100%"
+					>
+						<el-option v-for="r in roleOptions" :key="r.id" :label="r.name" :value="r.id" />
+					</el-select>
+				</el-form-item>
+				<el-form-item
+					v-if="rePushForm.scope_type === 2 || rePushForm.scope_type === 4"
+					label="目标部门"
+				>
+					<el-select
+						v-model="rePushForm.target_dept"
+						multiple
+						filterable
+						placeholder="输入部门名搜索"
+						style="width: 100%"
+					>
+						<el-option v-for="d in deptFlat" :key="d.value" :label="d.label" :value="d.value" />
+					</el-select>
+				</el-form-item>
+			</el-form>
+			<template #footer>
+				<el-button @click="rePushVisible = false">取消</el-button>
+				<el-button type="primary" :loading="rePushLoading" @click="submitRePush">确定补推</el-button>
+			</template>
+		</el-dialog>
 	</fs-page>
 </template>
 
@@ -122,9 +223,12 @@ import { computed, onActivated, onMounted, reactive, ref, watch, nextTick } from
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type UploadRequestOptions } from 'element-plus';
 import { getMediaURL } from '/@/utils/baseUrl';
+import { request } from '/@/utils/service';
 import * as api from '/@/views/party_committee/api';
 import { partyCommitteeManageDetailPath } from '/@/views/party_committee/routes';
 import PartyCommitteeWangEditor5 from '/@/views/party_committee/components/PartyCommitteeWangEditor5.vue';
+import TargetUserPicker from '/@/views/inform_notic/notice_manage/components/TargetUserPicker.vue';
+import { GetDept } from '/@/views/system/user/api';
 import '/@/views/inform_notic/styles/wang-editor-drawer.scss';
 import { displayPartyCommitteeManageStatus } from '/@/views/party_committee/partyCommitteeStatusDisplay';
 import PartyCommitteeManageQueryPanel from './components/PartyCommitteeManageQueryPanel.vue';
@@ -146,6 +250,38 @@ function hasReadableBody(): boolean {
 	if ((form.link_url || '').trim()) return true;
 	if ((form.cover || '').trim()) return true;
 	return !isRichContentEmpty(form.content);
+}
+
+function flattenDeptTree(list: any[], path: string[] = []) {
+	const result: { label: string; value: number }[] = [];
+	for (const item of list || []) {
+		const chain = [...path, item.name];
+		result.push({ label: chain.join(' / '), value: item.id });
+		if (item.children?.length) {
+			result.push(...flattenDeptTree(item.children, chain));
+		}
+	}
+	return result;
+}
+
+async function searchRoleOptions(keyword = '') {
+	roleOptionsLoading.value = true;
+	try {
+		const res: any = await request({
+			url: '/api/system/role/all_role/',
+			method: 'get',
+		});
+		const all = res.data || [];
+		const kw = keyword?.trim().toLowerCase();
+		roleOptions.value = kw
+			? all.filter(
+					(r: any) =>
+						r.name?.toLowerCase().includes(kw) || r.key?.toLowerCase().includes(kw)
+				)
+			: all;
+	} finally {
+		roleOptionsLoading.value = false;
+	}
 }
 
 function onEditorHtml(val: string) {
@@ -239,8 +375,16 @@ const form = reactive({
 	weight: 0,
 	show_on_home: true,
 	expire_at: null as string | null,
+	scope_type: 3,
+	target_user: [] as number[],
+	target_dept: [] as number[],
+	target_role: [] as number[],
 	attachments: [] as any[],
 });
+
+const roleOptions = ref<any[]>([]);
+const deptFlat = ref<{ label: string; value: number }[]>([]);
+const roleOptionsLoading = ref(false);
 
 const coverDisplaySrc = ref('');
 const coverPreviewSrc = computed(() => {
@@ -274,6 +418,16 @@ const rules: FormRules = {
 
 const categoryOptions = ref<{ id: number; name: string }[]>([]);
 
+const rePushVisible = ref(false);
+const rePushLoading = ref(false);
+const rePushId = ref<number | null>(null);
+const rePushForm = reactive({
+	scope_type: 3,
+	target_user: [] as number[],
+	target_dept: [] as number[],
+	target_role: [] as number[],
+});
+
 function statusLabel(s: string) {
 	const m: Record<string, string> = {
 		draft: '草稿',
@@ -291,6 +445,13 @@ function rowStatusLabel(row: any) {
 async function loadCategoryOptions() {
 	const res: any = await api.partyCommitteeCategoryGetList({ page: 1, limit: 200 });
 	categoryOptions.value = res.data || [];
+}
+
+async function loadMetaOptions() {
+	const [depts, cats] = await Promise.all([GetDept({}), api.partyCommitteeCategoryGetList({ page: 1, limit: 200 })]);
+	deptFlat.value = flattenDeptTree(depts.data || []);
+	categoryOptions.value = cats.data || [];
+	await searchRoleOptions('');
 }
 
 async function fetchList() {
@@ -390,6 +551,10 @@ async function resetForm(): Promise<void> {
 	form.weight = 0;
 	form.show_on_home = true;
 	form.expire_at = null;
+	form.scope_type = 3;
+	form.target_user = [];
+	form.target_dept = [];
+	form.target_role = [];
 	form.attachments = [];
 	formRef.value?.clearValidate();
 	if (draftToClean) {
@@ -420,12 +585,12 @@ function onRowClick(row: any, column: any, event?: MouseEvent) {
 
 async function openCreate() {
 	await resetForm();
-	await loadCategoryOptions();
+	await loadMetaOptions();
 	drawerVisible.value = true;
 }
 
 async function openEdit(row: any) {
-	await loadCategoryOptions();
+	await loadMetaOptions();
 	const res: any = await api.partyCommitteeAdminGetDetail(row.id);
 	const d = res.data;
 	editingId.value = d.id;
@@ -439,6 +604,10 @@ async function openEdit(row: any) {
 	form.weight = d.weight ?? 0;
 	form.show_on_home = d.show_on_home !== false;
 	form.expire_at = d.expire_at || null;
+	form.scope_type = d.scope_type ?? 3;
+	form.target_user = d.target_user || [];
+	form.target_dept = d.target_dept || [];
+	form.target_role = d.target_role || [];
 	form.attachments = (d.attachments || []).map((a: any) => ({
 		id: a.id,
 		file_name: a.file_name,
@@ -450,7 +619,15 @@ async function openEdit(row: any) {
 	drawerVisible.value = true;
 }
 
+function onScopeChange() {
+	const scope = form.scope_type;
+	if (scope !== 0 && scope !== 4) form.target_user = [];
+	if (scope !== 1) form.target_role = [];
+	if (scope !== 2 && scope !== 4) form.target_dept = [];
+}
+
 function buildPayload() {
+	const scope = form.scope_type;
 	return {
 		title: form.title,
 		summary: form.summary,
@@ -461,6 +638,10 @@ function buildPayload() {
 		weight: form.weight,
 		show_on_home: form.show_on_home,
 		expire_at: form.expire_at || null,
+		scope_type: scope,
+		target_user: scope === 0 || scope === 4 ? form.target_user : [],
+		target_role: scope === 1 ? form.target_role : [],
+		target_dept: scope === 2 || scope === 4 ? form.target_dept : [],
 		attachments: form.attachments.map((a, i) => ({
 			id: a.id,
 			file_name: a.file_name,
@@ -528,6 +709,32 @@ async function onPublish(row: any) {
 	await fetchList();
 }
 
+async function batchPublish() {
+	const eligibleIds = selectedIds.value.filter((id) => {
+		const row = rows.value.find((r) => r.id === id);
+		return row && (row.status === 'draft' || row.status === 'offline');
+	});
+	if (!eligibleIds.length) {
+		ElMessage.warning('仅草稿或已下架状态的党委宣传可批量发布');
+		return;
+	}
+	const skipped = selectedIds.value.length - eligibleIds.length;
+	await ElMessageBox.confirm(
+		`确定批量发布选中的 ${eligibleIds.length} 条党委宣传？${skipped ? `（已跳过 ${skipped} 条非草稿/非下架）` : ''}`,
+		'确认批量发布',
+		{ type: 'warning' }
+	);
+	const res: any = await api.partyCommitteeAdminBatchPublish(eligibleIds);
+	const failed = res.data?.failed || [];
+	if (failed.length) {
+		ElMessage.warning(`成功发布 ${res.data?.published?.length || 0} 条，失败 ${failed.length} 条`);
+	} else {
+		ElMessage.success('批量发布成功');
+	}
+	selectedIds.value = [];
+	await fetchList();
+}
+
 async function onOffline(row: any) {
 	await ElMessageBox.confirm('下架后首页与列表将不再展示。确定？', '确认', { type: 'warning' });
 	await api.partyCommitteeAdminOffline(row.id);
@@ -540,6 +747,68 @@ async function onArchive(row: any) {
 	await api.partyCommitteeAdminArchive(row.id);
 	ElMessage.success('已归档');
 	await fetchList();
+}
+
+function onRePushScopeChange() {
+	const scope = rePushForm.scope_type;
+	if (scope !== 0 && scope !== 4) rePushForm.target_user = [];
+	if (scope !== 1) rePushForm.target_role = [];
+	if (scope !== 2 && scope !== 4) rePushForm.target_dept = [];
+}
+
+function resetRePushForm() {
+	rePushId.value = null;
+	rePushForm.scope_type = 3;
+	rePushForm.target_user = [];
+	rePushForm.target_dept = [];
+	rePushForm.target_role = [];
+}
+
+async function onRePush(row: any) {
+	await loadMetaOptions();
+	const res: any = await api.partyCommitteeAdminGetDetail(row.id);
+	const d = res.data;
+	rePushId.value = d.id;
+	rePushForm.scope_type = d.scope_type ?? 3;
+	rePushForm.target_user = d.target_user || [];
+	rePushForm.target_dept = d.target_dept || [];
+	rePushForm.target_role = d.target_role || [];
+	rePushVisible.value = true;
+}
+
+async function submitRePush() {
+	if (!rePushId.value) return;
+	const scope = rePushForm.scope_type;
+	if (scope === 0 && !rePushForm.target_user.length) {
+		ElMessage.warning('指定用户模式下至少选择一个目标用户');
+		return;
+	}
+	if (scope === 1 && !rePushForm.target_role.length) {
+		ElMessage.warning('按角色模式下至少选择一个目标角色');
+		return;
+	}
+	if (scope === 2 && !rePushForm.target_dept.length) {
+		ElMessage.warning('按部门模式下至少选择一个目标部门');
+		return;
+	}
+	if (scope === 4 && !rePushForm.target_user.length && !rePushForm.target_dept.length) {
+		ElMessage.warning('指定用户+部门模式下至少选择一个目标用户或部门');
+		return;
+	}
+	rePushLoading.value = true;
+	try {
+		await api.partyCommitteeAdminRePush(rePushId.value, {
+			scope_type: scope,
+			target_user: scope === 0 || scope === 4 ? rePushForm.target_user : [],
+			target_role: scope === 1 ? rePushForm.target_role : [],
+			target_dept: scope === 2 || scope === 4 ? rePushForm.target_dept : [],
+		});
+		ElMessage.success('补推成功');
+		rePushVisible.value = false;
+		await fetchList();
+	} finally {
+		rePushLoading.value = false;
+	}
 }
 
 async function onDelete(row: any) {
