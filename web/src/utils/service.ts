@@ -110,6 +110,11 @@ function createService() {
 						}
 						return dataAxios;
 					case 4000:
+						if (response.config.url?.includes('/duty_schedules/me/')) {
+							// 静默：me 接口普通用户无排班数据时可能被拒，静默失败不影响首页展示
+							errorCreate(`${dataAxios.msg}: ${response.config.url}`, false);
+							break;
+						}
 						errorCreate(`${dataAxios.msg}: ${response.config.url}`);
 						break;
 					default:
