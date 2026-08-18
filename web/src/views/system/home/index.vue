@@ -142,7 +142,7 @@
     				<div class="card-header card-header--split">
     					<span class="card-title">
     						<el-icon class="title-icon title-icon--party"><Reading /></el-icon>
-    						党委信息
+    						党建园地
     					</span>
     					<div class="header-actions">
     						<el-button text type="primary" size="small" @click="goPartyBulletinMore">更多</el-button>
