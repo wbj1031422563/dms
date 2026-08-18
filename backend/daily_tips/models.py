@@ -422,6 +422,19 @@ class DutySchedule(SoftDeleteCoreModel):
         verbose_name="关联用户",
         help_text="关联系统用户，用于首页推送个人信息",
     )
+    push_status = models.CharField(
+        max_length=16,
+        choices=(("pending", "待推送"), ("pushed", "已推送"), ("failed", "推送失败")),
+        default="pending",
+        verbose_name="推送状态",
+        help_text="值班提醒推送状态",
+    )
+    pushed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="推送时间",
+        help_text="最近一次推送时间",
+    )
     sort = models.IntegerField(
         default=1,
         verbose_name="排序",

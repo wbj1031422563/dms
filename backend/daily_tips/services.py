@@ -522,4 +522,52 @@ def batch_publish_tips(tip_ids: list, request, target_data: dict | None = None):
             failed.append({"id": tip.id, "title": tip.title, "reason": str(e)})
     return published_ids, failed
 
+DUTY_PUSH_CONTENT_TYPE = "DUTY_SCHEDULE"
+
+
+def push_duty_reminder(schedule, request=None) -> bool:
+    """向值班排班关联的系统用户推送值班提醒（消息中心）。
+
+    未关联 user 或已推送过则跳过；成功返回 True 并更新 push_status/pushed_at。
+    """
+    from django.utils import timezone
+
+    from dvadmin.system.models import MessageCenter, MessageCenterTargetUser
+
+    if not schedule.user_id:
+        return False
+    # 已推送过且排班信息未变时跳过；重新推送可调用 force_push
+    if schedule.push_status == "pushed":
+        return False
+
+    creator = request.user if request else None
+    modifier = str(creator.id) if creator else ""
+    dept_belong = str(getattr(creator, "dept_id", "") or "")
+
+    title = f"值班提醒：{schedule.duty_date} {schedule.leader_name}"
+    content = (
+        f"您将于 {schedule.duty_date} 值班"
+        f"（{schedule.get_duty_type_display()}，{schedule.get_time_slot_display()}）"
+        f"{('。备注：' + schedule.remark) if schedule.remark else '。'}"
+    )
+
+    msg = MessageCenter.objects.create(
+        title=title,
+        content=content,
+        target_type=0,
+        creator=creator,
+        modifier=modifier,
+        dept_belong_id=dept_belong,
+    )
+    MessageCenterTargetUser.objects.create(
+        messagecenter=msg,
+        users_id=schedule.user_id,
+        creator=creator,
+        modifier=modifier,
+        dept_belong_id=dept_belong,
+    )
+    schedule.push_status = "pushed"
+    schedule.pushed_at = timezone.now()
+    schedule.save(update_fields=["push_status", "pushed_at"])
+    return True
 

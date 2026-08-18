@@ -49,3 +49,13 @@ export function getRequirement() {
 export function updateRequirement(content: string) {
   return request({ url: prefix + 'requirement/', method: 'put', data: { content } });
 }
+
+/** 推送单条值班提醒 */
+export function pushReminder(id: number | string) {
+  return request({ url: prefix + id + '/push/', method: 'post', data: {} });
+}
+
+/** 批量推送值班提醒 */
+export function batchPushReminder(ids: (number | string)[]) {
+  return request({ url: prefix + 'batch_push/', method: 'post', data: { ids } });
+}

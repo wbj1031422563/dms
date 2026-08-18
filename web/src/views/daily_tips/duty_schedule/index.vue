@@ -137,6 +137,7 @@
         </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="fetchList">查询</el-button>
+          <el-button type="success" plain @click="handleBatchPush">批量推送提醒</el-button>
         </el-form-item>
       </el-form>
       <el-table :data="listData" stripe v-loading="listLoading">
@@ -153,9 +154,25 @@
         <el-table-column label="关联用户" width="100">
           <template #default="{ row }">{{ row.user ? '#' + row.user : '-' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="140" fixed="right">
+        <el-table-column label="推送状态" width="100">
+          <template #default="{ row }">
+            <el-tag v-if="row.push_status === 'pushed'" size="small" type="success">已推送</el-tag>
+            <el-tag v-else-if="!row.user" size="small" type="info">未关联</el-tag>
+            <el-tag v-else size="small" type="warning">待推送</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
             <el-button text size="small" @click="openEditDialog(row)">编辑</el-button>
+            <el-button
+              v-if="row.user && row.push_status !== 'pushed'"
+              text
+              size="small"
+              type="primary"
+              @click="handlePush(row)"
+            >
+              推送
+            </el-button>
             <el-button text size="small" type="danger" @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
@@ -501,6 +518,32 @@ async function handleDelete(row: any) {
     fetchCalendar();
     fetchList();
   } catch { /* cancel */ }
+}
+
+async function handlePush(row: any) {
+  try {
+    await api.pushReminder(row.id);
+    ElMessage.success('值班提醒已推送');
+    fetchCalendar();
+    fetchList();
+  } catch (e: any) { ElMessage.warning(e?.msg || '推送失败'); }
+}
+
+async function handleBatchPush() {
+  const ids = listData.value
+    .filter((r: any) => r.user && r.push_status !== 'pushed')
+    .map((r: any) => r.id);
+  if (!ids.length) {
+    ElMessage.warning('当前列表没有待推送的排班（需关联用户且未推送）');
+    return;
+  }
+  try {
+    const res: any = await api.batchPushReminder(ids);
+    const data = res?.data ?? res;
+    ElMessage.success(data?.msg || `已推送 ${data?.pushed ?? ids.length} 条`);
+    fetchCalendar();
+    fetchList();
+  } catch (e: any) { ElMessage.error(e?.msg || '批量推送失败'); }
 }
 
 function openBulkDialog() {

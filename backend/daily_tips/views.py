@@ -62,6 +62,8 @@ from daily_tips.validators import local_today
 
 from daily_tips.services import (
 
+    push_duty_reminder,
+
     batch_publish_tips,
 
     build_attachment_preview_url,
@@ -1174,6 +1176,7 @@ class DutyScheduleViewSet(SoftDeleteViewSet):
 
         created = []
         failed = []
+        pushed = 0
         for i, item in enumerate(items):
             try:
                 ser = DutyScheduleSerializer(data=item, request=request)
@@ -1181,15 +1184,73 @@ class DutyScheduleViewSet(SoftDeleteViewSet):
                 obj = ser.save()
                 created.append({"id": obj.id, "duty_date": str(obj.duty_date),
                                 "leader_name": obj.leader_name})
+                # 关联了系统用户时自动推送值班提醒
+                try:
+                    if obj.user_id and push_duty_reminder(obj, request):
+                        pushed += 1
+                except Exception:
+                    logger.exception(f"排班自动推送失败 id={obj.id}")
             except Exception as e:
                 failed.append({"index": i, "error": str(e), "item": item})
 
         msg = f"成功创建 {len(created)} 条"
+        if pushed:
+            msg += f"，已推送 {pushed} 条值班提醒"
         if failed:
             msg += f"，失败 {len(failed)} 条"
         return DetailResponse(data={
             "created": created, "failed": failed, "created_count": len(created),
+            "pushed_count": pushed,
         }, msg=msg)
+
+    # ── 值班提醒推送（单条 / 批量） ──
+
+    @swagger_auto_schema(operation_summary="推送单条值班提醒")
+    @action(detail=True, methods=["post"], url_path="push")
+    def push(self, request, pk=None):
+        instance = self.get_object()
+        if not instance.user_id:
+            return ErrorResponse(msg="该排班未关联系统用户，无法推送")
+        if instance.push_status == "pushed":
+            return ErrorResponse(msg="该排班已推送过，无需重复推送")
+        try:
+            ok = push_duty_reminder(instance, request)
+        except Exception as e:
+            logger.exception(f"值班提醒推送失败 id={instance.id}")
+            return ErrorResponse(msg=f"推送失败: {e}")
+        return DetailResponse(data={"pushed": ok}, msg="推送成功" if ok else "推送跳过")
+
+    @swagger_auto_schema(operation_summary="批量推送值班提醒")
+    @action(detail=False, methods=["post"], url_path="batch_push")
+    def batch_push(self, request):
+        ids = request.data.get("ids") or []
+        if not isinstance(ids, list) or not ids:
+            return ErrorResponse(msg="请提供 ids（数组）")
+        try:
+            ids = [int(x) for x in ids]
+        except (TypeError, ValueError):
+            return ErrorResponse(msg="ids 必须为数字数组")
+
+        qs = DutySchedule.objects.filter(id__in=ids, is_deleted=False)
+        pushed = 0
+        skipped = 0
+        no_user = 0
+        failed = []
+        for obj in qs:
+            if not obj.user_id:
+                no_user += 1
+                continue
+            if obj.push_status == "pushed":
+                skipped += 1
+                continue
+            try:
+                if push_duty_reminder(obj, request):
+                    pushed += 1
+            except Exception as e:
+                failed.append({"id": obj.id, "error": str(e)})
+        return DetailResponse(data={
+            "pushed": pushed, "skipped": skipped, "no_user": no_user, "failed": failed,
+        }, msg=f"推送成功 {pushed} 条，跳过 {skipped} 条，无关联用户 {no_user} 条，失败 {len(failed)} 条")
 
     # ── 指定日期范围查询 ──
 
