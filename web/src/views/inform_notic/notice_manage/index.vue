@@ -63,7 +63,7 @@
 					</el-select>
 				</el-form-item>
 				<el-form-item v-if="form.scope_type === 0 || form.scope_type === 4" label="目标用户" prop="target_user">
-					<TargetUserPicker v-model="form.target_user" />
+					<OrgUserPicker v-model="form.target_user" />
 				</el-form-item>
 				<el-form-item v-if="form.scope_type === 1" label="目标角色" prop="target_role">
 					<el-select
@@ -82,15 +82,19 @@
 					</el-select>
 				</el-form-item>
 				<el-form-item v-if="form.scope_type === 2 || form.scope_type === 4" label="目标部门" prop="target_dept">
-					<el-select
+					<el-tree-select
 						v-model="form.target_dept"
+						:data="deptTreeData"
 						multiple
+						show-checkbox
+						node-key="id"
+						:props="{ label: 'name', children: 'children' }"
 						filterable
-						placeholder="输入部门名搜索"
+						:filter-node-method="filterDeptTree"
+						default-expand-all
+						placeholder="选择部门（自动包含其下所有子部门人员）"
 						style="width: 100%"
-					>
-						<el-option v-for="d in deptFlat" :key="d.value" :label="d.label" :value="d.value" />
-					</el-select>
+					/>
 				</el-form-item>
 				<el-form-item label="分类" prop="category">
 					<el-select v-model="form.category" clearable placeholder="可选" style="width: 100%">
@@ -157,7 +161,7 @@
 					v-if="rePushForm.scope_type === 0 || rePushForm.scope_type === 4"
 					label="目标用户"
 				>
-					<TargetUserPicker v-model="rePushForm.target_user" />
+					<OrgUserPicker v-model="rePushForm.target_user" />
 				</el-form-item>
 				<el-form-item v-if="rePushForm.scope_type === 1" label="目标角色">
 					<el-select
@@ -179,15 +183,19 @@
 					v-if="rePushForm.scope_type === 2 || rePushForm.scope_type === 4"
 					label="目标部门"
 				>
-					<el-select
+					<el-tree-select
 						v-model="rePushForm.target_dept"
+						:data="deptTreeData"
 						multiple
+						show-checkbox
+						node-key="id"
+						:props="{ label: 'name', children: 'children' }"
 						filterable
-						placeholder="输入部门名搜索"
+						:filter-node-method="filterDeptTree"
+						default-expand-all
+						placeholder="选择部门（自动包含其下所有子部门人员）"
 						style="width: 100%"
-					>
-						<el-option v-for="d in deptFlat" :key="d.value" :label="d.label" :value="d.value" />
-					</el-select>
+					/>
 				</el-form-item>
 			</el-form>
 			<template #footer>
@@ -210,7 +218,7 @@ import NoticeWangEditor5 from '/@/views/inform_notic/components/NoticeWangEditor
 import '/@/views/inform_notic/styles/wang-editor-drawer.scss';
 import NoticeManageQueryPanel from './components/NoticeManageQueryPanel.vue';
 import NoticeManageTable from './components/NoticeManageTable.vue';
-import TargetUserPicker from './components/TargetUserPicker.vue';
+import OrgUserPicker from '/@/components/OrgUserPicker/index.vue';
 
 /** 无实质正文（含仅空段落）视为空；含图片则不为空 */
 function isRichContentEmpty(html: string | null | undefined): boolean {
@@ -298,6 +306,7 @@ const rules: FormRules = {
 
 const roleOptions = ref<any[]>([]);
 const deptFlat = ref<{ label: string; value: number }[]>([]);
+const deptTreeData = ref<any[]>([]);
 const categoryOptions = ref<any[]>([]);
 const roleOptionsLoading = ref(false);
 
@@ -356,9 +365,15 @@ async function searchRoleOptions(keyword = '') {
 	}
 }
 
+function filterDeptTree(value: string, data: any) {
+	if (!value) return true;
+	return String(data.name || '').includes(value);
+}
+
 async function loadMetaOptions() {
 	const [depts, cats] = await Promise.all([GetDept({}), api.categoryGetList({ page: 1, limit: 200 } as any)]);
 	deptFlat.value = flattenDeptTree(depts.data || []);
+	deptTreeData.value = depts.data || [];
 	categoryOptions.value = cats.data || [];
 	await searchRoleOptions('');
 }

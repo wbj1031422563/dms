@@ -118,22 +118,26 @@
 					label="目标用户"
 					prop="target_user"
 				>
-					<TargetUserPicker v-model="form.target_user" />
+					<OrgUserPicker v-model="form.target_user" />
 				</el-form-item>
 				<el-form-item
 					v-if="form.scope_type === 2 || form.scope_type === 4"
 					label="目标部门"
 					prop="target_dept"
 				>
-					<el-select
+					<el-tree-select
 						v-model="form.target_dept"
+						:data="deptTreeData"
 						multiple
+						show-checkbox
+						node-key="id"
+						:props="{ label: 'name', children: 'children' }"
 						filterable
-						placeholder="输入部门名搜索"
+						:filter-node-method="filterDeptTree"
+						default-expand-all
+						placeholder="选择部门（自动包含其下所有子部门人员）"
 						style="width: 100%"
-					>
-						<el-option v-for="d in deptFlat" :key="d.value" :label="d.label" :value="d.value" />
-					</el-select>
+					/>
 				</el-form-item>
 				<el-form-item label="摘要" prop="summary">
 					<el-input v-model="form.summary" type="textarea" :rows="2" maxlength="255" show-word-limit />
@@ -307,21 +311,25 @@
 					v-if="rePushForm.scope_type === 0 || rePushForm.scope_type === 4"
 					label="目标用户"
 				>
-					<TargetUserPicker v-model="rePushForm.target_user" />
+					<OrgUserPicker v-model="rePushForm.target_user" />
 				</el-form-item>
 				<el-form-item
 					v-if="rePushForm.scope_type === 2 || rePushForm.scope_type === 4"
 					label="目标部门"
 				>
-					<el-select
+					<el-tree-select
 						v-model="rePushForm.target_dept"
+						:data="deptTreeData"
 						multiple
+						show-checkbox
+						node-key="id"
+						:props="{ label: 'name', children: 'children' }"
 						filterable
-						placeholder="输入部门名搜索"
+						:filter-node-method="filterDeptTree"
+						default-expand-all
+						placeholder="选择部门（自动包含其下所有子部门人员）"
 						style="width: 100%"
-					>
-						<el-option v-for="d in deptFlat" :key="d.value" :label="d.label" :value="d.value" />
-					</el-select>
+					/>
 				</el-form-item>
 			</el-form>
 			<template #footer>
@@ -345,7 +353,7 @@ import {
 import * as api from '/@/views/daily_tips/api';
 import { DUTY_SCHEDULE_PATH } from '/@/views/daily_tips/routes';
 import DailyTipWangEditor5 from '/@/views/daily_tips/components/DailyTipWangEditor5.vue';
-import TargetUserPicker from '/@/views/inform_notic/notice_manage/components/TargetUserPicker.vue';
+import OrgUserPicker from '/@/components/OrgUserPicker/index.vue';
 import { GetDept } from '/@/views/system/user/api';
 
 const router = useRouter();
@@ -387,6 +395,7 @@ const categoryDialogVisible = ref(false);
 const categoryFormVisible = ref(false);
 const editingId = ref<number | null>(null);
 const deptFlat = ref<{ label: string; value: number }[]>([]);
+const deptTreeData = ref<any[]>([]);
 
 const rePushVisible = ref(false);
 const rePushLoading = ref(false);
@@ -517,9 +526,15 @@ function flattenDeptTree(list: any[], path: string[] = []) {
 	return result;
 }
 
+function filterDeptTree(value: string, data: any) {
+	if (!value) return true;
+	return String(data.name || '').includes(value);
+}
+
 async function loadMetaOptions() {
 	const depts = await GetDept({});
 	deptFlat.value = flattenDeptTree(depts.data || []);
+	deptTreeData.value = depts.data || [];
 }
 
 async function fetchList() {
