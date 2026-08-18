@@ -74,7 +74,8 @@ class RoleSyncEngine:
             # Step 1: 映射 IAM 角色到本地角色
             mapped_local_roles, skipped = self._map_iam_roles_to_local(iam_roles)
             summary['mapped_roles'] = [
-                {'iam_code': m['iam_code'], 'iam_name': m['iam_name'],
+                {'iam_code': m.get('iam_code', m.get('roleCode', '')),
+                 'iam_name': m.get('iam_name', m.get('roleName', '')),
                  'local_role_id': r.id, 'local_role_name': r.name}
                 for m, r in mapped_local_roles
             ]
@@ -200,8 +201,19 @@ class RoleSyncEngine:
         skipped = []
 
         for iam_role in iam_roles:
-            iam_code = iam_role.get('roleCode', '')
-            iam_name = iam_role.get('roleName', '')
+            # 兼容 IAM 返回格式差异：
+            #  - dict: {"roleCode": "DEPT_MANAGER", "roleName": "部门经理"}
+            #  - str:  "DEPT_MANAGER"（IAM spRoleList 实际为字符串数组，值为账号/角色名）
+            if isinstance(iam_role, str):
+                iam_code = iam_role
+                iam_name = iam_role
+                iam_role = {'roleCode': iam_role, 'roleName': iam_role}
+            elif isinstance(iam_role, dict):
+                iam_code = iam_role.get('roleCode', '') or iam_role.get('roleId', '') or iam_role.get('code', '')
+                iam_name = iam_role.get('roleName', '') or iam_role.get('name', '')
+            else:
+                skipped.append({'reason': f'未知角色格式: {type(iam_role).__name__}'})
+                continue
 
             if not iam_code:
                 skipped.append({**iam_role, 'reason': 'roleCode 为空'})
