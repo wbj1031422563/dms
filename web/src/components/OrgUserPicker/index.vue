@@ -89,11 +89,23 @@
 					<el-input
 						v-model="userKeyword"
 						clearable
-						placeholder="搜索姓名、账号"
+						placeholder="全局搜索姓名、账号"
 						class="user-search"
 						:prefix-icon="Search"
 						@input="onUserSearchInput"
 					/>
+					<div class="mid-mode-hint">
+						<template v-if="userKeyword.trim()">
+							<span class="mode-tag mode-tag--global">全局搜索结果</span>
+						</template>
+						<template v-else-if="currentDeptId">
+							<span class="mode-tag mode-tag--dept">当前部门人员</span>
+							<el-button link size="small" @click="resetDeptView">清除部门</el-button>
+						</template>
+						<template v-else>
+							<span class="mode-tag mode-tag--empty">输入关键词全局搜人，或点击左侧部门浏览</span>
+						</template>
+					</div>
 					<el-table
 						ref="tableRef"
 						v-loading="userLoading"
@@ -149,12 +161,12 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import type { ElTree, TableInstance } from 'element-plus';
 import { Close, Search, Select, UserFilled } from '@element-plus/icons-vue';
 import { getAllDeptList } from '/@/views/system/dept/api';
 import { request } from '/@/utils/service';
-import { GetObj as getUserObj } from '/@/views/system/user/api';
+import { GetList as getUserList, GetObj as getUserObj } from '/@/views/system/user/api';
 
 export type OrgUserRow = {
 	id: number;
@@ -201,17 +213,60 @@ const deptUserMap = new Map<number, number[]>();
 
 let userSearchTimer: ReturnType<typeof setTimeout> | null = null;
 
+/**
+ * 部门勾选状态（三态，事件驱动维护，渲染时直接读）：
+ *  - all：该部门及子部门所有用户均已选（或该部门被整体勾选）
+ *  - partial：部分用户已选
+ *  - none：无用户已选
+ * 勾选/取消/移除用户后，显式刷新该部门及其所有祖先的状态，
+ * 避免"渲染时递归聚合"的时序竞态。
+ */
+const deptCheckState = reactive<Record<number, 'all' | 'partial' | 'none'>>({});
+const deptNodeMap = new Map<number, TreeNode>();
+
+function computeDeptState(node: TreeNode): 'all' | 'partial' | 'none' {
+	// 1) 该部门曾被整体勾选/全选过：按缓存用户集判断
+	const cached = deptUserMap.get(node.id);
+	if (cached && cached.length) {
+		const selCount = cached.filter((id) => draftSelected.value.some((r) => r.id === id)).length;
+		if (selCount === cached.length) return 'all';
+		if (selCount > 0) return 'partial';
+		return 'none';
+	}
+	// 2) 无缓存：聚合直接子节点的已存状态
+	if (node.children && node.children.length) {
+		let sawAll = false;
+		let sawPartial = false;
+		for (const child of node.children) {
+			const s = deptCheckState[child.id] ?? 'none';
+			if (s === 'all') sawAll = true;
+			else if (s === 'partial') sawPartial = true;
+			if (sawAll && sawPartial) return 'partial';
+		}
+		if (sawAll) return 'all';
+		if (sawPartial) return 'partial';
+		return 'none';
+	}
+	// 3) 叶子且无缓存：检查是否有属于该部门的用户被单独勾选（中间列表勾选）
+	const hasSelected = draftSelected.value.some((u) => u.dept_id === node.id);
+	return hasSelected ? 'partial' : 'none';
+}
+
+/** 刷新 node 及其所有祖先的勾选状态 */
+function refreshDeptStates(node: TreeNode) {
+	let cur: TreeNode | undefined = node;
+	while (cur) {
+		deptCheckState[cur.id] = computeDeptState(cur);
+		cur = cur.parent ? deptNodeMap.get(cur.parent) : undefined;
+	}
+}
+
 function isDeptChecked(node: TreeNode): boolean {
-	const ids = deptUserMap.get(node.id);
-	if (!ids || !ids.length) return false;
-	return ids.every((id) => draftSelected.value.some((r) => r.id === id));
+	return (deptCheckState[node.id] ?? 'none') === 'all';
 }
 
 function isDeptIndeterminate(node: TreeNode): boolean {
-	const ids = deptUserMap.get(node.id);
-	if (!ids || !ids.length) return false;
-	const selectedCount = ids.filter((id) => draftSelected.value.some((r) => r.id === id)).length;
-	return selectedCount > 0 && selectedCount < ids.length;
+	return (deptCheckState[node.id] ?? 'none') === 'partial';
 }
 
 async function toggleDeptUsers(node: TreeNode, checked: boolean) {
@@ -227,6 +282,7 @@ async function toggleDeptUsers(node: TreeNode, checked: boolean) {
 	const removeIds = new Set(deptUserMap.get(node.id) || []);
 	draftSelected.value = draftSelected.value.filter((u) => !removeIds.has(u.id));
 	clearDescendantDeptMap(node);
+	refreshDeptStates(node);
 }
 
 function clearDescendantDeptMap(node: TreeNode) {
@@ -321,6 +377,8 @@ function buildDeptTree(flatList: any[]): TreeNode[] {
 			roots.push(node);
 		}
 	});
+	// 注册全局节点索引，供祖先刷新使用
+	map.forEach((node) => deptNodeMap.set(node.id, node));
 	return roots;
 }
 
@@ -345,26 +403,44 @@ function collectDeptIds(node: TreeNode): number[] {
 }
 
 async function loadUsers(page = 1) {
-	if (!currentDeptId.value) return;
+	const kw = userKeyword.value?.trim() || '';
 	userLoading.value = true;
 	try {
-		const res: any = await request({
-			url: '/api/system/dept/users_by_dept/',
-			method: 'get',
-			params: {
-				dept_ids: currentDeptId.value,
-				include_children: 0,
-				keyword: userKeyword.value?.trim() || undefined,
+		if (kw) {
+			// 关键词非空：始终全局搜索（不受当前部门限制），便于"搜人+加部门"组合
+			const res: any = await getUserList({
 				page,
 				limit: userPageSize,
-			},
-		});
-		currentDeptUsers.value = (res.data || []).map((u: any) => {
-			const row = normalizeUser(u);
-			cacheUser(row);
-			return row;
-		});
-		currentDeptUserTotal.value = res.total ?? currentDeptUsers.value.length;
+				search: kw,
+			} as any);
+			currentDeptUsers.value = (res.data || []).map((u: any) => {
+				const row = normalizeUser(u);
+				cacheUser(row);
+				return row;
+			});
+			currentDeptUserTotal.value = res.total ?? currentDeptUsers.value.length;
+		} else if (currentDeptId.value) {
+			// 无关键词且有选中部门：浏览该部门人员
+			const res: any = await request({
+				url: '/api/system/dept/users_by_dept/',
+				method: 'get',
+				params: {
+					dept_ids: currentDeptId.value,
+					include_children: 0,
+					page,
+					limit: userPageSize,
+				},
+			});
+			currentDeptUsers.value = (res.data || []).map((u: any) => {
+				const row = normalizeUser(u);
+				cacheUser(row);
+				return row;
+			});
+			currentDeptUserTotal.value = res.total ?? currentDeptUsers.value.length;
+		} else {
+			currentDeptUsers.value = [];
+			currentDeptUserTotal.value = 0;
+		}
 		userPage.value = page;
 		await syncTableSelection();
 	} finally {
@@ -406,6 +482,8 @@ async function selectDeptUsers(node: TreeNode) {
 		});
 		// 父部门全选时，子孙节点同步缓存，使勾选态一致
 		syncDescendantDeptMap(node, deptUserMap.get(node.id) || []);
+		// 事件驱动刷新：该节点及所有祖先状态
+		refreshDeptStates(node);
 	} finally {
 		userLoading.value = false;
 	}
@@ -422,6 +500,12 @@ function onDeptClick(data: TreeNode) {
 	currentDeptId.value = data.id;
 	userKeyword.value = '';
 	loadUsers(1);
+}
+
+function resetDeptView() {
+	currentDeptId.value = null;
+	currentDeptUsers.value = [];
+	currentDeptUserTotal.value = 0;
 }
 
 function onUserSearchInput() {
@@ -443,6 +527,13 @@ function onUserSelectionChange(changed: OrgUserRow[]) {
 		if (!currentPageIds.has(row.id)) return true;
 		return changedIds.has(row.id);
 	});
+
+	// 刷新受影响部门的状态（有 dept_id 时）
+	const affected = new Set<number>();
+	for (const row of changed) {
+		if (row.dept_id && deptNodeMap.has(row.dept_id)) affected.add(row.dept_id);
+	}
+	affected.forEach((deptId) => refreshDeptStates(deptNodeMap.get(deptId)!));
 }
 
 async function syncTableSelection() {
@@ -467,7 +558,12 @@ function clearAll() {
 }
 
 function removeDraftUser(id: number) {
+	const removed = draftSelected.value.find((u) => u.id === id);
 	draftSelected.value = draftSelected.value.filter((u) => u.id !== id);
+	// 若该用户有所属部门，刷新其部门及祖先状态
+	if (removed?.dept_id && deptNodeMap.has(removed.dept_id)) {
+		refreshDeptStates(deptNodeMap.get(removed.dept_id)!);
+	}
 }
 
 function clearDraft() {
@@ -484,6 +580,13 @@ async function openDialog() {
 	currentDeptId.value = null;
 	currentDeptUsers.value = [];
 	await loadDeptTree();
+	// 初始化状态：清空旧状态，按已有已选用户重建叶子部门状态
+	Object.keys(deptCheckState).forEach((k) => delete deptCheckState[Number(k)]);
+	draftSelected.value.forEach((u) => {
+		if (u.dept_id && deptNodeMap.has(u.dept_id)) {
+			refreshDeptStates(deptNodeMap.get(u.dept_id)!);
+		}
+	});
 	dialogVisible.value = true;
 }
 
@@ -493,6 +596,7 @@ function onDialogClosed() {
 	currentDeptId.value = null;
 	userKeyword.value = '';
 	deptKeyword.value = '';
+	Object.keys(deptCheckState).forEach((k) => delete deptCheckState[Number(k)]);
 }
 
 function confirmSelection() {
@@ -620,6 +724,30 @@ function confirmSelection() {
 	&:focus {
 		background: var(--el-color-primary-light-3);
 		color: #fff;
+	}
+}
+.mid-mode-hint {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 6px;
+	min-height: 20px;
+}
+.mode-tag {
+	font-size: 12px;
+	padding: 1px 8px;
+	border-radius: 3px;
+	&--global {
+		background: rgba(64, 158, 255, 0.12);
+		color: var(--el-color-primary);
+	}
+	&--dept {
+		background: rgba(103, 194, 58, 0.12);
+		color: #67c23a;
+	}
+	&--empty {
+		background: #f1f5f9;
+		color: #94a3b8;
 	}
 }
 .user-pagination {
