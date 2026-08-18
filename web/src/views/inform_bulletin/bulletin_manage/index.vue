@@ -77,6 +77,40 @@
 				<el-form-item label="首页展示">
 					<el-switch v-model="form.show_on_home" />
 				</el-form-item>
+				<el-form-item label="接收范围" prop="scope_type">
+					<el-select v-model="form.scope_type" style="width: 100%" @change="onScopeChange">
+						<el-option :value="0" label="指定用户" />
+						<el-option :value="1" label="按部门" />
+						<el-option :value="2" label="全员" />
+						<el-option :value="3" label="指定用户+部门" />
+					</el-select>
+				</el-form-item>
+				<el-form-item
+					v-if="form.scope_type === 0 || form.scope_type === 3"
+					label="目标用户"
+					prop="target_user"
+				>
+					<OrgUserPicker v-model="form.target_user" />
+				</el-form-item>
+				<el-form-item
+					v-if="form.scope_type === 1 || form.scope_type === 3"
+					label="目标部门"
+					prop="target_dept"
+				>
+					<el-tree-select
+						v-model="form.target_dept"
+						:data="deptTreeData"
+						multiple
+						show-checkbox
+						node-key="id"
+						:props="{ label: 'name', children: 'children' }"
+						filterable
+						:filter-node-method="filterDeptTree"
+						default-expand-all
+						placeholder="选择部门（自动包含其下所有子部门人员）"
+						style="width: 100%"
+					/>
+				</el-form-item>
 				<el-form-item label="过期时间">
 					<el-date-picker
 						v-model="form.expire_at"
@@ -123,12 +157,14 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type UploadRequestOptions } from 'element-plus';
 import { getMediaURL } from '/@/utils/baseUrl';
 import * as api from '/@/views/inform_bulletin/api';
+import { getAllDeptList } from '/@/views/system/dept/api';
 import { bulletinManageDetailPath } from '/@/views/inform_bulletin/routes';
 import BulletinWangEditor5 from '/@/views/inform_bulletin/components/BulletinWangEditor5.vue';
 import '/@/views/inform_notic/styles/wang-editor-drawer.scss';
 import { displayBulletinManageStatus } from '/@/views/inform_bulletin/bulletinStatusDisplay';
 import BulletinManageQueryPanel from './components/BulletinManageQueryPanel.vue';
 import BulletinManageTable from './components/BulletinManageTable.vue';
+import OrgUserPicker from '/@/components/OrgUserPicker/index.vue';
 
 function isRichContentEmpty(html: string | null | undefined): boolean {
 	const h = (html || '').trim();
@@ -226,6 +262,55 @@ const autoCreatedDraftId = ref<number | null>(null);
 const drawerTitle = computed(() => (editingId.value ? '编辑宣传' : '新建宣传'));
 const saving = ref(false);
 const formRef = ref<FormInstance>();
+const deptOptions = ref<any[]>([]);
+const deptTreeData = ref<any[]>([]);
+
+interface DeptNode {
+	id: number;
+	name: string;
+	parent?: number | null;
+	children?: DeptNode[];
+}
+
+function buildDeptTree(flatList: any[]): DeptNode[] {
+	const map = new Map<number, DeptNode>();
+	const roots: DeptNode[] = [];
+	flatList.forEach((item) => {
+		map.set(item.id, { id: item.id, name: item.name, parent: item.parent, children: [] });
+	});
+	map.forEach((node) => {
+		if (node.parent && map.has(node.parent)) {
+			map.get(node.parent)!.children!.push(node);
+		} else {
+			roots.push(node);
+		}
+	});
+	return roots;
+}
+
+function filterDeptTree(value: string, data: DeptNode) {
+	if (!value) return true;
+	return data.name.includes(value);
+}
+
+async function loadDeptTree() {
+	try {
+		const res: any = await getAllDeptList();
+		const list = res?.data || [];
+		deptTreeData.value = buildDeptTree(list);
+	} catch {
+		deptTreeData.value = [];
+	}
+}
+
+function onScopeChange() {
+	if (form.scope_type === 0) form.target_dept = [];
+	else if (form.scope_type === 1) form.target_user = [];
+	else if (form.scope_type === 2) {
+		form.target_user = [];
+		form.target_dept = [];
+	}
+}
 const coverUploading = ref(false);
 const attUploading = ref(false);
 
@@ -240,6 +325,9 @@ const form = reactive({
 	show_on_home: true,
 	expire_at: null as string | null,
 	attachments: [] as any[],
+	scope_type: 2 as number,
+	target_user: [] as number[],
+	target_dept: [] as number[],
 });
 
 /** 与 form.cover（存储键）对应的可访问 URL，来自详情 cover_url 或上传接口 url */
@@ -393,6 +481,9 @@ async function resetForm(): Promise<void> {
 	form.show_on_home = true;
 	form.expire_at = null;
 	form.attachments = [];
+	form.scope_type = 2;
+	form.target_user = [];
+	form.target_dept = [];
 	formRef.value?.clearValidate();
 	if (draftToClean) {
 		try {
@@ -449,6 +540,9 @@ async function openEdit(row: any) {
 		mime_type: a.mime_type,
 		sort: a.sort,
 	}));
+	form.scope_type = d.scope_type ?? 2;
+	form.target_user = (d.target_user || []).map((id: any) => Number(id));
+	form.target_dept = (d.target_dept || []).map((id: any) => Number(id));
 	drawerVisible.value = true;
 }
 
@@ -462,6 +556,9 @@ function buildPayload() {
 		category: form.category,
 		weight: form.weight,
 		show_on_home: form.show_on_home,
+		scope_type: form.scope_type,
+		target_user: form.target_user,
+		target_dept: form.target_dept,
 		expire_at: form.expire_at || null,
 		attachments: form.attachments.map((a, i) => ({
 			id: a.id,
@@ -560,7 +657,7 @@ async function batchDel() {
 }
 
 onMounted(() => {
-	void Promise.all([loadCategoryOptions(), fetchList()]);
+	void Promise.all([loadCategoryOptions(), fetchList(), loadDeptTree()]);
 });
 
 onActivated(() => {

@@ -5,6 +5,7 @@
 @contact: QQ:2505811377
 @Remark: 部门管理
 """
+from django.db.models import Q
 from rest_framework import serializers
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -210,3 +211,61 @@ class DeptViewSet(CustomModelViewSet):
             }
             data['sub_dept_map'].append(sub_data)
         return SuccessResponse(data)
+
+    @action(methods=['GET'], detail=False, permission_classes=[IsAuthenticated])
+    def users_by_dept(self, request):
+        """
+        根据部门ID获取该部门及其所有子部门的用户列表。
+        参数：
+          dept_ids: 逗号分隔的部门ID，如 1,2,3
+          include_children: 是否包含子部门，默认 1
+          keyword: 按姓名或账号搜索（可选）
+        """
+        dept_ids_str = (request.query_params.get('dept_ids') or '').strip()
+        include_children = request.query_params.get('include_children', '1') in ('1', 'true', 'True')
+        keyword = (request.query_params.get('keyword') or '').strip()
+
+        if not dept_ids_str:
+            return ErrorResponse(msg="请提供 dept_ids 参数")
+
+        try:
+            dept_ids = [int(x) for x in dept_ids_str.split(',') if x.strip()]
+        except ValueError:
+            return ErrorResponse(msg="dept_ids 格式错误，应为逗号分隔的数字")
+
+        valid_dept_ids = set(Dept.objects.filter(id__in=dept_ids, status=True).values_list('id', flat=True))
+        if not valid_dept_ids:
+            return ErrorResponse(msg="未找到有效部门")
+
+        if include_children:
+            def collect_children(parent_ids, collected):
+                children = Dept.objects.filter(parent_id__in=parent_ids, status=True).values_list('id', flat=True)
+                children = list(children)
+                if not children:
+                    return
+                collected.update(children)
+                collect_children(children, collected)
+
+            all_dept_ids = set(valid_dept_ids)
+            collect_children(list(valid_dept_ids), all_dept_ids)
+        else:
+            all_dept_ids = set(valid_dept_ids)
+
+        users = Users.objects.filter(dept_id__in=all_dept_ids)
+        if keyword:
+            users = users.filter(
+                Q(name__icontains=keyword) | Q(username__icontains=keyword)
+            )
+
+        users = users.order_by('dept_id', 'name', 'id')
+        data = [
+            {
+                'id': u.id,
+                'name': u.name,
+                'username': u.username,
+                'dept_id': u.dept_id,
+                'dept_name': u.dept.name if u.dept else '',
+            }
+            for u in users
+        ]
+        return SuccessResponse(data=data)
