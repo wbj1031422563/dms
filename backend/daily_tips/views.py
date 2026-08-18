@@ -1061,7 +1061,8 @@ class DutyScheduleViewSet(SoftDeleteViewSet):
     filter_fields = ["duty_type", "time_slot"]
 
     def get_permissions(self):
-        if self.action in ("calendar", "today", "list", "retrieve"):
+        # me/today/calendar 为个人查看类接口，登录即可用，无需按钮权限
+        if self.action in ("calendar", "today", "me", "list", "retrieve"):
             return [IsAuthenticated()]
         return [IsAuthenticated(), CustomPermission()]
 
