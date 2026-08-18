@@ -16,7 +16,7 @@
 	</template>
 
 	<script lang="ts" setup name="biReportManage">
-	import { onMounted, ref } from 'vue';
+	import { onMounted, reactive, ref } from 'vue';
 	import { useFs } from '@fast-crud/fast-crud';
 	import AuthScopeDrawer from './AuthScopeDrawer.vue';
 	import { createCrudOptions } from './crud';
@@ -36,8 +36,9 @@
 	/** BI 报表图标上传函数（传给 FsIconUpload） */
 	const biReportUploadIcon = (file: File) => UploadIcon(file);
 
-	const context = { openAuthManage };
+	const context = reactive<any>({ openAuthManage });
 	const { crudBinding, crudRef, crudExpose } = useFs({ createCrudOptions, context });
+	context.crudExpose = crudExpose;
 
 	onMounted(() => {
 		crudExpose.doRefresh();

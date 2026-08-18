@@ -88,6 +88,31 @@ export function GetAuthOptions(
 	});
 }
 
+/** 推送：向当前报表全部授权用户发送消息/WebSocket */
+export function PushReport(id: number) {
+	return request({
+		url: `${apiPrefix}${id}/push/`,
+		method: 'post',
+	});
+}
+
+/** 补推：仅向新增授权用户发送消息/WebSocket */
+export function RePushReport(id: number) {
+	return request({
+		url: `${apiPrefix}${id}/re_push/`,
+		method: 'post',
+	});
+}
+
+/** 批量推送已启用报表 */
+export function BatchPush(ids: number[]) {
+	return request({
+		url: `${apiPrefix}batch_push/`,
+		method: 'post',
+		data: { ids },
+	});
+}
+
 /** 上传自定义图标 */
 export function UploadIcon(file: File) {
 	const formData = new FormData();

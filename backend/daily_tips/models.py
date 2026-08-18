@@ -118,6 +118,22 @@ class DailyTip(SoftDeleteCoreModel):
 
 
 
+    SCOPE_CHOICES = (
+
+        (0, "指定用户"),
+
+        (1, "按角色"),
+
+        (2, "按部门"),
+
+        (3, "全员"),
+
+        (4, "指定用户+部门"),
+
+    )
+
+
+
     title = models.CharField(max_length=120, verbose_name="标题", help_text="标题")
 
     category = models.ForeignKey(
@@ -237,6 +253,72 @@ class DailyTip(SoftDeleteCoreModel):
         verbose_name="生效结束日期",
 
         help_text="按自然日，含结束日当天；为空表示长期有效",
+
+    )
+
+    scope_type = models.IntegerField(
+
+        choices=SCOPE_CHOICES,
+
+        default=3,
+
+        verbose_name="接收范围",
+
+        help_text="0 指定用户 / 1 按角色 / 2 按部门 / 3 全员 / 4 指定用户+部门",
+
+    )
+
+    target_user = models.ManyToManyField(
+
+        to="system.Users",
+
+        blank=True,
+
+        db_constraint=False,
+
+        db_table="dvadmin_daily_tip_target_user",
+
+        related_name="targeted_daily_tips",
+
+        verbose_name="目标用户",
+
+        help_text="指定用户接收",
+
+    )
+
+    target_dept = models.ManyToManyField(
+
+        to="system.Dept",
+
+        blank=True,
+
+        db_constraint=False,
+
+        db_table="dvadmin_daily_tip_target_dept",
+
+        related_name="targeted_daily_tips",
+
+        verbose_name="目标部门",
+
+        help_text="部门下所有用户接收",
+
+    )
+
+    pushed_user = models.ManyToManyField(
+
+        to="system.Users",
+
+        blank=True,
+
+        db_constraint=False,
+
+        db_table="dvadmin_daily_tip_pushed_user",
+
+        related_name="pushed_daily_tips",
+
+        verbose_name="已推送用户",
+
+        help_text="记录已推送用户，用于补推去重",
 
     )
 

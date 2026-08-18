@@ -4,6 +4,7 @@
 			<el-button type="primary" @click="openCreate">新增贴士</el-button>
 			<el-button type="success" @click="goDutySchedule">领导排班</el-button>
 			<el-button @click="categoryDialogVisible = true">分类管理</el-button>
+			<el-button type="success" :disabled="!canBatchPublish" @click="batchPublish">批量发布</el-button>
 			<el-button type="danger" :disabled="!selectedIds.length" @click="batchDel">批量删除</el-button>
 			<el-button @click="fetchList">刷新</el-button>
 		</div>
@@ -53,7 +54,7 @@
 			</el-table-column>
 			<el-table-column prop="publish_start" label="生效开始" width="120" />
 			<el-table-column prop="publish_end" label="生效结束" width="120" />
-			<el-table-column label="操作" width="220" fixed="right">
+			<el-table-column label="操作" width="280" fixed="right">
 				<template #default="{ row }">
 					<el-button link type="primary" @click.stop="openEdit(row.id)">编辑</el-button>
 					<el-button
@@ -66,6 +67,9 @@
 					</el-button>
 					<el-button v-if="row.status === 'published'" link type="warning" @click.stop="onOffline(row.id)">
 						下线
+					</el-button>
+					<el-button v-if="row.status === 'published'" link type="primary" @click.stop="onRePush(row)">
+						补推
 					</el-button>
 					<el-button link type="danger" @click.stop="onDelete(row.id)">删除</el-button>
 				</template>
@@ -99,6 +103,36 @@
 				<el-form-item label="分类" prop="category">
 					<el-select v-model="form.category" style="width: 100%" placeholder="选择分类">
 						<el-option v-for="c in activeCategories" :key="c.id" :label="c.name" :value="c.id" />
+					</el-select>
+				</el-form-item>
+				<el-form-item label="接收范围" prop="scope_type">
+					<el-select v-model="form.scope_type" style="width: 100%" @change="onScopeChange">
+						<el-option :value="0" label="指定用户" />
+						<el-option :value="2" label="按部门" />
+						<el-option :value="3" label="全员" />
+						<el-option :value="4" label="指定用户+部门" />
+					</el-select>
+				</el-form-item>
+				<el-form-item
+					v-if="form.scope_type === 0 || form.scope_type === 4"
+					label="目标用户"
+					prop="target_user"
+				>
+					<TargetUserPicker v-model="form.target_user" />
+				</el-form-item>
+				<el-form-item
+					v-if="form.scope_type === 2 || form.scope_type === 4"
+					label="目标部门"
+					prop="target_dept"
+				>
+					<el-select
+						v-model="form.target_dept"
+						multiple
+						filterable
+						placeholder="输入部门名搜索"
+						style="width: 100%"
+					>
+						<el-option v-for="d in deptFlat" :key="d.value" :label="d.label" :value="d.value" />
 					</el-select>
 				</el-form-item>
 				<el-form-item label="摘要" prop="summary">
@@ -252,6 +286,49 @@
 				<el-button type="primary" @click="saveCategory">保存</el-button>
 			</template>
 		</el-dialog>
+
+		<el-dialog
+			v-model="rePushVisible"
+			title="补推日常贴士"
+			width="680px"
+			destroy-on-close
+			@closed="resetRePushForm"
+		>
+			<el-form :model="rePushForm" label-width="110px">
+				<el-form-item label="接收范围">
+					<el-select v-model="rePushForm.scope_type" style="width: 100%" @change="onRePushScopeChange">
+						<el-option :value="0" label="指定用户" />
+						<el-option :value="2" label="按部门" />
+						<el-option :value="3" label="全员" />
+						<el-option :value="4" label="指定用户+部门" />
+					</el-select>
+				</el-form-item>
+				<el-form-item
+					v-if="rePushForm.scope_type === 0 || rePushForm.scope_type === 4"
+					label="目标用户"
+				>
+					<TargetUserPicker v-model="rePushForm.target_user" />
+				</el-form-item>
+				<el-form-item
+					v-if="rePushForm.scope_type === 2 || rePushForm.scope_type === 4"
+					label="目标部门"
+				>
+					<el-select
+						v-model="rePushForm.target_dept"
+						multiple
+						filterable
+						placeholder="输入部门名搜索"
+						style="width: 100%"
+					>
+						<el-option v-for="d in deptFlat" :key="d.value" :label="d.label" :value="d.value" />
+					</el-select>
+				</el-form-item>
+			</el-form>
+			<template #footer>
+				<el-button @click="rePushVisible = false">取消</el-button>
+				<el-button type="primary" :loading="rePushLoading" @click="submitRePush">确定补推</el-button>
+			</template>
+		</el-dialog>
 	</fs-page>
 </template>
 
@@ -268,6 +345,8 @@ import {
 import * as api from '/@/views/daily_tips/api';
 import { DUTY_SCHEDULE_PATH } from '/@/views/daily_tips/routes';
 import DailyTipWangEditor5 from '/@/views/daily_tips/components/DailyTipWangEditor5.vue';
+import TargetUserPicker from '/@/views/inform_notic/notice_manage/components/TargetUserPicker.vue';
+import { GetDept } from '/@/views/system/user/api';
 
 const router = useRouter();
 function goDutySchedule() {
@@ -307,6 +386,16 @@ const dialogVisible = ref(false);
 const categoryDialogVisible = ref(false);
 const categoryFormVisible = ref(false);
 const editingId = ref<number | null>(null);
+const deptFlat = ref<{ label: string; value: number }[]>([]);
+
+const rePushVisible = ref(false);
+const rePushLoading = ref(false);
+const rePushId = ref<number | null>(null);
+const rePushForm = reactive({
+	scope_type: 3,
+	target_user: [] as number[],
+	target_dept: [] as number[],
+});
 const formRef = ref<FormInstance>();
 const categoryColorPresets = [
 	'#409EFF',
@@ -339,6 +428,9 @@ const form = reactive({
 	show_on_home: true,
 	publish_start: '',
 	publish_end: '',
+	scope_type: 3,
+	target_user: [] as number[],
+	target_dept: [] as number[],
 	attachments: [] as any[],
 });
 
@@ -387,6 +479,12 @@ function onCreatedTipId(id: number) {
 
 const activeCategories = computed(() => categories.value.filter((c) => c.is_active));
 const dialogTitle = computed(() => (editingId.value ? '编辑贴士' : '新增贴士'));
+const canBatchPublish = computed(() =>
+	selectedIds.value.some((id) => {
+		const row = rows.value.find((r) => r.id === id);
+		return row && (row.status === 'draft' || row.status === 'offline');
+	})
+);
 
 function statusLabel(s: string) {
 	const m: Record<string, string> = { draft: '草稿', published: '已发布', offline: '已下架' };
@@ -405,6 +503,23 @@ function onSel(sel: any[]) {
 async function loadCategories() {
 	const res: any = await api.dailyTipsCategories({ active_only: 0 });
 	categories.value = res?.data ?? [];
+}
+
+function flattenDeptTree(list: any[], path: string[] = []) {
+	const result: { label: string; value: number }[] = [];
+	for (const item of list || []) {
+		const chain = [...path, item.name];
+		result.push({ label: chain.join(' / '), value: item.id });
+		if (item.children?.length) {
+			result.push(...flattenDeptTree(item.children, chain));
+		}
+	}
+	return result;
+}
+
+async function loadMetaOptions() {
+	const depts = await GetDept({});
+	deptFlat.value = flattenDeptTree(depts.data || []);
 }
 
 async function fetchList() {
@@ -439,18 +554,23 @@ function resetForm() {
 		show_on_home: true,
 		publish_start: '',
 		publish_end: '',
+		scope_type: 3,
+		target_user: [],
+		target_dept: [],
 		attachments: [],
 	});
 }
 
-function openCreate() {
+async function openCreate() {
 	resetForm();
+	await loadMetaOptions();
 	dialogVisible.value = true;
 }
 
 async function openEdit(id: number) {
 	resetForm();
 	editingId.value = id;
+	await loadMetaOptions();
 	const res: any = await api.dailyTipsGetDetail(id);
 	const d = res?.data ?? res;
 	Object.assign(form, {
@@ -464,6 +584,9 @@ async function openEdit(id: number) {
 		show_on_home: d.show_on_home,
 		publish_start: formatPublishDate(d.publish_start),
 		publish_end: formatPublishDate(d.publish_end),
+		scope_type: d.scope_type ?? 3,
+		target_user: d.target_user || [],
+		target_dept: d.target_dept || [],
 		attachments: (d.attachments || []).map((a: any) => ({
 			id: a.id,
 			file_name: a.file_name,
@@ -477,9 +600,12 @@ async function openEdit(id: number) {
 }
 
 function buildPayload() {
+	const scope = form.scope_type;
 	return {
 		...form,
 		id: editingId.value,
+		target_user: scope === 0 || scope === 4 ? form.target_user : [],
+		target_dept: scope === 2 || scope === 4 ? form.target_dept : [],
 		attachments: form.attachments.map((a, i) => ({
 			id: a.id,
 			file_name: a.file_name,
@@ -510,6 +636,12 @@ async function submitForm() {
 	}
 }
 
+function onScopeChange() {
+	const scope = form.scope_type;
+	if (scope !== 0 && scope !== 4) form.target_user = [];
+	if (scope !== 2 && scope !== 4) form.target_dept = [];
+}
+
 async function onPublish(id: number) {
 	await ElMessageBox.confirm('确认发布该贴士？', '提示');
 	await api.dailyTipsPublish(id);
@@ -517,10 +649,90 @@ async function onPublish(id: number) {
 	fetchList();
 }
 
+async function batchPublish() {
+	const eligibleIds = selectedIds.value.filter((id) => {
+		const row = rows.value.find((r) => r.id === id);
+		return row && (row.status === 'draft' || row.status === 'offline');
+	});
+	if (!eligibleIds.length) {
+		ElMessage.warning('仅草稿或已下架状态的贴士可批量发布');
+		return;
+	}
+	const skipped = selectedIds.value.length - eligibleIds.length;
+	await ElMessageBox.confirm(
+		`确定批量发布选中的 ${eligibleIds.length} 条贴士？${skipped ? `（已跳过 ${skipped} 条非草稿/非下架）` : ''}`,
+		'确认批量发布',
+		{ type: 'warning' }
+	);
+	const res: any = await api.dailyTipsBatchPublish(eligibleIds);
+	const failed = res.data?.failed || [];
+	if (failed.length) {
+		ElMessage.warning(`成功发布 ${res.data?.published?.length || 0} 条，失败 ${failed.length} 条`);
+	} else {
+		ElMessage.success('批量发布成功');
+	}
+	selectedIds.value = [];
+	fetchList();
+}
+
 async function onOffline(id: number) {
 	await api.dailyTipsOffline(id);
 	ElMessage.success('已下线');
 	fetchList();
+}
+
+function onRePushScopeChange() {
+	const scope = rePushForm.scope_type;
+	if (scope !== 0 && scope !== 4) rePushForm.target_user = [];
+	if (scope !== 2 && scope !== 4) rePushForm.target_dept = [];
+}
+
+function resetRePushForm() {
+	rePushId.value = null;
+	rePushForm.scope_type = 3;
+	rePushForm.target_user = [];
+	rePushForm.target_dept = [];
+}
+
+async function onRePush(row: any) {
+	await loadMetaOptions();
+	const res: any = await api.dailyTipsGetDetail(row.id);
+	const d = res?.data ?? res;
+	rePushId.value = d.id;
+	rePushForm.scope_type = d.scope_type ?? 3;
+	rePushForm.target_user = d.target_user || [];
+	rePushForm.target_dept = d.target_dept || [];
+	rePushVisible.value = true;
+}
+
+async function submitRePush() {
+	if (!rePushId.value) return;
+	const scope = rePushForm.scope_type;
+	if (scope === 0 && !rePushForm.target_user.length) {
+		ElMessage.warning('指定用户模式下至少选择一个目标用户');
+		return;
+	}
+	if (scope === 2 && !rePushForm.target_dept.length) {
+		ElMessage.warning('按部门模式下至少选择一个目标部门');
+		return;
+	}
+	if (scope === 4 && !rePushForm.target_user.length && !rePushForm.target_dept.length) {
+		ElMessage.warning('指定用户+部门模式下至少选择一个目标用户或部门');
+		return;
+	}
+	rePushLoading.value = true;
+	try {
+		await api.dailyTipsRePush(rePushId.value, {
+			scope_type: scope,
+			target_user: scope === 0 || scope === 4 ? rePushForm.target_user : [],
+			target_dept: scope === 2 || scope === 4 ? rePushForm.target_dept : [],
+		});
+		ElMessage.success('补推成功');
+		rePushVisible.value = false;
+		fetchList();
+	} finally {
+		rePushLoading.value = false;
+	}
 }
 
 async function onDelete(id: number) {

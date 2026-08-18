@@ -8,6 +8,9 @@
 
 	<div class="toolbar">
 		<el-button type="primary" v-auth="'partyCommitteeManage:Create'" @click="$emit('create')">新建党委宣传</el-button>
+		<el-button type="success" :disabled="!selectedCount" v-auth="'partyCommitteeManage:BatchPublish'" @click="$emit('batch-publish')">
+			批量发布
+		</el-button>
 		<el-button type="danger" :disabled="!selectedCount" v-auth="'partyCommitteeManage:Delete'" @click="$emit('batch-delete')">
 			批量删除
 		</el-button>
@@ -102,6 +105,7 @@ const emit = defineEmits<{
 	(e: 'update:statusTab', value: StatusTab): void;
 	(e: 'update:filters', value: QueryFilters): void;
 	(e: 'create'): void;
+	(e: 'batch-publish'): void;
 	(e: 'batch-delete'): void;
 	(e: 'refresh'): void;
 	(e: 'search'): void;

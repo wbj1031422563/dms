@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from application import dispatch
 from application.websocketConfig import websocket_push
-from dvadmin.system.models import Users
+from dvadmin.system.models import MessageCenter, MessageCenterTargetUser, Users
 from dvadmin.utils.content_attachment import (
     build_attachment_display_url,
     build_attachment_preview_url,
@@ -25,31 +25,101 @@ NOTICE_ATTACHMENT_STREAM_PATH = "/api/notice/notices/attachments/stream/{attachm
 logger = logging.getLogger(__name__)
 
 
-def _expand_recipients(notice: Notice) -> list[int]:
-    """按 scope_type 展开接收用户主键列表。"""
-    if notice.scope_type == 0:
-        return list(notice.target_user.values_list("id", flat=True))
+def _expand_recipients(notice: Notice) -> set[int]:
+    """按 scope_type 展开接收用户主键集合。"""
+    user_ids = set()
+    if notice.scope_type in (0, 4):
+        user_ids.update(notice.target_user.values_list("id", flat=True))
     if notice.scope_type == 1:
-        return list(
+        user_ids.update(
             Users.objects.filter(role__in=notice.target_role.all())
             .values_list("id", flat=True)
             .distinct()
         )
-    if notice.scope_type == 2:
-        return list(
+    if notice.scope_type in (2, 4):
+        user_ids.update(
             Users.objects.filter(dept__in=notice.target_dept.all())
             .values_list("id", flat=True)
             .distinct()
         )
     if notice.scope_type == 3:
-        return list(Users.objects.values_list("id", flat=True))
-    return []
+        user_ids.update(Users.objects.values_list("id", flat=True))
+    return user_ids
+
+
+def _push_to_recipients(notice: Notice, request, user_ids: set[int] | list[int], set_pushed: bool = True):
+    """向指定用户发送消息中心消息与 WebSocket 推送。"""
+    if not user_ids:
+        return
+    user_ids = list(user_ids)
+    now = timezone.now()
+    dept_belong = str(getattr(request.user, "dept_id", "") or "")
+    modifier = str(request.user.id)
+    publish_at_str = str(notice.publish_at) if notice.publish_at else ""
+    brief = (notice.content or "")[:100]
+    content_type = "NOTICE_URGENT" if notice.notice_type == "urgent" else "NOTICE"
+    content_tip = "您有一条紧急通知" if notice.notice_type == "urgent" else "您有一条新通知"
+
+    # 创建消息中心记录，target_type=0 表示按目标用户
+    msg = MessageCenter.objects.create(
+        title=notice.title,
+        content=notice.content,
+        target_type=0,
+        creator=request.user,
+        modifier=modifier,
+        dept_belong_id=dept_belong,
+    )
+
+    target_rows = [
+        MessageCenterTargetUser(
+            messagecenter=msg,
+            users_id=uid,
+            creator=request.user,
+            modifier=modifier,
+            dept_belong_id=dept_belong,
+        )
+        for uid in user_ids
+    ]
+    MessageCenterTargetUser.objects.bulk_create(target_rows, ignore_conflicts=True)
+
+    # 批量查询未读数，避免 N+1
+    unread_counts: dict[int, int] = dict(
+        MessageCenterTargetUser.objects.filter(
+            users_id__in=user_ids, is_read=False
+        )
+        .values("users_id")
+        .annotate(cnt=Count("id"))
+        .values_list("users_id", "cnt")
+    )
+
+    for uid in user_ids:
+        websocket_push(
+            uid,
+            {
+                "sender": "system",
+                "contentType": content_type,
+                "content": content_tip,
+                "unread": unread_counts.get(uid, 0),
+                "notice": {
+                    "notice_id": notice.id,
+                    "title": notice.title,
+                    "brief": brief,
+                    "notice_type": notice.notice_type,
+                    "publish_at": publish_at_str,
+                },
+            },
+        )
+
+    if set_pushed:
+        NoticeRecipient.objects.filter(
+            notice=notice, recipient_id__in=user_ids, push_status="pending"
+        ).update(push_status="pushed")
 
 
 @transaction.atomic
 def publish_notice(notice: Notice, request):
     """
-    发布：更新状态与时间、批量创建接收人、紧急通知 WebSocket 推送、审计日志。
+    发布：更新状态与时间、批量创建接收人、发送消息中心/WebSocket 推送、审计日志。
     """
     user_ids = _expand_recipients(notice)
     if not user_ids:
@@ -75,40 +145,7 @@ def publish_notice(notice: Notice, request):
     ]
     NoticeRecipient.objects.bulk_create(recipients, ignore_conflicts=True)
 
-    if notice.notice_type == "urgent":
-        brief = (notice.content or "")[:100]
-        # 批量查询所有目标用户的未读数，一条 SQL 替代 N+1
-        unread_counts: dict[int, int] = dict(
-            NoticeRecipient.objects.filter(
-                recipient_id__in=user_ids,
-                read_status="unread",
-                notice__status="published",
-            )
-            .values("recipient_id")
-            .annotate(cnt=Count("id"))
-            .values_list("recipient_id", "cnt")
-        )
-        publish_at_str = str(notice.publish_at)
-        for uid in user_ids:
-            websocket_push(
-                uid,
-                {
-                    "sender": "system",
-                    "contentType": "NOTICE_URGENT",
-                    "content": "您有一条紧急通知",
-                    "unread": unread_counts.get(uid, 0),
-                    "notice": {
-                        "notice_id": notice.id,
-                        "title": notice.title,
-                        "brief": brief,
-                        "notice_type": "urgent",
-                        "publish_at": publish_at_str,
-                    },
-                },
-            )
-        NoticeRecipient.objects.filter(notice=notice, push_status="pending").update(
-            push_status="pushed"
-        )
+    _push_to_recipients(notice, request, user_ids, set_pushed=True)
 
     NoticeAuditLog.objects.create(
         notice=notice,
@@ -120,6 +157,87 @@ def publish_notice(notice: Notice, request):
         dept_belong_id=dept_belong,
     )
     cache.set("last_db_change_time", time.time(), timeout=None)
+
+
+@transaction.atomic
+def re_push_notice(notice: Notice, request, target_data: dict | None = None):
+    """
+    补推：在已发布通知上调整目标范围，仅向新增接收人发送推送与消息中心通知。
+    """
+    if notice.status != "published":
+        raise ValueError("仅已发布通知可补推")
+
+    if target_data:
+        scope_type = target_data.get("scope_type")
+        if scope_type is not None:
+            notice.scope_type = int(scope_type)
+            notice.save(update_fields=["scope_type"])
+        if "target_user" in target_data:
+            notice.target_user.set(target_data["target_user"] or [])
+        if "target_role" in target_data:
+            notice.target_role.set(target_data["target_role"] or [])
+        if "target_dept" in target_data:
+            notice.target_dept.set(target_data["target_dept"] or [])
+
+    full_user_ids = _expand_recipients(notice)
+    if not full_user_ids:
+        raise ValueError("调整后接收范围内没有可选用户")
+
+    existing_ids = set(
+        NoticeRecipient.objects.filter(notice=notice).values_list(
+            "recipient_id", flat=True
+        )
+    )
+    new_ids = full_user_ids - existing_ids
+    if not new_ids:
+        raise ValueError("没有新增的接收人，无需补推")
+
+    dept_belong = str(getattr(request.user, "dept_id", "") or "")
+    modifier = str(request.user.id)
+    recipients = [
+        NoticeRecipient(
+            notice=notice,
+            recipient_id=uid,
+            push_status="pending",
+            creator=request.user,
+            modifier=modifier,
+            dept_belong_id=dept_belong,
+        )
+        for uid in new_ids
+    ]
+    NoticeRecipient.objects.bulk_create(recipients, ignore_conflicts=True)
+
+    _push_to_recipients(notice, request, new_ids, set_pushed=True)
+
+    NoticeAuditLog.objects.create(
+        notice=notice,
+        action="re_push",
+        operator=request.user,
+        detail=f"补推通知，新增接收人数：{len(new_ids)}",
+        creator=request.user,
+        modifier=modifier,
+        dept_belong_id=dept_belong,
+    )
+    cache.set("last_db_change_time", time.time(), timeout=None)
+    return len(new_ids)
+
+
+def batch_publish_notices(notice_ids: list, request):
+    """批量发布草稿/已撤回通知，逐条处理并汇总结果。"""
+    if not notice_ids:
+        return [], []
+    qs = Notice.objects.filter(
+        id__in=notice_ids, status__in={"draft", "revoked"}
+    )
+    published_ids = []
+    failed = []
+    for notice in qs:
+        try:
+            publish_notice(notice, request)
+            published_ids.append(notice.id)
+        except ValueError as e:
+            failed.append({"id": notice.id, "title": notice.title, "reason": str(e)})
+    return published_ids, failed
 
 
 @transaction.atomic

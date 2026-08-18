@@ -209,6 +209,7 @@ class PartyCommitteeAdminListSerializer(CustomModelSerializer):
             "link_url",
             "cover",
             "cover_url",
+            "scope_type",
             "creator_name",
             "create_datetime",
             "update_datetime",
@@ -235,6 +236,9 @@ class PartyCommitteeAdminDetailSerializer(PartyCommitteeAdminListSerializer):
             "content",
             "description",
             "attachments",
+            "target_user",
+            "target_dept",
+            "target_role",
         ]
         read_only_fields = ["id"]
 
@@ -299,3 +303,19 @@ class PartyCommitteeAdminWriteSerializer(CustomModelSerializer):
             key = (minio_object_name_from_url(v) or "").strip()
             return key or v
         return v
+
+    def validate(self, attrs):
+        initial = self.initial_data or {}
+        scope = attrs.get("scope_type")
+        if scope == 0 and not (initial.get("target_user") or attrs.get("target_user")):
+            raise serializers.ValidationError("指定用户模式下至少选择一个目标用户")
+        if scope == 1 and not (initial.get("target_role") or attrs.get("target_role")):
+            raise serializers.ValidationError("按角色模式下至少选择一个目标角色")
+        if scope == 2 and not (initial.get("target_dept") or attrs.get("target_dept")):
+            raise serializers.ValidationError("按部门模式下至少选择一个目标部门")
+        if scope == 4:
+            has_user = bool(initial.get("target_user") or attrs.get("target_user"))
+            has_dept = bool(initial.get("target_dept") or attrs.get("target_dept"))
+            if not has_user and not has_dept:
+                raise serializers.ValidationError("指定用户+部门模式下至少选择一个目标用户或部门")
+        return attrs

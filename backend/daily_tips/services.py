@@ -3,25 +3,27 @@
 import logging
 
 import mimetypes
+import time
 
 from datetime import datetime, timedelta
 
 
 
 from django.conf import settings
-
-from django.db.models import Q
-
+from django.core.cache import cache
+from django.db import transaction
+from django.db.models import Count, Q
 from django.db.models.functions import Coalesce, TruncDate
-
 from django.utils import timezone
 
 
 
 from application import dispatch
+from application.websocketConfig import websocket_push
 
 from daily_tips.models import DailyTip, DailyTipAttachment
 from daily_tips.validators import local_today
+from dvadmin.system.models import MessageCenter, MessageCenterTargetUser, Users
 
 from dvadmin.utils.minio_storage import (
 
@@ -43,7 +45,7 @@ logger = logging.getLogger(__name__)
 
 
 
-def tip_visible_to_user(tip: DailyTip, now=None) -> bool:
+def tip_visible_to_user(tip: DailyTip, user=None, now=None) -> bool:
 
     """判断贴士对普通用户是否可见。"""
 
@@ -61,19 +63,35 @@ def tip_visible_to_user(tip: DailyTip, now=None) -> bool:
 
         return False
 
-    return True
+    if user is None or getattr(user, "is_superuser", False):
+
+        return True
+
+    if tip.scope_type == SCOPE_ALL:
+
+        return True
+
+    if tip.target_user.filter(id=user.id).exists():
+
+        return True
+
+    if user.dept_id and tip.target_dept.filter(id=user.dept_id).exists():
+
+        return True
+
+    return False
 
 
 
 
 
-def published_visible_qs(now=None):
+def published_visible_qs(user=None, now=None):
 
-    """普通用户可见：已发布且在生效窗口内。"""
+    """普通用户可见：已发布且在生效窗口内；若提供 user 则额外按目标范围过滤。"""
 
     today = local_today() if now is None else (now.date() if isinstance(now, datetime) else now)
 
-    return (
+    qs = (
 
         DailyTip.objects.filter(
 
@@ -86,10 +104,22 @@ def published_visible_qs(now=None):
         .filter(Q(publish_start__isnull=True) | Q(publish_start__lte=today))
 
         .filter(Q(publish_end__isnull=True) | Q(publish_end__gte=today))
-
         .select_related("category")
-
     )
+
+    if user is not None and not getattr(user, "is_superuser", False):
+
+        qs = qs.filter(
+
+            Q(scope_type=SCOPE_ALL)
+
+            | Q(target_user=user)
+
+            | Q(target_dept=user.dept)
+
+        )
+
+    return qs
 
 
 
@@ -296,5 +326,176 @@ def get_default_category():
         return cat
 
     return DailyTipCategory.objects.filter(is_deleted=False).order_by("sort", "id").first()
+
+
+# ═════════════════════════════════════════════════════════════
+# 目标推送与补推
+# ═════════════════════════════════════════════════════════════
+
+SCOPE_ALL = 3
+SCOPE_USER = 0
+SCOPE_DEPT = 2
+SCOPE_USER_DEPT = 4
+
+DAILY_TIP_PUSH_CONTENT_TYPE = "DAILY_TIP"
+
+
+def _expand_recipients(tip: DailyTip) -> set[int]:
+    """按 scope_type 展开接收用户主键集合（用户 + 部门用户取并集）。"""
+    user_ids = set()
+    if tip.scope_type == SCOPE_ALL:
+        user_ids.update(Users.objects.values_list("id", flat=True))
+        return user_ids
+    if tip.scope_type in (SCOPE_USER, SCOPE_USER_DEPT):
+        user_ids.update(tip.target_user.values_list("id", flat=True))
+    if tip.scope_type in (SCOPE_DEPT, SCOPE_USER_DEPT):
+        user_ids.update(
+            Users.objects.filter(dept__in=tip.target_dept.all())
+            .values_list("id", flat=True)
+            .distinct()
+        )
+    return user_ids
+
+
+def _push_to_recipients(tip: DailyTip, request, user_ids: set[int] | list[int]):
+    """向指定用户发送消息中心消息与 WebSocket 推送，并记录到 pushed_user。"""
+    if not user_ids:
+        return 0
+    user_ids = list(user_ids)
+    dept_belong = str(getattr(request.user, "dept_id", "") or "")
+    modifier = str(request.user.id)
+    brief = (tip.summary or (tip.content or "")[:100])[:100]
+    publish_at_str = str(tip.publish_start) if tip.publish_start else ""
+
+    msg = MessageCenter.objects.create(
+        title=tip.title,
+        content=tip.summary or tip.title,
+        target_type=0,
+        creator=request.user,
+        modifier=modifier,
+        dept_belong_id=dept_belong,
+    )
+
+    target_rows = [
+        MessageCenterTargetUser(
+            messagecenter=msg,
+            users_id=uid,
+            creator=request.user,
+            modifier=modifier,
+            dept_belong_id=dept_belong,
+        )
+        for uid in user_ids
+    ]
+    MessageCenterTargetUser.objects.bulk_create(target_rows, ignore_conflicts=True)
+
+    unread_counts = dict(
+        MessageCenterTargetUser.objects.filter(
+            users_id__in=user_ids, is_read=False
+        )
+        .values("users_id")
+        .annotate(cnt=Count("id"))
+        .values_list("users_id", "cnt")
+    )
+
+    for uid in user_ids:
+        websocket_push(
+            uid,
+            {
+                "sender": "system",
+                "contentType": DAILY_TIP_PUSH_CONTENT_TYPE,
+                "content": "您有一条新日常贴士",
+                "unread": unread_counts.get(uid, 0),
+                "notice": {
+                    "tip_id": tip.id,
+                    "title": tip.title,
+                    "brief": brief,
+                    "publish_at": publish_at_str,
+                },
+            },
+        )
+
+    tip.pushed_user.add(*user_ids)
+    return len(user_ids)
+
+
+def _apply_target_data(tip: DailyTip, target_data: dict | None):
+    """将前端传入的目标范围应用到贴士对象（不保存主表）。"""
+    if not target_data:
+        return
+    scope_type = target_data.get("scope_type")
+    if scope_type is not None:
+        try:
+            tip.scope_type = int(scope_type)
+        except (TypeError, ValueError):
+            raise ValueError("scope_type 无效")
+    if "target_user" in target_data:
+        tip.target_user.set(target_data["target_user"] or [])
+    if "target_dept" in target_data:
+        tip.target_dept.set(target_data["target_dept"] or [])
+
+
+@transaction.atomic
+def publish_tip(tip: DailyTip, request, target_data: dict | None = None):
+    """发布：设置状态/时间、展开接收人、推送并记录已推送用户。"""
+    if tip.status not in {"draft", "offline"}:
+        raise ValueError("仅草稿或已下架状态可发布")
+
+    if target_data:
+        _apply_target_data(tip, target_data)
+        tip.save(update_fields=["scope_type"])
+
+    user_ids = _expand_recipients(tip)
+    if not user_ids:
+        raise ValueError("接收范围内没有可选用户，请检查目标用户/部门或改为全员")
+
+    tip.status = "published"
+    if not tip.publish_start:
+        tip.publish_start = local_today()
+    tip.save(update_fields=["status", "publish_start", "update_datetime"])
+
+    tip.pushed_user.set(user_ids)
+    _push_to_recipients(tip, request, user_ids)
+    cache.set("last_db_change_time", time.time(), timeout=None)
+    return len(user_ids)
+
+
+@transaction.atomic
+def re_push_tip(tip: DailyTip, request, target_data: dict | None = None):
+    """补推：在已发布贴士上调整目标范围，仅向新增接收人发送推送。"""
+    if tip.status != "published":
+        raise ValueError("仅已发布贴士可补推")
+
+    if target_data:
+        _apply_target_data(tip, target_data)
+        tip.save(update_fields=["scope_type"])
+
+    full_user_ids = _expand_recipients(tip)
+    if not full_user_ids:
+        raise ValueError("调整后接收范围内没有可选用户")
+
+    existing_ids = set(tip.pushed_user.values_list("id", flat=True))
+    new_ids = full_user_ids - existing_ids
+    if not new_ids:
+        raise ValueError("没有新增的接收人，无需补推")
+
+    _push_to_recipients(tip, request, new_ids)
+    cache.set("last_db_change_time", time.time(), timeout=None)
+    return len(new_ids)
+
+
+def batch_publish_tips(tip_ids: list, request, target_data: dict | None = None):
+    """批量发布草稿/已下架贴士，逐条处理并汇总结果。"""
+    if not tip_ids:
+        return [], []
+    qs = DailyTip.objects.filter(id__in=tip_ids, status__in={"draft", "offline"})
+    published_ids = []
+    failed = []
+    for tip in qs:
+        try:
+            publish_tip(tip, request, target_data=target_data)
+            published_ids.append(tip.id)
+        except ValueError as e:
+            failed.append({"id": tip.id, "title": tip.title, "reason": str(e)})
+    return published_ids, failed
 
 

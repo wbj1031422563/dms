@@ -94,6 +94,22 @@ export function dailyTipsOffline(id: number | string) {
 	});
 }
 
+export function dailyTipsBatchPublish(ids: (number | string)[], target_data?: Record<string, any>) {
+	return request({
+		url: prefix + 'batch_publish/',
+		method: 'post',
+		data: { ids, target_data },
+	});
+}
+
+export function dailyTipsRePush(id: number | string, data: Record<string, any>) {
+	return request({
+		url: prefix + id + '/re_push/',
+		method: 'post',
+		data,
+	});
+}
+
 export function dailyTipsUploadAttachment(data: FormData) {
 	return request({
 		url: prefix + 'upload_attachment/',

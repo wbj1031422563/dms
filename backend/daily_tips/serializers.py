@@ -205,6 +205,8 @@ class DailyTipHomeSerializer(CustomModelSerializer):
 
             "importance",
 
+            "scope_type",
+
         ]
 
         read_only_fields = fields
@@ -257,6 +259,12 @@ class DailyTipListSerializer(CustomModelSerializer):
             "publish_start",
 
             "publish_end",
+
+            "scope_type",
+
+            "target_user",
+
+            "target_dept",
 
             "create_datetime",
 
@@ -326,6 +334,12 @@ class DailyTipDetailSerializer(CustomModelSerializer):
 
             "publish_end",
 
+            "scope_type",
+
+            "target_user",
+
+            "target_dept",
+
             "attachments",
 
             "creator_name",
@@ -393,6 +407,12 @@ class DailyTipWriteSerializer(CustomModelSerializer):
 
             "publish_end",
 
+            "scope_type",
+
+            "target_user",
+
+            "target_dept",
+
             "description",
 
             "attachments",
@@ -428,6 +448,37 @@ class DailyTipWriteSerializer(CustomModelSerializer):
     def validate(self, attrs):
 
         validate_tip_business_rules(attrs, self.instance)
+
+        scope = attrs.get(
+            "scope_type",
+            getattr(self.instance, "scope_type", 3) if self.instance else 3,
+        )
+
+        if scope not in (0, 2, 3, 4):
+            raise serializers.ValidationError({"scope_type": "无效的接收范围类型"})
+
+        # 部分更新时若未传目标字段，回退到实例当前值
+        target_user = attrs.get("target_user")
+        if target_user is None and self.instance:
+            target_user = list(self.instance.target_user.all())
+        target_dept = attrs.get("target_dept")
+        if target_dept is None and self.instance:
+            target_dept = list(self.instance.target_dept.all())
+
+        if scope == 0:
+            attrs["target_dept"] = []
+            if not target_user:
+                raise serializers.ValidationError({"target_user": "指定用户模式下至少选择一个目标用户"})
+        elif scope == 2:
+            attrs["target_user"] = []
+            if not target_dept:
+                raise serializers.ValidationError({"target_dept": "按部门模式下至少选择一个目标部门"})
+        elif scope == 3:
+            attrs["target_user"] = []
+            attrs["target_dept"] = []
+        elif scope == 4:
+            if not target_user and not target_dept:
+                raise serializers.ValidationError({"target_user": "指定用户+部门模式下至少选择一个目标用户或部门"})
 
         return attrs
 

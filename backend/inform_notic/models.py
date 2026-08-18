@@ -34,6 +34,7 @@ class Notice(SoftDeleteCoreModel):
         (1, "按角色"),
         (2, "按部门"),
         (3, "全员"),
+        (4, "指定用户+部门"),
     )
 
     title = models.CharField(max_length=200, verbose_name="标题", help_text="标题")
@@ -59,7 +60,7 @@ class Notice(SoftDeleteCoreModel):
         choices=SCOPE_TYPE_CHOICES,
         default=0,
         verbose_name="接收范围类型",
-        help_text="接收范围类型：0 指定用户 / 1 角色 / 2 部门 / 3 全员",
+        help_text="接收范围类型：0 指定用户 / 1 角色 / 2 部门 / 3 全员 / 4 指定用户+部门",
     )
     target_user = models.ManyToManyField(
         to="system.Users",
@@ -67,7 +68,7 @@ class Notice(SoftDeleteCoreModel):
         db_constraint=False,
         related_name="notice_target_users",
         verbose_name="目标用户",
-        help_text="scope_type=0 时指定",
+        help_text="scope_type=0 或 4 时指定",
     )
     target_dept = models.ManyToManyField(
         to="system.Dept",
@@ -75,7 +76,7 @@ class Notice(SoftDeleteCoreModel):
         db_constraint=False,
         related_name="notice_target_depts",
         verbose_name="目标部门",
-        help_text="scope_type=2 时指定",
+        help_text="scope_type=2 或 4 时指定",
     )
     target_role = models.ManyToManyField(
         to="system.Role",
@@ -226,6 +227,7 @@ class NoticeAuditLog(SoftDeleteCoreModel):
         ("revoke", "撤回"),
         ("archive", "归档"),
         ("delete", "删除"),
+        ("re_push", "补推"),
     )
 
     notice = models.ForeignKey(

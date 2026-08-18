@@ -1,21 +1,34 @@
+import logging
 import os
 import time
 import hashlib
 import re
 from django.core.files.storage import default_storage
-from django.db.models import Q,F,Value,CharField
+from django.db import transaction
+from django.db.models import Q, F, Value, CharField, Count
+from django.utils import timezone
 from drf_yasg import openapi
 from rest_framework.decorators import action
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework.permissions import IsAuthenticated
 
 from application import dispatch, settings
-from dvadmin.system.models import Dept, Role, RoleMenuButtonPermission, Users
+from application.websocketConfig import websocket_push
+from dvadmin.system.models import (
+    Dept,
+    MessageCenter,
+    MessageCenterTargetUser,
+    Role,
+    RoleMenuButtonPermission,
+    Users,
+)
 from dvadmin.utils.minio_storage import minio_upload, minio_build_url
-from bi_report.models import BiReport
+from bi_report.models import BiReport, BiReportPushRecord
 from bi_report.serializers import BiReportSerializer, BiReportWriteSerializer, BiReportAuthorizedSerializer
 from dvadmin.utils.viewset import CustomModelViewSet
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse, SuccessResponse
+
+logger = logging.getLogger(__name__)
 
 def _user_sees_all_enabled_reports(user) -> bool:
     """仅 Django 超级用户可在 authorized_list 中看到全部已启用报表。"""
@@ -34,6 +47,126 @@ def _user_can_manage_bi_report_auth(user) -> bool:
         role_id__in=role_ids,
         menu_button__api__startswith="/api/biReportManage/",
     ).exists()
+
+
+def _expand_authorized_user_ids(report: BiReport) -> set[int]:
+    """将报表的授权范围展开为用户 ID 集合。
+    优先级：is_all 时返回全部启用用户；否则合并 target_user / target_role / target_dept（OR 逻辑）。
+    """
+    if report.is_all:
+        return set(
+            Users.objects.filter(is_active=True)
+            .values_list("id", flat=True)
+            .distinct()
+        )
+
+    user_ids = set(report.target_user.values_list("id", flat=True))
+
+    role_ids = list(report.target_role.values_list("id", flat=True))
+    if role_ids:
+        user_ids.update(
+            Users.objects.filter(is_active=True, role__id__in=role_ids)
+            .values_list("id", flat=True)
+            .distinct()
+        )
+
+    dept_ids = list(report.target_dept.values_list("id", flat=True))
+    if dept_ids:
+        user_ids.update(
+            Users.objects.filter(is_active=True, dept__id__in=dept_ids)
+            .values_list("id", flat=True)
+            .distinct()
+        )
+    return user_ids
+
+
+def _push_report(report: BiReport, request, only_new: bool = False) -> int:
+    """向报表的授权用户发送消息中心消息与 WebSocket 推送，并记录推送关系。
+    only_new=True 时仅向此前未被推送过的新增授权用户补推。
+    """
+    if report.status != BiReport.STATUS_ENABLED:
+        raise ValueError("仅已启用报表可推送")
+
+    user_ids = _expand_authorized_user_ids(report)
+    if not user_ids:
+        raise ValueError("授权范围内没有可选用户")
+
+    if only_new:
+        pushed_ids = set(
+            BiReportPushRecord.objects.filter(report=report)
+            .values_list("user_id", flat=True)
+        )
+        user_ids = user_ids - pushed_ids
+        if not user_ids:
+            raise ValueError("没有新增的授权用户，无需补推")
+
+    now = timezone.now()
+    dept_belong = str(getattr(request.user, "dept_id", "") or "")
+    modifier = str(request.user.id)
+
+    with transaction.atomic():
+        msg = MessageCenter.objects.create(
+            title=f"BI报表推送：{report.name}",
+            content=f"您获得了一个新的 BI 报表访问权限：「{report.name}」。",
+            target_type=0,
+            creator=request.user,
+            modifier=modifier,
+            dept_belong_id=dept_belong,
+        )
+
+        target_rows = [
+            MessageCenterTargetUser(
+                messagecenter=msg,
+                users_id=uid,
+                creator=request.user,
+                modifier=modifier,
+                dept_belong_id=dept_belong,
+            )
+            for uid in user_ids
+        ]
+        MessageCenterTargetUser.objects.bulk_create(target_rows, ignore_conflicts=True)
+
+        push_records = [
+            BiReportPushRecord(
+                report=report,
+                user_id=uid,
+                creator=request.user,
+                modifier=modifier,
+                dept_belong_id=dept_belong,
+            )
+            for uid in user_ids
+        ]
+        BiReportPushRecord.objects.bulk_create(push_records, ignore_conflicts=True)
+
+    # 批量查询未读数，避免逐条 count
+    unread_counts: dict[int, int] = dict(
+        MessageCenterTargetUser.objects.filter(
+            users_id__in=user_ids, is_read=False
+        )
+        .values("users_id")
+        .annotate(cnt=Count("id"))
+        .values_list("users_id", "cnt")
+    )
+
+    brief = (report.memo or "")[:100]
+    for uid in user_ids:
+        websocket_push(
+            uid,
+            {
+                "sender": "system",
+                "contentType": "BI_REPORT",
+                "content": "您有新的 BI 报表推送",
+                "unread": unread_counts.get(uid, 0),
+                "bi_report": {
+                    "report_id": report.id,
+                    "title": report.name,
+                    "brief": brief,
+                    "iframe_url": report.iframe_url,
+                },
+            },
+        )
+    return len(user_ids)
+
 
 class BiReportViewSet(CustomModelViewSet):
     """
@@ -55,11 +188,43 @@ class BiReportViewSet(CustomModelViewSet):
             "destroy",
             "auth_scope",
             "revoke_auth",
+            "push",
+            "re_push",
         )
         if self.action in prefetch_actions:
             base = base.prefetch_related("target_user", "target_role", "target_dept")
         return base.order_by("sort", "id")
-    
+
+    def perform_create(self, serializer):
+        """新建报表时，若状态为启用则自动向授权用户推送一次。"""
+        super().perform_create(serializer)
+        instance = serializer.instance
+        if instance and instance.status == BiReport.STATUS_ENABLED:
+            try:
+                _push_report(instance, self.request, only_new=False)
+            except ValueError:
+                # 无授权用户时仅记录，不阻断新增
+                logger.info("BI报表 %s 创建后无授权用户，跳过自动推送", instance.id)
+            except Exception:
+                logger.exception("BI报表 %s 创建后自动推送失败", instance.id)
+
+    def perform_update(self, serializer):
+        """编辑报表时，若状态由停用变为启用则自动向授权用户推送一次。"""
+        old_status = serializer.instance.status
+        super().perform_update(serializer)
+        instance = serializer.instance
+        if (
+            instance
+            and old_status != BiReport.STATUS_ENABLED
+            and instance.status == BiReport.STATUS_ENABLED
+        ):
+            try:
+                _push_report(instance, self.request, only_new=False)
+            except ValueError:
+                logger.info("BI报表 %s 启用后无授权用户，跳过自动推送", instance.id)
+            except Exception:
+                logger.exception("BI报表 %s 启用后自动推送失败", instance.id)
+
     def _deny_when_no_auth_manage_permission(self, request):
         if not _user_can_manage_bi_report_auth(request.user):
             return ErrorResponse(msg="无权限访问授权候选项")
@@ -190,12 +355,14 @@ class BiReportViewSet(CustomModelViewSet):
         if _user_sees_all_enabled_reports(user):
             qs = enabled
         else:
-            qs = enabled.filter(
+            query = (
                 Q(is_all=True)
                 | Q(target_user__id=user.id)
                 | Q(target_role__in=user.role.all())
-                | Q(target_dept=user.dept)
-            ).distinct()
+            )
+            if user.dept_id:
+                query |= Q(target_dept=user.dept)
+            qs = enabled.filter(query).distinct()
         qs = qs.order_by("sort", "id")
         ser = BiReportAuthorizedSerializer(qs, many=True, request=request)
         return SuccessResponse(data=ser.data, msg="获取成功")
@@ -283,3 +450,86 @@ class BiReportViewSet(CustomModelViewSet):
             return self.get_paginated_response(page)
         return SuccessResponse(data=list(queryset), msg="获取成功")
 
+    @action(methods=["post"], detail=True, url_path="push")
+    def push(self, request, pk=None):
+        """向当前报表的全部授权用户推送消息与 WebSocket 通知。"""
+        deny = self._deny_when_no_auth_manage_permission(request)
+        if deny:
+            return deny
+        report = self.get_object()
+        try:
+            count = _push_report(report, request, only_new=False)
+        except ValueError as e:
+            return ErrorResponse(msg=str(e))
+        except Exception:
+            logger.exception("BI报表 %s 推送失败", report.id)
+            return ErrorResponse(msg="推送失败")
+        return SuccessResponse(data={"pushed_count": count}, msg=f"已推送 {count} 人")
+
+    @action(methods=["post"], detail=True, url_path="re_push")
+    def re_push(self, request, pk=None):
+        """补推：仅向新增授权用户发送消息与 WebSocket 通知。"""
+        deny = self._deny_when_no_auth_manage_permission(request)
+        if deny:
+            return deny
+        report = self.get_object()
+        try:
+            count = _push_report(report, request, only_new=True)
+        except ValueError as e:
+            return ErrorResponse(msg=str(e))
+        except Exception:
+            logger.exception("BI报表 %s 补推失败", report.id)
+            return ErrorResponse(msg="补推失败")
+        return SuccessResponse(data={"pushed_count": count}, msg=f"补推成功，新增 {count} 人")
+
+    _batch_push_ids = openapi.Schema(
+        description="报表主键列表",
+        type=openapi.TYPE_ARRAY,
+        items=openapi.Schema(type=openapi.TYPE_INTEGER),
+    )
+
+    @swagger_auto_schema(
+        request_body=openapi.Schema(
+            type=openapi.TYPE_OBJECT,
+            required=["ids"],
+            properties={"ids": _batch_push_ids},
+        ),
+        operation_summary="批量推送已启用报表",
+    )
+    @action(methods=["post"], detail=False, url_path="batch_push")
+    def batch_push(self, request):
+        """批量推送：仅处理状态为启用的报表，逐条推送并汇总结果。"""
+        deny = self._deny_when_no_auth_manage_permission(request)
+        if deny:
+            return deny
+        ids = request.data.get("ids", [])
+        if not isinstance(ids, list) or not ids:
+            return ErrorResponse(msg="请提供非空的 ids 数组")
+        try:
+            ids = [int(x) for x in ids]
+        except (TypeError, ValueError):
+            return ErrorResponse(msg="ids 须为整数列表")
+
+        reports = self.get_queryset().filter(
+            id__in=ids, status=BiReport.STATUS_ENABLED
+        )
+        pushed_count = 0
+        failed = []
+        for report in reports:
+            try:
+                pushed_count += _push_report(report, request, only_new=False)
+            except ValueError as e:
+                failed.append({"id": report.id, "name": report.name, "reason": str(e)})
+
+        # 未启用的报表作为失败项返回
+        enabled_ids = set(reports.values_list("id", flat=True))
+        for rid in ids:
+            if rid not in enabled_ids:
+                failed.append({"id": rid, "name": "", "reason": "报表未启用或不存在"})
+
+        msg = f"成功推送 {len(reports)} 条报表，共 {pushed_count} 人"
+        if failed:
+            msg += f"，失败 {len(failed)} 条"
+        return SuccessResponse(
+            data={"pushed_count": pushed_count, "failed": failed}, msg=msg
+        )

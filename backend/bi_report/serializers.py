@@ -1,8 +1,9 @@
 from rest_framework import serializers
 from django_restql.fields import DynamicSerializerMethodField
+from django.db.models import Count, Max
 
 from application import dispatch
-from bi_report.models import BiReport
+from bi_report.models import BiReport, BiReportPushRecord
 from dvadmin.utils.minio_storage import minio_build_url
 from dvadmin.utils.serializers import CustomModelSerializer
 
@@ -23,10 +24,21 @@ class BiReportSerializer(CustomModelSerializer):
     user_info = DynamicSerializerMethodField()
     dept_info = DynamicSerializerMethodField()
     auth_scope_summary = serializers.SerializerMethodField(read_only=True)
+    push_summary = serializers.SerializerMethodField(read_only=True)
     icon_image = serializers.SerializerMethodField(read_only=True)
 
     def get_icon_image(self, obj):
         return _icon_image_display_url(obj)
+
+    def get_push_summary(self, obj: BiReport):
+        """返回该报表的已推送人数与最近推送时间，供列表展示。"""
+        agg = BiReportPushRecord.objects.filter(report=obj).aggregate(
+            pushed_count=Count("id"), last_pushed_at=Max("pushed_at")
+        )
+        return {
+            "pushed_count": agg["pushed_count"] or 0,
+            "last_pushed_at": agg["last_pushed_at"],
+        }
 
     def get_auth_scope_summary(self, obj: BiReport):
         if obj.is_all:
@@ -76,8 +88,9 @@ class BiReportAuthorizedSerializer(CustomModelSerializer):
         fields = ("id", "name", "iframe_url", "sort", "icon", "icon_image")
 
 class BiReportWriteSerializer(CustomModelSerializer):
-    """创建/更新基础信息：授权字段（target_user/target_role/target_dept/is_all）
-    通过专用 grant_auth / revoke_auth 端点管理，在此处为只读以防普通编辑操作越权。
+    """创建/更新基础信息。
+    target_user / target_dept 在表单中可直接选择，DRF 会保存为 M2M；
+    target_role / is_all 继续在授权管理抽屉中维护，不通过此处覆盖。
     须将 creator / dept_belong_id 纳入 fields（只读），以便 CustomModelSerializer.create
     写入审计与归属字段；否则「仅本人数据权限」下列表无法匹配到新建记录。"""
 
@@ -105,10 +118,16 @@ class BiReportWriteSerializer(CustomModelSerializer):
             "icon_image",
             "tags",
             "metadata",
+            "target_user",
+            "target_dept",
             "creator",
             "dept_belong_id",
         )
         read_only_fields = ("id", "creator", "dept_belong_id")
+        extra_kwargs = {
+            "target_user": {"required": False},
+            "target_dept": {"required": False},
+        }
 
 
 
