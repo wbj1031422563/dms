@@ -537,7 +537,26 @@
 			</div>
 			<el-button text type="primary" size="small">我的排班</el-button>
 		</div>
-		<div class="daily-tips-home-pane" v-loading="dailyTipsHomeLoading">
+			<!-- 我的排班弹窗 -->
+	<el-dialog v-model="myDutyVisible" title="我的值班排班" width="480px">
+		<div v-if="myDutyList.length" class="my-duty-list">
+			<div v-for="s in myDutyList" :key="s.id" class="my-duty-item">
+				<div class="my-duty-date">{{ s.duty_date }}</div>
+				<div class="my-duty-info">
+					<el-tag size="small" :type="s.duty_type === 'holiday' ? 'warning' : 'primary'">{{ s.duty_type_label || s.duty_type }}</el-tag>
+					<el-tag size="small" type="info">{{ s.time_slot_label || s.time_slot }}</el-tag>
+					<span v-if="s.remark" class="my-duty-remark">{{ s.remark }}</span>
+				</div>
+			</div>
+		</div>
+		<el-empty v-else description="暂无未来值班安排" />
+		<template #footer>
+			<el-button text type="primary" @click="goDutySchedule">查看完整排班日历</el-button>
+			<el-button @click="myDutyVisible = false">关闭</el-button>
+		</template>
+	</el-dialog>
+
+<div class="daily-tips-home-pane" v-loading="dailyTipsHomeLoading">
     			<el-scrollbar v-if="dailyTipsHomeRows.length" class="daily-tips-home-scroll">
     			<div class="tip-grid-wrap">
     				<div class="tip-grid">
