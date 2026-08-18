@@ -1,0 +1,234 @@
+---
+name: dms-server-ops
+description: DMS 服务器运维知识库 — 服务器/数据库/配置/部署/故障排查的完整操作手册。当需要操作服务器、部署代码、备份恢复数据库、排查 IAM 或 Nginx 问题时使用。
+---
+
+# DMS 服务器运维手册
+
+## 1. 服务器访问
+
+| 项目 | 值 |
+|------|-----|
+| 服务器 IP | `10.4.1.161`（内网，需通过堡垒机） |
+| 堡垒机 | `https://blj.lovol.com`（网页登录） |
+| SSH 端口 | 22 |
+| 登录账号 | `root` / `wangbaijing` |
+| 终端工具 | Putty（堡垒机内） / WinSCP（文件传输） |
+
+**注意：** 本机无法直连服务器，所有操作通过堡垒机网页 + Putty 完成。
+
+---
+
+## 2. 部署结构
+
+```
+/opt/dms/
+├── backend/                 # Django 后端（systemd: dms-backend）
+│   ├── conf/env.py          # ★ 核心配置（数据库/Redis/MinIO/IAM密钥）
+│   ├── iam_integration/     # IAM 集成（21个BIM接口+SM4）
+│   ├── daily_tips/          # 日常贴士
+│   ├── dvadmin/             # 系统框架
+│   └── logs/                # server.log / error.log
+├── web/dist/                # 前端编译产物（Nginx 静态目录）
+├── venv/                    # Python 虚拟环境
+└── (tar.gz 部署包)
+```
+
+**systemd 服务：**
+```
+WorkingDirectory=/opt/dms/backend
+ExecStart=/opt/dms/venv/bin/uvicorn application.asgi:application --host 0.0.0.0 --port 8000 --workers 8
+```
+
+---
+
+## 3. 数据库
+
+| 项目 | 值 |
+|------|-----|
+| MySQL | Docker 容器（`docker ps \| grep mysql`） |
+| 密码 | `DmsMysql@2024` |
+| 主库 | `dms` |
+| KPI库 | `kpi_db` |
+| 表前缀 | `dvadmin_` |
+| 用户表 | `dvadmin_system_users`（含 dept_id / section_dept_id） |
+| 部门表 | `dvadmin_system_dept`（key 为 IAM 编码） |
+
+**常用 SQL 别名：**
+```bash
+CONTAINER=$(docker ps --format '{{.Names}}' | grep -i mysql | head -1)
+docker exec -i "$CONTAINER" mysql -uroot -pDmsMysql@2024 -e "USE dms; ..." 2>/dev/null
+```
+
+**备份命令：**
+```bash
+docker exec -i "$CONTAINER" mysqldump -uroot -pDmsMysql@2024 --single-transaction --routines --triggers --databases dms kpi_db > /opt/dms_full_backup_$(date +%Y%m%d_%H%M).sql
+```
+
+---
+
+## 4. 关键配置文件
+
+| 文件 | 内容 |
+|------|------|
+| `/opt/dms/backend/conf/env.py` | MySQL/Redis/MinIO 密码、IAM 密钥、SM4 开关 |
+| `/opt/dms/backend/iam_integration/config.py` | IAM AppID、SM4密钥、认证路径 |
+| `/etc/nginx/conf.d/dms.conf` | Nginx 站点（80端口、/api/ 代理、/api/api/ 双前缀修复） |
+| `/etc/nginx/conf.d/iam-7001.conf` | IAM 专用 7001 端口 |
+| `/etc/systemd/system/dms-backend.service` | 后端服务定义 |
+
+**Nginx 检查：** `nginx -t` && `ss -tlnp | grep -E ':80|:8000|:7001'`
+
+---
+
+## 5. IAM 集成关键知识
+
+### 字段映射（★ 易错点）
+| IAM 定义 | IAM 字段 | DMS 存储 | 优先级 |
+|---------|---------|---------|--------|
+| 所在科室 | `bm` | `dept_id` | **优先** |
+| 所在部门 | `sectionBm` | `section_dept_id` | 兜底 |
+
+代码逻辑（views.py 两处）：
+```python
+resolved_bm = bm if bm else section_bm  # bm优先（科室）
+```
+
+### 认证配置
+- AppID: `LovolDMS`
+- IAM 地址: `https://iam.weichai.com`（正式）/ `iamtest.weichai.com`（测试）
+- 密码传输: 明文（IAM 生产环境接受明文，SM4 加密密码反而报错）
+- SM4 密钥（BIM数据同步）: `K7M2XQ9FVT3BGL6R`
+- BIM 同步账号: `dms_bim_sync` / `Dms#Bim@Sync!2026#Kx9`
+- 签名验证: `IAM_SYNC_SIGNATURE_VERIFY=False`（当前关闭）
+
+### 已知坑
+- IAM 密码**不支持 `<>` 尖括号**（返回 Parameters_missing）→ 已加友好提示
+- `IAM_SYNC_LOG_REQUESTS=True` 可追踪推送数据（日志: `journalctl -u dms-backend | grep UserCreate/UserUpdate`）
+- 组织编码如 `11000125`=研发数据工程管理部，`11000121`=收获机械研究院，`11000143`=液压电控技术中心
+
+### IAM 登录日志（2026-08-14 新增）
+- `login_type=3` 标识 IAM 登录（model choices 只有 1=普通/2=微信，3 为扩展值）
+- `auth_views.py` 的 `_save_iam_login_log()` 写入，与本地登录同表 `dvadmin_system_login_log`
+- 周报脚本：`/opt/weekly_login_report.sh`（按周统计人次/IP数/账号数 + 活跃账号TOP10）
+- 统计 SQL：
+```sql
+SELECT YEARWEEK(create_datetime,1) AS 周, COUNT(*) AS 人次,
+  COUNT(DISTINCT ip) AS IP数, COUNT(DISTINCT username) AS 账号数
+FROM dvadmin_system_login_log WHERE login_type=3
+GROUP BY YEARWEEK(create_datetime,1) ORDER BY 周 DESC;
+```
+
+### SSO 免密跳转
+- `sso_apps/views.py` 的 `iam_redirect` action：校验 tokenId → 取 accountId → `getSSOSecurityCode` → 拼 ssoCode 跳转
+- 首页 SSO 卡片 href 指向 `/api/sso_app_links/{id}/iam_redirect/`（有 `iam_target_system_id` 的链接）
+- 依赖：`iam_token_id` 需从前端登录响应保存（Session）
+
+---
+
+## 6. 部署流程（★ 标准操作）
+
+```bash
+# 1. 备份
+cp 目标文件 目标文件.bak
+cp -r /opt/dms/web/dist /opt/dms/web/dist.bak
+
+# 2. 部署（tar.gz 上传到 /opt/ 后）
+tar -xzf /opt/xxx.tar.gz -C /opt/dms/
+
+# 3. 数据库迁移（如有模型变更，必须执行！）
+cd /opt/dms/backend
+DJANGO_SETTINGS_MODULE=application.settings /opt/dms/venv/bin/python3 manage.py makemigrations
+DJANGO_SETTINGS_MODULE=application.settings /opt/dms/venv/bin/python3 manage.py migrate
+
+# 4. 重启
+systemctl restart dms-backend
+nginx -s reload
+
+# 5. 验证
+curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/api/init/settings/
+```
+
+### ★ 部署事故教训
+1. **模型+序列化器+视图+迁移必须一起打包** — 缺迁移会导致 `ImportError: cannot import name 'DutySchedule'`
+2. **服务器 cp 被别名成 cp -i** — 覆盖文件用 `\cp -f` 或 `cat a > b`
+3. **部署后必须验证** — `curl` API 状态码 + `grep` 检查关键代码
+4. **部署包覆盖同名迁移文件会导致 KeyError**（2026-08-18 事故）— 本地 git 与服务器的迁移线已分叉：
+   - 服务器本地生成过：`0003_remove_dailytip_replaces`、`0004_remove_dailytip_external_url`、`0005_alter_attachment_mime_type_length`、`0006_publish_window_date_fields`、各模块 `attachment_download_fields`、`bireport_type`
+   - 本地 git 的 `0001_initial`/`0002` 与服务器版内容不同（缺 replaces/external_url 字段），**直接解压覆盖会破坏已应用迁移的 state**
+   - ✅ 正确做法：解压备份 → `\rm -rf` 当前 migrations → `\cp -rf` 备份版 → **只拷回部署包中"备份里没有的"新增迁移** → `makemigrations --merge --noinput` → `migrate`
+5. **重复迁移用 --fake**：同字段的重复迁移（如 sso_apps 新旧两个 iam_target_system_id）用 `migrate <app> <migration> --fake` 跳过
+6. **rm 也被别名成 rm -i** — 批量删除用 `\rm -rf`
+
+### 菜单按钮权限补充（值班排班 2026-08-18 已建）
+- 菜单表 `dvadmin_system_menu`：领导排班 id=71，挂日常贴士(61)下，component=`daily_tips/duty_schedule/index`
+- 按钮表 `dvadmin_system_menu_button`：14 个 duty 按钮（value 前缀 dutyQuery/dutyCalendar/dutyPush...），method: 0=GET 1=POST 2=PUT 3=DELETE
+- 角色关联 `dvadmin_role_menu_button_permission`：admin 角色(id=1) data_range=3
+- SQL 模板：`/tmp/add_duty_buttons.sql`（菜单 INSERT → LAST_INSERT_ID → 按钮 VALUES → INSERT..SELECT 关联）
+
+---
+
+## 7. 版本管理
+
+| 服务器 tar.gz | 内容 |
+|--------------|------|
+| `dev_update-20260806稳定版本(日历更新前).tar.gz` | ★ 稳定版（前端+3个后端文件） |
+| `dev_update_20260806日历排版开发.tar.gz` | 日历开发版（有 DutySchedule，缺迁移→事故源） |
+| `dms_full_backup_20260807_1730.sql` | 8月7日完整数据库备份（部门数据正确版） |
+| `duty_schedule_iam_fix.tar.gz` | 排班日历+IAM修复（本机打包，未完整部署） |
+| `iam_login_log.tar.gz` | IAM 登录日志修复（login_type=3，已部署 ✅） |
+| `backend_deploy_20260818.tar.gz` | ★ 2026-08-18 部署：定向推送(4+1模块)+部门层级选人+排班提醒推送+首页优化（已部署 ✅） |
+| `web_deploy_20260818.tar.gz` | 同上（前端 dist） |
+| `backend_backup_20260818.tar.gz` | ★ 8月18日部署前备份（服务器 /opt/backups/，三份：DB+dist+后端） |
+
+**git 版本（本机）：**
+- `09f07ef` = 最新（值班排班详情面板+按月列表视图）
+- `6789da9` = 首页值班横幅+个人排班弹窗
+- `0e2f812` = 日历增强（阴历/节气/节假日）
+- `cb63ca7` = 排班日历完整实现（含迁移文件）
+- `e5201a9` = 排班日历之前的稳定版（服务器当前后端）
+
+**本机 server_snapshot/ 目录（2026-08-14 从服务器下载）：**
+- `conf/env.py` — 服务器生产配置（MySQL/Redis/MinIO/IAM 密钥）
+- `iam_integration/config.py` — 生产 IAM 配置（AppID/SM4 密钥）
+- `iam_integration/auth_views.py` / `views.py` — 服务器实际运行版本
+- ⚠️ 含生产密钥，已在 .gitignore，禁止提交 git
+
+---
+
+## 8. 快速故障排查
+
+| 症状 | 排查命令 |
+|------|---------|
+| 前端报"网关错误" | `systemctl status dms-backend` + `curl 127.0.0.1:8000/api/init/settings/` |
+| API 500 | `journalctl -u dms-backend --since "5 min ago" \| grep -i "error\|import"` |
+| 导入错误 | `grep -rn "类名" /opt/dms/backend/` 找残留引用 |
+| IAM 登录失败 | `journalctl \| grep "IAM\|authenticate"` 看错误码（001密码错/004锁定/invalid_appId） |
+| 部门不对 | 查 `dvadmin_system_users.dept_id` 和 `section_dept_id` |
+| 权限不足 | 查 `dvadmin_role_menu_button_permission` 补按钮 |
+
+**一键补全 admin 按钮权限：** `bash /opt/fix_admin_buttons.sh`
+
+---
+
+## 9. 常用运维命令速查
+
+```bash
+# 重启服务
+systemctl restart dms-backend
+
+# 查日志（实时）
+journalctl -u dms-backend -f
+
+# 查错误日志文件
+tail -100 /opt/dms/backend/logs/error.log
+
+# 前端部署（替换 dist）
+rm -rf /opt/dms/web/dist && tar -xzf xxx.tar.gz -C /opt/dms/ && nginx -s reload
+
+# MySQL 快速查询
+docker exec -i "$CONTAINER" mysql -uroot -pDmsMysql@2024 -e "USE dms; SHOW TABLES;" 2>/dev/null
+
+# 每天自动解锁账号（已配置 cron 凌晨2点）
+crontab -l
+```
