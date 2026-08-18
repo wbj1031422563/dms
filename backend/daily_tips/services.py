@@ -23,7 +23,7 @@ from application.websocketConfig import websocket_push
 
 from daily_tips.models import DailyTip, DailyTipAttachment
 from daily_tips.validators import local_today
-from dvadmin.system.models import MessageCenter, MessageCenterTargetUser, Users
+from dvadmin.system.models import Dept, MessageCenter, MessageCenterTargetUser, Users
 
 from dvadmin.utils.minio_storage import (
 
@@ -42,6 +42,23 @@ from dvadmin.utils.minio_storage import (
 logger = logging.getLogger(__name__)
 
 
+
+
+
+def _collect_children_dept_ids(parent_ids):
+    """递归收集所有子部门ID（含父级自身），用于按部门推送与可见性判断。"""
+    from dvadmin.system.models import Dept
+
+    collected = set(parent_ids)
+    current = list(parent_ids)
+    while current:
+        children = Dept.objects.filter(parent_id__in=current, status=True).values_list("id", flat=True)
+        children = list(children)
+        if not children:
+            break
+        collected.update(children)
+        current = children
+    return collected
 
 
 
@@ -75,9 +92,10 @@ def tip_visible_to_user(tip: DailyTip, user=None, now=None) -> bool:
 
         return True
 
-    if user.dept_id and tip.target_dept.filter(id=user.dept_id).exists():
-
-        return True
+    if user.dept_id and tip.target_dept.exists():
+        dept_ids = _collect_children_dept_ids(list(tip.target_dept.values_list("id", flat=True)))
+        if user.dept_id in dept_ids:
+            return True
 
     return False
 
@@ -109,14 +127,17 @@ def published_visible_qs(user=None, now=None):
 
     if user is not None and not getattr(user, "is_superuser", False):
 
+        # 按部门：用户的部门或其任意上级部门被选中即视为可见
+        ancestor_dept_ids = set()
+        cur = user.dept_id
+        while cur:
+            ancestor_dept_ids.add(cur)
+            parent = Dept.objects.filter(id=cur, status=True).values_list("parent_id", flat=True).first()
+            cur = parent
         qs = qs.filter(
-
             Q(scope_type=SCOPE_ALL)
-
             | Q(target_user=user)
-
-            | Q(target_dept=user.dept)
-
+            | Q(target_dept__id__in=ancestor_dept_ids)
         )
 
     return qs
@@ -349,11 +370,14 @@ def _expand_recipients(tip: DailyTip) -> set[int]:
     if tip.scope_type in (SCOPE_USER, SCOPE_USER_DEPT):
         user_ids.update(tip.target_user.values_list("id", flat=True))
     if tip.scope_type in (SCOPE_DEPT, SCOPE_USER_DEPT):
-        user_ids.update(
-            Users.objects.filter(dept__in=tip.target_dept.all())
-            .values_list("id", flat=True)
-            .distinct()
-        )
+        dept_ids = list(tip.target_dept.values_list("id", flat=True))
+        if dept_ids:
+            all_dept_ids = _collect_children_dept_ids(dept_ids)
+            user_ids.update(
+                Users.objects.filter(dept_id__in=all_dept_ids)
+                .values_list("id", flat=True)
+                .distinct()
+            )
     return user_ids
 
 

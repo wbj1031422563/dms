@@ -27,6 +27,23 @@ PARTY_ATTACHMENT_STREAM_PATH = (
 )
 
 
+def _collect_children_dept_ids(parent_ids):
+    """递归收集所有子部门ID（含父级自身），用于按部门推送。"""
+    from dvadmin.system.models import Dept
+
+    collected = set(parent_ids)
+    current = list(parent_ids)
+    while current:
+        children = Dept.objects.filter(parent_id__in=current, status=True).values_list("id", flat=True)
+        children = list(children)
+        if not children:
+            break
+        collected.update(children)
+        current = children
+    return collected
+
+
+
 def purge_party_committee_attachments(
     item_ids: list,
     modifier: str,
@@ -172,11 +189,14 @@ def _expand_recipients(item: PartyCommitteeItem) -> set[int]:
             .distinct()
         )
     if scope in (2, 4):
-        user_ids.update(
-            Users.objects.filter(dept__in=item.target_dept.all())
-            .values_list("id", flat=True)
-            .distinct()
-        )
+        dept_ids = list(item.target_dept.values_list("id", flat=True))
+        if dept_ids:
+            all_dept_ids = _collect_children_dept_ids(dept_ids)
+            user_ids.update(
+                Users.objects.filter(dept_id__in=all_dept_ids)
+                .values_list("id", flat=True)
+                .distinct()
+            )
     if scope is None or scope == 3:
         user_ids.update(Users.objects.values_list("id", flat=True))
     return user_ids

@@ -1,3 +1,4 @@
+from dvadmin.system.models import Dept
 import os
 
 from django.conf import settings
@@ -63,14 +64,21 @@ def _published_visible_qs(user=None):
         return qs
 
     # 全员/legacy 默认可见；定向条目仅对目标用户可见
+    # 按部门可见：用户所在部门或其任意上级部门被选中即视为可见
+    # （选"研究总院"时，其下所有科室人员均可见）
+    ancestor_dept_ids = set()
+    cur = getattr(user, "dept_id", None)
+    while cur:
+        ancestor_dept_ids.add(cur)
+        cur = Dept.objects.filter(id=cur, status=True).values_list("parent_id", flat=True).first()
     public_q = Q(scope_type__isnull=True) | Q(scope_type=3)
     targeted_user_q = Q(scope_type=0, target_user__id=user.id)
     targeted_dept_q = Q(
-        scope_type=2, target_dept__id=getattr(user, "dept_id", None)
+        scope_type=2, target_dept__id__in=ancestor_dept_ids
     )
     targeted_combined_q = (
         Q(scope_type=4)
-        & (Q(target_user__id=user.id) | Q(target_dept__id=getattr(user, "dept_id", None)))
+        & (Q(target_user__id=user.id) | Q(target_dept__id__in=ancestor_dept_ids))
     )
     targeted_role_q = Q(
         scope_type=1, target_role__id__in=user.role.values_list("id", flat=True)
