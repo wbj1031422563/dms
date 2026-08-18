@@ -596,21 +596,26 @@
     							class="tool-sw-home-item"
     						>
     							<div class="tool-sw-home-main">
-    								<span class="tool-sw-home-name" :title="row.name">{{ row.name || '—' }}</span>
+    								<div class="tool-sw-home-title-row">
+    									<el-icon class="tool-sw-home-file-icon"><Files /></el-icon>
+    									<span class="tool-sw-home-name" :title="row.name">{{ row.name || '—' }}</span>
+    								</div>
     								<span v-if="row.version" class="tool-sw-home-meta">版本 {{ row.version }}</span>
     							</div>
     							<el-button
     								type="primary"
-    								link
     								size="small"
+    								round
+    								class="tool-sw-home-dl-btn"
     								:disabled="!toolRowDownloadable(row)"
     								@click.stop="onToolSoftwareDownload(row)"
     							>
-    								下载
+    								<el-icon style="margin-right:3px"><Download /></el-icon>下载
     							</el-button>
     						</li>
     					</ul>
     					<div v-else-if="!toolSoftwareHomeLoading" class="tool-sw-home-empty">
+    						<el-icon class="tool-sw-home-empty-icon"><Download /></el-icon>
     						<el-text type="info" size="small">暂无可下载的工具软件</el-text>
     					</div>
     				</el-scrollbar>
@@ -1825,7 +1830,14 @@ export default defineComponent({
 	justify-content: flex-start;
 }
 
-.tool-sw-home-card :deep(.el-card__body),
+.tool-sw-home-card :deep(.el-card__body) {
+	flex: 1;
+	min-height: 0;
+	padding: 10px 12px 12px;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
 
 .duty-banner {
 	display: flex; align-items: center; justify-content: space-between;
@@ -2573,6 +2585,35 @@ export default defineComponent({
 	line-height: 1.4;
 }
 
+.tool-sw-home-title-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+.tool-sw-home-file-icon {
+	flex-shrink: 0;
+	color: var(--el-color-primary);
+	font-size: 15px;
+}
+.tool-sw-home-dl-btn {
+	flex-shrink: 0;
+	font-weight: 600;
+	box-shadow: 0 2px 8px rgba(64, 158, 255, 0.25);
+}
+.tool-sw-home-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	min-height: 120px;
+	color: var(--el-text-color-secondary);
+}
+.tool-sw-home-empty-icon {
+	font-size: 28px;
+	color: var(--el-border-color);
+}
 .tool-sw-home-main {
 	display: flex;
 	flex-direction: column;
