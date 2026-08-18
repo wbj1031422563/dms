@@ -77,7 +77,7 @@
                 {{ lunarCache[dateKey(data.date)].holiday }}
               </span>
               <span v-else-if="lunarCache[dateKey(data.date)]?.isWorkday" class="cal-workday-tag">
-                {{ lunarCache[dateKey(data.date)].holiday }}<span style="font-size:9px">调休</span>
+                {{ lunarCache[dateKey(data.date)].holiday }}<span style="font-size:9px">补班</span>
               </span>
               <span v-else class="cal-lunar">{{ lunarCache[dateKey(data.date)]?.lunarDay }}</span>
             </div>

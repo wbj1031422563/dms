@@ -1,4 +1,4 @@
-<template>
+	<template>
 	<div class="login-container flex z-10">
 		<div class="login-left">
 			<div class="login-left-logo">
@@ -70,8 +70,8 @@
 			</p>
 		</div>
 	</div>
-	<div v-if="loginBg">
-		<img :src="loginBg" class="loginBg fixed inset-0 z-1 w-full h-full" />
+	<div v-if="siteBg || loginBg">
+		<img :src="siteBg || loginBg" class="loginBg fixed inset-0 z-1 w-full h-full" />
 	</div>
 </template>
 
@@ -169,11 +169,8 @@ onMounted(() => {
 					font-weight: 600;
 					color: var(--el-color-primary);
 				}
-
-
 			}
 		}
-
 		.login-left-img {
 			position: absolute;
 			top: 50%;
@@ -279,7 +276,7 @@ onMounted(() => {
 				.login-right-warp-main-title {
 					height: 130px;
 					font-size: 24px;
-          font-weight: 600;
+          			font-weight: 600;
 					text-align: center;
 					letter-spacing: 3px;
 					animation: logoAnimation 0.3s ease;

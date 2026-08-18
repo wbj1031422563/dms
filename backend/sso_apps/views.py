@@ -18,10 +18,12 @@ from sso_apps.models import SsoAppLink
 
 logger = logging.getLogger(__name__)
 from sso_apps.serializers import SsoAppLinkSerializer, SsoAppLinkCreateUpdateSerializer
+from rest_framework.renderers import JSONRenderer
 
 
 class SsoAppLinkViewSet(SoftDeleteViewSet):
     """单点登录快捷入口 CRUD"""
+    renderer_classes = [JSONRenderer]  # 避免 iam_redirect 302 被 DRF 渲染 HTML 模板报错
     queryset = SsoAppLink.objects.all()
     serializer_class = SsoAppLinkSerializer
     create_serializer_class = SsoAppLinkCreateUpdateSerializer
@@ -138,14 +140,16 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
             }, timeout=10)
             if resp.status_code == 200:
                 result = resp.json()
-                security_code = result.get("data", {}).get("securityCode", "")
-                if security_code:
-                    sep = "&" if "?" in link.url else "?"
+                # 响应字段名是 ssoSecurityCode（顶层），不是 data.securityCode
+                sso_code = result.get("ssoSecurityCode", "") or ""
+                if sso_code:
+                    # 复现 IAM apphub 的跳转：302 到 IAM 内部 SSO 端点，IAM 再 302 到目标系统
+                    sso_url = f"{iam_host}/apphub/account/sso/{sso_code}"
                     logger.info(
                         f"SSO免密跳转成功: link={link.name}, user={request.user.username}, "
-                        f"targetSystem={link.iam_target_system_id}"
+                        f"targetSystem={link.iam_target_system_id}, sso_url={sso_url}"
                     )
-                    return redirect(f"{link.url}{sep}ssoCode={security_code}")
+                    return redirect(sso_url)
         except Exception as e:
             logger.warning(f"获取IAM SSO安全码失败: {e}")
 

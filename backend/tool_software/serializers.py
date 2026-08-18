@@ -234,6 +234,7 @@ class ToolSoftwareWriteSerializer(ToolSoftwareSerializer):
         for idx, zf in enumerate(zip_files):
             self._create_tool_file(instance, zf, idx)
         return instance
+    
 
     def update(self, instance, validated_data):
         request = self.context.get("request")

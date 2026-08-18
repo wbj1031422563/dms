@@ -121,7 +121,7 @@ def _friendly_iam_idp_authenticate_error(message: str) -> str:
         "004": "IAM：用户被锁定",
         "005": "IAM：需修改密码",
         "009": "IAM：认证方式未配置",
-        "Parameters_missing": "IAM：请求参数缺失",
+        "Parameters_missing": "IAM：认证参数不被支持（如密码含 <> 等特殊字符，请修改IAM密码后重试）",
         "invalid_appId": "IAM：appId 无效",
         "invalid_auth_method": "IAM：认证方式无效",
         "wrong_remoteIp": "IAM：客户端 IP 与票据校验不一致（请检查网关 X-Forwarded-For）",
@@ -555,11 +555,12 @@ class UserCreateServiceView(IAMSyncBaseView):
             full_name = str(attrs.get("fullUsername") or "").strip()
             bm = str(attrs.get("bm") or "").strip()
             section_bm = str(attrs.get("sectionBm") or "").strip()
+            _uv_application_log.info("[IAM UserCreate] username=%s bm=%s sectionBm=%s ATTRS=%s", username, bm, section_bm, json.dumps(attrs, ensure_ascii=False))
             if not username:
                 raise IAMProtocolError("username 不能为空")
             if not full_name:
                 raise IAMProtocolError("fullUsername 不能为空")
-            # bm 优先（科室），sectionBm 兜底（部门）
+            # IAM 约定：bm 为科室，sectionBm 为部门
             resolved_bm = bm if bm else section_bm
             if not resolved_bm:
                 raise IAMProtocolError("bm 和 sectionBm 至少填写一个")
@@ -780,6 +781,7 @@ class UserUpdateServiceView(IAMSyncBaseView):
             if attrs.get("bm") is not None or attrs.get("sectionBm") is not None:
                 bm = str(attrs.get("bm") or "").strip()
                 section_bm = str(attrs.get("sectionBm") or "").strip()
+                _uv_application_log.info("[IAM UserUpdate] uid=%s bm=%s sectionBm=%s ATTRS=%s", bim_uid, bm, section_bm, json.dumps(attrs, ensure_ascii=False))
                 resolved_bm = bm if bm else section_bm
                 if resolved_bm:
                     dept = _get_dept_by_code(resolved_bm)

@@ -1,14 +1,88 @@
 {
+  "effortLevel": "xhigh",
+  "enabledPlugins": {
+    "claude-mem@thedotmack": true,
+    "code-simplifier@claude-plugins-official": true
+  },
+  "env": {
+    "ANTHROPIC_AUTH_TOKEN": "PROXY_MANAGED",
+    "ANTHROPIC_BASE_URL": "http://127.0.0.1:15721",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL": "deepseek-v4-flash[1M]",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL_NAME": "deepseek-v4-flash",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "deepseek-v4-flash",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME": "deepseek-v4-flash",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "deepseek-v4-flash[1M]",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME": "deepseek-v4-flash",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "deepseek-v4-flash[1M]",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME": "deepseek-v4-flash",
+    "CLAUDE_CODE_EFFORT_LEVEL": "max"
+  },
+  "extraKnownMarketplaces": {
+    "anthropic-agent-skills": {
+      "source": {
+        "repo": "anthropics/skills",
+        "source": "github"
+      }
+    },
+    "claude-plugins-official": {
+      "source": {
+        "repo": "anthropics/claude-plugins-official",
+        "source": "github"
+      }
+    },
+    "ecc": {
+      "source": {
+        "repo": "affaan-m/everything-claude-code",
+        "source": "github"
+      }
+    },
+    "planning-with-files": {
+      "source": {
+        "repo": "OthmanAdi/planning-with-files",
+        "source": "github"
+      }
+    },
+    "thedotmack": {
+      "source": {
+        "repo": "thedotmack/claude-mem",
+        "source": "github"
+      }
+    }
+  },
   "permissions": {
     "allow": [
-      "Bash(pip list *)",
-      "Bash(timeout 20 npx vite --force)",
-      "Bash(timeout 15 npx vite --force)",
-      "Bash(timeout 15 npx vite)",
-      "Bash(timeout 10 npx vite)",
-      "Bash(git commit -m 'docs: 项目环境分析与内网部署方案 — 依赖清单/镜像版本/Docker打包/CentOS7兼容 *)",
-      "Bash(git commit -m 'feat: 导出项目完整数据库SQL文件 dms.sql \\(1.1MB\\) *)",
-      "Bash(git commit -m 'feat: 新增生产环境 docker-compose.prod.yml \\(Volume挂载版\\) *)"
+      "Bash(timeout 10 npx vite build --mode development)",
+      "Bash(xxd)",
+      "Bash(timeout 12 npx vite --port 8099)",
+      "Bash(timeout 12 npx vite)",
+      "Bash(timeout 12 npx vite --port 8098)",
+      "Bash(timeout 10 npx vite --port 8099)",
+      "Bash(taskkill /f /im node.exe)",
+      "Bash(timeout 12 npx vite --force --port 8080)",
+      "Bash(timeout 12 npx vite --port 8095)",
+      "Bash(taskkill /f /im python.exe)",
+      "Bash(daphne application.asgi:application -b 0.0.0.0 -p 8000)",
+      "Bash(E:/Python3.12/python.exe -c \"import django; print\\('django:', django.VERSION\\)\")",
+      "Bash(E:/Python3.12/python.exe -m pip install daphne)",
+      "Bash(E:/Python3.12/python.exe -m daphne application.asgi:application -b 0.0.0.0 -p 8000)",
+      "Bash(netstat -ano)",
+      "Bash(findstr \":8000\")",
+      "Bash(git commit -m 'feat: 首页左一卡片替换为个人信息展示 — 头像/姓名/部门 + 个人中心入口 *)",
+      "Bash(git commit -m 'docs: 新增IAM集成注意事项和CentOS离线部署指南 *)",
+      "Bash(git commit -m 'fix: 党委宣传上传图片/附件不再限制必须是条目创建者 *)",
+      "Bash(git commit -m 'fix: party committee upload no longer restricted to item creator *)",
+      "Bash(git commit -m 'feat: BI报表管理新增图标管理和图标编辑功能 *)",
+      "Bash(git commit -m 'feat: BI report icon management - icon/image fields + upload endpoint *)",
+      "Bash(sed -i '0,/height: 50px/{//d}' index.vue)",
+      "Bash(sed -i '/.layout-logo-size {/a\\\\\\\\t\\\\theight: 64px;' index.vue)",
+      "Bash(sed -i 's/width: 240px/width: 260px/' index.vue)",
+      "Bash(sed -i '0,/height: 50px/s//height: 64px/' index.vue)",
+      "Bash(sed -i 's/width: 100%;/width: 100%;\\\\n\\\\t\\\\theight: 64px/' index.vue)",
+      "Bash(sed -i '52s/height: 50px/height: 64px/' index.vue)",
+      "Bash(sed -i '59s/font-size: 16px/font-size: 18px/' index.vue)",
+      "Bash(sed -i '66s/font-size: 17px/font-size: 19px/' index.vue)",
+      "Bash(sed -i '88s/height: 50px/height: 64px/' index.vue)",
+      "Bash(git commit -m 'feat: logo放大、资产图片同步、PersonalInfo2注释、i18n更新 *)"
     ]
   }
 }

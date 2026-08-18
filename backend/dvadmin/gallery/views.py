@@ -6,6 +6,7 @@ from django.http import FileResponse, Http404
 from rest_framework.decorators import action
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
+from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 
 from django.core.files.base import ContentFile
 
@@ -84,6 +85,23 @@ class GalleryEnterpriseViewSet(CustomModelViewSet):
             qs = qs.filter(status=True)
         return qs
 
+    @action(methods=["post"], detail=False, url_path="batch_toggle")
+    def batch_toggle(self, request):
+        ids = request.data.get("ids", [])
+        status_val = request.data.get("status", True)
+        if not ids:
+            return ErrorResponse(msg="请提供 ids 列表")
+        updated = GalleryEnterprise.objects.filter(id__in=ids).update(status=bool(status_val))
+        return DetailResponse(data={"updated": updated}, msg=f"已{'启用' if status_val else '停用'} {updated} 条")
+
+    @action(methods=["delete"], detail=False, url_path="multiple_delete")
+    def multiple_delete(self, request):
+        ids = request.data if isinstance(request.data, list) else request.data.get("keys", [])
+        if not ids:
+            return ErrorResponse(msg="请提供 ids 列表")
+        GalleryEnterprise.objects.filter(id__in=ids).delete()
+        return DetailResponse(data=[], msg="删除成功")
+
 
 class GalleryMachineTypeViewSet(CustomModelViewSet):
     """
@@ -105,6 +123,23 @@ class GalleryMachineTypeViewSet(CustomModelViewSet):
         if self.action == "list" and not can_manage_current_api(self.request):
             qs = qs.filter(status=True)
         return qs
+
+    @action(methods=["post"], detail=False, url_path="batch_toggle")
+    def batch_toggle(self, request):
+        ids = request.data.get("ids", [])
+        status_val = request.data.get("status", True)
+        if not ids:
+            return ErrorResponse(msg="请提供 ids 列表")
+        updated = GalleryMachineType.objects.filter(id__in=ids).update(status=bool(status_val))
+        return DetailResponse(data={"updated": updated}, msg=f"已{'启用' if status_val else '停用'} {updated} 条")
+
+    @action(methods=["delete"], detail=False, url_path="multiple_delete")
+    def multiple_delete(self, request):
+        ids = request.data if isinstance(request.data, list) else request.data.get("keys", [])
+        if not ids:
+            return ErrorResponse(msg="请提供 ids 列表")
+        GalleryMachineType.objects.filter(id__in=ids).delete()
+        return DetailResponse(data=[], msg="删除成功")
 
 
 class GalleryPlatformViewSet(CustomModelViewSet):
@@ -128,6 +163,23 @@ class GalleryPlatformViewSet(CustomModelViewSet):
             qs = qs.filter(status=True)
         return qs
 
+    @action(methods=["post"], detail=False, url_path="batch_toggle")
+    def batch_toggle(self, request):
+        ids = request.data.get("ids", [])
+        status_val = request.data.get("status", True)
+        if not ids:
+            return ErrorResponse(msg="请提供 ids 列表")
+        updated = GalleryPlatform.objects.filter(id__in=ids).update(status=bool(status_val))
+        return DetailResponse(data={"updated": updated}, msg=f"已{'启用' if status_val else '停用'} {updated} 条")
+
+    @action(methods=["delete"], detail=False, url_path="multiple_delete")
+    def multiple_delete(self, request):
+        ids = request.data if isinstance(request.data, list) else request.data.get("keys", [])
+        if not ids:
+            return ErrorResponse(msg="请提供 ids 列表")
+        GalleryPlatform.objects.filter(id__in=ids).delete()
+        return DetailResponse(data=[], msg="删除成功")
+
 
 class GalleryThemeViewSet(CustomModelViewSet):
     """
@@ -149,6 +201,23 @@ class GalleryThemeViewSet(CustomModelViewSet):
         if self.action == "list" and not can_manage_current_api(self.request):
             qs = qs.filter(status=True)
         return qs
+
+    @action(methods=["post"], detail=False, url_path="batch_toggle")
+    def batch_toggle(self, request):
+        ids = request.data.get("ids", [])
+        status_val = request.data.get("status", True)
+        if not ids:
+            return ErrorResponse(msg="请提供 ids 列表")
+        updated = GalleryTheme.objects.filter(id__in=ids).update(status=bool(status_val))
+        return DetailResponse(data={"updated": updated}, msg=f"已{'启用' if status_val else '停用'} {updated} 条")
+
+    @action(methods=["delete"], detail=False, url_path="multiple_delete")
+    def multiple_delete(self, request):
+        ids = request.data if isinstance(request.data, list) else request.data.get("keys", [])
+        if not ids:
+            return ErrorResponse(msg="请提供 ids 列表")
+        GalleryTheme.objects.filter(id__in=ids).delete()
+        return DetailResponse(data=[], msg="删除成功")
 
 
 class GalleryAlbumViewSet(CustomModelViewSet):

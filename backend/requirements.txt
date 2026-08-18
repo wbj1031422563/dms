@@ -29,6 +29,7 @@ django-celery-results>=2.6.0
 django-redis==5.4.0
 # 文件存储（按需使用）
 oss2==2.19.1
+
 cos-python-sdk-v5==1.9.37
 minio==7.2.15
 itsdangerous>=2.1.2,<3

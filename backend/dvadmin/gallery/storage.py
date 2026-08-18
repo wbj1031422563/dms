@@ -112,13 +112,10 @@ def gallery_default_media_abs(rel: str) -> str:
     """django-vue3-admin 默认落盘：MEDIA_ROOT + gallery/original/xxx"""
     rel = _normalize_relative_path(rel)
     return os.path.join(get_media_root(), rel.replace("/", os.sep))
-
-
 def _to_minio_object_key(path: str) -> str:
     p = _normalize_relative_path(path)
     if p.startswith("http://") or p.startswith("https://"):
         from dvadmin.utils.minio_storage import minio_object_name_from_url
-
         return minio_object_name_from_url(p)
     prefix = getattr(settings, "MINIO_PATH", "media/").lstrip("/")
     if not prefix.endswith("/"):
@@ -148,18 +145,15 @@ def build_gallery_file_url(
         if engine == ENGINE_MINIO:
             return minio_build_url(path)
         return path
-
+    
     engine = storage_engine or get_gallery_storage_engine()
     rel = _normalize_relative_path(path)
-
     if engine == ENGINE_MINIO:
         return minio_build_url(_to_minio_object_key(rel))
-
     if uses_custom_local_gallery_root():
         serve_path = rel if rel.startswith("gallery/") else f"gallery/{rel}"
         api = f"/api/gallery/serve/{serve_path}"
         return request.build_absolute_uri(api) if request else api
-
     base = (settings.MEDIA_URL or "/media/").rstrip("/")
     url_path = "/" + base.lstrip("/") + "/" + rel
     url_path = url_path.replace("//", "/")
@@ -200,12 +194,10 @@ def delete_gallery_file(path: Union[str, None], storage_engine: Optional[str] = 
         if engine == ENGINE_MINIO:
             minio_delete(path, ignore_errors=True)
         return
-
     rel = _normalize_relative_path(path)
     if engine == ENGINE_MINIO:
         minio_delete(_to_minio_object_key(rel), ignore_errors=True)
         return
-
     for abs_path in (gallery_db_path_to_abs(rel), gallery_default_media_abs(rel)):
         if abs_path and os.path.isfile(abs_path):
             try:
@@ -256,14 +248,11 @@ def ensure_storage_config_initialized():
     from dvadmin.system.models import SystemConfig
     from django.db import transaction
     import logging
-    
     logger = logging.getLogger(__name__)
-    
     parent = SystemConfig.objects.filter(
         key=GALLERY_CONFIG_PARENT_KEY,
         parent__isnull=True
     ).first()
-    
     if parent:
         return parent
     
@@ -325,9 +314,11 @@ def set_storage_config(*, storage_engine: str, local_root_path: str = "", local_
     root_obj = SystemConfig.objects.filter(parent=parent, key=GALLERY_LOCAL_ROOT_KEY).first()
     if not root_obj:
         root_obj = SystemConfig.objects.filter(parent=parent, key="local_media_subdir").first()
+        
     if engine_obj:
         engine_obj.value = storage_engine
         engine_obj.save(update_fields=["value"])
+        
     if root_obj:
         root_obj.key = GALLERY_LOCAL_ROOT_KEY
         root_obj.value = root_value
@@ -338,3 +329,4 @@ def set_storage_config(*, storage_engine: str, local_root_path: str = "", local_
     if storage_engine == ENGINE_LOCAL:
         ensure_local_gallery_dirs()
     return get_storage_config_payload()
+

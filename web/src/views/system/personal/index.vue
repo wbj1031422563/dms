@@ -448,7 +448,8 @@ const uploadImg = (data: any) => {
 			selectImgVisible.value = false;
 			// state.personalForm.avatar = getBaseURL() + res.data.url;
 			state.personalForm.avatar = res.data.url;
-			api.updateUserInfo(state.personalForm).then((_res: any) => {
+			// 只更新头像，不走整个表单校验
+			api.updateUserInfo({ avatar: res.data.url }).then((_res: any) => {
 				successMessage('更新成功');
 				getUserInfo();
 				useUserInfo().updateUserInfos();

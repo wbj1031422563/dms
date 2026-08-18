@@ -152,3 +152,6 @@ onMounted(() => {
 	border-radius: 8px 0 0 8px;
 }
 </style>
+
+
+

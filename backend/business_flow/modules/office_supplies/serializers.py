@@ -24,6 +24,10 @@ class OfficeSupplySerializer(CustomModelSerializer):
         model = OfficeSupply
         fields = "__all__"
         read_only_fields = ("id", "create_datetime", "update_datetime")
+        extra_kwargs = {
+            "spec": {"required": False, "allow_blank": True},
+            "brand": {"required": False, "allow_blank": True},
+        }
 
 
 class OfficeSupplyExportSerializer(CustomModelSerializer):

@@ -553,6 +553,17 @@ class GalleryImage(CoreModel):
         origin_format = image_obj.format or "JPEG"
         image_obj = image_obj.convert("RGB")
         origin_info = {"format": origin_format}
+
+        # TIF/TIFF 浏览器无法原生显示 → 转存为 PNG
+        if origin_format and origin_format.upper() in ("TIF", "TIFF"):
+            from io import BytesIO
+            buffer = BytesIO()
+            image_obj.save(buffer, format="PNG")
+            buffer.seek(0)
+            new_name = os.path.splitext(self.image.name)[0] + ".png"
+            self.image.save(new_name, ContentFile(buffer.getvalue()), save=False)
+            origin_info["converted_from"] = origin_format
+            origin_info["format"] = "PNG"
         # 生成缩略图
         thumb = image_obj.copy()
         thumb.thumbnail(thumbnail_size)

@@ -325,8 +325,12 @@
           <div class="dict-header">
             <span class="dict-title">企业</span>
             <el-button type="primary" @click="openEnterpriseDialog()">新增企业</el-button>
+            <el-button v-if="entSelected.length" type="success" size="small" @click="batchToggleEnt(true)">批量启用</el-button>
+            <el-button v-if="entSelected.length" type="warning" size="small" @click="batchToggleEnt(false)">批量停用</el-button>
+            <el-button v-if="entSelected.length" type="danger" size="small" @click="batchDeleteEnt">批量删除</el-button>
           </div>
-          <el-table :data="enterpriseList" stripe class="dict-table">
+          <el-table :data="enterpriseList" stripe class="dict-table" @selection-change="onEntSelect">
+            <el-table-column type="selection" width="48" />
             <el-table-column prop="name" label="企业名称" />
             <el-table-column prop="sort" label="排序" width="80" />
             <el-table-column prop="status" label="启用" width="80">
@@ -349,8 +353,12 @@
           <div class="dict-header">
             <span class="dict-title">业务类型</span>
             <el-button type="primary" @click="openMachineTypeDialog()">新增业务</el-button>
+            <el-button v-if="mtSelected.length" type="success" size="small" @click="batchToggleMT(true)">批量启用</el-button>
+            <el-button v-if="mtSelected.length" type="warning" size="small" @click="batchToggleMT(false)">批量停用</el-button>
+            <el-button v-if="mtSelected.length" type="danger" size="small" @click="batchDeleteMT">批量删除</el-button>
           </div>
-          <el-table :data="machineTypeList" stripe class="dict-table">
+          <el-table :data="machineTypeList" stripe class="dict-table" @selection-change="onMTSelect">
+            <el-table-column type="selection" width="48" />
             <el-table-column prop="name" label="业务类型" />
             <el-table-column label="所属企业" min-width="120">
               <template #default="{ row }">
@@ -378,8 +386,12 @@
           <div class="dict-header">
             <span class="dict-title">平台</span>
             <el-button type="primary" @click="openPlatformDialog()">新增平台</el-button>
+            <el-button v-if="pfSelected.length" type="success" size="small" @click="batchTogglePF(true)">批量启用</el-button>
+            <el-button v-if="pfSelected.length" type="warning" size="small" @click="batchTogglePF(false)">批量停用</el-button>
+            <el-button v-if="pfSelected.length" type="danger" size="small" @click="batchDeletePF">批量删除</el-button>
           </div>
-          <el-table :data="platformList" stripe class="dict-table">
+          <el-table :data="platformList" stripe class="dict-table" @selection-change="onPFSelect">
+            <el-table-column type="selection" width="48" />
             <el-table-column prop="name" label="平台名称" />
             <el-table-column label="所属业务" min-width="120">
               <template #default="{ row }">
@@ -407,8 +419,12 @@
           <div class="dict-header">
             <span class="dict-title">机型（对应图片「场景/主题」字段）</span>
             <el-button type="primary" @click="openThemeDialog()">新增机型</el-button>
+            <el-button v-if="thSelected.length" type="success" size="small" @click="batchToggleTH(true)">批量启用</el-button>
+            <el-button v-if="thSelected.length" type="warning" size="small" @click="batchToggleTH(false)">批量停用</el-button>
+            <el-button v-if="thSelected.length" type="danger" size="small" @click="batchDeleteTH">批量删除</el-button>
           </div>
-          <el-table :data="themeList" stripe class="dict-table">
+          <el-table :data="themeList" stripe class="dict-table" @selection-change="onTHSelect">
+            <el-table-column type="selection" width="48" />
             <el-table-column prop="name" label="机型名称" />
             <el-table-column label="所属平台" min-width="120">
               <template #default="{ row }">
@@ -1026,9 +1042,57 @@ const searchKeyword = ref('');
 const loadingImages = ref(false);
 
 const enterpriseList = ref<any[]>([]);
+const entSelected = ref<any[]>([]);
+function onEntSelect(rows: any[]) { entSelected.value = rows; }
 const machineTypeList = ref<any[]>([]);
+const mtSelected = ref<any[]>([]);
+function onMTSelect(rows: any[]) { mtSelected.value = rows; }
+async function batchToggleMT(enabled: boolean) {
+  const ids = mtSelected.value.map((r: any) => r.id);
+  if (!ids.length) return;
+  await request({ url: '/api/gallery/machine-types/batch_toggle/', method: 'post', data: { ids, status: enabled } });
+  ElMessage.success('操作完成'); mtSelected.value = []; await loadMachineTypes();
+}
+function batchDeleteMT() {
+  ElMessageBox.confirm(`确定删除选中的 ${mtSelected.value.length} 个业务吗？`, '提示', { type: 'warning' })
+    .then(async () => {
+      await request({ url: '/api/gallery/machine-types/multiple_delete/', method: 'delete', data: mtSelected.value.map((r: any) => r.id) });
+      ElMessage.success('删除成功'); mtSelected.value = []; await loadMachineTypes();
+    }).catch(() => {});
+}
+
 const platformList = ref<any[]>([]);
+const pfSelected = ref<any[]>([]);
+function onPFSelect(rows: any[]) { pfSelected.value = rows; }
+async function batchTogglePF(enabled: boolean) {
+  const ids = pfSelected.value.map((r: any) => r.id);
+  if (!ids.length) return;
+  await request({ url: '/api/gallery/platforms/batch_toggle/', method: 'post', data: { ids, status: enabled } });
+  ElMessage.success('操作完成'); pfSelected.value = []; await loadPlatforms();
+}
+function batchDeletePF() {
+  ElMessageBox.confirm(`确定删除选中的 ${pfSelected.value.length} 个平台吗？`, '提示', { type: 'warning' })
+    .then(async () => {
+      await request({ url: '/api/gallery/platforms/multiple_delete/', method: 'delete', data: pfSelected.value.map((r: any) => r.id) });
+      ElMessage.success('删除成功'); pfSelected.value = []; await loadPlatforms();
+    }).catch(() => {});
+}
 const themeList = ref<any[]>([]);
+const thSelected = ref<any[]>([]);
+function onTHSelect(rows: any[]) { thSelected.value = rows; }
+async function batchToggleTH(enabled: boolean) {
+  const ids = thSelected.value.map((r: any) => r.id);
+  if (!ids.length) return;
+  await request({ url: '/api/gallery/themes/batch_toggle/', method: 'post', data: { ids, status: enabled } });
+  ElMessage.success('操作完成'); thSelected.value = []; await loadThemes();
+}
+function batchDeleteTH() {
+  ElMessageBox.confirm(`确定删除选中的 ${thSelected.value.length} 个机型吗？`, '提示', { type: 'warning' })
+    .then(async () => {
+      await request({ url: '/api/gallery/themes/multiple_delete/', method: 'delete', data: thSelected.value.map((r: any) => r.id) });
+      ElMessage.success('删除成功'); thSelected.value = []; await loadThemes();
+    }).catch(() => {});
+}
 
 const enterpriseOptions = computed(() => enterpriseList.value.filter((e) => e.status !== false));
 const machineTypeListFiltered = computed(() => machineTypeList.value.filter((m) => m.status !== false));
@@ -1626,12 +1690,37 @@ function confirmDeleteEnterprise(row: any) {
         await DeleteEnterprise(row.id);
         ElMessage.success('删除成功');
         await loadEnterprises();
+        entSelected.value = [];
       } catch (e) {
         ElMessage.error('删除失败');
         console.error(e);
       }
     })
     .catch(() => {});
+}
+
+async function batchToggleEnt(enabled: boolean) {
+  const ids = entSelected.value.map((r: any) => r.id);
+  if (!ids.length) return;
+  try {
+    const res: any = await request({ url: '/api/gallery/enterprises/batch_toggle/', method: 'post', data: { ids, status: enabled } });
+    ElMessage.success(res?.msg || '批量操作完成');
+    entSelected.value = [];
+    await loadEnterprises();
+  } catch (e) { ElMessage.error('操作失败'); }
+}
+
+function batchDeleteEnt() {
+  const ids = entSelected.value.map((r: any) => r.id);
+  ElMessageBox.confirm(`确定删除选中的 ${ids.length} 个企业吗？`, '提示', { type: 'warning' })
+    .then(async () => {
+      try {
+        await request({ url: '/api/gallery/enterprises/multiple_delete/', method: 'delete', data: ids });
+        ElMessage.success('删除成功');
+        entSelected.value = [];
+        await loadEnterprises();
+      } catch (e) { ElMessage.error('删除失败'); }
+    }).catch(() => {});
 }
 
 function openThemeDialog(row?: any) {

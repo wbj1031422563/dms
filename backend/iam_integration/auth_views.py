@@ -11,11 +11,31 @@ from rest_framework.response import Response
 from rest_framework.renderers import JSONRenderer
 from rest_framework import status
 
-from dvadmin.system.models import Users, Role
+from dvadmin.system.models import Users, Role, LoginLog
+from dvadmin.utils.request_util import get_request_ip, get_ip_analysis, get_browser, get_os
 from .auth_service import iam_auth_service
 from .config import get_iam_config
 
 logger = logging.getLogger(__name__)
+
+
+def _save_iam_login_log(request, user):
+    """保存 IAM 登录日志（login_type=3），与本地登录日志同表。"""
+    try:
+        from user_agents import parse
+        ip = get_request_ip(request=request)
+        analysis_data = get_ip_analysis(ip)
+        analysis_data['username'] = user.username
+        analysis_data['ip'] = ip
+        analysis_data['agent'] = str(parse(request.META.get('HTTP_USER_AGENT', '')))
+        analysis_data['browser'] = get_browser(request)
+        analysis_data['os'] = get_os(request)
+        analysis_data['creator_id'] = user.id
+        analysis_data['dept_belong_id'] = str(getattr(user, 'dept_id', '') or '')
+        analysis_data['login_type'] = 3  # IAM登录
+        LoginLog.objects.create(**analysis_data)
+    except Exception as e:
+        logger.warning(f"IAM登录日志保存失败: {e}")
 
 # 尝试导入角色集成模块（如果未安装则回退到基础版本）
 try:
@@ -221,6 +241,10 @@ class IAMLoginView(APIView):
                 'msg': '同步用户信息失败',
                 'data': None
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        # 记录 IAM 登录日志（login_type=3）
+        request.user = user
+        _save_iam_login_log(request, user)
 
         refresh = RefreshToken.for_user(user)
 

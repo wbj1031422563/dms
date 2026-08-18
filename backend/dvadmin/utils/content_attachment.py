@@ -68,3 +68,5 @@ def build_attachment_preview_url(
     base = (getattr(settings, "API_BASE_PATH", "") or "").rstrip("/")
     path = stream_path if stream_path.startswith("/") else f"/{stream_path}"
     return f"{base}{path}?token={token}" if base else f"{path}?token={token}"
+
+
