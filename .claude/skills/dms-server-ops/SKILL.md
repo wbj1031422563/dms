@@ -69,6 +69,31 @@ docker exec -i "$CONTAINER" mysql -uroot -pDmsMysql@2024 -e "USE dms; ..." 2>/de
 docker exec -i "$CONTAINER" mysqldump -uroot -pDmsMysql@2024 --single-transaction --routines --triggers --databases dms kpi_db > /opt/dms_full_backup_$(date +%Y%m%d_%H%M).sql
 ```
 
+**★ 自动备份体系（2026-08-20 建立）：**
+
+| 项 | 值 |
+|----|----|
+| 脚本 | `/opt/db_backup.sh`（每日凌晨 3:00，cron） |
+| 备份目录 | `/opt/backups/dms_db_backup_YYYYMMDD_HHMMSS.sql.gz`（gzip 约 3.4M） |
+| 清理策略 | `find -mtime +30 -delete` 自动删 30 天前备份 |
+| 日志 | `/opt/backups/backup_history.log`（成功）/ `backup_error.log`（错误） |
+| 历史归档 | `/opt/db_backups/`（旧周备份脚本 weekly_db_backup.sh 的历史文件，脚本已停用，文件保留） |
+
+**cron 任务清单（当前）：**
+```bash
+0 2 * * *  /opt/clear_login_locks.sh        # 每天2点 解锁账号
+0 8 * * 1  /opt/weekly_login_report.sh      # 周一8点 周登录报表
+0 3 * * *  /opt/db_backup.sh                # 每天3点 数据库备份+30天清理
+```
+
+**手动备份（部署前必做）：**
+```bash
+mkdir -p /opt/backups
+docker exec -i "$CONTAINER" mysqldump -uroot -pDmsMysql@2024 --single-transaction --routines --triggers --databases dms kpi_db > /opt/backups/dms_db_backup_$(date +%Y%m%d_%H%M%S).sql
+cp -r /opt/dms/web/dist /opt/backups/web_dist_backup_$(date +%Y%m%d_%H%M%S)
+tar -czf /opt/backups/backend_backup_$(date +%Y%m%d_%H%M%S).tar.gz -C /opt/dms backend
+```
+
 ---
 
 ## 4. 关键配置文件
