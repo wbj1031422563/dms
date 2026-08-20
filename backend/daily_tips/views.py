@@ -1323,20 +1323,24 @@ class DutyScheduleViewSet(SoftDeleteViewSet):
 
     DUTY_REQUIREMENT_KEY = "duty_schedule.requirement"
 
-    @swagger_auto_schema(operation_summary="获取值班要求")
-    @action(detail=False, methods=["get"], url_path="requirement")
-    def get_requirement(self, request):
-        """获取全局值班要求文本（所有登录用户可读）"""
-        text = dispatch.get_system_config_values(self.DUTY_REQUIREMENT_KEY) or ""
-        return DetailResponse(data={"content": str(text).strip()}, msg="获取成功")
+    @swagger_auto_schema(operation_summary="获取值班要求", methods=["get"])
+    @swagger_auto_schema(operation_summary="更新值班要求", methods=["put"])
+    @action(detail=False, methods=["get", "put"], url_path="requirement")
+    def requirement(self, request):
+        """全局值班要求文本。
 
-    @swagger_auto_schema(operation_summary="更新值班要求")
-    @action(detail=False, methods=["put"], url_path="requirement")
-    def update_requirement(self, request):
-        """更新全局值班要求文本（仅管理员）"""
+        GET: 所有登录用户可读；PUT: 管理员更新。
+        注意：GET/PUT 必须合并为单一 action，同一 url_path 注册两个 action
+        会导致 Django 路由只匹配第一条（GET），PUT 请求报 405。
+        """
+        if request.method == "GET":
+            text = dispatch.get_system_config_values(self.DUTY_REQUIREMENT_KEY) or ""
+            return DetailResponse(data={"content": str(text).strip()}, msg="获取成功")
+
+        # PUT：仅管理员可编辑（CustomPermission 已按 dutyReqUpdate 按钮校验）
         content = (request.data.get("content") or "").strip()
         from dvadmin.system.models import SystemConfig
-        obj, _ = SystemConfig.objects.update_or_create(
+        SystemConfig.objects.update_or_create(
             key=self.DUTY_REQUIREMENT_KEY,
             defaults={"value": content, "title": "值班要求", "status": True},
         )
