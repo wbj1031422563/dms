@@ -111,6 +111,21 @@ def validate_anonymous_login_captcha_if_enabled(data: dict) -> None:
     raise ValueError("图片验证码错误")
 
 
+_RISKY_PASSWORD_CHARS = set("<>+/&= #%?")
+
+
+def _password_has_risky_chars(password) -> bool:
+    """检测密码是否含 IAM 认证接口兼容性差的特殊字符。
+
+    竹云协议要求参数值先 urlEncode；IAM 认证接口对部分特殊字符（<> 等）
+    存在解码/校验缺陷，官网可登录但 REST 认证失败。
+    """
+    try:
+        return any(ch in _RISKY_PASSWORD_CHARS for ch in str(password or ""))
+    except Exception:
+        return False
+
+
 def _friendly_iam_idp_authenticate_error(message: str) -> str:
     """竹云 Restful 错误码表（节选）→ 用户可读文案。"""
     text = (message or "").strip()
@@ -1310,8 +1325,16 @@ class IamRestfulPasswordLoginView(APIView):
                 if iam_restful_diag_enabled()
                 else None
             )
+            msg = _friendly_iam_idp_authenticate_error(err_raw)
+            # 特殊字符密码增强提示：IAM 认证接口对部分特殊字符兼容性差
+            # （官网可正常登录，REST 认证失败），给出改密码指引
+            if _password_has_risky_chars(password):
+                msg += (
+                    "；您的密码含特殊字符，统一身份认证接口可能不支持"
+                    "（官网可正常登录），建议到统一身份认证官网修改密码后重试"
+                )
             return ErrorResponse(
-                msg=_friendly_iam_idp_authenticate_error(err_raw),
+                msg=msg,
                 code=401,
                 data=diag,
             )
@@ -1484,8 +1507,16 @@ class IDPAuthenticateProxyView(APIView):
                 if iam_restful_diag_enabled()
                 else None
             )
+            msg = _friendly_iam_idp_authenticate_error(err_raw)
+            # 特殊字符密码增强提示：IAM 认证接口对部分特殊字符兼容性差
+            # （官网可正常登录，REST 认证失败），给出改密码指引
+            if _password_has_risky_chars(password):
+                msg += (
+                    "；您的密码含特殊字符，统一身份认证接口可能不支持"
+                    "（官网可正常登录），建议到统一身份认证官网修改密码后重试"
+                )
             return ErrorResponse(
-                msg=_friendly_iam_idp_authenticate_error(err_raw),
+                msg=msg,
                 code=401,
                 data=diag,
             )
