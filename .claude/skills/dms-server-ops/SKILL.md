@@ -196,6 +196,12 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/api/init/settings/
    - ✅ 正确做法：解压备份 → `\rm -rf` 当前 migrations → `\cp -rf` 备份版 → **只拷回部署包中"备份里没有的"新增迁移** → `makemigrations --merge --noinput` → `migrate`
 5. **重复迁移用 --fake**：同字段的重复迁移（如 sso_apps 新旧两个 iam_target_system_id）用 `migrate <app> <migration> --fake` 跳过
 6. **rm 也被别名成 rm -i** — 批量删除用 `\rm -rf`
+7. **公开内容被部门级数据过滤误伤**（DataLevelPermissionMargeFilter）：
+   - 现象：普通用户看不到公开内容（贴士/资讯快报/图库相册与图片），超管正常
+   - 根因：`CustomModelViewSet.extra_filter_class` 默认含 `DataLevelPermissionMargeFilter`，按 `dept_belong_id`（创建人部门）过滤
+   - 修复：公开内容模块的 ViewSet 加 `extra_filter_class = []`
+   - ✅ 已修模块：daily_tips（贴士/分类）、inform_bulletin（资讯快报）、gallery（相册+图片，2026-09-04）
+   - ⚠️ 新增公开内容模块时先检查是否禁用部门过滤
 
 ### 菜单按钮权限补充（值班排班 2026-08-18 已建）
 
@@ -292,4 +298,103 @@ docker exec -i "$CONTAINER" mysql -uroot -pDmsMysql@2024 -e "USE dms; SHOW TABLE
 
 # 每天自动解锁账号（已配置 cron 凌晨2点）
 crontab -l
+```
+
+---
+
+## 10. 服务器定时任务（cron 清单）
+
+| cron | 脚本 | 说明 |
+|------|------|------|
+| `0 2 * * *` | `/opt/clear_login_locks.sh` | 每天凌晨 2 点解锁被锁账号 |
+| `0 8 * * 1` | `/opt/weekly_login_report.sh` | 每周一 8 点生成登录周报 |
+| `0 3 * * *` | `/opt/db_backup.sh` | 每天凌晨 3 点数据库备份 + 30 天清理 |
+
+**查看/修改：** `crontab -l` / `crontab -e`
+
+**⚠️ 已知问题**：`weekly_login_report.sh` 日志报 `docker: 未找到命令`（cron 环境 PATH 不含 docker 路径），脚本实际未跑成功。修复：脚本开头加 `export PATH=$PATH:/usr/bin:/usr/local/bin`，或脚本内 docker 命令用绝对路径。
+
+---
+
+## 11. 访问统计（登录数据 SQL）
+
+> 登录日志表 `dvadmin_system_login_log`，`login_type=3` 为 IAM 统一认证登录（1=本地普通，2=微信）。统计 IAM 访问用 login_type=3；统计全部访问则去掉该条件。
+
+```bash
+CONTAINER=$(docker ps --format '{{.Names}}' | grep -i mysql | head -1)
+
+# 1. 上周总体（周一~周日，人次/IP数/账号数）
+docker exec -i "$CONTAINER" mysql -uroot -pDmsMysql@2024 -e "
+USE dms;
+SELECT
+  DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE())+7 DAY) AS 上周一,
+  DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE())+1 DAY) AS 上周日,
+  COUNT(*) AS 人次,
+  COUNT(DISTINCT ip) AS IP数,
+  COUNT(DISTINCT username) AS 账号数
+FROM dvadmin_system_login_log
+WHERE login_type=3
+  AND create_datetime >= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE())+7 DAY)
+  AND create_datetime <  DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY);
+" 2>/dev/null
+
+# 2. 上周每日趋势
+docker exec -i "$CONTAINER" mysql -uroot -pDmsMysql@2024 -e "
+USE dms;
+SELECT DATE_FORMAT(create_datetime, '%m-%d') AS 日期,
+  COUNT(*) AS 人次, COUNT(DISTINCT username) AS 账号数
+FROM dvadmin_system_login_log
+WHERE login_type=3
+  AND create_datetime >= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE())+7 DAY)
+  AND create_datetime <  DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY)
+GROUP BY DATE(create_datetime) ORDER BY DATE(create_datetime);
+" 2>/dev/null
+
+# 3. 上周活跃账号 TOP10
+docker exec -i "$CONTAINER" mysql -uroot -pDmsMysql@2024 -e "
+USE dms;
+SELECT username, COUNT(*) AS 登录次数, COUNT(DISTINCT ip) AS IP数
+FROM dvadmin_system_login_log
+WHERE login_type=3
+  AND create_datetime >= DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE())+7 DAY)
+  AND create_datetime <  DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY)
+GROUP BY username ORDER BY 登录次数 DESC LIMIT 10;
+" 2>/dev/null
+
+# 4. 整体概况（上线至今）
+docker exec -i "$CONTAINER" mysql -uroot -pDmsMysql@2024 -e "
+USE dms;
+SELECT
+  MIN(DATE(create_datetime)) AS 最早登录日,
+  MAX(DATE(create_datetime)) AS 最近登录日,
+  COUNT(*) AS 总人次,
+  COUNT(DISTINCT username) AS 总账号数,
+  COUNT(DISTINCT ip) AS 总IP数
+FROM dvadmin_system_login_log WHERE login_type=3;
+" 2>/dev/null
+
+# 5. 按周趋势（每周人次/账号数/IP数）
+docker exec -i "$CONTAINER" mysql -uroot -pDmsMysql@2024 -e "
+USE dms;
+SELECT
+  DATE_FORMAT(DATE_SUB(DATE(create_datetime), INTERVAL WEEKDAY(create_datetime) DAY), '%Y-%m-%d') AS 周起始,
+  COUNT(*) AS 人次,
+  COUNT(DISTINCT username) AS 账号数,
+  COUNT(DISTINCT ip) AS IP数
+FROM dvadmin_system_login_log
+WHERE login_type=3
+GROUP BY 周起始 ORDER BY 周起始;
+" 2>/dev/null
+
+# 6. 按部门分布（IAM 账号按 dept_id 归属）
+docker exec -i "$CONTAINER" mysql -uroot -pDmsMysql@2024 -e "
+USE dms;
+SELECT d.name AS 部门, COUNT(DISTINCT l.username) AS 账号数, COUNT(*) AS 人次
+FROM dvadmin_system_login_log l
+LEFT JOIN dvadmin_system_users u ON u.username = l.username
+LEFT JOIN dvadmin_system_dept d ON d.id = u.dept_id
+WHERE l.login_type=3
+GROUP BY d.name ORDER BY 账号数 DESC LIMIT 20;
+" 2>/dev/null
+```
 ```
