@@ -225,6 +225,9 @@ class GalleryAlbumViewSet(CustomModelViewSet):
     图片相册管理
     """
 
+    # 公开相册全员可见，不按部门隔离数据（与贴士/资讯快报一致）
+    extra_filter_class = []
+
     queryset = GalleryAlbum.objects.all()
     serializer_class = GalleryAlbumSerializer
     create_serializer_class = GalleryAlbumSerializer
@@ -279,6 +282,9 @@ class GalleryImageViewSet(CustomModelViewSet):
     """
     相册图片管理
     """
+
+    # 公开相册中的图片全员可见，不按部门隔离数据（与相册一致）
+    extra_filter_class = []
 
     queryset = GalleryImage.objects.select_related("album")
     serializer_class = GalleryImageSerializer
