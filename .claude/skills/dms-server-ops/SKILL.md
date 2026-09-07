@@ -71,22 +71,59 @@ docker exec -i "$CONTAINER" mysqldump -uroot -pDmsMysql@2024 --single-transactio
 
 **★ 自动备份体系（2026-08-20 建立）：**
 
-| 项 | 值 |
-|----|----|
-| 脚本 | `/opt/db_backup.sh`（每日凌晨 3:00，cron） |
-| 备份目录 | `/opt/backups/dms_db_backup_YYYYMMDD_HHMMSS.sql.gz`（gzip 约 3.4M） |
-| 清理策略 | `find -mtime +30 -delete` 自动删 30 天前备份 |
-| 日志 | `/opt/backups/backup_history.log`（成功）/ `backup_error.log`（错误） |
+| 项       | 值                                                                                      |
+| -------- | --------------------------------------------------------------------------------------- |
+| 脚本     | `/opt/db_backup.sh`（每日凌晨 3:00，cron）                                              |
+| 备份目录 | `/opt/backups/dms_db_backup_YYYYMMDD_HHMMSS.sql.gz`（gzip 约 3.4M）                     |
+| 清理策略 | `find -mtime +30 -delete` 自动删 30 天前备份                                            |
+| 日志     | `/opt/backups/backup_history.log`（成功）/ `backup_error.log`（错误）                   |
 | 历史归档 | `/opt/db_backups/`（旧周备份脚本 weekly_db_backup.sh 的历史文件，脚本已停用，文件保留） |
 
 **cron 任务清单（当前）：**
+
 ```bash
 0 2 * * *  /opt/clear_login_locks.sh        # 每天2点 解锁账号
 0 8 * * 1  /opt/weekly_login_report.sh      # 周一8点 周登录报表
 0 3 * * *  /opt/db_backup.sh                # 每天3点 数据库备份+30天清理
+35 3 * * * /opt/clear_stale_message_unread.sh   # 每天3:35 清理30天前消息中心未读+孤立行+刷SSE缓存（2026-09-07 建立，避开3:00备份）
 ```
 
+### 消息中心未读/角标（★ 2026-09-07 排查沉淀）
+
+**表结构（易错！）：**
+- 消息主表 `dvadmin_message_center`（target_type 3=系统全员通知）
+- 收件人未读表 `dvadmin_message_center_target_user` —— **表名没有中间 system**（table_prefix 只加在开头），SQL 写错会 1146 且被 `2>/dev/null` 吞成空输出，易误判"数据为空"
+
+**角标数字链路：**
+- websocket 连接（`/ws/<jwt>/`，websocketConfig.py）时：未读>0 推"请查看您的未读消息~"+unread=N，否则推"您已上线"unread=0
+- SSE（`/sse/?token=`，sse_views.py）：**只在 `last_db_change_time` 缓存变化后推一次**真实未读数（首连不推）——SQL 直改数据后必须手动 `cache.set('last_db_change_time', time.time())` 否则在线页面角标不变
+- 前端 store `messageCenter.ts` → user.vue 铃铛 badge
+
+**"全员每账号固定 N 条未读清不掉"的根因：**
+- 系统群发（target_type=3）给**全部 IAM 账号**各插一行 target_user，含从不登录的账号
+- 大量历史群发积累 → 全库数万未读（实测 43442 条），每个人看到的固定 20 条是同一批历史群发
+- 单条"查看"才标已读，用户不看就永远挂角标
+
+**根治三件套：**
+1. 前端机制：mark_all_read 接口（白名单免按钮权限）+ 进消息中心页自动清 + 铃铛"全部已读"按钮
+2. cron：`/opt/clear_stale_message_unread.sh`（30 天前未读置已读 + 清孤立行 + 刷 SSE 缓存）
+3. 规范：系统群发前评估必要性；ORM 删除消息会级联删 target_user 行（Django 层 CASCADE，db_constraint=False 只关数据库约束）
+
+**清零命令模板（ORM 触发信号，勿用裸 SQL 否则角标不刷新）：**
+```bash
+cd /opt/dms/backend && DJANGO_SETTINGS_MODULE=application.settings /opt/dms/venv/bin/python3 manage.py shell -c "
+from dvadmin.system.models import MessageCenterTargetUser as M
+from django.core.cache import cache
+import time
+q = M.objects.filter(is_read=0); print('清零条数:', q.count())
+q.update(is_read=True)
+cache.set('last_db_change_time', time.time(), timeout=None)"
+```
+
+**⚠️ 批量部署粘贴教训（2026-09-07）：** 整块粘贴多行命令时，若前一条命令未结束（如 docker exec 等待中），后续行只被回显不执行——tar 等关键命令**逐条执行**，且解压后用 `grep -c` / `ls -la` 验证 mtime 确认真的生效。
+
 **手动备份（部署前必做）：**
+
 ```bash
 mkdir -p /opt/backups
 docker exec -i "$CONTAINER" mysqldump -uroot -pDmsMysql@2024 --single-transaction --routines --triggers --databases dms kpi_db > /opt/backups/dms_db_backup_$(date +%Y%m%d_%H%M%S).sql
@@ -214,12 +251,13 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/api/init/settings/
 
 **错误文案与含义**（前端 service.ts 拦截器格式 `msg: url`）：
 
-| 文案 | 后端来源 | 含义 |
-|------|---------|------|
-| `您没有执行该操作的权限。` | DRF PermissionDenied 中文翻译 → CustomExceptionHandler | 按钮权限不匹配 |
-| `接口地址不正确` | exception.py 的 Http404 分支 | 资源不存在（含重复删除） |
+| 文案                       | 后端来源                                               | 含义                     |
+| -------------------------- | ------------------------------------------------------ | ------------------------ |
+| `您没有执行该操作的权限。` | DRF PermissionDenied 中文翻译 → CustomExceptionHandler | 按钮权限不匹配           |
+| `接口地址不正确`           | exception.py 的 Http404 分支                           | 资源不存在（含重复删除） |
 
 **关键知识点**：
+
 1. **has_api_permission 匹配规则**（permission.py）：请求 `api:method` 与角色按钮 pattern 正则匹配；按钮 api 里 `{id}` → `([a-zA-Z0-9-]+)`。**method 必须完全匹配**（0=GET 1=POST 2=PUT/PATCH 3=DELETE）
 2. **按钮表可能缺 GET 详情定义**：`/api/system/user/{id}/` 原来只有 PUT/DELETE 按钮，OrgUserPicker 回显调 GET 永远 403 → 已补 `userDetail` 按钮
 3. **OrgUserPicker 依赖 4 个接口**，发布内容的角色（4-11 专业管理员）都要有：
@@ -304,11 +342,11 @@ crontab -l
 
 ## 10. 服务器定时任务（cron 清单）
 
-| cron | 脚本 | 说明 |
-|------|------|------|
-| `0 2 * * *` | `/opt/clear_login_locks.sh` | 每天凌晨 2 点解锁被锁账号 |
-| `0 8 * * 1` | `/opt/weekly_login_report.sh` | 每周一 8 点生成登录周报 |
-| `0 3 * * *` | `/opt/db_backup.sh` | 每天凌晨 3 点数据库备份 + 30 天清理 |
+| cron        | 脚本                          | 说明                                |
+| ----------- | ----------------------------- | ----------------------------------- |
+| `0 2 * * *` | `/opt/clear_login_locks.sh`   | 每天凌晨 2 点解锁被锁账号           |
+| `0 8 * * 1` | `/opt/weekly_login_report.sh` | 每周一 8 点生成登录周报             |
+| `0 3 * * *` | `/opt/db_backup.sh`           | 每天凌晨 3 点数据库备份 + 30 天清理 |
 
 **查看/修改：** `crontab -l` / `crontab -e`
 
@@ -397,4 +435,7 @@ WHERE l.login_type=3
 GROUP BY d.name ORDER BY 账号数 DESC LIMIT 20;
 " 2>/dev/null
 ```
+
+```
+
 ```

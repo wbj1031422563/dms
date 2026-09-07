@@ -2,8 +2,8 @@
 	<div class="layout-navbars-breadcrumb-user-news">
 		<div class="head-box">
 			<div class="head-box-title">{{ $t('message.user.newTitle') }}</div>
-			<!-- 全部已读：一键清零未读角标（与消息中心 mark_all_read 同一接口） -->
-			<div class="head-box-btn" v-if="state.newsList.length > 0" @click="onAllReadClick">{{ $t('message.user.newBtn') }}</div>
+			<!-- 全部已读：有未读角标即显示（不再依赖面板有无消息），点击调 mark_all_read 一键清零 -->
+			<div class="head-box-btn" v-if="showAllReadBtn" @click="onAllReadClick">{{ $t('message.user.newBtn') }}</div>
 		</div>
 		<div class="content-box">
 			<template v-if="state.newsList.length > 0">
@@ -22,33 +22,38 @@
 </template>
 
 <script setup lang="ts" name="layoutBreadcrumbUserNews">
-import { reactive, onBeforeMount, ref, onMounted } from 'vue';
+import { reactive, onBeforeMount, ref, onMounted, computed } from 'vue';
+import { messageCenterStore } from '/@/stores/messageCenter';
+import { MarkAllRead } from '/@/views/system/messageCenter/api';
+import { useRouter } from 'vue-router';
+import { request } from '/@/utils/service';
 
 // 定义变量内容
 const state = reactive({
 	newsList: [] as any,
 });
 
+const route = useRouter();
+const messageCenter = messageCenterStore();
+
+// 有未读角标（store 驱动）或面板有消息时显示「全部已读」
+const showAllReadBtn = computed(() => messageCenter.unread > 0 || state.newsList.length > 0);
+
 // 全部已读点击：调后端接口清零本人未读 → 清空面板 → 角标归零
-import { messageCenterStore } from '/@/stores/messageCenter';
-import { MarkAllRead } from '/@/views/system/messageCenter/api';
 const onAllReadClick = () => {
 	MarkAllRead()
 		.then(() => {
-			const messageCenter = messageCenterStore();
 			messageCenter.setUnread(0);
 			state.newsList = [];
 		})
 		.catch(() => {});
 };
 // 前往通知中心点击
-import { useRouter } from 'vue-router';
-const route = useRouter();
 const onGoToGiteeClick = () => {
 	route.push('/messageCenter');
 };
 //获取最新消息
-import { request } from '/@/utils/service';
+
 const getLastMsg = () => {
 	request({
 		url: '/api/system/message_center/get_newest_msg/',
