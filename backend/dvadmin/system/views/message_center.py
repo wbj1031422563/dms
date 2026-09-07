@@ -12,6 +12,7 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 
 from dvadmin.system.models import MessageCenter, Users, MessageCenterTargetUser
 from dvadmin.utils.json_response import SuccessResponse, DetailResponse
+from dvadmin.utils.permission import CustomPermission
 from dvadmin.utils.serializers import CustomModelSerializer
 from dvadmin.utils.viewset import CustomModelViewSet
 
@@ -207,6 +208,15 @@ class MessageCenterViewSet(CustomModelViewSet):
     serializer_class = MessageCenterSerializer
     create_serializer_class = MessageCenterCreateSerializer
     extra_filter_backends = []
+
+    def get_permissions(self):
+        """
+        mark_all_read / get_self_receive / get_newest_msg 属于"本人数据"接口，
+        所有登录用户都可用（不依赖菜单按钮权限），与值班排班 me 接口的白名单做法一致。
+        """
+        if self.action in ("mark_all_read", "get_self_receive", "get_newest_msg"):
+            return [IsAuthenticated()]
+        return [CustomPermission()]
 
     def get_queryset(self):
         if self.action == 'list':

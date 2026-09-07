@@ -2,8 +2,8 @@
 	<div class="layout-navbars-breadcrumb-user-news">
 		<div class="head-box">
 			<div class="head-box-title">{{ $t('message.user.newTitle') }}</div>
-
-			<!-- <div class="head-box-btn" v-if="state.newsList.length > 0" @click="onAllReadClick">{{ $t('message.user.newBtn') }}</div> -->
+			<!-- 全部已读：一键清零未读角标（与消息中心 mark_all_read 同一接口） -->
+			<div class="head-box-btn" v-if="state.newsList.length > 0" @click="onAllReadClick">{{ $t('message.user.newBtn') }}</div>
 		</div>
 		<div class="content-box">
 			<template v-if="state.newsList.length > 0">
@@ -29,9 +29,17 @@ const state = reactive({
 	newsList: [] as any,
 });
 
-// 全部已读点击
+// 全部已读点击：调后端接口清零本人未读 → 清空面板 → 角标归零
+import { messageCenterStore } from '/@/stores/messageCenter';
+import { MarkAllRead } from '/@/views/system/messageCenter/api';
 const onAllReadClick = () => {
-	state.newsList = [];
+	MarkAllRead()
+		.then(() => {
+			const messageCenter = messageCenterStore();
+			messageCenter.setUnread(0);
+			state.newsList = [];
+		})
+		.catch(() => {});
 };
 // 前往通知中心点击
 import { useRouter } from 'vue-router';
