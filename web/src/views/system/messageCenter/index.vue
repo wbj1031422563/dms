@@ -15,6 +15,8 @@
 import { ref, onMounted } from 'vue';
 import { useFs } from '@fast-crud/fast-crud';
 import createCrudOptions from './crud';
+import { MarkAllRead } from './api';
+import { messageCenterStore } from '/@/stores/messageCenter';
 
 //tab选择
 const tabActivted = ref('send');
@@ -28,8 +30,16 @@ const context: any = { tabActivted }; //将 tabActivted 通过context传递给cr
 // 初始化crud配置
 const { crudRef, crudBinding, crudExpose } = useFs({ createCrudOptions, context });
 
-// 页面打开后获取列表数据
+// 页面打开后：先一键标记全部已读（清除角标），再刷新列表保持"已读"状态一致
 onMounted(() => {
-	crudExpose.doRefresh();
+	MarkAllRead()
+		.then(() => {
+			const store = messageCenterStore();
+			store.setUnread(0);
+			crudExpose.doRefresh();
+		})
+		.catch(() => {
+			crudExpose.doRefresh();
+		});
 });
 </script>

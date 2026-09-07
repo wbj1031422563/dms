@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 import json
+import time
 
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+from django.core.cache import cache
 from django_restql.fields import DynamicSerializerMethodField
 from rest_framework import serializers
 from rest_framework.decorators import action, permission_classes
@@ -244,6 +246,22 @@ class MessageCenterViewSet(CustomModelViewSet):
             return self.get_paginated_response(serializer.data)
         serializer = MessageCenterTargetUserListSerializer(queryset, many=True, request=request)
         return SuccessResponse(data=serializer.data, msg="获取成功")
+
+    @action(methods=['POST'], detail=False, permission_classes=[IsAuthenticated])
+    def mark_all_read(self, request):
+        """
+        将当前用户的所有未读消息标记为已读（进入消息中心时调用，一键清零角标）
+        """
+        user_id = self.request.user.id
+        updated = MessageCenterTargetUser.objects.filter(
+            users__id=user_id, is_read=False
+        ).update(is_read=True)
+        # 批量 update 不触发 post_save 信号，手动刷新 SSE 的 last_db_change_time
+        cache.set('last_db_change_time', time.time(), timeout=None)
+        # 推送更新后的未读数（0）
+        websocket_push(user_id, message={"sender": 'system', "contentType": 'TEXT',
+                                         "content": '消息已全部标记为已读', "unread": 0})
+        return DetailResponse(data={"cleared": updated}, msg=f"已标记 {updated} 条消息为已读")
 
     @action(methods=['GET'], detail=False, permission_classes=[IsAuthenticated])
     def get_newest_msg(self, request):

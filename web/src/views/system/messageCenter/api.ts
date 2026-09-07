@@ -44,6 +44,15 @@ export function AddObj(obj: AddReq) {
     });
 }
 
+/** 将当前用户所有未读消息标记为已读（进入消息中心时一键清零角标） */
+export function MarkAllRead() {
+    return request({
+        url: apiPrefix + 'mark_all_read/',
+        method: 'post',
+        data: {},
+    });
+}
+
 
 
 
