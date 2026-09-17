@@ -10,6 +10,7 @@ web/package-lock.json
 
 # ===== 打包/部署产物（勿提交）=====
 *.tar.gz
+*.7z
 *.whl
 dms_full_backup_*.sql
 docs/dump-*.sql
