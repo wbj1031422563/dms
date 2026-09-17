@@ -126,8 +126,8 @@ urlpatterns = (
             # 前端页面映射
             path('web/', web_view, name='web_view'),
             path('web/<path:filename>', serve_web_files, name='serve_web_files'),
-            # sse
-            path('sse/', sse_view, name='sse'),
+            # sse（前端请求 /api/sse/，需与 /api/ 前缀保持一致）
+            path('api/sse/', sse_view, name='sse'),
             path(r'api/dvadmin_celery/', include('dvadmin3_celery.urls')),
         ]
         + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

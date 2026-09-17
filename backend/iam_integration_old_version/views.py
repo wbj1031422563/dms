@@ -1115,7 +1115,7 @@ class QueryAllResourceIdsServiceView(IAMSyncBaseView):
 
 
 class QueryResourceByIdServiceView(IAMSyncBaseView):
-    def post(self, request):
+    def post(self, request):0
         payload = parse_iam_payload(request)
         try:
             validate_common_security(payload)

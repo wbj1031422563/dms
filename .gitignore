@@ -7,3 +7,31 @@
 web/package-lock.json
 
 *.bat
+
+# ===== 打包/部署产物（勿提交）=====
+*.tar.gz
+*.whl
+dms_full_backup_*.sql
+docs/dump-*.sql
+deploy_backups/
+
+# 前端构建产物（服务器由部署流程生成）
+/backend/templates/web/
+
+# 业务数据导出与教程资源
+/backend/sql/
+/help/
+
+# 含生产密钥的本地配置（已提交脱敏版 env.example.py）
+/docs/server-config/env.py
+/scripts/server_env.py
+
+# 服务器代码快照备份（含 conf/env.py 生产密钥）
+/server_snapshot/
+
+# 临时文件
+/temp_daily_tips_models.py
+/temp_daily_tips_views.txt
+
+# Office 临时锁文件
+~$*
