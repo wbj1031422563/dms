@@ -15,6 +15,7 @@ from dvadmin.system.models import Users, Role, LoginLog
 from dvadmin.utils.request_util import get_request_ip, get_ip_analysis, get_browser, get_os
 from .auth_service import iam_auth_service
 from .config import get_iam_config
+from .views import _password_has_risky_chars
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +205,13 @@ class IAMLoginView(APIView):
 
         if not success:
             error_msg = parse_iam_error_message(result)
+            # 特殊字符密码增强提示（与 views.py restful-login / IDPAuthenticate 一致）：
+            # IAM 认证接口对 <> 等特殊字符解码有缺陷，官网可登录但 REST 认证失败
+            if _password_has_risky_chars(password):
+                error_msg += (
+                    "；您的密码含特殊字符，统一身份认证接口可能不支持"
+                    "（官网可正常登录），建议到统一身份认证官网修改密码后重试"
+                )
             logger.warning(f"IAM登录失败: username={username}, error={error_msg}")
             return Response({
                 'code': 4001,

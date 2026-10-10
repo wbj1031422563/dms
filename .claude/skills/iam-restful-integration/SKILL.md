@@ -91,7 +91,8 @@ index.jsp 参考逻辑：
 3. 无 AppHub 头 → JSONP setIDPCookie 种 Cookie → 跳 apphubUrl/index
 ```
 - **同账号系统间免密**：A 系统登录种下 SSO Cookie 后，B 系统调 getIDPToken 即可免密，反之亦然（所有系统共用 IDP 域 Cookie）
-- **⚠️ 重要**：全部官方文档中 **不存在 getSSOSecurityCode / 安全码接口**。门户跳转其他 IAM 系统的正确方式：登录时种 SSO Cookie + 目标系统自己走 getIDPToken 场景 B。此前 `sso_apps/views.py` 里的 `iam_redirect`（getSSOSecurityCode）无文档依据，应改为直接跳转应用 URL（目标系统凭 Cookie 免密）或跳 IAM apphub 入口
+- **⚠️ 重要**：全部官方文档中 **不存在 getSSOSecurityCode / 安全码接口**。门户跳转其他 IAM 系统的正确方式：登录时种 SSO Cookie + 目标系统自己走 getIDPToken 场景 B。
+- **2026-09-18 已清理**：`sso_apps/views.py` 的 `iam_redirect` 中基于 getSSOSecurityCode 的换票实现已移除 —— 该分支要求 `iam_target_system_id` 非空才触发，而生产库 21 条记录该字段**全为空**，从未执行过。现 `iam_redirect` 只记跳转日志后 302 到目标 URL（即场景 C 的正确行为）。出站 SSO 排查清单见 `docs/IAM出站SSO-浏览器Cookie验证.md`
 
 ---
 
@@ -222,7 +223,7 @@ DMS 工程实现以 SM4 为准（`iam_integration/crypto.py`），对接前确�
 | SSO 快捷入口 | `backend/sso_apps/`、首页 `web/src/views/system/home/index.vue` |
 | 角色集成 | `backend/iam_role_integration/` |
 
-**遗留待办**：① sso_apps `iam_redirect` 的 getSSOSecurityCode 实现无文档依据，需按第 3 节场景 C 改造；② 密码加密算法 SM4/DES 待与 IAM 确认；③ SM4 模式（ECB/CBC）与填充、SM3 签名字段序列以 crypto.py 实现为准。
+**遗留待办**：~~① sso_apps `iam_redirect` 的 getSSOSecurityCode 实现无文档依据，需按第 3 节场景 C 改造~~（✅ 2026-09-18 已清理）；② 密码加密算法 SM4/DES 待与 IAM 确认；③ SM4 模式（ECB/CBC）与填充、SM3 签名字段序列以 crypto.py 实现为准；**④ 出站 SSO：DMS 侧已全链路打通（2026-09-21 实测）** —— 中转页 `/sso-jump`（v3）浏览器直连 IAM getIDPToken 换票 + setIDPCookie 种票全绿；**剩余阻塞全在目标系统侧（A4）**：WeiLearning/ITSM/法务/OA 均不实现换票，待信息化答复 Q4；**票据有效期仅 16 分钟**（IAM 侧配置），待信息化答复 Q5（可否延长至 8 小时）。要点：getIDPToken 必须浏览器直连（带 Cookie），服务端代调必被拒（hasSSO=false 实测）。验证记录见 `docs/IAM出站SSO-浏览器Cookie验证.md` 第七节。
 
 ---
 
@@ -266,5 +267,6 @@ resolved_bm = bm if bm else section_bm  # bm优先（科室）
 1. **IAM 密码不支持 `<>` 尖括号** — 返回 `Parameters_missing`，四种编码方式均失败。让用户改密码避开 `<>` 即可。DMS 已加友好提示。
 2. **IAM 登录日志** — `login_type=3` 标识 IAM 登录（模型 choices 只有 1=普通/2=微信，3 是扩展值）。`auth_views.py` 的 `_save_iam_login_log()` 写日志，与本地登录同表 `dvadmin_system_login_log`。
 3. **登录统计 SQL** — 按周统计：`YEARWEEK(create_datetime,1)` + `COUNT(DISTINCT ip)` + `COUNT(DISTINCT username)`。周报脚本 `/opt/weekly_login_report.sh`。
-4. **SSO 免密跳转** — `sso_apps/views.py` 的 `iam_redirect` action：校验 tokenId → 取 accountId → 调 `getSSOSecurityCode` → 拼 `ssoCode` 跳转。前端首页 SSO 卡片 href 指向 `/api/sso_app_links/{id}/iam_redirect/`。
+4. **SSO 免密跳转** — ⚠️ **2026-09-18 修正**：原记录的「调 `getSSOSecurityCode` 换安全码」实现已于该日移除（该接口在官方文档中**不存在**，且生产库 21 条记录 `iam_target_system_id` 全为空，从未执行过）。**出站免密的真实机制是「IDP 域 Cookie」**：登录时前端调 `setIDPCookie` 在 IAM 域种 Cookie，跳转后由**目标系统自己**调 `getIDPToken` 换票，本系统不做换票动作。前端首页 SSO 卡片 href 指向 `/api/sso_app_links/{id}/iam_redirect/`，该 action 现在只记日志后 302 到目标 URL。
 5. **错误码补充** — `login.form.error.otpCode.invalidNumber`=OTP 动态码错误；`login.form.error.userpass.invalidNumber`(001)=用户名密码错误。
+6. **SSO 全景记录** — 失败/成功/技术路线/时间线/责任边界/待办的完整沉淀见 **`docs/IAM-SSO全景记录.md`**（2026-09-24 汇总）。出站免密定案：DMS 侧 100% 完成（种 Cookie + v3 中转页换票续期），4 个目标系统全 A4，阻塞全在信息化侧（Q4/Q5）。

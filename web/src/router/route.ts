@@ -95,5 +95,14 @@ export const staticRoutes: Array<RouteRecordRaw> = [
 		meta: {
 			title: 'message.router.personal'
 		},
+	},
+	{
+		// 出站 SSO 中转页：点卡片后先刷新 IAM 域 SSO 票，再跳目标系统
+		path: '/sso-jump',
+		name: 'ssoJump',
+		component: () => import('/@/views/sso/ssoJump/index.vue'),
+		meta: {
+			title: 'SSO跳转中',
+		},
 	}
 ];

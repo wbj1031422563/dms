@@ -770,7 +770,6 @@ import {
 	PARTY_COMMITTEE_PUBLIC_DETAIL_NAME,
 } from '/@/views/party_committee/routes';
 import { getBaseURL, getMediaURL } from '/@/utils/baseUrl';
-import { Session } from '/@/utils/storage';
 import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/tool_software/api';
 
 import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_report/biReportViewer/api';
@@ -1605,11 +1604,21 @@ export default defineComponent({
 			return getMediaURL(u);
 		};
 
-		/** SSO 应用跳转地址：IAM 接入的系统附带 iamTokenId，后端换安全码免密跳转 */
+		/**
+		 * 出站 SSO 跳转地址。
+		 *
+		 * 出站免密由「IDP 域 Cookie」实现：跳转前先经过中转页 /sso-jump，用登录时
+		 * 保存的票据把 SSO Cookie 刷新/种到 IAM 域，再进入目标系统 —— 由【目标系统
+		 * 自己】调 getIDPToken 换票，本系统不拼接、不携带任何票据到目标地址。
+		 * 机理详见 backend/sso_apps/views.py 的 iam_redirect 文档。
+		 *
+		 * iam_target_system_id 有值 = 该卡片启用 SSO 中转（在后台「SSO应用」管理中填写）。
+		 */
 		const ssoAppHref = (app: any) => {
 			if (!app?.iam_target_system_id) return app?.url || '#';
-			const token = Session.get('iamTokenId') || '';
-			return `/api/sso_app_links/${app.id}/iam_redirect/?iamTokenId=${encodeURIComponent(token)}`;
+			const target = encodeURIComponent(app?.url || '');
+			const name = encodeURIComponent(app?.name || '目标系统');
+			return `#/sso-jump?target=${target}&name=${name}`;
 		};
 
 		onMounted(() => {

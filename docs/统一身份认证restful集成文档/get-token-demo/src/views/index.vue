@@ -62,11 +62,13 @@ const formattedJson = computed(() => {
  */
 // @ts-ignore
 async function login() {
-  // 这里可以是从服务端获取客户端真实IP地址
-  const ip = '127.0.0.1'
+  // 这里可以是从服务端获取客户端真实IP地址；本地联调通过 URL 传参：
+  //   http://localhost:5173/?appId=LovolDMS&remoteIp=10.x.x.x（remoteIp 填本机 IP，须与登录种 Cookie 时一致）
+  const query = new URLSearchParams(window.location.search)
+  const ip = query.get('remoteIp') || '127.0.0.1'
   console.log("准备调用获取token凭证")
-  // 这里换成真实的appid
-  const appId = "TEST";
+  // 这里换成真实的appid（默认已换成 LovolDMS，可用 URL 参数覆盖）
+  const appId = query.get('appId') || "LovolDMS";
   await jsonpPromise<any>(`https://iam.weichai.com/idp/restful/getIDPToken?appId=${appId}&jsonpCallback=GetToken&remoteIp=${ip}`);
 }
 

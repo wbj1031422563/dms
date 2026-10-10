@@ -43,7 +43,7 @@
 <script lang="ts">
 import { toRefs, reactive, defineComponent, computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ElMessage, FormInstance, FormRules } from 'element-plus';
+import { ElMessage, ElMessageBox, FormInstance, FormRules } from 'element-plus';
 import Cookies from 'js-cookie';
 import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '/@/stores/themeConfig';
@@ -58,6 +58,10 @@ import { DictionaryStore } from '/@/stores/dictionary';
 import { SystemConfigStore } from '/@/stores/systemConfig';
 
 const IAM_REMEMBER_KEY = 'login_iam_remember';
+
+// IAM 认证接口对特殊字符解码有缺陷（<> 直接拒绝；+/&= 空格等易致密码被改），
+// 登录前预检提示用户（不拦截，用户确认后照常尝试）
+const IAM_RISKY_PASSWORD_PATTERN = /[<>+/&= #%?]/;
 
 const encodePwd = (pwd: string) => {
 	try {
@@ -189,6 +193,18 @@ export default defineComponent({
 			if (!formRef.value) return;
 			await formRef.value.validate(async (valid: any) => {
 				if (valid) {
+					// 特殊字符密码预检：IAM 认证接口对 <> 等解码有缺陷（不拦截，仅提示）
+					if (IAM_RISKY_PASSWORD_PATTERN.test(state.ruleForm.password)) {
+						try {
+							await ElMessageBox.confirm(
+								'您的密码含特殊字符（<>+/&= #%?），统一身份认证接口可能不支持（官网可正常登录）。建议到统一身份认证官网修改密码后重试。是否仍要尝试登录？',
+								'特殊字符密码提醒',
+								{ type: 'warning', confirmButtonText: '仍要登录', cancelButtonText: '取消' }
+							);
+						} catch {
+							return;
+						}
+					}
 					state.loading.signIn = true;
 					try {
 						const res: any = await loginApi.iamLogin({
@@ -202,6 +218,7 @@ export default defineComponent({
 						Cookies.set('username', data.user.username);
 						Session.set('token', data.access);
 						Session.set('iamTokenId', data.tokenId);
+							Session.set('iamSetCookieUrl', data.setCookieUrl || '');
 						
 						// 写入 IAM SSO Cookie，使跳转其他系统时免登
 						if (data.setCookieUrl) {
@@ -262,6 +279,7 @@ export default defineComponent({
 					Session.set('token', data.access);
 					
 					if (data.setCookieUrl) {
+						Session.set('iamSetCookieUrl', data.setCookieUrl);
 						await setIAMCookie(data.setCookieUrl);
 					}
 					

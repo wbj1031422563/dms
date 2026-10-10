@@ -325,6 +325,7 @@ def idp_authenticate(
                 raise ValueError(msg.get("content") or msg.get("name") or "认证失败")
             raise ValueError(str(msg))
         data_obj = result.get("data", {})
+        
         if not isinstance(data_obj, dict):
             raise ValueError("IAM 返回 data 格式异常")
         return data_obj

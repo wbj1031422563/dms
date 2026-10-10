@@ -2,8 +2,6 @@ import os
 import time
 import hashlib
 import logging
-import requests
-from urllib.parse import urlencode
 
 from django.core.files.storage import default_storage
 from django.shortcuts import redirect
@@ -72,87 +70,46 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
 
     @action(detail=True, methods=["get"], url_path="iam_redirect", permission_classes=[IsAuthenticated])
     def iam_redirect(self, request, pk=None):
-        """获取IAM SSO安全码并跳转到目标系统。
+        """跳转到目标系统（出站单点登录入口）。
 
-        SSO 免密流程：
-        1. 前端从登录响应中保存的 iamTokenId（Session）随请求传入
-        2. 后端用 tokenId 向 IAM 换取用户 accountId
-        3. 用 accountId + 目标系统ID 向 IAM 申请一次性 SSO 安全码
-        4. 携带 ssoCode 跳转目标系统，目标系统凭安全码免密登录
+        ⚠️ 出站 SSO 的正确机制
+
+        依据竹云 6-2 文档与官方示例
+        （docs/统一身份认证restful集成文档/设置单据接口示例文件/index.jsp「场景C」）：
+
+            各系统共用 IDP 域 Cookie。用户在本系统登录时，前端通过 JSONP 调
+            setIDPCookie，在浏览器 IAM 域（iam.weichai.com）下种下 SSO Cookie。
+            跳转到目标系统后，由【目标系统自己】调 getIDPToken 读取该 Cookie
+            换取 tokenId，从而免密建立自己的会话。
+
+        因此本系统在跳转时【无需、也无法】替目标系统完成换票，只负责把用户送到
+        目标系统。免密能否成立取决于两个前提，且都在本系统之外：
+
+            前提1（浏览器侧）：IAM 域下确实存在 SSO Cookie。
+                由前端登录时调用 setIDPCookie 建立。若被浏览器按「跨站写 Cookie」
+                拦截，此前提不成立。排查方法见 docs/IAM出站SSO-浏览器Cookie验证.md
+            前提2（目标系统侧）：目标系统已接入同一套 IAM，并实现 getIDPToken 换票。
+                未接入的系统只会退回自己的登录页 —— 这属于目标系统 / IAM 侧的配置，
+                需由信息化确认，本系统无法代为解决。
+
+        本 action 保留的作用是记录出站跳转日志，便于排查 SSO 是否被触发、目标是否可达。
+
+        ⚠️ 历史遗留（已于 2026-09-18 移除）
+
+        本方法曾实现「用 tokenId 换 accountId → 调
+        {IAM}/apphub/account/getSSOSecurityCode 取一次性安全码 → 跳
+        {IAM}/apphub/account/sso/{code}」。移除原因：
+
+            1. getSSOSecurityCode 在竹云全部官方文档中【不存在】，无任何依据；
+            2. 该分支要求 iam_target_system_id 有值才触发，而生产库中 21 条记录
+               该字段【全部为空】，从未实际执行过；
+            3. 它并非出站 SSO 的实现路径，保留会误导后续对接。
         """
         link = self.get_object()
-        if not link.iam_target_system_id:
-            # 无IAM系统ID，直接跳转原地址
-            return redirect(link.url)
-
-        # 从查询参数获取前端保存的 IAM 票据（优先），其次尝试用户对象上的属性
-        iam_token_id = (request.query_params.get("iamTokenId") or "").strip()
-        if not iam_token_id:
-            iam_token_id = str(getattr(request.user, "iam_token_id", "") or "").strip()
-
-        if not iam_token_id:
-            logger.warning(
-                f"SSO跳转失败: 未找到 IAM 票据 (link={link.name}, user={request.user.username})，"
-                f"将直接跳转目标系统登录页"
-            )
-            return redirect(link.url)
-
-        remote_ip = request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip() \
-            or request.META.get("REMOTE_ADDR", "127.0.0.1")
-
-        # 1) 校验票据并拉取用户属性
-        iam_account_id = ""
-        try:
-            from iam_integration.iam_client import (
-                get_idp_user_attributes,
-                is_idp_token_valid,
-            )
-            if not is_idp_token_valid(iam_token_id, remote_ip):
-                logger.warning(f"SSO跳转失败: IAM 票据无效或已过期 (link={link.name})")
-                return redirect(link.url)
-            raw = get_idp_user_attributes(iam_token_id, remote_ip)
-            attrs = raw.get("attributes") or {}
-            # accountId 字段名可能有多种形态，逐一尝试
-            iam_account_id = (
-                str(attrs.get("accountId") or "")
-                or str(attrs.get("account_id") or "")
-                or str(attrs.get("uid") or "")
-                or str(attrs.get("employeeNumber") or "")
-            ).strip()
-        except Exception as e:
-            logger.warning(f"获取IAM accountId失败: {e}")
-
-        if not iam_account_id:
-            logger.warning(
-                f"SSO跳转失败: IAM 属性中未找到 accountId (link={link.name}, user={request.user.username})"
-            )
-            return redirect(link.url)
-
-        # 2) 向 IAM 申请一次性 SSO 安全码
-        try:
-            iam_host = getattr(settings, "IAM_BASE_URL", "https://iam.weichai.com")
-            iam_app_id = getattr(settings, "IAM_APP_ID", "LovolDMS")
-            code_url = f"{iam_host}/apphub/account/getSSOSecurityCode"
-            resp = requests.post(code_url, data={
-                "targetSystemId": link.iam_target_system_id,
-                "accountId": iam_account_id,
-                "appId": iam_app_id,
-            }, timeout=10)
-            if resp.status_code == 200:
-                result = resp.json()
-                # 响应字段名是 ssoSecurityCode（顶层），不是 data.securityCode
-                sso_code = result.get("ssoSecurityCode", "") or ""
-                if sso_code:
-                    # 复现 IAM apphub 的跳转：302 到 IAM 内部 SSO 端点，IAM 再 302 到目标系统
-                    sso_url = f"{iam_host}/apphub/account/sso/{sso_code}"
-                    logger.info(
-                        f"SSO免密跳转成功: link={link.name}, user={request.user.username}, "
-                        f"targetSystem={link.iam_target_system_id}, sso_url={sso_url}"
-                    )
-                    return redirect(sso_url)
-        except Exception as e:
-            logger.warning(f"获取IAM SSO安全码失败: {e}")
-
+        logger.info(
+            "出站跳转: link=%s → %s (IAM目标系统ID=%s)",
+            link.name, link.url, link.iam_target_system_id or "未登记",
+        )
         return redirect(link.url)
 
     @action(detail=False, methods=["put"], url_path="batch_sort")

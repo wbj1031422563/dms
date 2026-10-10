@@ -84,6 +84,18 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
           column: { minWidth: 220 },
           form: { rules: [{ required: true, message: '请输入跳转地址' }], component: { placeholder: 'https://...' } },
         },
+        iam_target_system_id: {
+          title: 'IAM目标系统ID', type: 'input',
+          column: {
+            minWidth: 110,
+            cellRender: ({ row }: any) => (row?.iam_target_system_id ? '已启用' : '-'),
+          },
+          form: {
+            value: '',
+            component: { placeholder: '填写任意非空值即启用（如目标系统名）' },
+            helper: '非空 = 点卡片先走 SSO 中转页（刷新 IAM 票据后跳转）；留空 = 直接打开跳转地址',
+          },
+        },
         icon: {
           title: '图标', type: 'dict-select',
           dict: dict({ data: ICON_OPTIONS.map(n => ({ label: n, value: n })) }),

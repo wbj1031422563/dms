@@ -69,24 +69,30 @@ docker exec -i "$CONTAINER" mysql -uroot -pDmsMysql@2024 -e "USE dms; ..." 2>/de
 docker exec -i "$CONTAINER" mysqldump -uroot -pDmsMysql@2024 --single-transaction --routines --triggers --databases dms kpi_db > /opt/dms_full_backup_$(date +%Y%m%d_%H%M).sql
 ```
 
-**★ 自动备份体系（2026-08-20 建立）：**
+**★ 自动备份体系（2026-09-24 v2 重写，去 docker 依赖）：**
 
 | 项       | 值                                                                                      |
 | -------- | --------------------------------------------------------------------------------------- |
 | 脚本     | `/opt/db_backup.sh`（每日凌晨 3:00，cron）                                              |
-| 备份目录 | `/opt/backups/dms_db_backup_YYYYMMDD_HHMMSS.sql.gz`（gzip 约 3.4M）                     |
-| 清理策略 | `find -mtime +30 -delete` 自动删 30 天前备份                                            |
-| 日志     | `/opt/backups/backup_history.log`（成功）/ `backup_error.log`（错误）                   |
-| 历史归档 | `/opt/db_backups/`（旧周备份脚本 weekly_db_backup.sh 的历史文件，脚本已停用，文件保留） |
+| 备份方式 | 优先本机 `mysqldump`（凭据走 `/tmp/.mybackup_*.cnf` 0600 临时文件，不进命令行/ps）；无 mysqldump 时回退 `manage.py dumpdata` |
+| 备份目录 | `/opt/backups/dms_db_backup_YYYYMMDD_HHMMSS.sql.gz`（gzip 约 4.6M，原始 SQL 约 33M）    |
+| 清理策略 | `find -mtime +14 -delete` 自动删 14 天前备份（只匹配 .gz / dumpdata .json，不动手动 .sql） |
+| 日志     | `/var/log/db_backup.log`（脚本内 exec 重定向，成功失败都在这；不再发 root 邮件）        |
+| 失败检测 | mysqldump 非零退出即报错；SQL < 100KB 判定异常并保留原文件待排查；脚本内必须 `export DJANGO_SETTINGS_MODULE=application.settings` |
+
+**⚠️ 2026-09-24 教训**：8-20 旧版脚本用 `docker exec mysqldump`，服务器卸掉 docker 后每天 03:00 静默失败（报错只在 root 邮件），**数据库曾 17 天零自动备份（9-07~9-24）**才被发现。排查线索：`ls -lt /opt/backups/` 看最新备份 mtime + `tail /var/spool/mail/root` 看 cron 报错。9-20 重写 clear_login_locks/weekly_login_report 时**漏掉了 db_backup.sh**，这次一并修复。
 
 **cron 任务清单（当前）：**
 
 ```bash
-0 2 * * *  /opt/clear_login_locks.sh        # 每天2点 解锁账号
-0 8 * * 1  /opt/weekly_login_report.sh      # 周一8点 周登录报表
-0 3 * * *  /opt/db_backup.sh                # 每天3点 数据库备份+30天清理
-35 3 * * * /opt/clear_stale_message_unread.sh   # 每天3:35 清理30天前消息中心未读+孤立行+刷SSE缓存（2026-09-07 建立，避开3:00备份）
+0 2 * * *  /opt/clear_login_locks.sh >> /var/log/clear_login_locks.log 2>&1   # 每天2点 解锁账号（2026-09-20 改 Django ORM 版）
+0 8 * * 1  /opt/weekly_login_report.sh >> /var/log/weekly_login_report.log 2>&1   # 周一8点 周登录报表（调 /opt/iam_weekly_report.py，输出 /opt/iam_reports/）
+0 3 * * *  /opt/db_backup.sh                # 每天3点 数据库备份+14天清理（2026-09-24 v2 去 docker）
+30 2 * * * /usr/local/bin/check_help.sh     # 每天2:30 巡检（注意：在 /usr/local/bin/ 不是 /opt/）
+35 3 * * * /opt/clear_stale_message_unread.sh   # 每天3:35 消息中心30天未读清理+孤立行+刷SSE缓存（2026-09-24 重建，9-07 方案此前从未部署）
 ```
+
+⚠️ **2026-09-24 核对实际 crontab 发现并修正**：9-07 记录的 `/opt/clear_stale_message_unread.sh`（3:35）**当时只写了方案，从未真正部署**（服务器无此脚本、cron 无此条目、/var/log/cron 无执行记录）。当日已重建脚本（Django ORM：30 天前未读置已读 + `exclude(messagecenter_id__in=MessageCenter.objects.values('id'))` 删孤立行 + 刷 SSE 缓存）并补回 cron。日志 `/var/log/clear_stale_message_unread.log`。
 
 ### 消息中心未读/角标（★ 2026-09-07 排查沉淀）
 
@@ -193,9 +199,15 @@ GROUP BY YEARWEEK(create_datetime,1) ORDER BY 周 DESC;
 
 ### SSO 免密跳转
 
-- `sso_apps/views.py` 的 `iam_redirect` action：校验 tokenId → 取 accountId → `getSSOSecurityCode` → 拼 ssoCode 跳转
-- 首页 SSO 卡片 href 指向 `/api/sso_app_links/{id}/iam_redirect/`（有 `iam_target_system_id` 的链接）
-- 依赖：`iam_token_id` 需从前端登录响应保存（Session）
+- ⚠️ **机制已澄清（2026-09-18）**：出站免密靠 **IDP 域 Cookie**，不是后端换票。
+  登录时前端 JSONP 调 `setIDPCookie` 在 `iam.weichai.com` 域种 Cookie → 跳转目标系统 →
+  **目标系统自己**调 `getIDPToken` 读 Cookie 换 tokenId。本系统不做换票动作。
+- 原先基于 `getSSOSecurityCode` 的实现在官方文档中**不存在**，且生产库 21 条记录
+  `iam_target_system_id` 全为空从未执行，已于 2026-09-18 移除。
+- `sso_apps/views.py` 的 `iam_redirect` action 现仅记日志后 302 到目标 URL，
+  不再要求前端传 `iamTokenId`（票据不应进 URL / 浏览器历史 / nginx 访问日志）。
+- **未打通的前提**：浏览器需持有 IAM 域 SSO Cookie（跨站写法可能被浏览器拦截）。
+  验证步骤见 `docs/IAM出站SSO-浏览器Cookie验证.md`
 
 ---
 
@@ -239,6 +251,11 @@ curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/api/init/settings/
    - 修复：公开内容模块的 ViewSet 加 `extra_filter_class = []`
    - ✅ 已修模块：daily_tips（贴士/分类）、inform_bulletin（资讯快报）、gallery（相册+图片，2026-09-04）
    - ⚠️ 新增公开内容模块时先检查是否禁用部门过滤
+8. **conf/env.py 三副本分叉，部署包绝不能带 conf/**（2026-09-24 排查 IAM 配置时确认）：
+   - 服务器 `/opt/dms/backend/conf/env.py`（≥126 行）是**唯一完整真值**：IAM_BASE_URL/IAM_APP_ID 默认值被就地改成生产值（`https://iam.weichai.com` / `LovolDMS`），未用环境变量（5 个 IAM 环境变量全未设置）
+   - 本地 `backend/conf/env.py`（83 行，残缺存根，默认 `iamtest.weichai.com` / `RDP`）与 `docs/server-config/env.py`（75 行脱敏备份，同为测试默认值）都不是真值，且**三份都不在 git**
+   - 危险场景：部署包若含 `backend/conf/`，解压会把服务器配置回落成测试值 → IAM 登录全断、DB 密码变 `123456` 连不上库
+   - ✅ 防护：打包必须 `--exclude='backend/conf' --exclude='backend/logs' --exclude='backend/media' --exclude='__pycache__'`；服务器侧解压前 `tar -tzf | grep -E "backend/conf/"` 预检；部署后 `manage.py shell -c` 验证 `settings.IAM_BASE_URL` 无 `iamtest`；服务器 env.py 已备份到 `/opt/backups/env.py.<日期>`
 
 ### 菜单按钮权限补充（值班排班 2026-08-18 已建）
 
@@ -344,13 +361,14 @@ crontab -l
 
 | cron        | 脚本                          | 说明                                |
 | ----------- | ----------------------------- | ----------------------------------- |
-| `0 2 * * *` | `/opt/clear_login_locks.sh`   | 每天凌晨 2 点解锁被锁账号           |
-| `0 8 * * 1` | `/opt/weekly_login_report.sh` | 每周一 8 点生成登录周报             |
+| `0 2 * * *` | `/opt/clear_login_locks.sh`   | 每天凌晨 2 点：清零 login_error_count 并解锁「因登录失败被锁」的账号（**不动**管理员手动停用的账号） |
+| `0 8 * * 1` | `/opt/weekly_login_report.sh` | 每周一 8 点生成 IAM 登录周报（login_type=3）到 `/opt/iam_reports/`：txt/json + 周汇总/部门统计/部门统计按周/按月/活跃账号Top20 五个 CSV（utf-8-sig，Excel 直接打开） |
 | `0 3 * * *` | `/opt/db_backup.sh`           | 每天凌晨 3 点数据库备份 + 30 天清理 |
+| `30 2 * * *` | `/usr/local/bin/check_help.sh` | 服务器巡检 |
 
 **查看/修改：** `crontab -l` / `crontab -e`
 
-**⚠️ 已知问题**：`weekly_login_report.sh` 日志报 `docker: 未找到命令`（cron 环境 PATH 不含 docker 路径），脚本实际未跑成功。修复：脚本开头加 `export PATH=$PATH:/usr/bin:/usr/local/bin`，或脚本内 docker 命令用绝对路径。
+**✅ 2026-09-20 已修复**：`clear_login_locks.sh` 与 `weekly_login_report.sh` 原版用 `docker exec mysql`（cron 环境找不到 docker + 明文 root 密码），从未跑成功过。已重写为 **Django ORM 版**（`/opt/dms/venv/bin/python3 manage.py shell`）：不依赖 docker、无密码、按北京时间统计。旧版 clear_login_locks.sh 还会解锁**所有** is_active=0 账号（含手动停用），新版只解锁 `is_active=0 AND login_error_count>=5`。
 
 ---
 

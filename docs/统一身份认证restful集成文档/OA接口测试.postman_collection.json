@@ -1,0 +1,542 @@
+{
+	"info": {
+		"_postman_id": "3f7c1a2e-9b4d-4c6e-8a1f-5d2b7e9c4a10",
+		"name": "OA 异构 SSO 接口测试（泛微 e-cology9）",
+		"description": "按文件夹编号顺序测试（①→⑤）。\n\n使用前必做：\n1. 填「集合变量」：oaAccount（你的 OA 账号/工号，取决于映射规则）、appid（OA 管理员给的测试 Token 应用标识）、targetAppId + targetGetticket（某个已接入系统的 appid 及其 getticket 地址，找 OA 管理员要）\n2. Postman 设置：Settings → General → Automatically follow redirects 保持【关闭】（本集合关键请求已按请求禁用跟随，用于观察 302 + Location）\n3. Cookie jar 保持开启（默认开启）：④-2 种下的 OA 会话 Cookie 会自动带到 ④-3，这是模拟浏览器中转的关键\n4. ssoToken 默认「仅一次有效」：每轮测试前重跑 ②-1 或 ④-1 取新票，不要复用旧票\n5. 测试凭据 d36460ec/ddb6826d56ed 仅限测试环境（10.3.61.223:8080）；生产 appId/appSecret 向 OA 管理员单独申请\n6. 不要在生产 OA 上刷 getToken\n\ngetToken 错误对照表（返回值直接告诉你 OA 侧配置进度）：\n  Token认证未启用            → 找 OA 管理员开启 Token 认证\n  认证应用未注册            → 找 OA 管理员注册应用，拿 appid\n  认证应用未启用            → 找 OA 管理员启用\n  认证应用中没有设置此IP    → 把错误信息里打印的 IP 复制给管理员加白名单（注意：配 nginx 则要登记 nginx 出口 IP）\n  OA中找不到相关人员/人员不存在 → 换 loginid\n  该人员状态不是在职状态    → 换在职账号测试\n  直接返回一串 token        → ✅ 全通了，进入第②组\n\n目标结论：\n  ③ 组结论：checkToken 是否只读 → 决定 DMS 能否「先验票再跳转」\n  ④ 组结论：4-3 若 302 + Location 带 ?ticket= → 全景记录 11.5.1 未验证项成立，OA 中转捷径（已接 OA 的系统零改动）整条走通\n\n对应文档：docs/IAM-SSO全景记录.md §11、docs/OA跳转异构功能.md、泛微OA_Token认证功能介绍(异构跳转OA).md",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"variable": [
+		{
+			"key": "baseUrl",
+			"value": "http://10.3.61.223:8080",
+			"type": "string"
+		},
+		{
+			"key": "oaAccount",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "appid",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "targetAppId",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "targetGetticket",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "testAppId",
+			"value": "d36460ec",
+			"type": "string"
+		},
+		{
+			"key": "testAppSecret",
+			"value": "ddb6826d56ed",
+			"type": "string"
+		},
+		{
+			"key": "ssoToken",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "accessToken",
+			"value": "",
+			"type": "string"
+		},
+		{
+			"key": "ticket",
+			"value": "",
+			"type": "string"
+		}
+	],
+	"item": [
+		{
+			"name": "① 诊断（先做，零成本，不用等任何人）",
+			"description": "两个请求直接告诉你 OA 侧配置到哪一步了，对照集合说明里的错误对照表。",
+			"item": [
+				{
+					"name": "1-1 getToken 不带 appid（看配置进度）",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/ssologin/getToken?loginid={{oaAccount}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"ssologin",
+								"getToken"
+							],
+							"query": [
+								{
+									"key": "loginid",
+									"value": "{{oaAccount}}"
+								}
+							]
+						},
+						"description": "不带 appid：预期返回「Token认证未启用」或「认证应用未注册」等错误信息——错误文案直接指示 OA 侧缺哪项配置。"
+					},
+					"response": []
+				},
+				{
+					"name": "1-2 getToken 带错误 appid（WRONG）",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/ssologin/getToken?appid=WRONG&loginid={{oaAccount}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"ssologin",
+								"getToken"
+							],
+							"query": [
+								{
+									"key": "appid",
+									"value": "WRONG"
+								},
+								{
+									"key": "loginid",
+									"value": "{{oaAccount}}"
+								}
+							]
+						},
+						"description": "带一个不存在的 appid：若返回「认证应用未注册」，说明 Token 认证已开启、白名单检查在注册检查之后，配置链路是活的。"
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "② getToken 正常路径（appid 到位后）",
+			"description": "前提：已填集合变量 appid（OA 管理员给的测试 Token 应用标识），且你的出口 IP 已加白名单。",
+			"item": [
+				{
+					"name": "2-1 getToken（appid + loginid）→ 自动保存 ssoToken",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"const body = pm.response.text();",
+									"if (body && body.trim().length > 20 && !body.includes('失败')) {",
+									"    pm.collectionVariables.set('ssoToken', body.trim());",
+									"    console.log('✅ ssoToken 已保存（前16位）: ' + body.trim().slice(0, 16) + '...');",
+									"} else {",
+									"    console.log('❌ 未获取到 token，返回原文: ' + body);",
+									"    console.log('提示: 对照集合说明里的错误对照表，确定 OA 侧缺哪项配置');",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/ssologin/getToken?appid={{appid}}&loginid={{oaAccount}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"ssologin",
+								"getToken"
+							],
+							"query": [
+								{
+									"key": "appid",
+									"value": "{{appid}}"
+								},
+								{
+									"key": "loginid",
+									"value": "{{oaAccount}}"
+								}
+							]
+						},
+						"description": "正常路径取票。成功后 test 脚本自动把 token 存进集合变量 ssoToken。"
+					},
+					"response": []
+				},
+				{
+					"name": "2-2 变体：clientid 代替 appid",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/ssologin/getToken?clientid={{appid}}&loginid={{oaAccount}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"ssologin",
+								"getToken"
+							],
+							"query": [
+								{
+									"key": "clientid",
+									"value": "{{appid}}"
+								},
+								{
+									"key": "loginid",
+									"value": "{{oaAccount}}"
+								}
+							]
+						},
+						"description": "文档称「clientid 优先级高于 appid，两者必须有一个」。摸清两者行为差异，便于后续对接时选参数名。可顺手带 &languageid= 观察错误信息语言。"
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "③ checkToken 语义（★ 决定「先验后跳」是否可行）",
+			"description": "目的：搞清「仅一次有效」到底被什么动作消耗。\n- 若 3-2 仍返回 true → checkToken 是只读的，DMS 可以放心「先验票再跳转」\n- 若 3-4 变 false → 访问页面会消耗 token，DMS 不能先验票，必须直接跳\n\n⚠️ 若 3-2 已返回 false（说明 checkToken 本身消耗票），请先重跑 2-1 取新票，再做 3-3 / 3-4。",
+			"item": [
+				{
+					"name": "3-1 checkToken 第 1 次（预期 true）",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/ssologin/checkToken?token={{ssoToken}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"ssologin",
+								"checkToken"
+							],
+							"query": [
+								{
+									"key": "token",
+									"value": "{{ssoToken}}"
+								}
+							]
+						},
+						"description": "校验刚取到的票，预期返回 true。"
+					},
+					"response": []
+				},
+				{
+					"name": "3-2 checkToken 第 2 次（同一张票，仍 true？）",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/ssologin/checkToken?token={{ssoToken}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"ssologin",
+								"checkToken"
+							],
+							"query": [
+								{
+									"key": "token",
+									"value": "{{ssoToken}}"
+								}
+							]
+						},
+						"description": "同一张票再验一次：仍 true = checkToken 只读；变 false = checkToken 自身消耗票（「仅一次有效」作用于校验）。"
+					},
+					"response": []
+				},
+				{
+					"name": "3-3 页面消费：GET /wui/index.html?ssoToken=…",
+					"protocolProfileBehavior": {
+						"followRedirects": false
+					},
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/wui/index.html?ssoToken={{ssoToken}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"wui",
+								"index.html"
+							],
+							"query": [
+								{
+									"key": "ssoToken",
+									"value": "{{ssoToken}}"
+								}
+							]
+						},
+						"description": "模拟浏览器访问 OA 首页（已禁用自动跟随重定向，便于观察）。关注：是否 302？是否 Set-Cookie（OA 会话）？若 302 跳去 OA 登录页 = 票已失效。\n\n注意 ssoToken 必须拼在 # 之前（本请求无 # 路由，天然合规）。"
+					},
+					"response": []
+				},
+				{
+					"name": "3-4 checkToken 消费后再验（预期 false？）",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/ssologin/checkToken?token={{ssoToken}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"ssologin",
+								"checkToken"
+							],
+							"query": [
+								{
+									"key": "token",
+									"value": "{{ssoToken}}"
+								}
+							]
+						},
+						"description": "3-3 访问页面后再验同一张票：若变 false，说明「进入页面」这个动作消耗票（默认「仅一次有效」的语义）。"
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "④ 中转链模拟（★★★ 直击全景记录 11.5.1 未验证项）",
+			"description": "目标：证明「浏览器经 OA 中转」无需人工点击即可成立。\n\n成功标准：4-3 返回 302 且 Location 形如 https://X/getticket?ticket=xxx → 整条零改动捷径成立。\n\n前提：\n1. Cookie jar 开启（4-2 种下的 OA 会话会自动带到 4-3，模拟浏览器）\n2. 已填 targetAppId（某个已接入系统的 appid）和 targetGetticket（该系统的 getticket 地址）——找 OA 管理员要\n3. 三个请求都已禁用自动跟随重定向，以便观察 302 与 Location 头",
+			"item": [
+				{
+					"name": "4-1 取新票 getToken → 自动保存 ssoToken",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"const body = pm.response.text();",
+									"if (body && body.trim().length > 20 && !body.includes('失败')) {",
+									"    pm.collectionVariables.set('ssoToken', body.trim());",
+									"    console.log('✅ ssoToken 已保存（前16位）: ' + body.trim().slice(0, 16) + '...');",
+									"} else {",
+									"    console.log('❌ 未获取到 token，返回原文: ' + body);",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/ssologin/getToken?appid={{appid}}&loginid={{oaAccount}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"ssologin",
+								"getToken"
+							],
+							"query": [
+								{
+									"key": "appid",
+									"value": "{{appid}}"
+								},
+								{
+									"key": "loginid",
+									"value": "{{oaAccount}}"
+								}
+							]
+						},
+						"description": "对应中转链第 ① 步：DMS 后端调 getToken（IP 白名单，必须后端）。"
+					},
+					"response": []
+				},
+				{
+					"name": "4-2 建立 OA 会话：GET /wui/index.html?ssoToken=…",
+					"protocolProfileBehavior": {
+						"followRedirects": false
+					},
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/wui/index.html?ssoToken={{ssoToken}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"wui",
+								"index.html"
+							],
+							"query": [
+								{
+									"key": "ssoToken",
+									"value": "{{ssoToken}}"
+								}
+							]
+						},
+						"description": "对应中转链第 ② 步：浏览器免密进 OA，建立 OA 会话。关注 302 + Set-Cookie；Cookie jar 会自动保存会话，供 4-3 使用。"
+					},
+					"response": []
+				},
+				{
+					"name": "4-3 ★关键：GET ssoapp.jsp → 看 302 + Location?ticket=（自动保存 ticket）",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"const loc = pm.response.headers.get('Location');",
+									"if (loc) {",
+									"    const m = loc.match(/ticket=([^&#]+)/);",
+									"    if (m) {",
+									"        const tk = decodeURIComponent(m[1]);",
+									"        pm.collectionVariables.set('ticket', tk);",
+									"        console.log('✅ ticket 已保存（前20位）: ' + tk.slice(0, 20) + '...');",
+									"        console.log('✅✅ 11.5.1 未验证项成立：ssoapp.jsp 可程序化触发，OA 中转捷径走通');",
+									"    } else {",
+									"        console.log('⚠️ Location 存在但无 ticket 参数: ' + loc);",
+									"    }",
+									"} else {",
+									"    console.log('❌ 无 Location 头（未 302），状态码: ' + pm.response.code);",
+									"    console.log('可能原因: OA 会话未建立（重跑 4-2）/ targetAppId 或 targetGetticket 未填 / ssoapp.jsp 仅支持人工点击');",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"protocolProfileBehavior": {
+						"followRedirects": false
+					},
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/weaverjn/sso/ssoapp.jsp?appid={{targetAppId}}&url={{targetGetticket}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"weaverjn",
+								"sso",
+								"ssoapp.jsp"
+							],
+							"query": [
+								{
+									"key": "appid",
+									"value": "{{targetAppId}}"
+								},
+								{
+									"key": "url",
+									"value": "{{targetGetticket}}"
+								}
+							]
+						},
+						"description": "对应中转链第 ③ 步：浏览器带 OA 会话访问 ssoapp.jsp，OA 生成 ticket 并 302 跳转目标系统。\n\n判断标准：\n  302 + Location 带 ?ticket=  → ✅ 捷径成立（且证明无需人工点击）\n  302 跳回 OA 登录页        → ❌ 会话未建立（重跑 4-2）或 ssoapp.jsp 需要人工点击\n  200 直接返回 OA 页面      → ❌ OA 不认可该跳转方式\n\n成功后 ticket 已自动保存到集合变量，供 5-2 使用。"
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "⑤ 反方向 OA→DMS（测试凭据已内置，可立刻测）",
+			"description": "来自《OA跳转异构功能.md》，测试凭据已内置在集合变量（仅限测试环境）。5-2 的 ticket 可用 4-3 拿到的，也可以手填。",
+			"item": [
+				{
+					"name": "5-1 POST getAccessToken → 自动保存 accessToken",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"try {",
+									"    const j = pm.response.json();",
+									"    if (j && j.accessToken) {",
+									"        pm.collectionVariables.set('accessToken', j.accessToken);",
+									"        console.log('✅ accessToken 已保存（前12位）: ' + j.accessToken.slice(0, 12) + '...');",
+									"    } else {",
+									"        console.log('❌ 返回无 accessToken: ' + JSON.stringify(j));",
+									"    }",
+									"} catch (e) {",
+									"    console.log('❌ 非 JSON 响应: ' + pm.response.text());",
+									"}"
+								],
+								"type": "text/javascript"
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"appId\": \"{{testAppId}}\",\n    \"appSecret\": \"{{testAppSecret}}\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/getAccessToken",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"getAccessToken"
+							]
+						},
+						"description": "验证测试环境是否还活着 + 测试凭据是否仍有效。预期 {\"code\":\"200\",\"accessToken\":\"...\"}。"
+					},
+					"response": []
+				},
+				{
+					"name": "5-2 POST getTicketInfo（accessToken + ticket → 用户信息）",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n    \"accessToken\": \"{{accessToken}}\",\n    \"ticket\": \"{{ticket}}\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/getTicketInfo",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"getTicketInfo"
+							]
+						},
+						"description": "票据换身份。预期 {\"code\":\"200\",\"userName\":\"...\",\"realName\":\"...\",\"workNo\":\"...\"}。\n\nticket 来源：优先用 4-3 自动保存的；也可以手填集合变量 ticket。这正好把第④、⑤两组串成一条完整链路。"
+					},
+					"response": []
+				}
+			]
+		}
+	]
+}
