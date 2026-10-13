@@ -30,6 +30,9 @@ deploy_backups/
 # 服务器代码快照备份（含 conf/env.py 生产密钥）
 /server_snapshot/
 
+# OA 测试脚本的本地 appSecret（脚本本身不含密钥，见 oa_jump_test.py）
+/docs/统一身份认证restful集成文档/.oa_test_secret
+
 # 临时文件
 /temp_daily_tips_models.py
 /temp_daily_tips_views.txt

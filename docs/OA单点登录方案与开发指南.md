@@ -605,13 +605,22 @@ DMS 已有 `sso_apps` 表（含 `iam_target_system_id`）。**新增 OA 通道�
 
 ## 4.2 三个重要发现
 
-### 发现一：`app_secret` 实际不校验 ⚠️ 需告知管理员
+### 发现一：`app_secret` 校验规则**两套接口不一样** ⚠️ 别混为一谈
 
-实测：**不带、传错、传对 `app_secret`，结果完全一样 —— 都返回 token。**
+初版结论写的是「app_secret 实际不校验」，**这个说法只对一半，2026-10-13 已订正**：
 
-管理员给的文档 §2 印证了这点：KB9002212 之后「**移除了 token 认证应用中的应用密钥配置项**」。参数还保留只是为了兼容。
+| 接口 | 属于 | appSecret 行为 | 实测 |
+| --- | --- | --- | --- |
+| `/ssologin/getToken` | Token 认证（方向一，DMS→OA） | **不校验** | 不带/传错/传对 —— 都返回 token |
+| `/getAccessToken` | 异构系统接口（方向二，X→OA） | **必填且校验值** | 空 → `code -4「appSecret必填」`；填错 → `code -6「appSecret错误」` |
 
-**含义**：任何能通过 IP 白名单、知道 appid 的人，可以**给任意工号签发 token，直接以该员工身份登录 OA**。
+两者是**四套互不相干的凭据**里的两套（见 §1.5），规则不同很正常。
+
+管理员给的文档 §2 印证了前一行：KB9002212 之后「**移除了 token 认证应用中的应用密钥配置项**」，
+所以 `getToken` 那边参数留着只是为了兼容。
+
+**含义（只针对 `getToken`）**：任何能通过 IP 白名单、知道 appid 的人，
+可以**给任意工号签发 token，直接以该员工身份登录 OA**。
 
 **→ IP 白名单是唯一防线。** 生产环境务必只登记 DMS 服务器 / nginx 的**出口 IP**，不要为临时测试放宽。
 
@@ -638,7 +647,7 @@ DMS 已有 `sso_apps` 表（含 `iam_target_system_id`）。**新增 OA 通道�
 | 阶段 | 做法 | 判断标准 | 状态 |
 | --- | --- | --- | --- |
 | ~~T1~~ | ~~getToken → index.html → ssoapp.jsp~~ | ~~拿到 ticket~~ | ✅ **已完成**（见 V4） |
-| **T2** | 可见版端到端：DMS → OA → **X** | **免密进入 X** | ⏳ **下一步** |
+| **T2** | 可见版端到端：DMS → OA → **X**（用 §4.5 的脚本跑） | **免密进入 X** | ⏳ **下一步** |
 | T3 | 第 ② 步改隐藏 iframe | 看不到 OA 页面 | ⏳ 前端开发后 |
 | T4 | 升级方案三 | 完全无感 | ⏳ |
 
@@ -646,6 +655,45 @@ DMS 已有 `sso_apps` 表（含 `iam_target_system_id`）。**新增 OA 通道�
 
 1. **一个已接 OA 的目标系统 X** —— 需要它的 appid + getticket 地址
 2. **必须无痕窗口** —— 本项目踩过的坑：浏览器残留的目标系统会话会**让你误判成功**
+
+## 4.5 自动化测试脚本
+
+上面这些步骤已经脚本化，不用手工在 Postman 里点：
+
+```
+docs/统一身份认证restful集成文档/oa_jump_test.py
+```
+
+```bash
+pip install requests
+python oa_jump_test.py                    # 跑 ①~③（+④ 需 appSecret）
+python oa_jump_test.py --getticket https://<X的域名>/getticket   # 加测 ⑤
+python oa_jump_test.py --loginid 11016165 # 换个人测
+```
+
+**脚本内不含任何 appSecret。** 步骤 ④ 需要它（`/getAccessToken` 必填且校验，见发现一），三种传法任选：
+
+```bash
+export OA_TARGET_APPSECRET=xxx                              # 1) 环境变量
+python oa_jump_test.py --target-appsecret xxx               # 2) 命令行
+echo xxx > .oa_test_secret                                  # 3) 同目录本地文件（已 gitignore）
+```
+
+不传时 ④ 标为**「跳过」而非「失败」** —— 缺输入和测试没过是两回事，汇总里会分开显示。
+
+它按 ①取 ssoToken → ②建 OA 会话 → ③取 ticket → ④换用户身份 → ⑤跳进 X 的顺序跑一遍，
+每步单独打印判定依据，**卡在哪一步、为什么卡，一眼可见**，末尾出通过/失败/跳过汇总。
+
+几个设计要点：
+
+- **自带 cookie jar** —— ②③ 依赖同一个 OA 会话，手工用 curl/Postman 最容易在这里断掉
+- **自己解析 JS 跳转** —— `ssoapp.jsp` 返回的是 `<script>window.location.href=...`，不是 HTTP 302，
+  工具不执行 JS，必须从响应体里正则抠 `ticket`（见发现三）
+- **没给 `--getticket` 时自动降级** —— 只跑 ①~④，`url` 参数指向一个假地址只为看票据长什么样
+- **生产地址有二次确认** —— `base_url` 不含 `10.3` 时会要求输入 `yes` 才继续
+
+> 单跑 ①~④ 全绿**只说明 OA 侧没问题**，不代表目标系统 X 能免密进 —— X 那半由 X 自己的实现决定。
+> ⑤ 脚本也只能判到「最终没落到登录页」，真正的「进去了」必须**无痕窗口**人工复核（见 T2 硬前提 2）。
 
 ## 三个风险点与回退
 
