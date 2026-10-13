@@ -727,7 +727,9 @@ echo xxx > .oa_test_secret                                  # 3) 同目录本地
 13. **OA 会话是 `ssoapp.jsp` 的硬前提** —— 无会话直接返回 `获取OA用户信息失败`。**这就是模式 A（先建会话）不可省的原因**
 14. **`ssoapp.jsp` 用 JS 跳转，不是 HTTP 302** —— 响应体是 `<script>window.location.href=…</script>`。**隐藏 iframe 会真实导航到目标 URL**，所以方案三要把 `url` 指向同源 relay 页
 15. **`ssoapp.jsp` 侧不校验 appid** —— `appid=00000000` 照样出票。票由 **OA 会话**签发，appid 仅透传。**appid 需在目标系统侧有效**（它要用它查自己的 appSecret）
-16. **`app_secret` 不参与校验** ⚠️ —— 不带 / 传错 / 传对结果一样。**IP 白名单是唯一防线**，生产必须严格限制
+16. **`app_secret` 的校验规则两套接口不同** ⚠️（2026-10-13 订正，详见 4.2 发现一）——
+    `/ssologin/getToken` **不校验**（不带 / 传错 / 传对结果一样，**IP 白名单是唯一防线**）；
+    `/getAccessToken` **必填且校验值**（空 → `code -4`，错 → `code -6`）。别混为一谈
 17. **`url` 参数是「追加」不是「替换」** —— 带 query 的 URL 也能正确拼接，方案三因此可行
 18. **ticket 每次签发都是新的** —— 不复用，符合预期
 19. **`workNo` 可能为空** 🧪 —— 实测某账号返回 `workNo:""` 而 `userName` 有值。**若目标系统按工号匹配用户会失败**，需先查清 X 按哪个字段匹配
