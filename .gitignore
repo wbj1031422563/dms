@@ -33,6 +33,10 @@ deploy_backups/
 # OA 测试脚本的本地 appSecret（脚本本身不含密钥，见 oa_jump_test.py）
 /docs/统一身份认证restful集成文档/.oa_test_secret
 
+# ⚠️ OA 异构系统凭据全量导出（appId + appSecret）—— 绝不入库
+/docs/测试系统导出应用信息.xlsx
+/docs/*应用信息*.xlsx
+
 # 临时文件
 /temp_daily_tips_models.py
 /temp_daily_tips_views.txt

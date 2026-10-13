@@ -43,7 +43,7 @@ import argparse
 import os
 import re
 import sys
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 try:
     import requests
@@ -468,6 +468,59 @@ class Runner:
         print()
 
 
+def print_browser_urls(cfg):
+    """打印两个「粘进浏览器」的地址，用于配合 mock_getticket.py 做真实浏览器验证。
+
+    脚本自己 GET 只能证明「X 的接口能被程序调到」；
+    真正的「用户点一下就进去了」必须让浏览器走一遍跳转。
+    """
+    print()
+    print("=" * 70)
+    print("  浏览器验证模式")
+    print("=" * 70)
+
+    try:
+        tok = requests.get(
+            f"{cfg['base_url']}/ssologin/getToken",
+            params={"appid": cfg["appid"], "loginid": cfg["loginid"]},
+            timeout=TIMEOUT,
+        ).text.strip()
+    except Exception as e:
+        bad(f"取 ssoToken 失败：{e}")
+        return
+
+    if "失败" in tok or len(tok) < 20:
+        bad(f"取 ssoToken 失败：{tok}")
+        return
+
+    landing = cfg["target_getticket"] or "http://localhost:8000/getticket"
+    url1 = f"{cfg['base_url']}/wui/index.html?ssoToken={tok}#/main"
+    url2 = (
+        f"{cfg['base_url']}/weaverjn/sso/ssoapp.jsp"
+        f"?appid={cfg['target_appid']}&url={quote(landing, safe='')}"
+    )
+
+    ok("已取到一张【未使用】的 ssoToken（脚本没消费它，留给浏览器）")
+    print()
+    print(f"  {C.Y}⚠️  全程用【无痕窗口】，且两个地址必须在【同一个】浏览器里打开{C.X}")
+    print(f"  {C.Y}    —— 浏览器残留的会话会让你误判成功{C.X}")
+    print()
+    print(f"  ① 先打开这个（给浏览器建立 OA 会话）：")
+    print(f"     {C.B}{url1}{C.X}")
+    print()
+    print(f"  ② 等服务端就绪后，再打开这个（OA 会把你跳到目标系统）：")
+    print(f"     {C.B}{url2}{C.X}")
+    print()
+    info(f"目标落地地址：{landing}")
+    if not cfg["target_getticket"]:
+        info("(未指定 --getticket，默认指向本机 8000 端口的 mock_getticket.py)")
+    print()
+    print(f"  {C.G}判断标准：第 ② 步打开后，页面上出现【真实姓名】= 免密跳转成立。{C.X}")
+    print(f"  {C.D}ssoToken 仅一次有效，别刷新第 ① 步；第 ② 步复用会话，不需要新票。{C.X}")
+    print("=" * 70)
+    print()
+
+
 # ─────────────────────────── 入口 ───────────────────────────
 def main():
     p = argparse.ArgumentParser(
@@ -481,6 +534,8 @@ def main():
     p.add_argument("--target-appid", help=f"目标系统在 OA 的 appid（默认 {CONFIG['target_appid']}）")
     p.add_argument("--target-appsecret", help="目标系统在 OA 的 appSecret")
     p.add_argument("--getticket", help="★ 目标系统的 getticket 地址，填了才会跑步骤 ⑤")
+    p.add_argument("--browser-url", action="store_true",
+                   help="只打印供浏览器粘贴的两个地址（配合 mock_getticket.py），不跑测试")
     args = p.parse_args()
 
     for k, v in [
@@ -497,6 +552,9 @@ def main():
     # 命令行 > 环境变量 > 本地密钥文件
     if not CONFIG["target_appsecret"]:
         CONFIG["target_appsecret"] = load_local_secret()
+
+    if args.browser_url:
+        return print_browser_urls(CONFIG)
 
     print(f"{C.B}")
     print("  ╔" + "═" * 66 + "╗")
