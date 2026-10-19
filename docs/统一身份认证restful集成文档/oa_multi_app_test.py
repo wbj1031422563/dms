@@ -108,7 +108,11 @@ def load_kv(path):
 
 
 def load_registry(path):
-    """读注册表 TSV：返回 {appId(小写): (系统名, appSecret)}。"""
+    """读注册表 TSV：返回 {appId(小写): (系统名, appSecret, 原始大小写appId)}。
+
+    ★ 原始大小写必须保留 —— 实测 OA 的 getAccessToken 对 appId 大小写敏感
+    （A5CAC9A0 通过、a5cac9a0 → -5 应用未注册）。
+    """
     reg = {}
     try:
         with open(path, encoding="utf-8-sig") as f:
@@ -118,7 +122,8 @@ def load_registry(path):
                 cols = line.rstrip("\n").split("\t")
                 if len(cols) >= 2 and cols[0].strip():
                     name = cols[2].strip() if len(cols) > 2 else ""
-                    reg[cols[0].strip().lower()] = (name, cols[1].strip())
+                    aid = cols[0].strip()
+                    reg[aid.lower()] = (name, cols[1].strip(), aid)
     except OSError:
         pass
     return reg
@@ -308,6 +313,10 @@ def main():
     p.add_argument("--no-mock", action="store_true", help="跳过模拟 ⑤")
     p.add_argument("--appid", nargs="+", default=["d36460ec", "e9c47439", "A5CAC9A0"],
                    help="要测的【已注册】应用 appId 列表（默认 d36460ec e9c47439 A5CAC9A0）")
+    p.add_argument("--all", action="store_true",
+                   help="把注册表全部应用逐个跑 ③④（紧凑输出，覆盖 --appid）")
+    p.add_argument("--delay", type=float, default=0.3,
+                   help="--all 模式下应用间的间隔秒数（默认 0.3，别给测试 OA 太大压力）")
     args = p.parse_args()
 
     kv = load_kv(APP_FILE)
@@ -334,36 +343,60 @@ def main():
     # 汇总行
     results = []
 
-    def run_app(name, appid, appsecret, tag=""):
+    def run_app(name, appid, appsecret, tag="", compact=False):
+        # results 元组：(系统名, appid, 是否成功, 说明)
+        # 紧凑模式：一行一个应用，给 --all 全量扫描用
+        if compact:
+            ticket, why = oa.mint_ticket(appid, "https://example.com/getticket")
+            if not ticket:
+                results.append((name, appid, False, why))
+                print(f"  {C.R}❌{C.X} {name[:16]:16s} {appid}  ③失败: {why}")
+                return
+            ident, err = oa.exchange(appid, appsecret, ticket)
+            if err:
+                results.append((name, appid, False, err))
+                print(f"  {C.R}❌{C.X} {name[:16]:16s} {appid}  ④失败: {err}")
+                return
+            flag = f"{C.Y}⚠️workNo空{C.X}" if not ident.get("workNo") else ""
+            results.append((name, appid, True, f"身份: {ident['realName']}"))
+            print(f"  {C.G}✅{C.X} {name[:16]:16s} {appid}  身份: {ident['realName']} {flag}")
+            return
+
         print(f"\n{C.B}{'─' * 70}{C.X}")
         print(f"{C.B}  {name}  appid={appid}{tag}{C.X}")
         print(f"{C.B}{'─' * 70}{C.X}")
         ticket, why = oa.mint_ticket(appid, "https://example.com/getticket")
         if not ticket:
             bad(f"③ 取 ticket 失败：{why}")
-            results.append((name, appid, "③", why))
+            results.append((name, appid, False, why))
             return
         ok(f"③ ssoapp.jsp 出票：{ticket[:18]}…")
         ident, err = oa.exchange(appid, appsecret, ticket)
         if err:
             bad(f"④ 换身份失败：{err}")
-            results.append((name, appid, "④", err))
+            results.append((name, appid, False, err))
             return
         ok(f"④ 换出身份：userName={ident['userName']!r} realName={ident['realName']!r} "
            f"workNo={ident['workNo']!r}")
         if not ident.get("workNo"):
             warn("workNo 为空 —— 按【工号】匹配用户的系统会匹配不上")
-        results.append((name, appid, "④", "身份交换成功"))
+        results.append((name, appid, True, "身份交换成功"))
 
     # 1) 已注册的存量应用（凭据来自 81 条注册表）
     print(f"\n{C.B}══════ 一、已注册存量应用（注册表共 {len(reg)} 条）══════{C.X}")
-    for aid in args.appid:
-        entry = reg.get(aid.lower())
-        if not entry:
-            bad(f"{aid} 不在注册表里，跳过")
-            continue
-        name, secret = entry
-        run_app(name or aid, aid, secret)
+    if args.all:
+        info(f"全量模式：逐个跑 ③④（用注册表原始大小写 appId），间隔 {args.delay}s")
+        for aid_l, (name, secret, aid_orig) in sorted(reg.items()):
+            run_app(name or aid_orig, aid_orig, secret, compact=True)
+            time.sleep(args.delay)
+    else:
+        for aid in args.appid:
+            entry = reg.get(aid.lower())
+            if not entry:
+                bad(f"{aid} 不在注册表里，跳过")
+                continue
+            name, secret, aid_orig = entry
+            run_app(name or aid_orig, aid_orig, secret)
 
     # 2) 自建应用（凭据来自 .oa_test_app.txt）
     print(f"\n{C.B}══════ 二、自建应用 LOVOL-DMS ══════{C.X}")
@@ -380,12 +413,19 @@ def main():
     print(f"\n{C.B}{'═' * 70}{C.X}")
     print(f"{C.B}  测试汇总{C.X}")
     print(f"{C.B}{'═' * 70}{C.X}")
-    for name, aid, step, why in results:
-        mark = f"{C.G}✅{C.X}" if step == "④" else f"{C.R}❌{C.X}"
-        print(f"  {mark}  {name:12s} {aid}  [{step}] {why}")
-    print()
-    if all(s == "④" for _, _, s, _ in results):
-        print(f"  {C.G}全部应用 ③④ 通过 —— 测试 OA 的异构跳转机制可被程序化调用。{C.X}")
+    if args.all:
+        succ = sum(1 for r in results if r[2])
+        fails = [r for r in results if not r[2]]
+        print(f"  全量结果：{C.G}{succ}{C.X}/{len(results)} 通过")
+        for name, aid, _, why in fails:
+            print(f"    {C.R}❌{C.X} {name}  {aid}  {why}")
+    else:
+        for name, aid, good, why in results:
+            mark = f"{C.G}✅{C.X}" if good else f"{C.R}❌{C.X}"
+            print(f"  {mark}  {name:12s} {aid}  {why}")
+        print()
+        if all(g for _, _, g, _ in results):
+            print(f"  {C.G}全部应用 ③④ 通过 —— 测试 OA 的异构跳转机制可被程序化调用。{C.X}")
     print()
 
 
