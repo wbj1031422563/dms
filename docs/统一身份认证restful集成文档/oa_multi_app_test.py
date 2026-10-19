@@ -317,6 +317,8 @@ def main():
                    help="把注册表全部应用逐个跑 ③④（紧凑输出，覆盖 --appid）")
     p.add_argument("--delay", type=float, default=0.3,
                    help="--all 模式下应用间的间隔秒数（默认 0.3，别给测试 OA 太大压力）")
+    p.add_argument("--out", default="",
+                   help="把结果导出为 CSV（只含系统名/appId/状态，不含 appSecret）")
     args = p.parse_args()
 
     kv = load_kv(APP_FILE)
@@ -427,6 +429,19 @@ def main():
         if all(g for _, _, g, _ in results):
             print(f"  {C.G}全部应用 ③④ 通过 —— 测试 OA 的异构跳转机制可被程序化调用。{C.X}")
     print()
+
+    if args.out:
+        import csv
+        out_path = args.out if os.path.isabs(args.out) else os.path.join(HERE, args.out)
+        with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(["系统名称", "appId", "状态", "说明"])
+            for name, aid, good, why in results:
+                note = why
+                if good and aid != aid.lower():
+                    note += "；⚠️ appId 含大写，调用时须原样传参"
+                w.writerow([name, aid, "通过" if good else "失败", note])
+        ok(f"结果已导出：{out_path}（不含 appSecret）")
 
 
 if __name__ == "__main__":
