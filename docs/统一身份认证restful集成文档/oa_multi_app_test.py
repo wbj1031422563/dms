@@ -435,12 +435,14 @@ def main():
         out_path = args.out if os.path.isabs(args.out) else os.path.join(HERE, args.out)
         with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
-            w.writerow(["系统名称", "appId", "状态", "说明"])
+            # 两列状态要分清楚：本脚本只测 OA 侧（③④），⑤ 免密进入未测
+            w.writerow(["系统名称", "appId", "OA侧凭据校验(③④)", "免密进入实测(⑤)", "说明"])
             for name, aid, good, why in results:
                 note = why
                 if good and aid != aid.lower():
                     note += "；⚠️ appId 含大写，调用时须原样传参"
-                w.writerow([name, aid, "通过" if good else "失败", note])
+                w.writerow([name, aid, "通过" if good else "失败",
+                            "未测（缺 getticket 地址）", note])
         ok(f"结果已导出：{out_path}（不含 appSecret）")
 
 
