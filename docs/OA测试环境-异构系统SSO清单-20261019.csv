@@ -71,12 +71,12 @@ WDS,C915750C,通过,未测（缺 getticket 地址）,身份: 王占朝；⚠️ 
 lovol-WMS,d36460ec,通过,未测（缺 getticket 地址）,身份: 王占朝
 雷沃SRM,d388db23,通过,未测（缺 getticket 地址）,身份: 王占朝
 ERP,d4b87586,通过,未测（缺 getticket 地址）,身份: 王占朝
-安全巡检,e008bf52,通过,未测（缺 getticket 地址）,身份: 王占朝
+安全巡检,e008bf52,通过,已测：票达系统，账号未注册,身份: 王占朝
 ITSM系统,e351cacc,通过,未测（缺 getticket 地址）,身份: 王占朝
 kingdiee,e6ab014b,通过,未测（缺 getticket 地址）,身份: 王占朝
 潍柴智慧监督平台,e9c47439,通过,未测（缺 getticket 地址）,身份: 王占朝
 EPC,EB111D4C,通过,未测（缺 getticket 地址）,身份: 王占朝；⚠️ appId 含大写，调用时须原样传参
-LOVOL_PMS,ed4763ed,通过,未测（缺 getticket 地址）,身份: 王占朝
+LOVOL_PMS,ed4763ed,通过,已测：UAT登录成功（生产亦成功 10-19）,身份: 王占朝
 重工HR,eeb3c897,通过,未测（缺 getticket 地址）,身份: 王占朝
 WOS运营驾驶舱,fe6eee13,通过,未测（缺 getticket 地址）,身份: 王占朝
 新博客,newblogzg,通过,未测（缺 getticket 地址）,身份: 王占朝
