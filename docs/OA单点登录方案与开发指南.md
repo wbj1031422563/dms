@@ -147,7 +147,13 @@ OA 对外提供**两个完全独立**的单点通道：
 - **缺点**：用户会看到 OA 一闪（地址栏 + 页面）
 - **适用**：先跑通链路用；或 OA 拒绝被 iframe 嵌入时的回退
 
-## 方案二：隐藏 iframe + 顶层直达（★ 推荐）
+## 方案二：隐藏 iframe + 顶层直达
+
+> ⚠️ **2026-10-21 实测被拦**：测试 OA 响应头带 `X-Frame-Options: sameorigin`，
+> 外域 iframe 直接被浏览器拒绝（Chrome 报「Refused to display … in a frame」），
+> 建会话/出票链路在 iframe 里跑不起来（ticket_sink.py 实测 /sink 零命中）。
+> **方案二/三都依赖 iframe，默认不可用**，除非 OA 管理员放开 X-Frame-Options
+> （或 CSP `frame-ancestors` 加白 DMS 域名）。默认方案改为方案一。
 
 OA 会话在隐藏 iframe 里建立，顶层只走最后一步。
 
@@ -170,6 +176,8 @@ OA 会话在隐藏 iframe 里建立，顶层只走最后一步。
 
 ## 方案三：完全隐藏（DMS relay 截票）
 
+> （同方案二，受 `X-Frame-Options` 拦截限制，默认不可用）
+
 连地址栏那一闪都去掉。让 `url` 指向 DMS 自己的中转页，把 ticket 截下来再转发。
 
 ```
@@ -190,17 +198,20 @@ OA 会话在隐藏 iframe 里建立，顶层只走最后一步。
 
 ## 三方案对照
 
-| | 方案一 可见跳转 | **方案二 隐藏 iframe ★** | 方案三 完全隐藏 |
+| | **方案一 可见跳转 ★** | 方案二 隐藏 iframe | 方案三 完全隐藏 |
 | --- | --- | --- | --- |
 | 用户可见 OA | 一闪（含页面） | 仅地址栏闪一下 | **完全不可见** |
 | 前端代码量 | 极少 | 约 60 行 | 约 60 行 + relay 页 |
 | 后端代码量 | 取票 + 拼 URL | 同左 | 同左 |
-| iframe 风险 | ✅ 无 | ⚠️ 需 OA 允许嵌入 | ⚠️ 同左 |
+| iframe 风险 | ✅ 无 | ❌ **实测被拦**（X-Frame-Options） | ❌ 同左 |
 | 第三方 Cookie 风险 | ✅ 无 | ⚠️ 有 | ⚠️ 有 |
 | ticket 转发风险 | ✅ 无 | ✅ 无 | ⚠️ 需实测 |
-| 推荐度 | 回退用 | **默认** | 进阶 |
+| 推荐度 | **★ 默认** | 需 OA 放开 framing 后可用 | 同左 |
 
-**选型建议**：**先做方案一跑通链路 → 升级方案二 → 需要时再上方案三。**
+**选型建议（2026-10-21 修订）**：**默认方案一（可见跳转）** —— 测试 OA 实测
+`X-Frame-Options: sameorigin`，iframe 系方案（二/三）被拦。若要无感体验，
+把「放开 X-Frame-Options / CSP `frame-ancestors` 加白 DMS 域名」列入给
+OA 管理员的申请单，放开后再升级方案二/三。
 
 ---
 
@@ -737,6 +748,10 @@ echo xxx > .oa_test_secret                                  # 3) 同目录本地
 21. **`getAccessToken` 的 appId 大小写敏感** 🧪（2026-10-19 实测，全量 81 应用扫描）——
     注册表里大写的 appId 用小写调 → `code -5 应用未注册`（`A5CAC9A0` ✅ / `a5cac9a0` ❌，EPC 同理）。
     **程序里 appId 必须原样保存、原样传参，禁止 `lower()` 归一化**
+22. **OA 拒绝被 iframe 嵌入** 🧪（2026-10-21 实测）—— 响应头 `X-Frame-Options: sameorigin`，
+    外域 iframe 加载 wui 直接被浏览器拒显（Chrome「Refused to display … in a frame」），
+    **方案二/三依赖 iframe，默认不可用**；顶层导航（方案一）不受影响。
+    复活条件：OA 管理员放开 X-Frame-Options，或 CSP `frame-ancestors` 加白 DMS 域名
 
 ---
 
