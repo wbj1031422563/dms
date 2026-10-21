@@ -433,6 +433,18 @@ def main():
     if args.out:
         import csv
         out_path = args.out if os.path.isabs(args.out) else os.path.join(HERE, args.out)
+        # 保留既有 CSV 里人工填过的 ⑤ 实测结果（重新导出时别抹掉）
+        keep5 = {}
+        try:
+            with open(out_path, encoding="utf-8-sig") as f:
+                rd = csv.reader(f)
+                header = next(rd, [])
+                if len(header) >= 5 and "⑤" in header[3]:
+                    for row in rd:
+                        if len(row) >= 5 and row[1]:
+                            keep5[row[1].lower()] = row[3]
+        except OSError:
+            pass
         with open(out_path, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
             # 两列状态要分清楚：本脚本只测 OA 侧（③④），⑤ 免密进入未测
@@ -441,9 +453,9 @@ def main():
                 note = why
                 if good and aid != aid.lower():
                     note += "；⚠️ appId 含大写，调用时须原样传参"
-                w.writerow([name, aid, "通过" if good else "失败",
-                            "未测（缺 getticket 地址）", note])
-        ok(f"结果已导出：{out_path}（不含 appSecret）")
+                five = keep5.get(aid.lower(), "未测（缺 getticket 地址）")
+                w.writerow([name, aid, "通过" if good else "失败", five, note])
+        ok(f"结果已导出：{out_path}（不含 appSecret，已保留人工⑤记录）")
 
 
 if __name__ == "__main__":
