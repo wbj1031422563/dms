@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1120" font-family="Microsoft YaHei, Consolas, sans-serif">
+  <defs>
+    <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
+      <path d="M 50 0 L 0 0 0 50" fill="none" stroke="#FFFFFF" stroke-opacity="0.05" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="bandFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1F4066"/>
+      <stop offset="100%" stop-color="#193655"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1600" height="1120" fill="#16324F"/>
+  <rect width="1600" height="1120" fill="url(#grid)"/>
+
+  <!-- 蓝图外框 -->
+  <rect x="20" y="20" width="1560" height="1080" fill="none" stroke="#4A7BB5" stroke-width="3"/>
+  <rect x="30" y="30" width="1540" height="1060" fill="none" stroke="#4A7BB5" stroke-width="1" stroke-opacity="0.5"/>
+
+  <!-- 标题区 -->
+  <text x="90" y="105" font-size="46" font-weight="bold" fill="#FFFFFF">统一认证框架 · 目标架构五层图</text>
+  <text x="92" y="148" font-size="22" fill="#8CA3BC">图号 DMS-AUTH-02 · 来源无关：业务代码只认识「登录成功 + 一个人（Identity）」</text>
+  <text x="1510" y="100" font-size="20" fill="#8CA3BC" text-anchor="end">REV 2026-10-26</text>
+
+  <!-- 层间箭头（右列，贯穿五层） -->
+  <g stroke="#D96C2F" stroke-width="3" fill="none">
+    <line x1="1500" y1="252" x2="1500" y2="272"/>
+    <line x1="1500" y1="402" x2="1500" y2="422"/>
+    <line x1="1500" y1="552" x2="1500" y2="572"/>
+    <line x1="1500" y1="702" x2="1500" y2="722"/>
+  </g>
+  <g fill="#D96C2F">
+    <path d="M 1488 272 L 1512 272 L 1500 288 Z"/>
+    <path d="M 1488 422 L 1512 422 L 1500 438 Z"/>
+    <path d="M 1488 572 L 1512 572 L 1500 588 Z"/>
+    <path d="M 1488 722 L 1512 722 L 1500 738 Z"/>
+  </g>
+  <text x="1490" y="188" font-size="18" fill="#D96C2F" text-anchor="middle">调用流</text>
+
+  <!-- 右侧竖排核心思想 -->
+  <text x="1562" y="470" font-size="24" fill="#D96C2F" transform="rotate(90 1562 470)" text-anchor="middle">业务只认 Identity · 不感知来源</text>
+
+  <!-- L1 接入层 -->
+  <g>
+    <rect x="80" y="170" width="1380" height="110" rx="8" fill="url(#bandFill)" stroke="#4A7BB5" stroke-width="1.5"/>
+    <text x="106" y="215" font-size="28" font-weight="bold" fill="#FFFFFF">① 接入层</text>
+    <text x="106" y="248" font-size="17" fill="#7FB2FF" font-family="Consolas, monospace">/api/auth/*</text>
+    <rect x="340" y="194" width="420" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="366" y="232" font-size="22" fill="#FFFFFF">新薄路由：只做参数校验和转发</text>
+    <rect x="790" y="194" width="330" height="62" rx="6" fill="none" stroke="#4A7BB5" stroke-width="1" stroke-dasharray="6,4"/>
+    <text x="816" y="232" font-size="20" fill="#8CA3BC">旧路由 /api/iam/auth/* 保留兼容</text>
+  </g>
+
+  <!-- L2 编排层 -->
+  <g>
+    <rect x="80" y="290" width="1380" height="140" rx="8" fill="url(#bandFill)" stroke="#4A7BB5" stroke-width="1.5"/>
+    <text x="106" y="335" font-size="28" font-weight="bold" fill="#FFFFFF">② 编排层</text>
+    <text x="106" y="368" font-size="17" fill="#7FB2FF" font-family="Consolas, monospace">AuthCoordinator</text>
+    <rect x="340" y="314" width="210" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="366" y="352" font-size="22" fill="#FFFFFF">选 Provider</text>
+    <rect x="585" y="314" width="210" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="611" y="352" font-size="22" fill="#FFFFFF">换身份</text>
+    <rect x="830" y="314" width="210" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="856" y="352" font-size="22" fill="#FFFFFF">建会话（JWT）</text>
+    <rect x="1075" y="314" width="210" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="1101" y="352" font-size="22" fill="#FFFFFF">审计</text>
+    <text x="574" y="354" font-size="24" fill="#D96C2F">→</text>
+    <text x="819" y="354" font-size="24" fill="#D96C2F">→</text>
+    <text x="1064" y="354" font-size="24" fill="#D96C2F">→</text>
+    <text x="1180" y="400" font-size="17" fill="#8CA3BC" text-anchor="end">login() / sso() / ticket() 统一编排</text>
+  </g>
+
+  <!-- L3 适配器层（核心） -->
+  <g>
+    <rect x="80" y="440" width="1380" height="140" rx="8" fill="url(#bandFill)" stroke="#D96C2F" stroke-width="2"/>
+    <text x="106" y="485" font-size="28" font-weight="bold" fill="#FFFFFF">③ 适配器层（核心）</text>
+    <text x="106" y="518" font-size="17" fill="#7FB2FF" font-family="Consolas, monospace">IdentityProvider 接口</text>
+    <rect x="340" y="464" width="230" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="366" y="502" font-size="20" fill="#FFFFFF">IamRestProvider</text>
+    <rect x="590" y="464" width="230" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="616" y="502" font-size="20" fill="#FFFFFF">OaBrokerProvider</text>
+    <rect x="840" y="464" width="230" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="866" y="502" font-size="20" fill="#FFFFFF">LocalProvider</text>
+    <rect x="1090" y="464" width="230" height="62" rx="6" fill="none" stroke="#4A7BB5" stroke-width="1" stroke-dasharray="6,4"/>
+    <text x="1116" y="502" font-size="20" fill="#8CA3BC">Cas / Oidc（预留）</text>
+    <text x="1305" y="556" font-size="17" fill="#8CA3BC" text-anchor="end">源系统的「脾气」全部封装在 Provider 内</text>
+  </g>
+
+  <!-- L4 身份同步层 -->
+  <g>
+    <rect x="80" y="590" width="1380" height="140" rx="8" fill="url(#bandFill)" stroke="#4A7BB5" stroke-width="1.5"/>
+    <text x="106" y="635" font-size="28" font-weight="bold" fill="#FFFFFF">④ 身份同步层</text>
+    <text x="106" y="668" font-size="17" fill="#7FB2FF" font-family="Consolas, monospace">identity_sync</text>
+    <rect x="340" y="614" width="300" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="366" y="652" font-size="20" fill="#FFFFFF">sync_or_create 合一（双份逻辑泛化）</text>
+    <rect x="680" y="614" width="300" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="706" y="652" font-size="20" fill="#FFFFFF">RoleSyncEngine · DeptSync</text>
+    <rect x="1020" y="614" width="260" height="62" rx="6" fill="none" stroke="#4A7BB5" stroke-width="1" stroke-dasharray="6,4"/>
+    <text x="1046" y="652" font-size="18" fill="#8CA3BC">BIM 21 接口（不动）</text>
+  </g>
+
+  <!-- L5 存储层 -->
+  <g>
+    <rect x="80" y="740" width="1380" height="150" rx="8" fill="url(#bandFill)" stroke="#4A7BB5" stroke-width="1.5"/>
+    <text x="106" y="785" font-size="28" font-weight="bold" fill="#FFFFFF">⑤ 存储层</text>
+    <text x="106" y="818" font-size="17" fill="#7FB2FF" font-family="Consolas, monospace">五层各归其位</text>
+    <rect x="340" y="764" width="180" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="360" y="792" font-size="18" fill="#FFFFFF">凭证（env 单点）</text>
+    <text x="360" y="814" font-size="15" fill="#8CA3BC">生产真值只在一处</text>
+    <rect x="540" y="764" width="180" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="560" y="792" font-size="18" fill="#FFFFFF">会话（JWT）</text>
+    <text x="560" y="814" font-size="15" fill="#8CA3BC">黑名单按需</text>
+    <rect x="740" y="764" width="180" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="760" y="792" font-size="18" fill="#FFFFFF">审计（login_log）</text>
+    <text x="760" y="814" font-size="15" fill="#8CA3BC">枚举补全 login_type</text>
+    <rect x="940" y="764" width="180" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="960" y="792" font-size="18" fill="#FFFFFF">映射（三表）</text>
+    <text x="960" y="814" font-size="15" fill="#8CA3BC">需现网核实</text>
+    <rect x="1140" y="764" width="180" height="62" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="1160" y="792" font-size="18" fill="#FFFFFF">清单（CSV → DB）</text>
+    <text x="1160" y="814" font-size="15" fill="#8CA3BC">单一可信数据源</text>
+  </g>
+
+  <!-- 核心思想横幅 -->
+  <rect x="80" y="930" width="1380" height="64" rx="8" fill="none" stroke="#D96C2F" stroke-width="1.5"/>
+  <text x="770" y="972" font-size="24" fill="#D96C2F" text-anchor="middle">核心思想：新系统接入 = 加一个 Provider 适配器，不动业务代码</text>
+
+  <!-- 图签栏（工程图纸惯例） -->
+  <g font-family="Consolas, monospace" font-size="15" fill="#8CA3BC">
+    <rect x="1120" y="1020" width="340" height="56" fill="none" stroke="#4A7BB5" stroke-width="1" stroke-opacity="0.6"/>
+    <text x="1136" y="1042">DWG: DMS-AUTH-02</text>
+    <text x="1136" y="1064">DATE: 2026-10-26</text>
+    <text x="1300" y="1042">REV: 01</text>
+    <text x="1300" y="1064">SCALE: NTS</text>
+  </g>
+</svg>

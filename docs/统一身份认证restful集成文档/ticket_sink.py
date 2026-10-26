@@ -28,7 +28,9 @@
 [!] 仅测试环境。浏览器再开「阻止第三方 Cookie」模式跑一遍，对比失败表现。
 """
 
+import os
 import sys
+import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -38,6 +40,19 @@ for _s in (sys.stdout, sys.stderr):
         if _s.encoding and _s.encoding.lower().replace("-", "") != "utf8":
             _s.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
+        pass
+
+LOGFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ticket_sink.log")
+
+
+def logline(s):
+    """同时写终端和日志文件（后台运行时靠文件看结果）。"""
+    line = f"[{time.strftime('%H:%M:%S')}] {s}"
+    print(line, flush=True)
+    try:
+        with open(LOGFILE, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
         pass
 
 OA = "http://10.3.61.223:8080"
@@ -89,8 +104,7 @@ f.src='{oa}/wui/index.html?ssoToken='+encodeURIComponent(tok)+'#/main';
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, fmt, *a):
-        sys.stdout.write("  · " + (fmt % a) + "\n")
-        sys.stdout.flush()
+        logline("  · " + (fmt % a))
 
     def _html(self, code, body):
         data = body.encode("utf-8")
@@ -108,14 +122,14 @@ class H(BaseHTTPRequestHandler):
                 tok = mint_token()
             except Exception as e:
                 return self._html(500, f"<meta charset=utf-8>取 ssoToken 失败：{e}")
-            print(f"  ★ /start：已代取 ssoToken（{tok[:16]}…），测试页下发")
+            logline(f"★ /start：已代取 ssoToken（{tok[:16]}…），测试页下发")
             return self._html(200, PAGE.format(tok=tok, oa=OA,
                                                appid=TARGET_APPID, port=PORT))
         if u.path == "/sink":
             ticket = q.get("ticket", "")
             if ticket:
-                print("\n  ★ /sink 收到跳转：appid=%s ticket=%s" % (q.get("appid"), ticket))
-                print("  ✅ 第三方 Cookie 未被拦截，iframe 链路机械可行！\n")
+                logline("★ /sink 收到跳转：appid=%s ticket=%s" % (q.get("appid"), ticket))
+                logline("✅ 第三方 Cookie 未被拦截，iframe 链路机械可行！")
                 body = ("<h3 style='color:#0a7d28'>✅ 收到票据（本页由 OA 跳转而来）</h3>"
                         "<p>ticket = %s</p>"
                         "<p>说明：OA 会话已种进本浏览器（OA 域下），ssoapp.jsp 成功出票。</p>"

@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 960" font-family="Microsoft YaHei, Consolas, sans-serif">
+  <defs>
+    <pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse">
+      <path d="M 50 0 L 0 0 0 50" fill="none" stroke="#FFFFFF" stroke-opacity="0.05" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="bandFill" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1F4066"/>
+      <stop offset="100%" stop-color="#193655"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1600" height="960" fill="#16324F"/>
+  <rect width="1600" height="960" fill="url(#grid)"/>
+
+  <rect x="20" y="20" width="1560" height="920" fill="none" stroke="#4A7BB5" stroke-width="3"/>
+  <rect x="30" y="30" width="1540" height="900" fill="none" stroke="#4A7BB5" stroke-width="1" stroke-opacity="0.5"/>
+
+  <text x="90" y="105" font-size="46" font-weight="bold" fill="#FFFFFF">嵌入方法选型 · 五级接入模型 L0~L4</text>
+  <text x="92" y="148" font-size="22" fill="#8CA3BC">图号 DMS-PORTAL-02 · 嵌入不是技术选型，是投资分级——能跳不嵌、按价值投入，L1 永远兜底</text>
+  <text x="1510" y="100" font-size="20" fill="#8CA3BC" text-anchor="end">REV 2026-10-26</text>
+
+  <!-- L0 -->
+  <g>
+    <rect x="80" y="180" width="1200" height="108" rx="8" fill="url(#bandFill)" stroke="#4A7BB5" stroke-width="1.5"/>
+    <rect x="100" y="200" width="96" height="68" rx="8" fill="#122F52" stroke="#4A7BB5" stroke-width="1.5"/>
+    <text x="148" y="242" font-size="30" font-weight="bold" fill="#FFFFFF" text-anchor="middle">L0</text>
+    <text x="224" y="236" font-size="26" font-weight="bold" fill="#FFFFFF">目录 / 黄页</text>
+    <text x="224" y="268" font-size="18" fill="#8CA3BC">图标 + 名称 + 链接，无 SSO——过渡态</text>
+    <text x="1050" y="240" font-size="17" fill="#8CA3BC" text-anchor="end">改造量：零 ｜ 隔离：强</text>
+    <rect x="1080" y="206" width="170" height="56" rx="6" fill="none" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="1165" y="240" font-size="17" fill="#FFFFFF" text-anchor="middle">尚未接 SSO 的系统</text>
+  </g>
+
+  <!-- L1（兜底，重点） -->
+  <g>
+    <rect x="80" y="306" width="1200" height="108" rx="8" fill="url(#bandFill)" stroke="#D96C2F" stroke-width="2.5"/>
+    <rect x="100" y="326" width="96" height="68" rx="8" fill="#122F52" stroke="#D96C2F" stroke-width="1.5"/>
+    <text x="148" y="368" font-size="30" font-weight="bold" fill="#D96C2F" text-anchor="middle">L1</text>
+    <text x="224" y="362" font-size="26" font-weight="bold" fill="#FFFFFF">SSO 链接跳转（主粮）</text>
+    <text x="224" y="394" font-size="18" fill="#8CA3BC">门户出票 → 浏览器新标签/顶层跳转——一次登录直达</text>
+    <text x="1050" y="366" font-size="17" fill="#8CA3BC" text-anchor="end">改造量：零 ｜ 隔离：强</text>
+    <rect x="1080" y="332" width="170" height="56" rx="6" fill="#122F52" stroke="#D96C2F" stroke-width="1.5"/>
+    <text x="1165" y="360" font-size="16" fill="#FFFFFF" text-anchor="middle">81 系统全量兜底</text>
+    <text x="1165" y="380" font-size="14" fill="#D96C2F" text-anchor="middle">低价值 / 高敏感 / 帧头不可放行</text>
+  </g>
+
+  <!-- L2 -->
+  <g>
+    <rect x="80" y="432" width="1200" height="108" rx="8" fill="url(#bandFill)" stroke="#D96C2F" stroke-width="2"/>
+    <rect x="100" y="452" width="96" height="68" rx="8" fill="#122F52" stroke="#4A7BB5" stroke-width="1.5"/>
+    <text x="148" y="494" font-size="30" font-weight="bold" fill="#FFFFFF" text-anchor="middle">L2</text>
+    <text x="224" y="488" font-size="26" font-weight="bold" fill="#FFFFFF">iframe 嵌入（精选）</text>
+    <text x="224" y="520" font-size="18" fill="#8CA3BC">一次性 ticket + postMessage 协议；需帧头放行 + 收票端点</text>
+    <text x="1050" y="492" font-size="17" fill="#8CA3BC" text-anchor="end">改造量：小 ｜ 隔离：中</text>
+    <rect x="1080" y="458" width="170" height="56" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="1165" y="492" font-size="16" fill="#FFFFFF" text-anchor="middle">每域 1~2 个高频系统</text>
+    <text x="1165" y="512" font-size="14" fill="#8CA3BC" text-anchor="middle">QMS / PLM / 驾驶舱试点</text>
+  </g>
+
+  <!-- L3 -->
+  <g>
+    <rect x="80" y="558" width="1200" height="108" rx="8" fill="url(#bandFill)" stroke="#4A7BB5" stroke-width="1.5"/>
+    <rect x="100" y="578" width="96" height="68" rx="8" fill="#122F52" stroke="#4A7BB5" stroke-width="1.5"/>
+    <text x="148" y="620" font-size="30" font-weight="bold" fill="#FFFFFF" text-anchor="middle">L3</text>
+    <text x="224" y="614" font-size="26" font-weight="bold" fill="#FFFFFF">微前端 / 组件嵌入（预研）</text>
+    <text x="224" y="646" font-size="18" fill="#8CA3BC">qiankun / micro-app 组件级挂载，共享运行时——需生命周期改造</text>
+    <text x="1050" y="618" font-size="17" fill="#8CA3BC" text-anchor="end">改造量：大 ｜ 隔离：弱</text>
+    <rect x="1080" y="584" width="170" height="56" rx="6" fill="none" stroke="#4A7BB5" stroke-width="1" stroke-dasharray="6,4"/>
+    <text x="1165" y="618" font-size="16" fill="#8CA3BC" text-anchor="middle">自建 / 同栈 / 可改造</text>
+  </g>
+
+  <!-- L4 -->
+  <g>
+    <rect x="80" y="684" width="1200" height="108" rx="8" fill="url(#bandFill)" stroke="#4A7BB5" stroke-width="1.5"/>
+    <rect x="100" y="704" width="96" height="68" rx="8" fill="#122F52" stroke="#4A7BB5" stroke-width="1.5"/>
+    <text x="148" y="746" font-size="30" font-weight="bold" fill="#FFFFFF" text-anchor="middle">L4</text>
+    <text x="224" y="740" font-size="26" font-weight="bold" fill="#FFFFFF">API 原生集成（门户自建）</text>
+    <text x="224" y="772" font-size="18" fill="#8CA3BC">门户直接调 API 渲染——体验/搜索/性能最优，成本最高</text>
+    <text x="1050" y="744" font-size="17" fill="#8CA3BC" text-anchor="end">改造量：大 ｜ 隔离：弱</text>
+    <rect x="1080" y="710" width="170" height="56" rx="6" fill="#122F52" stroke="#4A7BB5" stroke-width="1"/>
+    <text x="1165" y="744" font-size="16" fill="#FFFFFF" text-anchor="middle">门户自有模块 / 新系统</text>
+  </g>
+
+  <!-- 升级通道提示 -->
+  <rect x="1320" y="180" width="226" height="612" rx="8" fill="none" stroke="#D96C2F" stroke-width="1.5"/>
+  <text x="1433" y="222" font-size="20" font-weight="bold" fill="#D96C2F" text-anchor="middle">升级通道</text>
+  <text x="1344" y="266" font-size="17" fill="#FFFFFF">L0 → L1</text>
+  <text x="1344" y="294" font-size="15" fill="#8CA3BC">补 SSO 接入</text>
+  <text x="1344" y="356" font-size="17" fill="#FFFFFF">L1 → L2</text>
+  <text x="1344" y="384" font-size="15" fill="#8CA3BC">只差两件事：</text>
+  <text x="1344" y="410" font-size="15" fill="#8CA3BC">帧头放行 + 收票端点</text>
+  <text x="1344" y="436" font-size="15" fill="#D96C2F">L1 上架即 L2 预检</text>
+  <text x="1344" y="502" font-size="17" fill="#FFFFFF">三条技术铁律</text>
+  <text x="1344" y="532" font-size="15" fill="#8CA3BC">① 帧头白名单仅门户域</text>
+  <text x="1344" y="558" font-size="15" fill="#8CA3BC">② ticket 不依赖 Cookie</text>
+  <text x="1344" y="584" font-size="15" fill="#8CA3BC">③ postMessage 双向</text>
+  <text x="1344" y="610" font-size="15" fill="#8CA3BC">origin 校验 + 一次性票</text>
+  <text x="1344" y="672" font-size="17" fill="#FFFFFF">敏感度加权</text>
+  <text x="1344" y="702" font-size="15" fill="#8CA3BC">财务 / HR / 监督类</text>
+  <text x="1344" y="728" font-size="15" fill="#8CA3BC">优先 L1：隔离优先于体验</text>
+  <text x="1344" y="764" font-size="15" fill="#8CA3BC">离线容错：工厂场景</text>
+  <text x="1344" y="790" font-size="15" fill="#8CA3BC">门户故障不阻断业务直达</text>
+</svg>
