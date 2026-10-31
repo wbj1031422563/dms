@@ -104,5 +104,23 @@ export const staticRoutes: Array<RouteRecordRaw> = [
 		meta: {
 			title: 'SSO跳转中',
 		},
+	},
+	{
+		// 内部 SSO 出站中转页：带 JWT 调 issue-ticket 换内部票据后跳兄弟系统
+		path: '/internal-jump',
+		name: 'internalJump',
+		component: () => import('/@/views/sso/internalJump/index.vue'),
+		meta: {
+			title: '内部SSO跳转中',
+		},
+	},
+	{
+		// 内部 SSO 入站落地页：兄弟系统 302 带 ticket 回来，换 DMS 会话
+		path: '/sso-ticket',
+		name: 'ssoTicket',
+		component: () => import('/@/views/sso/ssoTicket/index.vue'),
+		meta: {
+			title: '单点登录中',
+		},
 	}
 ];

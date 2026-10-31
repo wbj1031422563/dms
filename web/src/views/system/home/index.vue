@@ -1616,6 +1616,12 @@ export default defineComponent({
 		 */
 		const ssoAppHref = (app: any) => {
 			if (!app?.iam_target_system_id) return app?.url || '#';
+			// 内部多系统 SSO 通道：值以 internal: 开头，后接兄弟系统标识
+			// （如 internal:sys_x），跳 /internal-jump 换内部票据
+			if (String(app.iam_target_system_id).startsWith('internal:')) {
+				const sid = encodeURIComponent(String(app.iam_target_system_id).slice('internal:'.length));
+				return `#/internal-jump?target=${sid}`;
+			}
 			const target = encodeURIComponent(app?.url || '');
 			const name = encodeURIComponent(app?.name || '目标系统');
 			return `#/sso-jump?target=${target}&name=${name}`;

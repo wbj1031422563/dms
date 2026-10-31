@@ -144,6 +144,10 @@ My_Urls = (
           # IAM统一身份认证集成路由
         path('api/iam/', include('iam_integration.urls')),
         path('api/iam/roles/', include('iam_role_integration.urls')),
+        # OA 泛微单点集成路由（免密入站 /getticket + 一次性凭证交换）
+        path('', include('oa_integration.urls')),
+        # 内部多系统 SSO 路由（DMS 内部身份中心：签发/换取内部票据）
+        path('', include('internal_sso.urls')),
         path('', include('task_input.urls')),
         path('', include('ai_knowledge.urls')),
         path('', include('tool_software.urls')),

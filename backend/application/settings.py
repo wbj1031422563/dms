@@ -68,6 +68,8 @@ My_APPS = [
     "crud_demo",
     "iam_integration",
     "iam_role_integration.apps.IamRoleIntegrationConfig",
+    "oa_integration",
+    "internal_sso",
     "task_input",
     "ai_knowledge.apps.AiKnowledgeConfig",
     "tool_software",

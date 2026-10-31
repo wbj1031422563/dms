@@ -1,0 +1,146 @@
+"""
+内部多系统 SSO 视图：DMS 作为内部身份中心。
+
+出站：POST /api/internal-sso/issue-ticket/   （需 DMS 登录态，签发一次性 ticket）
+换身份：POST /api/internal-sso/introspect/   （AllowAny，HMAC 签名认证，ticket 一次性）
+
+设计：docs/统一认证框架设计/05-内部多系统SSO.md
+"""
+import logging
+
+from rest_framework.renderers import JSONRenderer
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from dvadmin.system.models import LoginLog
+from dvadmin.utils.request_util import (
+    get_browser,
+    get_ip_analysis,
+    get_os,
+    get_request_ip,
+)
+from oa_integration.views import _create_oa_user, _match_local_user_for_oa
+
+from .services import exchange_with_target, introspect, issue_ticket, resolve_target_url
+
+logger = logging.getLogger(__name__)
+
+# 登录日志类型：1=普通 2=微信 3=IAM 4=OA 5=内部多系统 SSO（扩展值）
+LOGIN_TYPE_INTERNAL_SSO = 5
+
+
+def _save_internal_sso_login_log(request, user, source):
+    """保存内部 SSO 入站登录日志（login_type=5），与其他登录同表。"""
+    try:
+        from user_agents import parse
+
+        ip = get_request_ip(request=request)
+        analysis_data = get_ip_analysis(ip)
+        analysis_data['username'] = user.username
+        analysis_data['ip'] = ip
+        analysis_data['agent'] = str(parse(request.META.get('HTTP_USER_AGENT', '')))
+        analysis_data['browser'] = get_browser(request)
+        analysis_data['os'] = get_os(request)
+        analysis_data['creator_id'] = user.id
+        analysis_data['dept_belong_id'] = str(getattr(user, 'dept_id', '') or '')
+        analysis_data['login_type'] = LOGIN_TYPE_INTERNAL_SSO
+        LoginLog.objects.create(**analysis_data)
+    except Exception as e:
+        logger.warning(f"内部SSO登录日志保存失败: {e}")
+
+
+class IssueTicketView(APIView):
+    """已登录用户点卡片：签发一次性 ticket，返回目标系统跳转 URL。"""
+
+    renderer_classes = [JSONRenderer]
+
+    def post(self, request):
+        target = (request.data.get("target") or "").strip()
+        if not target:
+            return Response({"code": 4000, "msg": "缺少 target", "data": None}, status=400)
+        try:
+            base_url = resolve_target_url(target)
+        except ValueError as e:
+            return Response({"code": 4001, "msg": str(e), "data": None}, status=400)
+        ticket = issue_ticket(request.user)
+        sep = "&" if "?" in base_url else "?"
+        logger.info(f"内部SSO签发票据: username={request.user.username}, target={target}")
+        return Response({
+            "code": 2000,
+            "msg": "ok",
+            "data": {"url": f"{base_url}{sep}ticket={ticket}"},
+        })
+
+
+class IntrospectView(APIView):
+    """目标系统用 ticket + HMAC 签名换用户身份（ticket 一次性）。"""
+
+    authentication_classes = []
+    permission_classes = []
+    renderer_classes = [JSONRenderer]
+
+    def post(self, request):
+        ticket = (request.data.get("ticket") or "").strip()
+        sig = (request.data.get("sig") or "").strip()
+        try:
+            ts = int(str(request.data.get("ts") or ""))
+        except (TypeError, ValueError):
+            return Response({"code": 4000, "msg": "缺少时间戳", "data": None}, status=400)
+        ok, result = introspect(ticket, ts, sig)
+        if not ok:
+            return Response({"code": 4001, "msg": result, "data": None}, status=401)
+        logger.info(f"内部SSO换身份成功: username={result.get('username')}")
+        return Response({"code": 2000, "msg": "ok", "data": result})
+
+
+class SsoTicketExchangeView(APIView):
+    """
+    入站：兄弟系统 302 到 DMS /sso-ticket?ticket=…&target=sys_x 后，前端调本接口：
+    DMS 向兄弟系统的 introspect 换身份 → 匹配/自动建号 → 发 DMS 会话。
+    """
+
+    authentication_classes = []
+    permission_classes = []
+    renderer_classes = [JSONRenderer]
+
+    def post(self, request):
+        ticket = (request.data.get("ticket") or "").strip()
+        target = (request.data.get("target") or "").strip()
+        if not ticket:
+            return Response({"code": 4000, "msg": "缺少票据", "data": None}, status=400)
+        if not target:
+            return Response({"code": 4000, "msg": "缺少来源系统标识", "data": None}, status=400)
+        ok, result = exchange_with_target(target, ticket)
+        if not ok:
+            return Response({"code": 4001, "msg": result, "data": None}, status=401)
+
+        work_no = str(result.get("work_no") or "").strip()
+        user_name = str(result.get("username") or "").strip()
+        real_name = str(result.get("name") or "").strip()
+        if not work_no and not user_name:
+            return Response({"code": 4002, "msg": "目标系统未返回用户身份", "data": None}, status=401)
+
+        user = _match_local_user_for_oa(work_no, user_name)
+        if user is None:
+            try:
+                user = _create_oa_user(user_name, real_name, work_no)
+            except ValueError as e:
+                return Response({"code": 4003, "msg": str(e), "data": None}, status=400)
+        elif real_name and not user.name:
+            user.name = real_name
+            user.save(update_fields=["name"])
+
+        _save_internal_sso_login_log(request, user, target)
+
+        refresh = RefreshToken.for_user(user)
+        logger.info(f"内部SSO入站成功: username={user.username}, source={target}")
+        return Response({
+            "code": 2000,
+            "msg": "登录成功",
+            "data": {
+                "access": str(refresh.access_token),
+                "refresh": str(refresh),
+                "user": {"id": user.id, "username": user.username, "name": user.name},
+            },
+        })
