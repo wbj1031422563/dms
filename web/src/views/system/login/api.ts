@@ -49,6 +49,15 @@ export function iamTokenLogin(data: { tokenId: string }) {
 	});
 }
 
+// OA 免密入站：用一次性 code 换 DMS 会话（120 秒内、仅一次）
+export function oaSsoExchange(data: { code: string }) {
+	return request({
+		url: '/api/oa/sso-exchange/',
+		method: 'post',
+		data,
+	});
+}
+
 export function getCaptcha() {
     return request({
         url: '/api/captcha/',

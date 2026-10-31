@@ -90,6 +90,13 @@ OA 对外提供**两个完全独立**的单点通道：
 
 **DMS 侧要新增**：一个 `/getticket` 端点（约 80~120 行）。本地用户匹配可复用 `match_local_user_for_iam_emp_mail_attrs`。
 
+> ✅ **2026-10-27 已实现**：`backend/oa_integration/`（`/api/oa/getticket/` + `/api/oa/sso-exchange/`）。
+> - 匹配策略：`workNo` → (username, first_name)；`userName` → (username, email, mobile, first_name, last_name)
+> - 匹配不到按 **B 方案自动建号**（与 IAM 登录的自动初始化对齐：默认角色 public、用户名撞车自动加 `_n` 后缀）
+> - 登录日志 `login_type=4`；JWT 不进 URL —— 后端 302 只带一次性 code（120 秒、仅一次），前端调 `sso-exchange/` 换会话
+> - 配置：服务器 `conf/env.py` 加 `OA_BASE_URL` / `OA_APP_ID` / `OA_APP_SECRET` 三个键；前端登录页（iam.vue）已接 `oaCode`/`oaError` 处理
+> - ⚠️ `workNo` 为空时只按 `userName` 匹配；两个都匹配不到且 `userName` 为空 → 拒绝并提示
+
 ## 1.4 核心规律：凭证绑定浏览器会话，后端代替不了
 
 这条规律你在 IAM 那边已经撞过一次，OA 这边**一模一样**：
@@ -815,3 +822,36 @@ echo xxx > .oa_test_secret                                  # 3) 同目录本地
 > **不要在汇报中把测试环境结论当作生产结论。**
 
 **定案：新系统走 IAM；已接 OA 的存量系统走本方案。两条并行，不冲突。**
+
+---
+
+# 第七部分：OA 侧「集成登录设置」表单填写对照（2026-10-27）
+
+> 场景：**DMS 作为被跳入的目标系统**（方向二）。OA 后台「第三方系统集成登录设置」的逐字段填法。
+> 核心事实链：表单「标识」= `ssoapp.jsp?appid=` 的值 = 服务器 `conf/env.py` 的 `OA_APP_ID`（同一个值）；「单点登录地址」的 `url` 必须指向 DMS 的 `/api/oa/getticket/`。
+
+| OA 表单字段 | DMS 应填 | 说明 |
+| --- | --- | --- |
+| 类型 | 第三方系统/异构系统 | 按 OA 版本默认 |
+| **标识** | **DMS 在 OA 的应用标识（appid）** | ★ 与 `OA_APP_ID` 同一个值。正式向 OA 管理员申请 DMS 自己的；测试可先用 `d36460ec`（lovol-WMS 的——实测 appid 不参与校验，仅透传） |
+| 名称 | DMS 文档管理系统 | 门户显示名 |
+| 链接图标 / 图标大小 | 可选 | 门户图标 |
+| 内外网自动登录 | 内网 √（按需） | 控制门户是否自动跳转 |
+| **单点登录类型** | **票据方式 / ssoapp.jsp 方式** | ★ 核心项。不要选「地址拼接」方式（那才会用到账号/密码参数名） |
+| 内网地址 | `http://10.4.1.161` | 门户入口/兜底 |
+| 外网地址 | 外网域名（如有） | |
+| 请求方式 | **GET（推荐）** | DMS 已同时兼容 GET 与 POST（2026-10-27 补 POST）；表单两种都可选，推荐 GET |
+| 地址编码 | **开启（编码）** | Django 自动解码，无副作用 |
+| 加密算法 | **无 / 不加密** | 票据方式不传密码 |
+| 账号参数名 | **留空** | 「地址拼接」方式专用；票据方式不需要 |
+| 密码参数名 | **留空** | 同上；DMS 绝不应接收 URL 里的密码 |
+| 登录系统编码 | **UTF-8** | Django 默认 |
+| **单点登录地址** | `{OA}/weaverjn/sso/ssoapp.jsp?appid=<标识>&url=http://10.4.1.161/api/oa/getticket/` | ★ 最核心。**不要**填表单示例的 `/interface/Entrance.jsp`（那是老式地址方式的中转页）。**`url` 不能为空、不能指向 OA 自身**——否则就是 `ssoapp.jsp?appid=&ticket=…` 的无限自跳转（2026-10-16 浏览器实测现象） |
+| 显示顺序 | 随意 | |
+| 其他参数 | 不需要 | `ssoapp.jsp` 会自行把 `appid` 与 `ticket` 追加到 `url` 后面（V7 实测：追加不是替换） |
+
+**三个易错点**：
+
+1. **「单点登录地址」的 `url` 指向 DMS 的 `/getticket`，不是 DMS 首页** —— ticket 只会拼到这个地址后面。
+2. **「标识」与 `OA_APP_ID` 必须是同一个值** —— `getAccessToken` 用这对 appId/appSecret 校验；`ssoapp.jsp` 侧虽不校验，但目标系统要用它查自己的凭据。
+3. **测试环境别拿 `d36460ec` 当正式标识** —— 那是 lovol-WMS 的；正式环境让 OA 管理员给 DMS 单独建一对（uuid 生成即可，见 [OA跳转异构功能.md](./OA跳转异构功能.md) §5 A1）。

@@ -263,6 +263,34 @@ export default defineComponent({
 			if (!window.nextLoading) NextLoading.start();
 		};
 
+		// OA 免密入站：OA 门户点链接 → /getticket 验证后带 oaCode 回登录页
+		const handleOaSso = async () => {
+			const oaError = route.query?.oaError;
+			if (oaError) {
+				ElMessage.error(String(oaError));
+				return;
+			}
+			const oaCode = route.query?.oaCode;
+			if (!oaCode) return;
+			try {
+				const res: any = await loginApi.oaSsoExchange({ code: String(oaCode) });
+				if (res.code === 2000 && res.data?.access) {
+					Cookies.set('username', res.data.user.username);
+					Session.set('token', res.data.access);
+					if (!themeConfig.value.isRequestRoutes) {
+						await initFrontEndControlRoutes();
+					} else {
+						await initBackEndControlRoutes();
+					}
+					loginSuccess();
+				} else {
+					ElMessage.error(res.msg || 'OA 单点登录失败');
+				}
+			} catch (err: any) {
+				ElMessage.error(err.msg || 'OA 单点登录失败');
+			}
+		};
+
 		// 检查SSO状态
 		const checkSSO = async () => {
 			try {
@@ -302,6 +330,8 @@ export default defineComponent({
 			SystemConfigStore().getSystemConfigs();
 			// 尝试SSO自动登录
 			checkSSO();
+			// OA 免密入站（OA 门户点链接 302 回来后带 oaCode）
+			handleOaSso();
 		});
 
 		return {
