@@ -122,5 +122,16 @@ export const staticRoutes: Array<RouteRecordRaw> = [
 		meta: {
 			title: '单点登录中',
 		},
-	}
+	},
+	{
+		// 泛微组件 → element-plus 替代 Demo（右键菜单/水印/Cron/裁剪/滚动分页等）
+		path: '/wea-demo',
+		name: 'weaDemo',
+		component: () => import('/@/views/weaDemo/index.vue'),
+		meta: {
+			title: '组件替代Demo',
+		},
+	},
+	// 注意：「页面引导管理」已改为后端菜单驱动（帮助中心 → 页面引导，dvadmin_system_menu），
+	// 这里不再注册静态路由，避免与动态路由重复（component: pageGuide/index）
 ];
