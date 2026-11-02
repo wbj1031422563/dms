@@ -49,3 +49,6 @@ deploy_backups/
 # 密钥与测试日志（2026-10-26 防护）
 /docs/Api_Key.md
 /docs/统一身份认证restful集成文档/ticket_sink.log
+
+# Python 缓存（scripts/ 等子目录也覆盖）
+__pycache__/
