@@ -4,7 +4,39 @@ from dvadmin.utils.models import table_prefix
 
 
 class SsoAppLink(SoftDeleteCoreModel):
-    """单点登录快捷入口（首页展示）"""
+    """单点登录快捷入口（首页展示）。
+
+    分组和可见范围沿用门户已有机制，不另建权限体系：
+    - 场景分组：员工按要办的事找系统
+    - 可见范围：与通知/党委相同的 scope_type，全员、按部门、按角色
+    - 进入系统之后的菜单和数据权限仍由目标系统自己决定
+    """
+
+    SCENE_GROUP_CHOICES = (
+        ("project", "项目"),
+        ("test", "试验"),
+        ("data", "数据"),
+        ("quality", "质量"),
+        ("knowledge", "知识"),
+        ("office", "办公"),
+        ("other", "未分类"),
+    )
+    ACCESS_MODE_CHOICES = (
+        ("iam", "竹云免密"),
+        ("oa", "经 OA"),
+        ("link", "普通链接"),
+    )
+    RELEASE_STATE_CHOICES = (
+        ("building", "建设中"),
+        ("link", "仅链接"),
+        ("sso", "可免密"),
+    )
+    SCOPE_TYPE_CHOICES = (
+        (1, "按角色"),
+        (2, "按部门"),
+        (3, "全员"),
+    )
+
     name = models.CharField(max_length=64, verbose_name="系统名称", help_text="系统名称")
     url = models.CharField(max_length=512, verbose_name="跳转地址", help_text="跳转地址")
     icon = models.CharField(
@@ -22,7 +54,47 @@ class SsoAppLink(SoftDeleteCoreModel):
     iam_target_system_id = models.CharField(
         max_length=128, blank=True, default="",
         verbose_name="IAM目标系统ID",
-        help_text="填写后点击将自动从IAM获取SSO安全码并免密跳转，如 20231223162652334-A5CD-42BF4353A"
+        help_text="目标系统在竹云的应用编号。免密是否生效由「接入方式=竹云免密」且「发布状态=可免密」决定，不靠本字段单独开关",
+    )
+    scene_group = models.CharField(
+        max_length=32, choices=SCENE_GROUP_CHOICES, default="other",
+        verbose_name="场景分组", help_text="首页按此分组展示",
+    )
+    access_mode = models.CharField(
+        max_length=16, choices=ACCESS_MODE_CHOICES, default="link",
+        verbose_name="接入方式", help_text="iam 竹云免密 / oa 经 OA / link 普通链接",
+    )
+    release_state = models.CharField(
+        max_length=16, choices=RELEASE_STATE_CHOICES, default="link",
+        verbose_name="发布状态",
+        help_text="建设中不可点；仅链接直接打开地址；可免密且接入方式为竹云时走中转页。OA 免密未对用户开放前，oa 仍按普通链接打开",
+    )
+    owner_name = models.CharField(
+        max_length=64, blank=True, default="",
+        verbose_name="负责人", help_text="出问题找谁",
+    )
+    scope_type = models.IntegerField(
+        choices=SCOPE_TYPE_CHOICES, default=3,
+        verbose_name="可见范围",
+        help_text="1 按角色 / 2 按部门 / 3 全员。部门按用户所在科室或部门的上级链匹配，选中上级则下级可见",
+    )
+    target_dept = models.ManyToManyField(
+        to="system.Dept",
+        blank=True,
+        db_constraint=False,
+        related_name="sso_app_target_depts",
+        verbose_name="可见部门",
+        help_text="scope_type=2 时生效。选中某部门后，该部门及其下级人员可见",
+        db_table=table_prefix + "sso_app_link_target_dept",
+    )
+    target_role = models.ManyToManyField(
+        to="system.Role",
+        blank=True,
+        db_constraint=False,
+        related_name="sso_app_target_roles",
+        verbose_name="可见角色",
+        help_text="scope_type=1 时生效",
+        db_table=table_prefix + "sso_app_link_target_role",
     )
     sort = models.IntegerField(default=1, verbose_name="排序", help_text="数字越小越靠前")
     is_enabled = models.BooleanField(default=True, verbose_name="是否启用", help_text="关闭后首页不展示")

@@ -7,6 +7,7 @@ description: IAM 统一身份认证 RESTful 集成知识库 — 认证接口规�
 
 > 来源：`docs/统一身份认证restful集成文档/` 全部文档（集成方案、访问控制规范、认证接口 v1.1、报文统计实例、自测报告、测试用例库、认证日志、僵尸账号接口、get-token-demo 源码）
 > 注意：本文不含密钥明文，密钥以 DMS 工程配置为准（`backend/conf/env.py`、`backend/iam_integration/config.py`）
+> 门户怎么接新系统、应用目录和权限分组见技能 `rd-portal-architecture`。进泛微 OA、经 OA 去老异构系统见技能 `weaver-oa-sso`。竹云的票不能交给泛微。
 
 ## 1. 环境
 

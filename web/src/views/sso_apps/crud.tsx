@@ -85,16 +85,117 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
           form: { rules: [{ required: true, message: '请输入跳转地址' }], component: { placeholder: 'https://...' } },
         },
         iam_target_system_id: {
-          title: 'IAM目标系统ID', type: 'input',
+          title: '竹云应用编号', type: 'input',
           column: {
-            minWidth: 110,
-            cellRender: ({ row }: any) => (row?.iam_target_system_id ? '已启用' : '-'),
+            minWidth: 120,
+            cellRender: ({ row }: any) => row?.iam_target_system_id || '-',
           },
           form: {
             value: '',
-            component: { placeholder: '填写任意非空值即启用（如目标系统名）' },
-            helper: '非空 = 点卡片先走 SSO 中转页（刷新 IAM 票据后跳转）；留空 = 直接打开跳转地址',
+            component: { placeholder: '目标系统在竹云注册的 appId，暂无可留空' },
+            helper: '只作登记。首页是否走免密，由下方「接入方式」和「发布状态」决定',
           },
+        },
+        scene_group: {
+          title: '场景分组', type: 'dict-select',
+          dict: dict({
+            data: [
+              { label: '项目', value: 'project' },
+              { label: '试验', value: 'test' },
+              { label: '数据', value: 'data' },
+              { label: '质量', value: 'quality' },
+              { label: '知识', value: 'knowledge' },
+              { label: '办公', value: 'office' },
+              { label: '未分类', value: 'other' },
+            ],
+          }),
+          column: { width: 90 },
+          form: { value: 'other' },
+        },
+        access_mode: {
+          title: '接入方式', type: 'dict-select',
+          dict: dict({
+            data: [
+              { label: '普通链接', value: 'link' },
+              { label: '竹云免密', value: 'iam' },
+              { label: '经 OA', value: 'oa' },
+            ],
+          }),
+          column: { width: 100 },
+          form: {
+            value: 'link',
+            helper: '经 OA 的免密尚未对用户开放，首页仍直接打开跳转地址',
+          },
+        },
+        release_state: {
+          title: '发布状态', type: 'dict-select',
+          dict: dict({
+            data: [
+              { label: '仅链接', value: 'link' },
+              { label: '可免密', value: 'sso' },
+              { label: '建设中', value: 'building' },
+            ],
+          }),
+          column: { width: 90 },
+          form: {
+            value: 'link',
+            helper: '可免密仅在接入方式为「竹云免密」时走中转页；建设中的卡片可见但不能点',
+          },
+        },
+        scope_type: {
+          title: '可见范围', type: 'dict-select',
+          dict: dict({
+            data: [
+              { label: '全员', value: 3 },
+              { label: '按部门', value: 2 },
+              { label: '按角色', value: 1 },
+            ],
+          }),
+          column: { width: 90 },
+          form: {
+            value: 3,
+            helper: '与通知的接收范围同一套规则。选上级部门时，其下级科室人员也能看见',
+          },
+        },
+        target_dept: {
+          title: '可见部门', type: 'dict-tree',
+          dict: dict({
+            isTree: true,
+            url: '/api/system/dept/all_dept/',
+            value: 'id',
+            label: 'name',
+          }),
+          column: { show: false },
+          form: {
+            value: [],
+            component: {
+              filterable: true,
+              multiple: true,
+              placeholder: '按部门可见时选择',
+              clearable: true,
+              collapseTags: true,
+              maxCollapseTags: 2,
+              props: { checkStrictly: true, props: { value: 'id', label: 'name' } },
+            },
+          },
+        },
+        target_role: {
+          title: '可见角色', type: 'dict-select',
+          dict: dict({
+            url: '/api/system/role/all_role/',
+            value: 'id',
+            label: 'name',
+          }),
+          column: { show: false },
+          form: {
+            value: [],
+            component: { multiple: true, filterable: true, placeholder: '按角色可见时选择' },
+          },
+        },
+        owner_name: {
+          title: '负责人', type: 'input',
+          column: { width: 100 },
+          form: { value: '', component: { placeholder: '出问题找谁' } },
         },
         icon: {
           title: '图标', type: 'dict-select',

@@ -13,6 +13,7 @@ from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 from dvadmin.utils.minio_storage import minio_upload, minio_build_url
 from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
 from sso_apps.models import SsoAppLink
+from sso_apps.visibility import visible_sso_apps
 
 logger = logging.getLogger(__name__)
 from sso_apps.serializers import SsoAppLinkSerializer, SsoAppLinkCreateUpdateSerializer
@@ -20,8 +21,13 @@ from rest_framework.renderers import JSONRenderer
 
 
 class SsoAppLinkViewSet(SoftDeleteViewSet):
-    """单点登录快捷入口 CRUD"""
+    """单点登录快捷入口 CRUD。
+
+    应用目录是全院入口，不按创建人部门过滤，否则普通管理员看不到别人建的卡片。
+    首页谁能看见，由 scope_type 决定，见 visibility.py。
+    """
     renderer_classes = [JSONRenderer]  # 避免 iam_redirect 302 被 DRF 渲染 HTML 模板报错
+    extra_filter_class = []
     queryset = SsoAppLink.objects.all()
     serializer_class = SsoAppLinkSerializer
     create_serializer_class = SsoAppLinkCreateUpdateSerializer
@@ -31,14 +37,25 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
 
     @action(detail=False, methods=["get"], url_path="public", permission_classes=[])
     def public_list(self, request):
-        """首页调用：返回已启用的快捷入口，按排序排列"""
+        """首页调用：按当前用户的部门、角色返回已启用入口。未登录只返回全员可见。"""
         from sso_apps.serializers import _icon_image_display_url
-        qs = SsoAppLink.objects.filter(is_enabled=True).order_by("sort", "id")
+        group_labels = dict(SsoAppLink.SCENE_GROUP_CHOICES)
         data = [
-            {"id": obj.id, "name": obj.name, "url": obj.url, "icon": obj.icon, "color": obj.color,
-             "icon_image": _icon_image_display_url(obj),
-             "iam_target_system_id": obj.iam_target_system_id}
-            for obj in qs
+            {
+                "id": obj.id,
+                "name": obj.name,
+                "url": obj.url,
+                "icon": obj.icon,
+                "color": obj.color,
+                "icon_image": _icon_image_display_url(obj),
+                "iam_target_system_id": obj.iam_target_system_id,
+                "scene_group": obj.scene_group,
+                "scene_group_label": group_labels.get(obj.scene_group, "未分类"),
+                "access_mode": obj.access_mode,
+                "release_state": obj.release_state,
+                "owner_name": obj.owner_name,
+            }
+            for obj in visible_sso_apps(request.user)
         ]
         return DetailResponse(data=data)
 

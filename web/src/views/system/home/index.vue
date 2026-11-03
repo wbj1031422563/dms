@@ -63,27 +63,44 @@
     			<div class="card-body-flex">
     				<div class="sso-apps-wrap">
     					<el-scrollbar class="sso-apps-scrollbar">
-    						<ul class="sso-app-grid" aria-label="业务系统快捷入口">
-    							<li v-for="(app, idx) in ssoAppLinks" :key="idx">
-    								<a
-    									:href="ssoAppHref(app)"
-    									class="sso-app-tile"
-    									target="_blank"
-    									rel="noopener noreferrer"
-    									:title="app.name"
-    									:style="{ '--tile-accent': app.color || '#409EFF' }"
-    								>
-    									<span class="sso-app-tile-icon" aria-hidden="true">
-    										<img v-if="app.icon_image" :src="iconImageSrc(app.icon_image)" class="sso-app-tile-custom-icon" alt="" />
-    									<el-icon v-else><component :is="app.icon || 'Link'" /></el-icon>
+    						<div v-for="group in ssoAppGroups" :key="group.key" class="sso-group">
+    							<div v-if="showSsoGroupLabel" class="sso-group-name">{{ group.label }}</div>
+    							<ul class="sso-app-grid" :aria-label="group.label">
+    								<li v-for="app in group.apps" :key="app.id">
+    									<a
+    										v-if="app.release_state !== 'building'"
+    										:href="ssoAppHref(app)"
+    										class="sso-app-tile"
+    										target="_blank"
+    										rel="noopener noreferrer"
+    										:title="ssoAppTitle(app)"
+    										:style="{ '--tile-accent': app.color || '#409EFF' }"
+    									>
+    										<span class="sso-app-tile-icon" aria-hidden="true">
+    											<img v-if="app.icon_image" :src="iconImageSrc(app.icon_image)" class="sso-app-tile-custom-icon" alt="" />
+    											<el-icon v-else><component :is="app.icon || 'Link'" /></el-icon>
+    										</span>
+    										<span class="sso-app-tile-name">{{ app.name }}</span>
+    										<span class="sso-app-tile-badge" aria-hidden="true">
+    											<el-icon><TopRight /></el-icon>
+    										</span>
+    									</a>
+    									<span
+    										v-else
+    										class="sso-app-tile sso-app-tile--building"
+    										:title="app.name + '（建设中）'"
+    										:style="{ '--tile-accent': app.color || '#409EFF' }"
+    									>
+    										<span class="sso-app-tile-icon" aria-hidden="true">
+    											<img v-if="app.icon_image" :src="iconImageSrc(app.icon_image)" class="sso-app-tile-custom-icon" alt="" />
+    											<el-icon v-else><component :is="app.icon || 'Link'" /></el-icon>
+    										</span>
+    										<span class="sso-app-tile-name">{{ app.name }}</span>
+    										<span class="sso-app-tile-state">建设中</span>
     									</span>
-    									<span class="sso-app-tile-name">{{ app.name }}</span>
-    									<span class="sso-app-tile-badge" aria-hidden="true">
-    										<el-icon><TopRight /></el-icon>
-    									</span>
-    								</a>
-    							</li>
-    						</ul>
+    								</li>
+    							</ul>
+    						</div>
     					</el-scrollbar>
     				</div>
     			</div>
@@ -658,27 +675,44 @@
     			<div class="card-body-flex">
     				<div class="sso-apps-wrap">
     					<el-scrollbar class="sso-apps-scrollbar">
-    						<ul class="sso-app-grid" aria-label="业务系统快捷入口">
-    							<li v-for="(app, idx) in ssoAppLinks" :key="idx">
-    								<a
-    									:href="ssoAppHref(app)"
-    									class="sso-app-tile"
-    									target="_blank"
-    									rel="noopener noreferrer"
-    									:title="app.name"
-    									:style="{ '--tile-accent': app.color || '#409EFF' }"
-    								>
-    									<span class="sso-app-tile-icon" aria-hidden="true">
-    										<img v-if="app.icon_image" :src="iconImageSrc(app.icon_image)" class="sso-app-tile-custom-icon" alt="" />
-    									<el-icon v-else><component :is="app.icon || 'Link'" /></el-icon>
+    						<div v-for="group in ssoAppGroups" :key="group.key" class="sso-group">
+    							<div v-if="showSsoGroupLabel" class="sso-group-name">{{ group.label }}</div>
+    							<ul class="sso-app-grid" :aria-label="group.label">
+    								<li v-for="app in group.apps" :key="app.id">
+    									<a
+    										v-if="app.release_state !== 'building'"
+    										:href="ssoAppHref(app)"
+    										class="sso-app-tile"
+    										target="_blank"
+    										rel="noopener noreferrer"
+    										:title="ssoAppTitle(app)"
+    										:style="{ '--tile-accent': app.color || '#409EFF' }"
+    									>
+    										<span class="sso-app-tile-icon" aria-hidden="true">
+    											<img v-if="app.icon_image" :src="iconImageSrc(app.icon_image)" class="sso-app-tile-custom-icon" alt="" />
+    											<el-icon v-else><component :is="app.icon || 'Link'" /></el-icon>
+    										</span>
+    										<span class="sso-app-tile-name">{{ app.name }}</span>
+    										<span class="sso-app-tile-badge" aria-hidden="true">
+    											<el-icon><TopRight /></el-icon>
+    										</span>
+    									</a>
+    									<span
+    										v-else
+    										class="sso-app-tile sso-app-tile--building"
+    										:title="app.name + '（建设中）'"
+    										:style="{ '--tile-accent': app.color || '#409EFF' }"
+    									>
+    										<span class="sso-app-tile-icon" aria-hidden="true">
+    											<img v-if="app.icon_image" :src="iconImageSrc(app.icon_image)" class="sso-app-tile-custom-icon" alt="" />
+    											<el-icon v-else><component :is="app.icon || 'Link'" /></el-icon>
+    										</span>
+    										<span class="sso-app-tile-name">{{ app.name }}</span>
+    										<span class="sso-app-tile-state">建设中</span>
     									</span>
-    									<span class="sso-app-tile-name">{{ app.name }}</span>
-    									<span class="sso-app-tile-badge" aria-hidden="true">
-    										<el-icon><TopRight /></el-icon>
-    									</span>
-    								</a>
-    							</li>
-    						</ul>
+    								</li>
+    							</ul>
+    						</div>
     					</el-scrollbar>
     				</div>
     			</div>
@@ -1615,17 +1649,48 @@ export default defineComponent({
 		 * iam_target_system_id 有值 = 该卡片启用 SSO 中转（在后台「SSO应用」管理中填写）。
 		 */
 		const ssoAppHref = (app: any) => {
-			if (!app?.iam_target_system_id) return app?.url || '#';
-			// 内部多系统 SSO 通道：值以 internal: 开头，后接兄弟系统标识
-			// （如 internal:sys_x），跳 /internal-jump 换内部票据
-			if (String(app.iam_target_system_id).startsWith('internal:')) {
-				const sid = encodeURIComponent(String(app.iam_target_system_id).slice('internal:'.length));
-				return `#/internal-jump?target=${sid}`;
+			if (app?.release_state === 'building') return app?.url || '#';
+			// 经 OA 的免密还不能对用户开放，oa 与普通链接都直接打开地址。
+			if (app?.access_mode === 'iam' && app?.release_state === 'sso') {
+				const target = encodeURIComponent(app?.url || '');
+				const name = encodeURIComponent(app?.name || '目标系统');
+				return `#/sso-jump?target=${target}&name=${name}`;
 			}
-			const target = encodeURIComponent(app?.url || '');
-			const name = encodeURIComponent(app?.name || '目标系统');
-			return `#/sso-jump?target=${target}&name=${name}`;
+			if (!app?.access_mode && app?.iam_target_system_id) {
+				const target = encodeURIComponent(app?.url || '');
+				const name = encodeURIComponent(app?.name || '目标系统');
+				return `#/sso-jump?target=${target}&name=${name}`;
+			}
+			return app?.url || '#';
 		};
+
+		const ssoAppTitle = (app: any) => {
+			if (app?.access_mode === 'iam' && app?.release_state === 'sso') return `${app.name}（竹云免密）`;
+			if (app?.access_mode === 'oa') return `${app.name}（打开链接）`;
+			return app?.name || '';
+		};
+
+		const SSO_GROUP_ORDER = ['project', 'test', 'data', 'quality', 'knowledge', 'office', 'other'];
+		const ssoAppGroups = computed(() => {
+			const buckets = new Map<string, any[]>();
+			for (const app of state.ssoAppLinks) {
+				const key = app.scene_group || 'other';
+				if (!buckets.has(key)) buckets.set(key, []);
+				buckets.get(key)!.push(app);
+			}
+			const keys = [
+				...SSO_GROUP_ORDER.filter((key) => buckets.has(key)),
+				...[...buckets.keys()].filter((key) => !SSO_GROUP_ORDER.includes(key)),
+			];
+			return keys.map((key) => ({
+				key,
+				label: buckets.get(key)?.[0]?.scene_group_label || '未分类',
+				apps: buckets.get(key) || [],
+			}));
+		});
+		const showSsoGroupLabel = computed(
+			() => ssoAppGroups.value.length > 1 || (ssoAppGroups.value[0] && ssoAppGroups.value[0].key !== 'other')
+		);
 
 		onMounted(() => {
 			loadIAMConfig();
@@ -1710,6 +1775,9 @@ export default defineComponent({
 			bulletinCoverSrc,
 			iconImageSrc,
 			ssoAppHref,
+			ssoAppTitle,
+			ssoAppGroups,
+			showSsoGroupLabel,
 			bulletinHomeListPreview,
 			bulletinCompactMeta,
 			goPartyBulletinMore,
@@ -2090,12 +2158,22 @@ export default defineComponent({
 	align-content: start;
 }
 
-.sso-app-grid li {
-	margin: 0;
-	padding: 0;
-	min-width: 0;
-	display: flex;
-	justify-content: center;
+.sso-group-name {
+	margin: 2px 2px 6px;
+	font-size: 12px;
+	line-height: 1.4;
+	color: #5c675f;
+}
+
+.sso-app-tile--building {
+	opacity: 0.55;
+	cursor: default;
+}
+
+.sso-app-tile-state {
+	font-size: 11px;
+	line-height: 1;
+	color: #8a938e;
 }
 
 /* ===== 精美卡片 ===== */
