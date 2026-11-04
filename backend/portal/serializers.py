@@ -1,0 +1,89 @@
+"""门户引擎序列化器（dvadmin CustomModelSerializer 惯例）。"""
+
+from rest_framework import serializers
+
+from dvadmin.utils.serializers import CustomModelSerializer
+from portal.models import (
+    PortalPage,
+    PortalUserLayout,
+    PortalUserWidget,
+    PortalWidgetInstance,
+    PortalWidgetType,
+)
+
+
+class PortalPageSerializer(CustomModelSerializer):
+    class Meta:
+        model = PortalPage
+        fields = "__all__"
+
+
+class PortalPageCreateUpdateSerializer(CustomModelSerializer):
+    class Meta:
+        model = PortalPage
+        fields = "__all__"
+
+
+class PortalWidgetTypeSerializer(CustomModelSerializer):
+    class Meta:
+        model = PortalWidgetType
+        fields = "__all__"
+
+
+class PortalWidgetTypeCreateUpdateSerializer(CustomModelSerializer):
+    class Meta:
+        model = PortalWidgetType
+        fields = "__all__"
+
+
+class PortalWidgetInstanceSerializer(CustomModelSerializer):
+    widget_type_name = serializers.CharField(source="widget_type.name", read_only=True)
+    page_name = serializers.CharField(source="page.name", read_only=True)
+
+    class Meta:
+        model = PortalWidgetInstance
+        fields = "__all__"
+
+
+class PortalWidgetInstanceCreateUpdateSerializer(CustomModelSerializer):
+    class Meta:
+        model = PortalWidgetInstance
+        fields = "__all__"
+
+
+class PortalUserLayoutSerializer(CustomModelSerializer):
+    class Meta:
+        model = PortalUserLayout
+        fields = "__all__"
+
+
+class PortalUserWidgetSerializer(CustomModelSerializer):
+    widget_type_code = serializers.CharField(source="widget_type.code", read_only=True)
+    widget_type_name = serializers.CharField(source="widget_type.name", read_only=True)
+
+    class Meta:
+        model = PortalUserWidget
+        fields = "__all__"
+
+
+class PortalUserWidgetCreateUpdateSerializer(CustomModelSerializer):
+    class Meta:
+        model = PortalUserWidget
+        fields = "__all__"
+
+    def validate(self, attrs):
+        widget_type = attrs.get("widget_type") or getattr(self.instance, "widget_type", None)
+        if widget_type is not None:
+            if widget_type.status != 1:
+                raise serializers.ValidationError({"widget_type": "该组件类型已下架，不能添加"})
+            if not widget_type.allow_user_add:
+                raise serializers.ValidationError({"widget_type": "该组件类型不允许用户自助添加"})
+            # 每用户每类型上限 3 份（防市场刷组件；管理端实例不受此限）
+            if self.instance is None:
+                request = self.context.get("request")
+                user = getattr(request, "user", None)
+                if user is not None and user.is_authenticated:
+                    count = PortalUserWidget.objects.filter(user=user, widget_type=widget_type).count()
+                    if count >= 3:
+                        raise serializers.ValidationError({"widget_type": "同类型组件最多添加 3 份"})
+        return attrs

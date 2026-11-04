@@ -161,6 +161,8 @@ My_Urls = (
         path('', include('sso_apps.urls')),
         path('', include('bi_report.urls')),
         path('', include('feedback.urls')),
+        # 门户引擎（首页结构 / 管理端 CRUD / 个人布局与组件市场）
+        path('', include('portal.urls')),
         path('api/gallery/', include('dvadmin.gallery.urls')),
         path('api/product/', include('dvadmin.product.urls')),
         ]
