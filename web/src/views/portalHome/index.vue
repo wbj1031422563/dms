@@ -64,6 +64,7 @@
 						:animation="160"
 						group="portal-widgets"
 						ghost-class="portal-ghost"
+						chosen-class="portal-chosen"
 						class="portal-engine__drag-body"
 					>
 						<div v-for="w in col.items" :key="w.id" class="portal-engine__drag-item">
@@ -417,5 +418,28 @@ onMounted(load);
 	opacity: 0.5;
 	background: var(--dms-drag-placeholder-bg);
 	border: 1px dashed var(--dms-drag-placeholder-border);
+}
+:deep(.portal-chosen) {
+	box-shadow: var(--dms-shadow-card-hover, 0 4px 16px rgb(0 0 0 / 12%));
+	border-color: var(--dms-color-primary);
+}
+/* 窄屏降级：槽位百分比是内联样式，媒体查询需 !important 覆盖；
+   <1200px 左右栏收进中栏流式排，<768px 单栏（手机桌面式竖排） */
+@media (max-width: 1200px) {
+	.portal-engine__columns {
+		flex-wrap: wrap;
+	}
+	.portal-engine__column {
+		width: 100% !important;
+		flex: none !important;
+	}
+}
+@media (min-width: 769px) and (max-width: 1200px) {
+	.portal-engine__columns .portal-engine__column:nth-child(odd) {
+		width: calc(50% - var(--dms-card-gap) / 2) !important;
+	}
+	.portal-engine__columns .portal-engine__column:nth-child(even) {
+		width: calc(50% - var(--dms-card-gap) / 2) !important;
+	}
 }
 </style>

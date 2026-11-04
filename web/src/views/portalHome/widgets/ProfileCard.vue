@@ -9,16 +9,25 @@
 </template>
 
 <script setup lang="ts">
-/** profile-card：个人信息卡（当前登录用户 store，无额外接口）。 */
-import { computed } from 'vue';
+/**
+ * profile-card：个人信息卡（当前登录用户 store，无额外接口）。
+ * /portal-home 是 frameOut 独立路由，不经过 layout 初始化链，store 可能为空——
+ * 挂载时自助拉取（setUserInfos 内部先读 Session 缓存，没有再走接口）。
+ */
+import { computed, onMounted } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useUserInfo } from '/@/stores/userInfo';
 
-const { userInfos } = storeToRefs(useUserInfo());
+const userStore = useUserInfo();
+const { userInfos } = storeToRefs(userStore);
+
+onMounted(() => {
+	if (!userInfos.value?.id) userStore.setUserInfos();
+});
 
 const name = computed(() => userInfos.value?.name || userInfos.value?.username || '未登录');
 const avatar = computed(() => userInfos.value?.avatar || '');
-const dept = computed(() => userInfos.value?.dept?.dept_name || userInfos.value?.dept_name || '');
+const dept = computed(() => userInfos.value?.dept_info?.dept_name || '');
 </script>
 
 <style scoped>
