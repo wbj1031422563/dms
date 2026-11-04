@@ -61,3 +61,14 @@ description: 研究总院研发门户的架构口径 — 竹云认人、泛微�
 ## 5. 人员主键
 
 全系统对齐用竹云 `employeeNumber`（工号）。登录名 `spRoleList[0]` 经常是 OA 拼音账号，不等于工号。从 OA 进来时另做「OA 账号 → 工号」对照，不能默认两者相等。
+
+## 6. 门户引擎（2026-11-04 起，阶段 1 后端已落）
+
+规划与评审：`docs/研发门户B侧规划/00~04`。视觉基准用户已拍板：泛微 OA 式门户（卡片可拖/可扩展/个人自定义，手机桌面式）。
+
+- **五模型**（`backend/portal`）：`PortalPage`（两档 layout_mode + slots 百分比）、`PortalWidgetType`（注册表 + `allow_user_add` 组件市场开关）、`PortalWidgetInstance`（模板实例，`status=2` 占位）、`PortalUserLayout`（个人覆盖：hidden/位置，uniq(user,instance)）、`PortalUserWidget`（个人自助组件，每类型上限 3 份）。
+- **渲染合并**：模板（过 scope_type 可见范围，复用 `sso_apps.visibility.user_org_ids` 部门祖先链，不另建权限）→ 个人覆盖 → 个人组件。接口 `GET /api/portal/home/`；管理端 `/api/portal/pages|widget-types|widget-instances` + `batch_layout`；个人端 `widget-types/market`、`user-layout/`（upsert+reset）、`user-widgets/`。
+- **前端**：`/portal-home` 验证路由（`views/portalHome/`），旧首页不动留作 fallback，Strangler-fig 验证通过后再切换。WidgetRegistry = type code → 异步组件；未注册类型回退 WidgetUnknown。
+- **新增 Widget 四步**：后端登记类型（含 config_schema）→ `widgets/` 建组件（props：config/chrome/dataAdapter）→ registry 登记 → 管理中心上架实例。
+- **样式**：只许引 tokens（`web/src/theme/tokens.scss` + README 三条规矩）；硬编码色值/魔法 px 评审打回。
+- **⚠️ 服务器**：`portal` 迁移 0001/0002 只在本地跑过；上线时需 `migrate portal` + 执行种子 `python manage.py seed_portal_home`（幂等）。本地 makemigrations 必须带显式 app 名（老教训）。
