@@ -132,6 +132,24 @@ export const staticRoutes: Array<RouteRecordRaw> = [
 			title: '组件替代Demo',
 		},
 	},
+	{
+		// 门户引擎编辑态 Demo：轻量档（三栏拖排序）+ 完整档（栅格拖拽缩放），验证"拖动只改布局字段"
+		path: '/portal-drag-demo',
+		name: 'portalDragDemo',
+		component: () => import('/@/views/portalDragDemo/index.vue'),
+		meta: {
+			title: '门户拖拽Demo',
+		},
+	},
+	{
+		// 门户引擎版首页（阶段 1 验证路由；Strangler-fig：验证通过后替换默认首页，旧首页留作 fallback）
+		path: '/portal-home',
+		name: 'portalHome',
+		component: () => import('/@/views/portalHome/index.vue'),
+		meta: {
+			title: '门户首页(引擎版)',
+		},
+	},
 	// 注意：「页面引导管理」已改为后端菜单驱动（帮助中心 → 页面引导，dvadmin_system_menu），
 	// 这里不再注册静态路由，避免与动态路由重复（component: pageGuide/index）
 ];

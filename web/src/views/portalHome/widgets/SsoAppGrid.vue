@@ -1,0 +1,88 @@
+<template>
+	<div v-loading="loading" class="sso-app-grid">
+		<template v-if="apps.length">
+			<div v-for="app in apps" :key="app.id" class="sso-app-grid__item" @click="onOpen(app)">
+				<div class="sso-app-grid__icon" :style="{ background: app.color || 'var(--dms-color-primary)' }">
+					<img v-if="app.icon_image" :src="app.icon_image" class="sso-app-grid__icon-img" alt="" />
+					<span v-else>{{ (app.name || '?').slice(0, 1) }}</span>
+				</div>
+				<span class="sso-app-grid__name" :title="app.name">{{ app.name }}</span>
+			</div>
+		</template>
+		<el-empty v-else-if="!loading" description="暂无应用" :image-size="48" />
+	</div>
+</template>
+
+<script setup lang="ts">
+/** sso-app-grid：单点登录应用格（数据：sso_apps 公开接口，可见性已在后端过滤）。 */
+import { onMounted, ref } from 'vue';
+import { getSsoAppLinksPublic } from '/@/views/sso_apps/api';
+
+const loading = ref(false);
+const apps = ref<any[]>([]);
+
+async function load() {
+	loading.value = true;
+	try {
+		const res: any = await getSsoAppLinksPublic();
+		const d = res?.data ?? res;
+		apps.value = Array.isArray(d) ? d : d?.records || [];
+	} catch (e) {
+		apps.value = [];
+	} finally {
+		loading.value = false;
+	}
+}
+
+function onOpen(app: any) {
+	// 阶段 1 包壳版：直接新窗口打开；出站免密链路（ssoJump）随引擎二期接入
+	if (app?.url) window.open(app.url, '_blank');
+}
+
+onMounted(load);
+defineExpose({ reload: load });
+</script>
+
+<style scoped>
+.sso-app-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+	gap: var(--dms-space-3);
+}
+.sso-app-grid__item {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--dms-space-1);
+	cursor: pointer;
+	padding: var(--dms-space-2) 0;
+	border-radius: var(--dms-radius-sm);
+}
+.sso-app-grid__item:hover {
+	background: var(--dms-page-bg);
+}
+.sso-app-grid__icon {
+	width: 40px;
+	height: 40px;
+	border-radius: var(--dms-radius-md);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: #fff;
+	font-size: var(--dms-font-lg);
+	overflow: hidden;
+}
+.sso-app-grid__icon-img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+.sso-app-grid__name {
+	font-size: var(--dms-font-xs);
+	color: var(--dms-text-regular);
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+</style>

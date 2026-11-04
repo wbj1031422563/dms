@@ -1,0 +1,84 @@
+// =============================================================================
+// DMS Design Tokens v1（设计基准 · 2026-11-04 建立）
+//
+// 视觉基准（用户拍板）：泛微 OA 式门户——浅灰页面底 + 白卡片 + 柔和阴影，
+// 门户首页卡片可拖拽换位、布局可扩展（配合门户引擎两档布局，00 规划 4.3）。
+//
+// 使用约定（04 评审"规范带抓手"的落地件）：
+//   1. 新代码的颜色/间距/字号/圆角/阴影，只允许引用本文件 var(--dms-*)；
+//      品牌主色统一走 var(--el-color-primary)（element-plus 主色，换肤只改一处）。
+//   2. 样式评审：新代码出现硬编码色值（#xxx）或魔法间距/字号 px，一律打回。
+//   3. 存量页面不强求一次改完：触达即迁移（改到哪个页面顺手换掉哪个页面）。
+//   4. 新增 token 的命名规矩：--dms-<域>-<语义>（域：page/card/space/font/radius/shadow/text/line）。
+// =============================================================================
+
+:root {
+	// ---- 页面 ----
+	--dms-page-bg: #f3f5f9;            // 门户页底色（浅灰蓝，OA 门户风）
+	--dms-page-bg-deep: #e9edf4;       // 深一级页面底（分组区隔/嵌套区）
+
+	// ---- 卡片（门户 Widget 外壳基准，对应 02 文档附录 A chrome 字段）----
+	--dms-card-bg: #ffffff;
+	--dms-card-border: #e8ecf3;
+	--dms-card-header-height: 42px;    // 卡片标题栏高
+	--dms-card-header-weight: 600;     // 标题字重
+	--dms-card-gap: 16px;              // 卡片间距（= --dms-space-4）
+
+	// ---- 圆角 ----
+	--dms-radius-sm: 4px;
+	--dms-radius-md: 8px;              // 卡片标准圆角
+	--dms-radius-lg: 12px;
+
+	// ---- 阴影（柔和、低透明度，OA 风）----
+	--dms-shadow-card: 0 1px 4px rgba(15, 34, 67, 0.08);
+	--dms-shadow-card-hover: 0 4px 16px rgba(15, 34, 67, 0.12);
+	--dms-shadow-pop: 0 6px 24px rgba(15, 34, 67, 0.16);
+
+	// ---- 间距阶梯（4 的倍数，禁止阶梯外魔法值）----
+	--dms-space-1: 4px;
+	--dms-space-2: 8px;
+	--dms-space-3: 12px;
+	--dms-space-4: 16px;
+	--dms-space-5: 24px;
+	--dms-space-6: 32px;
+
+	// ---- 字号阶梯 ----
+	--dms-font-xs: 12px;
+	--dms-font-sm: 13px;
+	--dms-font-md: 14px;               // 正文基准
+	--dms-font-lg: 16px;               // 卡片标题基准
+	--dms-font-xl: 18px;
+	--dms-font-xxl: 22px;              // 大数字/看板
+
+	// ---- 文字颜色（锚定 element-plus 语义色，暗色模式自动跟随）----
+	--dms-text-primary: var(--el-text-color-primary);   // #303133
+	--dms-text-regular: var(--el-text-color-regular);   // #606266
+	--dms-text-secondary: var(--el-text-color-secondary); // #909399
+	--dms-text-placeholder: var(--el-text-color-placeholder);
+
+	// ---- 边线 ----
+	--dms-line: var(--el-border-color);          // #dcdfe6
+	--dms-line-light: var(--el-border-color-light);
+	--dms-line-lighter: var(--el-border-color-lighter);
+
+	// ---- 品牌主色锚点（不另设值，统一走 element 主色；换肤改 element 一处即可）----
+	--dms-color-primary: var(--el-color-primary);
+	--dms-color-success: var(--el-color-success);
+	--dms-color-warning: var(--el-color-warning);
+	--dms-color-danger: var(--el-color-danger);
+
+	// ---- 门户拖拽编辑态（完整档 vue-grid-layout 占位块，配合 portalDragDemo 风格）----
+	--dms-drag-placeholder-bg: rgba(64, 158, 255, 0.12);
+	--dms-drag-placeholder-border: var(--el-color-primary);
+}
+
+// ---- 暗色模式跟随（dark.scss 已建体系，这里只覆盖门户域变量）----
+html.dark {
+	--dms-page-bg: #141414;
+	--dms-page-bg-deep: #0d0d0d;
+	--dms-card-bg: #1d1e1f;
+	--dms-card-border: #2c2e30;
+	--dms-shadow-card: 0 1px 4px rgba(0, 0, 0, 0.4);
+	--dms-shadow-card-hover: 0 4px 16px rgba(0, 0, 0, 0.5);
+	--dms-shadow-pop: 0 6px 24px rgba(0, 0, 0, 0.6);
+}
