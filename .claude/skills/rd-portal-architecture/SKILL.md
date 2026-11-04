@@ -68,7 +68,10 @@ description: 研究总院研发门户的架构口径 — 竹云认人、泛微�
 
 - **五模型**（`backend/portal`）：`PortalPage`（两档 layout_mode + slots 百分比）、`PortalWidgetType`（注册表 + `allow_user_add` 组件市场开关）、`PortalWidgetInstance`（模板实例，`status=2` 占位）、`PortalUserLayout`（个人覆盖：hidden/位置，uniq(user,instance)）、`PortalUserWidget`（个人自助组件，每类型上限 3 份）。
 - **渲染合并**：模板（过 scope_type 可见范围，复用 `sso_apps.visibility.user_org_ids` 部门祖先链，不另建权限）→ 个人覆盖 → 个人组件。接口 `GET /api/portal/home/`；管理端 `/api/portal/pages|widget-types|widget-instances` + `batch_layout`；个人端 `widget-types/market`、`user-layout/`（upsert+reset）、`user-widgets/`。
-- **前端**：`/portal-home` 验证路由（`views/portalHome/`），旧首页不动留作 fallback，Strangler-fig 验证通过后再切换。WidgetRegistry = type code → 异步组件；未注册类型回退 WidgetUnknown。
-- **新增 Widget 四步**：后端登记类型（含 config_schema）→ `widgets/` 建组件（props：config/chrome/dataAdapter）→ registry 登记 → 管理中心上架实例。
+- **前端**：`/portal-home` 验证路由（`views/portalHome/`），旧首页不动留作 fallback，Strangler-fig 验证通过后再切换。WidgetRegistry = type code → 异步组件；未注册类型回退 WidgetUnknown。编辑态：跨栏拖拽（vue-draggable-plus，HTML5 DnD——合成事件无效，自动化测试要用真实鼠标）+「+ 添加组件」市场弹窗 + 个人组件移除叉。
+- **已验证闭环**（11-04 真实鼠标端到端）：拖拽换位→`user-layout` 落库→刷新仍在；市场添加「我的应用」→卡片内自选（sso_apps 权限过滤）→`user-widgets/{id}/config/` 落库。
+- **新增 Widget 四步**：后端登记类型（含 config_schema）→ `widgets/` 建组件（props：config/chrome/dataAdapter/widgetId）→ registry 登记 → 管理中心上架实例。
+- **后端两个坑**（11-04 已修，别再踩）：①序列化器 `fields="__all__"` 会把 `user` 当必填——用户注入字段必须显式 `read_only`；②dvadmin `DataLevelPermissionsFilter.methodList` 不含 PATCH，部分更新会 500 `ValueError`——个人组件配置走专用动作 `POST user-widgets/{id}/config/`，别开 PATCH。
+- **板块样式拍板**（11-04）：旧首页 8 模块"原样剥离"进引擎（模板/状态/样式零改动，仅外层宽 100%），勿顺手重画内部；此前重画的三组件（profile/article/sso-grid）待按此口径返工或保留由用户定。
 - **样式**：只许引 tokens（`web/src/theme/tokens.scss` + README 三条规矩）；硬编码色值/魔法 px 评审打回。
 - **⚠️ 服务器**：`portal` 迁移 0001/0002 只在本地跑过；上线时需 `migrate portal` + 执行种子 `python manage.py seed_portal_home`（幂等）。本地 makemigrations 必须带显式 app 名（老教训）。
