@@ -51,6 +51,10 @@ WIDGET_TYPES = [
     ("iframe-embed", "外部系统嵌入容器", "embed",
      {"target": {"type": "string"}, "ticketMode": {"type": "enum", "items": ["sso-ticket", "none"]}},
      "center", False, 9),
+    # 2026-11-04 用户拍板：子系统入口做成 APP 图标式个人组件（跟着 sso_apps 权限走，自助增删排序）
+    ("app-shortcuts", "我的应用（APP 图标入口）", "nav",
+     {"appIds": {"type": "array", "items": "int", "note": "用户自选的 sso_apps id 有序列表，渲染时再按权限过滤"}},
+     "right", False, 10),
 ]
 
 # (title, type_code, slot, sort, config, data_adapter, status, chrome_extra)
@@ -93,7 +97,7 @@ class Command(BaseCommand):
 
         # 允许用户自助添加的类型（组件市场，2026-11-04 拍板）：
         # article-list 可加多份配不同数据源；页面引导/工具软件是典型个人向组件
-        ALLOW_USER_ADD = {"article-list", "page-guide-entry", "tool-download-list"}
+        ALLOW_USER_ADD = {"article-list", "page-guide-entry", "tool-download-list", "app-shortcuts"}
 
         type_map = {}
         for code, name, category, schema, slot, builtin, sort in WIDGET_TYPES:

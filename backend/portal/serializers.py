@@ -67,6 +67,10 @@ class PortalUserWidgetSerializer(CustomModelSerializer):
 
 
 class PortalUserWidgetCreateUpdateSerializer(CustomModelSerializer):
+    # user 只能由服务端 perform_create 注入（request.user），客户端传了也不算；
+    # 不设 read_only 的话 fields="__all__" 会把 user 当必填，POST 直接被校验拦下
+    user = serializers.PrimaryKeyRelatedField(read_only=True)
+
     class Meta:
         model = PortalUserWidget
         fields = "__all__"

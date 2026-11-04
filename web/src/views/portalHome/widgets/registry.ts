@@ -14,4 +14,5 @@ export const widgetRegistry: Record<string, Component> = {
 	'profile-card': defineAsyncComponent(() => import('./ProfileCard.vue')),
 	'article-list': defineAsyncComponent(() => import('./ArticleList.vue')),
 	'sso-app-grid': defineAsyncComponent(() => import('./SsoAppGrid.vue')),
+	'app-shortcuts': defineAsyncComponent(() => import('./AppShortcuts.vue')),
 };

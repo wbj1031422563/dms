@@ -16,7 +16,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.renderers import JSONRenderer
 from rest_framework.views import APIView
 
-from dvadmin.utils.json_response import DetailResponse
+from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
 from portal.models import (
     PortalPage,
@@ -69,6 +69,7 @@ class PortalWidgetTypeViewSet(SoftDeleteViewSet):
         qs = PortalWidgetType.objects.filter(status=1, allow_user_add=True).order_by("sort", "id")
         data = [
             {
+                "id": t.id,
                 "code": t.code,
                 "name": t.name,
                 "category": t.category,
@@ -262,3 +263,31 @@ class PortalUserWidgetViewSet(SoftDeleteViewSet):
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
+
+    @action(detail=True, methods=["post"], url_path="config")
+    def save_config(self, request, pk=None):
+        """个人组件配置保存（自助编辑用，如 app-shortcuts 的 appIds 排序/增删）。
+
+        不用 PATCH：dvadmin DataLevelPermissionsFilter 的 methodList 不含 PATCH 会直接
+        ValueError；PUT 全量又要前端回传全部字段。专用动作最干净。
+        """
+        obj = self.get_object()
+        if not request.user.is_superuser and obj.user_id != request.user.id:
+            return ErrorResponse(msg="只能修改自己的组件")
+        obj.config = request.data.get("config") or {}
+        obj.save(update_fields=["config", "update_datetime"])
+        return DetailResponse(data={"id": obj.id, "config": obj.config}, msg="配置已保存")
+
+    @action(detail=True, methods=["post"], url_path="config")
+    def save_config(self, request, pk=None):
+        """个人组件配置保存（自助编辑用，如 app-shortcuts 的 appIds 排序/增删）。
+
+        不用 PATCH：dvadmin DataLevelPermissionsFilter 的 methodList 不含 PATCH 会直接
+        ValueError；PUT 全量又要前端回传全部字段。专用动作最干净。
+        """
+        obj = self.get_object()
+        if not request.user.is_superuser and obj.user_id != request.user.id:
+            return ErrorResponse(msg="只能修改自己的组件")
+        obj.config = request.data.get("config") or {}
+        obj.save(update_fields=["config", "update_datetime"])
+        return DetailResponse(data={"id": obj.id, "config": obj.config}, msg="配置已保存")

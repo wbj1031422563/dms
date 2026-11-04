@@ -8,12 +8,13 @@
 					<template v-if="!editMode">
 						<el-button size="small" :icon="EditPen" @click="enterEdit">自定义</el-button>
 					</template>
-					<template v-else>
-						<span class="portal-engine__bar-tip">拖拽卡片调整位置，保存只影响你自己的首页</span>
-						<el-button size="small" type="primary" :loading="saving" @click="onSave">保存</el-button>
-						<el-button size="small" @click="onCancel">取消</el-button>
-						<el-button size="small" type="danger" plain @click="onReset">恢复默认</el-button>
-					</template>
+				<template v-else>
+					<span class="portal-engine__bar-tip">拖拽卡片调整位置，保存只影响你自己的首页</span>
+					<el-button size="small" type="success" plain :icon="Plus" @click="openMarket">添加组件</el-button>
+					<el-button size="small" type="primary" :loading="saving" @click="onSave">保存</el-button>
+					<el-button size="small" @click="onCancel">取消</el-button>
+					<el-button size="small" type="danger" plain @click="onReset">恢复默认</el-button>
+				</template>
 				</div>
 			</div>
 
@@ -39,9 +40,11 @@
 						:is="resolveWidget(w.type)"
 						v-if="!w.placeholder"
 						:type="w.type"
+						:widget-id="w.id"
 						:config="w.config"
 						:chrome="w.chrome"
 						:data-adapter="w.dataAdapter"
+						@saved="load"
 					/>
 					</PortalCard>
 					<el-empty v-if="!widgetsBySlot(slotDef.flag).length" description="该栏暂无组件" :image-size="48" />
@@ -68,6 +71,14 @@
 								<el-icon class="portal-engine__drag-handle"><Rank /></el-icon>
 								<span>{{ w.title }}</span>
 								<el-tag v-if="w.placeholder" size="small" type="info">占位</el-tag>
+								<el-tag v-if="w.source === 'user'" size="small" type="success">我的</el-tag>
+								<el-icon
+									v-if="w.source === 'user'"
+									class="portal-engine__drag-remove"
+									title="移除该组件"
+									@click.stop="removeUserWidget(col, w)"
+									><Close
+								/></el-icon>
 							</div>
 						</div>
 					</VueDraggable>
@@ -83,6 +94,20 @@
 				<el-button @click="goLegacy">回旧版首页</el-button>
 			</template>
 		</el-result>
+
+		<!-- 组件市场：allow_user_add 的上架类型，添加即建个人组件 -->
+		<el-dialog v-model="marketVisible" title="添加组件" width="440px">
+			<div v-if="marketList.length" class="portal-engine__market">
+				<div v-for="t in marketList" :key="t.code" class="portal-engine__market-item">
+					<div class="portal-engine__market-info">
+						<span class="portal-engine__market-name">{{ t.name }}</span>
+						<span class="portal-engine__market-desc">{{ t.description || '添加到首页后可拖动换位' }}</span>
+					</div>
+					<el-button size="small" type="primary" plain :loading="addingCode === t.code" @click="addFromMarket(t)">添加</el-button>
+				</div>
+			</div>
+			<el-empty v-else description="暂无可添加的组件" :image-size="56" />
+		</el-dialog>
 	</div>
 </template>
 
@@ -102,7 +127,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { EditPen, Rank } from '@element-plus/icons-vue';
+import { Close, EditPen, Plus, Rank } from '@element-plus/icons-vue';
 import { VueDraggable } from 'vue-draggable-plus';
 import { request } from '/@/utils/service';
 import PortalCard from './widgets/PortalCard.vue';
@@ -116,6 +141,9 @@ const page = ref<any>(null);
 const widgets = ref<any[]>([]);
 const editMode = ref(false);
 const editCols = ref<{ flag: string; size?: string; items: any[] }[]>([]);
+const marketVisible = ref(false);
+const marketList = ref<any[]>([]);
+const addingCode = ref('');
 
 const slots = computed(() => page.value?.layoutConfig?.slots || []);
 
@@ -206,6 +234,54 @@ async function onReset() {
 	await load();
 }
 
+/** 组件市场：上架类型（allow_user_add）拉取 */
+async function openMarket() {
+	marketVisible.value = true;
+	try {
+		const res: any = await request({ url: '/api/portal/widget-types/market/', method: 'get' });
+		marketList.value = res?.data || [];
+	} catch (e) {
+		marketList.value = [];
+	}
+}
+
+/** 从市场添加：建个人组件（落到该类型默认栏，随后可拖） */
+async function addFromMarket(t: any) {
+	addingCode.value = t.code;
+	try {
+		await request({
+			url: '/api/portal/user-widgets/',
+			method: 'post',
+			data: { widget_type: t.id, title: t.name, slot: t.default_slot || 'right', sort: 99, config: {} },
+		});
+		ElMessage.success(`已添加「${t.name}」，拖动可调整位置，保存后生效`);
+		marketVisible.value = false;
+		await load();
+		enterEdit(); // 刷新后重建编辑态列，新组件立即可拖
+	} catch (e: any) {
+		ElMessage.error(e?.msg || '添加失败（同类型最多 3 份）');
+	} finally {
+		addingCode.value = '';
+	}
+}
+
+/** 编辑态移除个人组件（立即删除，不进保存报文） */
+async function removeUserWidget(col: any, w: any) {
+	try {
+		await ElMessageBox.confirm(`移除「${w.title}」？（不影响管理员默认布局）`, '移除组件', {
+			type: 'warning',
+			confirmButtonText: '移除',
+			cancelButtonText: '取消',
+		});
+	} catch (e) {
+		return;
+	}
+	const id = Number(String(w.id).replace(/^u/, ''));
+	await request({ url: `/api/portal/user-widgets/${id}/`, method: 'delete' });
+	col.items = col.items.filter((x: any) => x.id !== w.id);
+	ElMessage.success('已移除');
+}
+
 function onRefresh(_w: any) {
 	load();
 }
@@ -292,6 +368,44 @@ onMounted(load);
 }
 .portal-engine__drag-handle {
 	color: var(--dms-text-secondary);
+}
+.portal-engine__drag-remove {
+	margin-left: auto;
+	color: var(--dms-text-placeholder);
+	cursor: pointer;
+}
+.portal-engine__drag-remove:hover {
+	color: var(--dms-color-danger, #f56c6c);
+}
+.portal-engine__market {
+	display: flex;
+	flex-direction: column;
+	gap: var(--dms-space-2);
+}
+.portal-engine__market-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--dms-space-3);
+	padding: var(--dms-space-2) var(--dms-space-3);
+	border: 1px solid var(--dms-line-lighter);
+	border-radius: var(--dms-radius-md);
+}
+.portal-engine__market-info {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+.portal-engine__market-name {
+	font-size: var(--dms-font-md);
+	color: var(--dms-text-primary);
+}
+.portal-engine__market-desc {
+	font-size: var(--dms-font-xs);
+	color: var(--dms-text-secondary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .portal-engine__drag-empty {
 	text-align: center;
