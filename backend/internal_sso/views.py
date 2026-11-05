@@ -21,6 +21,7 @@ from dvadmin.utils.request_util import (
     get_request_ip,
 )
 from oa_integration.views import _create_oa_user, _match_local_user_for_oa
+from dvadmin.system.auth_audit import AUTH_ERROR_CODES, record_auth_audit
 
 from .services import exchange_with_target, introspect, issue_ticket, resolve_target_url
 
@@ -28,6 +29,17 @@ logger = logging.getLogger(__name__)
 
 # 登录日志类型：1=普通 2=微信 3=IAM 4=OA 5=内部多系统 SSO（扩展值）
 LOGIN_TYPE_INTERNAL_SSO = 5
+
+
+def _internal_error_code(message):
+    message = str(message or "")
+    if "目标系统不匹配" in message:
+        return AUTH_ERROR_CODES["target_mismatch"]
+    if "签名" in message:
+        return AUTH_ERROR_CODES["signature_invalid"]
+    if "时间" in message or "过期" in message:
+        return AUTH_ERROR_CODES["timestamp_invalid"]
+    return AUTH_ERROR_CODES["ticket_invalid"]
 
 
 def _save_internal_sso_login_log(request, user, source):
@@ -58,13 +70,29 @@ class IssueTicketView(APIView):
     def post(self, request):
         target = (request.data.get("target") or "").strip()
         if not target:
-            return Response({"code": 4000, "msg": "缺少 target", "data": None}, status=400)
+            record_auth_audit(request, provider="internal", action="issue_ticket", result="failure",
+                              error_code=AUTH_ERROR_CODES["missing_target"])
+            return Response({"code": 4000, "error_code": AUTH_ERROR_CODES["missing_target"],
+                             "msg": "缺少 target", "data": None}, status=400)
         try:
             base_url = resolve_target_url(target)
         except ValueError as e:
-            return Response({"code": 4001, "msg": str(e), "data": None}, status=400)
-        ticket = issue_ticket(request.user)
+            record_auth_audit(request, provider="internal", action="issue_ticket", result="failure",
+                              error_code=AUTH_ERROR_CODES["target_not_registered"], target_system=target)
+            return Response({"code": 4001, "error_code": AUTH_ERROR_CODES["target_not_registered"],
+                             "msg": str(e), "data": None}, status=400)
+        try:
+            ticket = issue_ticket(request.user, target)
+        except ValueError as e:
+            error_code = (AUTH_ERROR_CODES["target_secret_missing"]
+                          if "密钥" in str(e) else AUTH_ERROR_CODES["target_not_registered"])
+            record_auth_audit(request, provider="internal", action="issue_ticket", result="failure",
+                              error_code=error_code, target_system=target)
+            return Response({"code": 4001, "error_code": error_code,
+                             "msg": str(e), "data": None}, status=400)
         sep = "&" if "?" in base_url else "?"
+        record_auth_audit(request, provider="internal", action="issue_ticket", result="success",
+                          target_system=target, detail={"login_type": LOGIN_TYPE_INTERNAL_SSO})
         logger.info(f"内部SSO签发票据: username={request.user.username}, target={target}")
         return Response({
             "code": 2000,
@@ -82,14 +110,25 @@ class IntrospectView(APIView):
 
     def post(self, request):
         ticket = (request.data.get("ticket") or "").strip()
+        target = (request.data.get("target") or "").strip()
         sig = (request.data.get("sig") or "").strip()
         try:
             ts = int(str(request.data.get("ts") or ""))
         except (TypeError, ValueError):
-            return Response({"code": 4000, "msg": "缺少时间戳", "data": None}, status=400)
-        ok, result = introspect(ticket, ts, sig)
+            error_code = AUTH_ERROR_CODES["timestamp_invalid"]
+            record_auth_audit(request, provider="internal", action="introspect", result="failure",
+                              error_code=error_code, target_system=target)
+            return Response({"code": 4000, "error_code": error_code,
+                             "msg": "缺少时间戳", "data": None}, status=400)
+        ok, result = introspect(ticket, ts, sig, target)
         if not ok:
-            return Response({"code": 4001, "msg": result, "data": None}, status=401)
+            error_code = _internal_error_code(result)
+            record_auth_audit(request, provider="internal", action="introspect", result="failure",
+                              error_code=error_code, target_system=target)
+            return Response({"code": 4001, "error_code": error_code,
+                             "msg": result, "data": None}, status=401)
+        record_auth_audit(request, provider="internal", action="introspect", result="success",
+                          username=result.get("username"), target_system=target)
         logger.info(f"内部SSO换身份成功: username={result.get('username')}")
         return Response({"code": 2000, "msg": "ok", "data": result})
 
@@ -108,30 +147,55 @@ class SsoTicketExchangeView(APIView):
         ticket = (request.data.get("ticket") or "").strip()
         target = (request.data.get("target") or "").strip()
         if not ticket:
-            return Response({"code": 4000, "msg": "缺少票据", "data": None}, status=400)
+            error_code = AUTH_ERROR_CODES["ticket_missing"]
+            record_auth_audit(request, provider="internal", action="exchange", result="failure",
+                              error_code=error_code, source_system=target)
+            return Response({"code": 4000, "error_code": error_code,
+                             "msg": "缺少票据", "data": None}, status=400)
         if not target:
-            return Response({"code": 4000, "msg": "缺少来源系统标识", "data": None}, status=400)
+            error_code = AUTH_ERROR_CODES["missing_target"]
+            record_auth_audit(request, provider="internal", action="exchange", result="failure",
+                              error_code=error_code)
+            return Response({"code": 4000, "error_code": error_code,
+                             "msg": "缺少来源系统标识", "data": None}, status=400)
         ok, result = exchange_with_target(target, ticket)
         if not ok:
-            return Response({"code": 4001, "msg": result, "data": None}, status=401)
+            error_code = (AUTH_ERROR_CODES["upstream_unavailable"]
+                          if "不可达" in str(result) else AUTH_ERROR_CODES["upstream_rejected"])
+            record_auth_audit(request, provider="internal", action="exchange", result="failure",
+                              error_code=error_code, source_system=target, target_system="dms")
+            return Response({"code": 4001, "error_code": error_code,
+                             "msg": result, "data": None}, status=401)
 
         work_no = str(result.get("work_no") or "").strip()
         user_name = str(result.get("username") or "").strip()
         real_name = str(result.get("name") or "").strip()
         if not work_no and not user_name:
-            return Response({"code": 4002, "msg": "目标系统未返回用户身份", "data": None}, status=401)
+            error_code = AUTH_ERROR_CODES["identity_missing"]
+            record_auth_audit(request, provider="internal", action="exchange", result="failure",
+                              error_code=error_code, source_system=target, target_system="dms")
+            return Response({"code": 4002, "error_code": error_code,
+                             "msg": "目标系统未返回用户身份", "data": None}, status=401)
 
         user = _match_local_user_for_oa(work_no, user_name)
         if user is None:
             try:
                 user = _create_oa_user(user_name, real_name, work_no)
             except ValueError as e:
-                return Response({"code": 4003, "msg": str(e), "data": None}, status=400)
+                error_code = AUTH_ERROR_CODES["user_not_found"]
+                record_auth_audit(request, provider="internal", action="exchange", result="failure",
+                                  error_code=error_code, username=user_name,
+                                  source_system=target, target_system="dms")
+                return Response({"code": 4003, "error_code": error_code,
+                                 "msg": str(e), "data": None}, status=400)
         elif real_name and not user.name:
             user.name = real_name
             user.save(update_fields=["name"])
 
         _save_internal_sso_login_log(request, user, target)
+        record_auth_audit(request, provider="internal", action="exchange", result="success",
+                          username=user.username, source_system=target, target_system="dms",
+                          subject_user=user, detail={"login_type": LOGIN_TYPE_INTERNAL_SSO})
 
         refresh = RefreshToken.for_user(user)
         logger.info(f"内部SSO入站成功: username={user.username}, source={target}")

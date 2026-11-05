@@ -55,6 +55,20 @@ LOGIN_NO_CAPTCHA_AUTH = True
 # ****************** 其他 配置  ******************* #
 # ================================================= #
 
+# 内部多系统 SSO（示例配置；生产值只放服务器 env.py / 环境变量）
+# INTERNAL_SSO_SHARED_SECRET = ""
+# INTERNAL_SSO_REQUIRE_TARGET_SECRET = False
+# INTERNAL_SSO_TARGETS = {
+#     # "sys_x": {
+#     #     "landing": "https://system-x.example/sso-ticket",
+#     #     "introspect": "https://system-x.example/api/sso-ticket/introspect/",
+#     #     "secret": "<target-specific-secret>",
+#     # },
+# }
+
+# 本地没有 Redis 时可临时使用内存缓存（仅页面/登录测试，生产和真实 SSO 联调不要打开）
+# PowerShell: $env:DMS_LOCAL_NO_REDIS = "1"
+
 ALLOWED_HOSTS = ["*"]
 # 列权限中排除App应用
 COLUMN_EXCLUDE_APPS = []

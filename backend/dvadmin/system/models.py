@@ -3,6 +3,7 @@ import os
 from time import time
 from pathlib import PurePosixPath
 
+from django.conf import settings
 from django.contrib.auth.models import AbstractUser, UserManager
 from django.db import models
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
@@ -617,7 +618,13 @@ class SystemConfig(CoreModel):
 
 
 class LoginLog(CoreModel):
-    LOGIN_TYPE_CHOICES = ((1, "普通登录"), (2, "微信扫码登录"),)
+    LOGIN_TYPE_CHOICES = (
+        (1, "普通登录"),
+        (2, "微信扫码登录"),
+        (3, "IAM 统一认证"),
+        (4, "泛微 OA 单点登录"),
+        (5, "内部多系统 SSO"),
+    )
     username = models.CharField(max_length=32, verbose_name="登录用户名", null=True, blank=True, help_text="登录用户名")
     ip = models.CharField(max_length=32, verbose_name="登录ip", null=True, blank=True, help_text="登录ip")
     agent = models.TextField(verbose_name="agent信息", null=True, blank=True, help_text="agent信息")
@@ -643,6 +650,65 @@ class LoginLog(CoreModel):
         verbose_name = "登录日志"
         verbose_name_plural = verbose_name
         ordering = ("-create_datetime",)
+
+
+class AuthAuditLog(CoreModel):
+    """统一认证与系统跳转审计记录，不保存 ticket、token、secret 等敏感值。"""
+
+    PROVIDER_CHOICES = (
+        ("local", "本地账号"),
+        ("iam", "竹云 IAM"),
+        ("oa", "泛微 OA"),
+        ("internal", "内部 SSO"),
+    )
+    ACTION_CHOICES = (
+        ("login", "登录"),
+        ("issue_ticket", "签发票据"),
+        ("introspect", "验证票据"),
+        ("exchange", "换取身份"),
+        ("redirect", "跳转"),
+    )
+    RESULT_CHOICES = (
+        ("success", "成功"),
+        ("failure", "失败"),
+    )
+
+    provider = models.CharField(max_length=16, choices=PROVIDER_CHOICES, db_index=True,
+                                verbose_name="认证提供方", help_text="local/iam/oa/internal")
+    action = models.CharField(max_length=24, choices=ACTION_CHOICES, db_index=True,
+                              verbose_name="动作", help_text="认证或跳转动作")
+    result = models.CharField(max_length=12, choices=RESULT_CHOICES, db_index=True,
+                              verbose_name="结果", help_text="success/failure")
+    error_code = models.CharField(max_length=64, blank=True, default="", db_index=True,
+                                  verbose_name="统一错误码", help_text="不保存外部响应中的敏感内容")
+    username = models.CharField(max_length=150, blank=True, default="", db_index=True,
+                                verbose_name="账号", help_text="失败时记录用户输入账号，成功时记录换取到的账号")
+    source_system = models.CharField(max_length=128, blank=True, default="", db_index=True,
+                                     verbose_name="来源系统", help_text="例如 OA 或 sys_x")
+    target_system = models.CharField(max_length=128, blank=True, default="", db_index=True,
+                                     verbose_name="目标系统", help_text="例如 DMS 或 sys_x")
+    ip = models.CharField(max_length=64, blank=True, default="", verbose_name="客户端 IP")
+    subject_user = models.ForeignKey(
+        to=settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        db_constraint=False,
+        related_name="auth_audit_logs",
+        verbose_name="关联用户",
+    )
+    detail = models.JSONField(default=dict, blank=True, verbose_name="安全上下文",
+                              help_text="仅允许非敏感的状态字段")
+
+    class Meta:
+        db_table = table_prefix + "system_auth_audit_log"
+        verbose_name = "统一认证审计"
+        verbose_name_plural = verbose_name
+        ordering = ("-create_datetime",)
+        indexes = [
+            models.Index(fields=("provider", "action", "result"), name="auth_audit_route_idx"),
+            models.Index(fields=("target_system", "create_datetime"), name="auth_audit_target_idx"),
+        ]
 
 
 class MessageCenter(CoreModel):

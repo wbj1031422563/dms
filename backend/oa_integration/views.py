@@ -25,6 +25,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
+from dvadmin.system.auth_audit import AUTH_ERROR_CODES, record_auth_audit
 from dvadmin.system.models import LoginLog, Role, Users
 from dvadmin.utils.request_util import (
     get_browser,
@@ -44,8 +45,17 @@ LOGIN_TYPE_OA = 4
 OA_CODE_TTL_SECONDS = 120
 
 
-def _redirect_login_error(msg: str) -> HttpResponseRedirect:
+def _redirect_login_error(msg: str, request=None, error_code="AUTH_OA_LOGIN_FAILED") -> HttpResponseRedirect:
     """入站失败时回登录页并在页面提示，不让用户停留在 JSON 上。"""
+    record_auth_audit(
+        request,
+        provider="oa",
+        action="login",
+        result="failure",
+        error_code=error_code,
+        source_system="oa",
+        target_system="dms",
+    )
     return HttpResponseRedirect(f"/#/login?oaError={quote(str(msg))}")
 
 
@@ -144,22 +154,22 @@ class OaGetTicketView(APIView):
 
     def _handle(self, request, ticket):
         if not ticket:
-            return _redirect_login_error("缺少 OA 单点票据")
+            return _redirect_login_error("缺少 OA 单点票据", request, AUTH_ERROR_CODES["ticket_missing"])
         # 票据是短凭证：限长 + 拒绝控制字符，防超长/异常字符进入日志与上游请求
         if len(ticket) > 200 or any(ord(ch) < 32 for ch in ticket):
-            return _redirect_login_error("OA 单点票据格式异常")
+            return _redirect_login_error("OA 单点票据格式异常", request, AUTH_ERROR_CODES["ticket_invalid"])
 
         try:
             identity = exchange_oa_ticket(ticket)
         except RuntimeError as e:
             logger.warning(f"OA ticket 换身份失败: {e}")
-            return _redirect_login_error(f"OA 单点验证失败：{e}")
+            return _redirect_login_error(f"OA 单点验证失败：{e}", request, AUTH_ERROR_CODES["upstream_rejected"])
 
         user_name = (identity.get("userName") or "").strip()
         real_name = (identity.get("realName") or "").strip()
         work_no = (identity.get("workNo") or "").strip()
         if not user_name and not work_no:
-            return _redirect_login_error("OA 未返回用户身份")
+            return _redirect_login_error("OA 未返回用户身份", request, AUTH_ERROR_CODES["identity_missing"])
 
         user = _match_local_user_for_oa(work_no, user_name)
         created = False
@@ -168,12 +178,23 @@ class OaGetTicketView(APIView):
                 user = _create_oa_user(user_name, real_name, work_no)
                 created = True
             except ValueError as e:
-                return _redirect_login_error(str(e))
+                return _redirect_login_error(str(e), request, AUTH_ERROR_CODES["user_not_found"])
         elif real_name and not user.name:
             user.name = real_name
             user.save(update_fields=["name"])
 
         _save_oa_login_log(request, user)
+        record_auth_audit(
+            request,
+            provider="oa",
+            action="login",
+            result="success",
+            username=user.username,
+            source_system="oa",
+            target_system="dms",
+            subject_user=user,
+            detail={"created": created, "login_type": LOGIN_TYPE_OA},
+        )
 
         refresh = RefreshToken.for_user(user)
         code = uuid.uuid4().hex
@@ -197,24 +218,39 @@ class OaSsoExchangeView(APIView):
     def post(self, request):
         code = (request.data.get("code") or "").strip()
         if not code:
+            record_auth_audit(request, provider="oa", action="exchange", result="failure",
+                              error_code=AUTH_ERROR_CODES["ticket_missing"], source_system="oa",
+                              target_system="dms")
             return Response(
-                {"code": 4000, "msg": "缺少一次性凭证", "data": None},
+                {"code": 4000, "error_code": AUTH_ERROR_CODES["ticket_missing"],
+                 "msg": "缺少一次性凭证", "data": None},
                 status=400,
             )
         key = f"oa_sso_code:{code}"
         payload = cache.get(key)
         cache.delete(key)
         if not payload:
+            record_auth_audit(request, provider="oa", action="exchange", result="failure",
+                              error_code=AUTH_ERROR_CODES["ticket_invalid"], source_system="oa",
+                              target_system="dms")
             return Response(
-                {"code": 4001, "msg": "凭证无效或已过期，请重新从 OA 进入", "data": None},
+                {"code": 4001, "error_code": AUTH_ERROR_CODES["ticket_invalid"],
+                 "msg": "凭证无效或已过期，请重新从 OA 进入", "data": None},
                 status=401,
             )
         user = Users.objects.filter(id=AccessToken(payload["access"])["user_id"]).first()
         if not user:
+            record_auth_audit(request, provider="oa", action="exchange", result="failure",
+                              error_code=AUTH_ERROR_CODES["user_not_found"], source_system="oa",
+                              target_system="dms")
             return Response(
-                {"code": 4002, "msg": "用户不存在", "data": None},
+                {"code": 4002, "error_code": AUTH_ERROR_CODES["user_not_found"],
+                 "msg": "用户不存在", "data": None},
                 status=401,
             )
+        record_auth_audit(request, provider="oa", action="exchange", result="success",
+                          username=user.username, source_system="oa", target_system="dms",
+                          subject_user=user, detail={"login_type": LOGIN_TYPE_OA})
         return Response({
             "code": 2000,
             "msg": "登录成功",

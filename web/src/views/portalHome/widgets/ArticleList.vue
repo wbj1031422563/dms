@@ -24,10 +24,9 @@ import * as dailyTipsApi from '/@/views/daily_tips/api';
 import { NOTICE_INBOX_DETAIL_NAME } from '/@/views/inform_notic/routes';
 import { BULLETIN_PUBLIC_DETAIL_NAME } from '/@/views/inform_bulletin/routes';
 import { DAILY_TIPS_CENTER_DETAIL_NAME } from '/@/views/daily_tips/routes';
+import type { PortalWidgetProps } from '/@/types/portalWidget';
 
-const props = defineProps({
-	config: { type: Object, default: () => ({}) },
-});
+const props = defineProps<PortalWidgetProps>();
 
 const router = useRouter();
 const route = useRoute();

@@ -30,13 +30,17 @@
  */
 import { computed } from 'vue';
 import { Refresh, ArrowRight, Clock } from '@element-plus/icons-vue';
+import type { PortalCardProps } from '/@/types/portalWidget';
 
-const props = defineProps({
-	title: { type: String, default: '' },
-	chrome: { type: Object, default: () => ({}) },
-	placeholder: { type: Boolean, default: false },
+const props = withDefaults(defineProps<PortalCardProps>(), {
+	title: '',
+	chrome: () => ({}),
+	placeholder: false,
 });
-defineEmits(['refresh', 'more']);
+defineEmits<{
+	(event: 'refresh'): void;
+	(event: 'more'): void;
+}>();
 
 const toolbar = computed(() => ({ more: false, refresh: false, ...(props.chrome?.toolbar || {}) }));
 const showHeader = computed(() => props.chrome?.showHeader !== false);

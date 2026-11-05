@@ -62,7 +62,7 @@ export const handleMenu = (menuData: Array<any>) => {
     })
     const dynamicRoutes = [
         {
-            path: '/home', name: 'home', component: '/system/home/index', meta: {
+            path: '/home', name: 'home', component: '/portalHome/index', meta: {
                 title: 'message.router.home',
                 isLink: '',
                 isHide: false,
@@ -71,6 +71,15 @@ export const handleMenu = (menuData: Array<any>) => {
                 isIframe: false,
                 roles: ['admin'],
                 icon: 'iconfont icon-shouye'
+            }
+        },
+        {
+            path: '/home-legacy', name: 'homeLegacy', component: '/system/home/index', meta: {
+                title: '旧版首页',
+                isHide: true,
+                isKeepAlive: false,
+                isLink: '',
+                isIframe: false,
             }
         },
         ...data

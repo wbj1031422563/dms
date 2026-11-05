@@ -150,6 +150,17 @@ export const staticRoutes: Array<RouteRecordRaw> = [
 			title: '门户首页(引擎版)',
 		},
 	},
+	{
+		// 门户管理中心：管理员维护全员默认模板；用户个性化配置仍在 portal-home 内完成
+		// 保留下划线路径以兼容现有菜单与工作日志中的入口约定。
+		path: '/portal_admin',
+		name: 'portalAdmin',
+		alias: '/portal-admin',
+		component: () => import('/@/views/portalAdmin/index.vue'),
+		meta: {
+			title: '门户管理中心',
+		},
+	},
 	// 注意：「页面引导管理」已改为后端菜单驱动（帮助中心 → 页面引导，dvadmin_system_menu），
 	// 这里不再注册静态路由，避免与动态路由重复（component: pageGuide/index）
 ];

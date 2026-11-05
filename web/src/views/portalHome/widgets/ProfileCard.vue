@@ -17,6 +17,9 @@
 import { computed, onMounted } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useUserInfo } from '/@/stores/userInfo';
+import type { PortalWidgetProps } from '/@/types/portalWidget';
+
+defineProps<PortalWidgetProps>();
 
 const userStore = useUserInfo();
 const { userInfos } = storeToRefs(userStore);

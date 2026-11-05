@@ -115,7 +115,7 @@ export const handleMenu = (menuData: Array<any>) => {
     const dynamicRoutes = [
         {
             path: '/home', name: 'home',
-            component: dynamicImport(dynamicViewsModules, '/system/home/index'),
+            component: dynamicImport(dynamicViewsModules, '/portalHome/index'),
             meta: {
                 title: 'message.router.home',
                 isLink: '',
@@ -125,6 +125,17 @@ export const handleMenu = (menuData: Array<any>) => {
                 isIframe: false,
                 roles: ['admin'],
                 icon: 'iconfont icon-shouye'
+            }
+        },
+        {
+            path: '/home-legacy', name: 'homeLegacy',
+            component: dynamicImport(dynamicViewsModules, '/system/home/index'),
+            meta: {
+                title: '旧版首页',
+                isHide: true,
+                isKeepAlive: false,
+                isLink: '',
+                isIframe: false,
             }
         },
         ...data

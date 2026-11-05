@@ -49,7 +49,8 @@ const pdfHostRef = ref<HTMLElement | null>(null);
 /** 默认宽度，避免抽屉未展开时 clientWidth 为 0 导致不渲染 */
 const pdfPageWidth = ref(720);
 
-const pdfComponent = defineAsyncComponent(() => import('@vue-office/pdf').then((m) => m.default));
+// 当前 @vue-office/pdf 2.x 包的根入口声明指向缺失的 lib/index.js，显式使用 Vue 3 构建产物。
+const pdfComponent = defineAsyncComponent(() => import('@vue-office/pdf/lib/v3/index.js').then((m) => m.default));
 
 const ext = computed(() => {
 	const name = props.fileName || props.src || '';
@@ -81,10 +82,10 @@ const pdfRenderKey = computed(() => `${props.src}@${pdfPageWidth.value}`);
 const previewComponent = computed(() => {
 	if (!props.src || kind.value === 'pdf') return null;
 	if (kind.value === 'excel') {
-		return defineAsyncComponent(() => import('@vue-office/excel').then((m) => m.default));
+		return defineAsyncComponent(() => import('@vue-office/excel/lib/v3/index.js').then((m) => m.default));
 	}
 	if (kind.value === 'docx') {
-		return defineAsyncComponent(() => import('@vue-office/docx').then((m) => m.default));
+		return defineAsyncComponent(() => import('@vue-office/docx/lib/v3/index.js').then((m) => m.default));
 	}
 	return null;
 });

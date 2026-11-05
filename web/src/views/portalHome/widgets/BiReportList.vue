@@ -33,10 +33,9 @@ import { Collection, DataAnalysis, Grid, Histogram, Monitor, Platform, Postcard,
 import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_report/biReportViewer/api';
 import { openBiReportEmbedInNewTab } from '/@/views/bi_report/routes';
 import { getMediaURL } from '/@/utils/baseUrl';
+import type { PortalWidgetProps } from '/@/types/portalWidget';
 
-defineProps({
-	config: { type: Object, default: () => ({}) },
-});
+defineProps<PortalWidgetProps>();
 
 const loading = ref(false);
 const rows = ref<{ id: number; name: string; iframe_url: string; icon?: string; icon_image?: string }[]>([]);

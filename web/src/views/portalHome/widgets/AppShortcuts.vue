@@ -3,7 +3,7 @@
 		<!-- 浏览态：图标格（手机桌面式） -->
 		<template v-if="!editing">
 			<div v-if="chosenApps.length" class="app-shortcuts__grid">
-				<div v-for="app in chosenApps" :key="app.id" class="app-shortcuts__item" @click="onOpen(app)">
+				<div v-for="app in chosenApps" :key="app.id" :class="['app-shortcuts__item', { 'is-disabled': isPortalAppUnavailable(app) }]" @click="onOpen(app)">
 					<div class="app-shortcuts__icon" :style="{ background: app.color || 'var(--dms-color-primary)' }">
 						<img v-if="app.icon_image" :src="app.icon_image" class="app-shortcuts__icon-img" alt="" />
 						<span v-else>{{ (app.name || '?').slice(0, 1) }}</span>
@@ -76,17 +76,18 @@
  */
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
+import { useRouter } from 'vue-router';
 import { Close, Plus, Setting } from '@element-plus/icons-vue';
 import { VueDraggable } from 'vue-draggable-plus';
 import { request } from '/@/utils/service';
 import { getSsoAppLinksPublic } from '/@/views/sso_apps/api';
+import type { PortalWidgetProps } from '/@/types/portalWidget';
+import { isPortalAppUnavailable, launchPortalApp } from './appLaunch';
 
-const props = defineProps({
-	config: { type: Object, default: () => ({}) },
-	widgetId: { type: [String, Number], default: '' },
-});
+const props = defineProps<PortalWidgetProps>();
 
 const loading = ref(false);
+const router = useRouter();
 const saving = ref(false);
 const editing = ref(false);
 const pickerVisible = ref(false);
@@ -105,7 +106,7 @@ const chosenApps = computed(() => {
 /** 添加弹窗候选：有权限且未选 */
 const candidates = computed(() => {
 	const chosen = new Set(editList.value.map((a) => a.id));
-	return permitted.value.filter((a) => !chosen.has(a.id));
+	return permitted.value.filter((a) => !chosen.has(a.id) && !isPortalAppUnavailable(a));
 });
 
 async function load() {
@@ -158,8 +159,7 @@ async function saveEdit() {
 }
 
 function onOpen(app: any) {
-	// 出站免密（ssoJump）随引擎二期接入；现阶段直达 URL
-	if (app?.url) window.open(app.url, '_blank');
+	launchPortalApp(app, router);
 }
 
 const emit = defineEmits(['saved']);
@@ -189,17 +189,21 @@ defineExpose({ reload: load });
 .app-shortcuts__item--edit {
 	cursor: move;
 }
+.app-shortcuts__item.is-disabled {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
 .app-shortcuts__item--ghost .app-shortcuts__name {
 	color: var(--dms-text-secondary);
 }
 .app-shortcuts__icon {
-	width: 40px;
-	height: 40px;
+	width: var(--dms-widget-icon-size);
+	height: var(--dms-widget-icon-size);
 	border-radius: var(--dms-radius-md);
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	color: #fff;
+	color: var(--dms-on-primary);
 	font-size: var(--dms-font-lg);
 	overflow: hidden;
 }

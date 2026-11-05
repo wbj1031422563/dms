@@ -114,6 +114,12 @@ export async function initBackEndControlRoutes() {
 	// 处理路由（component），替换 dynamicRoutes（/@/router/route）第一个顶级 children 的路由
 	const {frameIn,frameOut} = handleMenu(res.data)
 	const frameInRoutes = backEndComponent(frameIn) ?? [];
+	const legacyHomeRoute = {
+		path: '/home-legacy',
+		name: 'homeLegacy',
+		component: dynamicImport(dynamicViewsModules, '/system/home/index'),
+		meta: { title: '旧版首页', isHide: true, isKeepAlive: false, isLink: '', isIframe: false },
+	};
 	const informNoticExtras: RouteRecordRaw[] = [];
 	if (!menuHasRoutePath(frameInRoutes, '/notice_inbox')) {
 		informNoticExtras.push(noticeInboxListFallbackRoute);
@@ -157,6 +163,7 @@ export async function initBackEndControlRoutes() {
 	dailyTipsExtras.push(dailyTipsManageDetailRoute);
 	dailyTipsExtras.push(dutyScheduleRoute);
 	dynamicRoutes[0].children = [
+		legacyHomeRoute,
 		...frameInRoutes,
 		...informNoticExtras,
 		...informBulletinExtras,
@@ -270,7 +277,10 @@ export function setBackEndControlRefreshRoutes() {
 export function backEndComponent(routes: any) {
 	if (!routes) return;
 	return routes.map((item: any) => {
-		if (item.component) item.component = dynamicImport(dynamicViewsModules, item.component as string);
+		// 默认首页统一切到门户引擎；旧版通过 /home-legacy 保留为降级入口。
+		if (item.path === '/home') {
+			item.component = dynamicImport(dynamicViewsModules, 'portalHome/index');
+		} else if (item.component) item.component = dynamicImport(dynamicViewsModules, item.component as string);
 		if(item.is_catalog){
 			// 对目录的处理
 			item.component = dynamicImport(dynamicViewsModules, 'layout/routerView/parent')

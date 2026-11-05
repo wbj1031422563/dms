@@ -8,13 +8,16 @@ import hmac
 import secrets
 import time
 
-import requests
 from django.conf import settings
 from django.core.cache import cache
+
+from .client import InternalSsoClient
+from .protocol import sign_target_bound
 
 TICKET_TTL_SECONDS = 60        # 一次性、60 秒、用后即删
 SIG_SKEW_SECONDS = 300         # 签名时间戳允许偏差
 TICKET_PREFIX = "internal_sso_ticket:"
+TICKET_CONSUME_LOCK_PREFIX = "internal_sso_ticket_consume:"
 
 
 def _shared_secret() -> str:
@@ -34,6 +37,21 @@ def _target_entry(target: str) -> dict:
     if isinstance(entry, str):
         return {"landing": entry, "introspect": ""}
     return dict(entry or {})
+
+
+def _target_secret(target: str = "") -> str:
+    """优先使用目标系统独立密钥，兼容旧的全局共享密钥。"""
+    if target:
+        try:
+            entry = _target_entry(target)
+        except ValueError:
+            entry = {}
+        secret = str(entry.get("secret") or entry.get("shared_secret") or "").strip()
+        if secret:
+            return secret
+        if getattr(settings, "INTERNAL_SSO_REQUIRE_TARGET_SECRET", False):
+            return ""
+    return _shared_secret()
 
 
 def _check_url(url: str, target: str) -> str:
@@ -56,13 +74,21 @@ def resolve_introspect_url(target: str) -> str:
     return _check_url(url, target)
 
 
-def issue_ticket(user) -> str:
+def issue_ticket(user, target: str = "") -> str:
     """为已登录用户签发一次性 ticket，身份来自 IAM 同步的本地用户数据。"""
+    target = str(target or "").strip()
+    if not target:
+        raise ValueError("内部 SSO 票据必须绑定目标系统")
+    _target_entry(target)  # 先做白名单校验，避免签发无法消费的票据
+    if not _target_secret(target):
+        raise ValueError(f"目标系统未配置内部 SSO 密钥: {target}")
     ticket = secrets.token_hex(32)
     dept = getattr(user, "dept", None)
     cache.set(
         TICKET_PREFIX + ticket,
         {
+            "target": target,
+            "issuer": "dms",
             "user_id": user.id,
             "username": user.username,
             "name": user.name or "",
@@ -77,20 +103,27 @@ def issue_ticket(user) -> str:
     return ticket
 
 
-def sign(ticket: str, ts: int) -> str:
-    """HMAC-SHA256 签名（目标系统调 introspect 时携带）。"""
-    secret = _shared_secret()
+def sign(ticket: str, ts: int, target: str = "") -> str:
+    """HMAC-SHA256 签名；新协议把 target 纳入签名，旧调用仍可兼容。"""
+    target = str(target or "").strip()
+    secret = _target_secret(target)
     if not secret:
-        raise RuntimeError("服务器未配置 INTERNAL_SSO_SHARED_SECRET")
+        raise RuntimeError("服务器未配置内部 SSO 密钥")
+    if target:
+        try:
+            return sign_target_bound(ticket, target, ts, secret)
+        except ValueError as exc:
+            raise RuntimeError(str(exc)) from exc
+    message = f"{target}|{ticket}|{ts}" if target else f"{ticket}|{ts}"
     return hmac.new(
-        secret.encode(), f"{ticket}|{ts}".encode(), hashlib.sha256
+        secret.encode(), message.encode(), hashlib.sha256
     ).hexdigest()
 
 
-def verify_signature(ticket: str, ts: int, sig: str) -> bool:
-    """验签：HMAC 一致 + 时间戳偏差 ≤ 5 分钟。"""
+def verify_signature(ticket: str, ts: int, sig: str, target: str = "") -> bool:
+    """验签：目标系统绑定的 HMAC + 时间戳偏差 ≤ 5 分钟。"""
     try:
-        expected = sign(ticket, ts)
+        expected = sign(ticket, ts, target)
     except RuntimeError:
         return False
     if not sig or not hmac.compare_digest(expected, sig.lower()):
@@ -98,14 +131,33 @@ def verify_signature(ticket: str, ts: int, sig: str) -> bool:
     return abs(int(time.time()) - int(ts)) <= SIG_SKEW_SECONDS
 
 
-def introspect(ticket: str, ts: int, sig: str):
-    """验签 → 取票并删除 → 返回身份。失败返回 (False, 原因)。"""
-    if not ticket or not verify_signature(ticket, ts, sig):
-        return False, "签名无效或已过期"
+def introspect(ticket: str, ts: int, sig: str, target: str = ""):
+    """验证目标绑定、验签、原子化消费票据，再返回身份。"""
+    if not ticket:
+        return False, "票据无效或已过期"
     payload = cache.get(TICKET_PREFIX + ticket)
-    cache.delete(TICKET_PREFIX + ticket)
     if not payload:
         return False, "票据无效或已过期"
+
+    ticket_target = str(payload.get("target") or "").strip()
+    target = str(target or "").strip()
+    if ticket_target and target != ticket_target:
+        return False, "票据目标系统不匹配"
+    # 新票据必须使用绑定 target 的签名；仅对历史无 target 票据兼容旧签名。
+    if not verify_signature(ticket, ts, sig, ticket_target or target):
+        return False, "签名无效或已过期"
+
+    # cache.get + cache.delete 在高并发下可能被重复消费；短锁把消费窗口收紧。
+    lock_key = TICKET_CONSUME_LOCK_PREFIX + ticket
+    if not cache.add(lock_key, "1", timeout=5):
+        return False, "票据正在使用"
+    try:
+        latest = cache.get(TICKET_PREFIX + ticket)
+        if not latest:
+            return False, "票据无效或已过期"
+        cache.delete(TICKET_PREFIX + ticket)
+    finally:
+        cache.delete(lock_key)
     return True, payload
 
 
@@ -113,18 +165,10 @@ def exchange_with_target(target: str, ticket: str):
     """入站：DMS 拿着兄弟系统签发的 ticket 向其 introspect 换身份（同一 HMAC 协议）。"""
     try:
         url = resolve_introspect_url(target)
-        ts = int(time.time())
-        sig = sign(ticket, ts)
+        secret = _target_secret(target)
+        if not secret:
+            raise RuntimeError("服务器未配置内部 SSO 密钥")
     except (ValueError, RuntimeError) as e:
         return False, str(e)
-    try:
-        resp = requests.post(
-            url, json={"ticket": ticket, "ts": ts, "sig": sig}, timeout=10
-        )
-        resp.raise_for_status()
-        body = resp.json()
-    except Exception as e:
-        return False, f"目标系统不可达: {e}"
-    if body.get("code") != 2000 or not isinstance(body.get("data"), dict):
-        return False, body.get("msg") or "目标系统返回异常"
-    return True, body["data"]
+    client = InternalSsoClient(url, target, secret, timeout=10)
+    return client.exchange_ticket(ticket)

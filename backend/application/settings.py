@@ -466,6 +466,19 @@ SHARED_APPS = []
 from dvadmin3_celery.settings import *            # celery 异步任务
 
 from dvadmin3_flow.settings import * 
+
+# 本地无 Redis 时的显式开发降级：只允许通过环境变量打开，生产默认仍使用 Redis。
+# 该模式适合门户/登录页面功能测试，不适合多进程、Celery、WebSocket 和真实 SSO 联调。
+if str(os.getenv("DMS_LOCAL_NO_REDIS", "")).lower() in {"1", "true", "yes"}:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "dms-local-development",
+        }
+    }
+    CELERY_BROKER_URL = "memory://"
+    CELERY_TASK_ALWAYS_EAGER = True
+    CELERY_TASK_STORE_EAGER_RESULT = True
 # from dvadmin_third.settings import *            # 第三方用户管理
 # from dvadmin_ak_sk.settings import *            # 秘钥管理管理
 # from dvadmin_tenants.settings import *            # 租户管理

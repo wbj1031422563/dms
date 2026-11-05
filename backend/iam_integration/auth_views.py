@@ -11,6 +11,7 @@ from rest_framework.response import Response
 from rest_framework.renderers import JSONRenderer
 from rest_framework import status
 
+from dvadmin.system.auth_audit import AUTH_ERROR_CODES, record_auth_audit
 from dvadmin.system.models import Users, Role, LoginLog
 from dvadmin.utils.request_util import get_request_ip, get_ip_analysis, get_browser, get_os
 from .auth_service import iam_auth_service
@@ -183,16 +184,24 @@ class IAMLoginView(APIView):
         password = request.data.get('password', '')
         
         if not username or not password:
+            record_auth_audit(request, provider="iam", action="login", result="failure",
+                              error_code=AUTH_ERROR_CODES["credentials_missing"], username=username,
+                              target_system="dms")
             return Response({
                 'code': 4000,
+                'error_code': AUTH_ERROR_CODES['credentials_missing'],
                 'msg': '用户名和密码不能为空',
                 'data': None
             }, status=status.HTTP_400_BAD_REQUEST)
 
         # 工号（6开头纯数字）禁止IAM登录，请用OA拼音账号
         if username.isdigit() and username.startswith('6'):
+            record_auth_audit(request, provider="iam", action="login", result="failure",
+                              error_code=AUTH_ERROR_CODES["iam_rejected"], username=username,
+                              target_system="dms")
             return Response({
                 'code': 4001,
+                'error_code': AUTH_ERROR_CODES['iam_rejected'],
                 'msg': '请以OA账号登录',
                 'data': None
             }, status=status.HTTP_400_BAD_REQUEST)
@@ -213,8 +222,12 @@ class IAMLoginView(APIView):
                     "（官网可正常登录），建议到统一身份认证官网修改密码后重试"
                 )
             logger.warning(f"IAM登录失败: username={username}, error={error_msg}")
+            record_auth_audit(request, provider="iam", action="login", result="failure",
+                              error_code=AUTH_ERROR_CODES["iam_rejected"], username=username,
+                              target_system="dms", detail={"reason": "iam_auth_failed"})
             return Response({
                 'code': 4001,
+                'error_code': AUTH_ERROR_CODES['iam_rejected'],
                 'msg': error_msg,
                 'data': None
             }, status=status.HTTP_401_UNAUTHORIZED)
@@ -244,8 +257,12 @@ class IAMLoginView(APIView):
             logger.info(f"IAM登录成功: username={iam_username}, created={created}")
         except Exception as e:
             logger.error(f"同步IAM用户失败: {str(e)}")
+            record_auth_audit(request, provider="iam", action="login", result="failure",
+                              error_code=AUTH_ERROR_CODES["user_sync_failed"], username=iam_username,
+                              target_system="dms", detail={"reason": "user_sync_failed"})
             return Response({
                 'code': 5000,
+                'error_code': AUTH_ERROR_CODES['user_sync_failed'],
                 'msg': '同步用户信息失败',
                 'data': None
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
@@ -253,6 +270,9 @@ class IAMLoginView(APIView):
         # 记录 IAM 登录日志（login_type=3）
         request.user = user
         _save_iam_login_log(request, user)
+        record_auth_audit(request, provider="iam", action="login", result="success",
+                          username=user.username, target_system="dms", subject_user=user,
+                          detail={"created": created, "login_type": 3})
 
         refresh = RefreshToken.for_user(user)
 

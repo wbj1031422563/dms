@@ -44,10 +44,9 @@ import { computed, onActivated, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { Download, Files } from '@element-plus/icons-vue';
 import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/tool_software/api';
+import type { PortalWidgetProps } from '/@/types/portalWidget';
 
-const props = defineProps({
-	config: { type: Object, default: () => ({}) },
-});
+const props = defineProps<PortalWidgetProps>();
 
 /** 首页工具软件下载预览条数——旧首页常量 TOOL_SOFTWARE_HOME_LIMIT */
 const TOOL_SOFTWARE_HOME_LIMIT = 20;

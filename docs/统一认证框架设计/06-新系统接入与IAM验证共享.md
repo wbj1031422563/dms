@@ -71,8 +71,8 @@ IAM ──身份──▶ DMS（appId LovolDMS，一次注册、一次审计）
 ```
 
 - 协议细节、时序图、接口规范、HMAC 安全设计、三步接入模板 → **见 [05-内部多系统SSO.md](05-内部多系统SSO.md)**
-- 新系统三步接入：① 复制接入模板 ② 配置共享密钥 + 登记进 `INTERNAL_SSO_TARGETS` ③ 联调
-- 优势：**零 IAM 耦合、审计按 `source` 清晰、密钥只一对、DMS 侧已有全部代码**
+- 新系统三步接入：① 复制接入模板 ② 配置本系统独立 secret + 登记进 `INTERNAL_SSO_TARGETS` ③ 联调
+- 优势：**零 IAM 耦合、审计按 `source` 清晰、目标绑定后单个系统密钥泄露不会扩散到所有系统**
 
 ## 五、路线 C：独立注册 appId（演进目标）
 
@@ -112,14 +112,14 @@ IAM ──身份──▶ DMS（appId LovolDMS，一次注册、一次审计）
 | --- | --- |
 | DMS 挂 = 全部内部 SSO 挂（单点故障） | 票据协议只影响"免密互跳"；各系统保留本地登录兜底；长期演进 C 去中心化 |
 | appId 借用导致审计混淆 | 默认走 B；确需 A 时在代理侧加来源日志 |
-| 共享密钥泄露 | `INTERNAL_SSO_SHARED_SECRET` 只存各系统 env.py；定期轮换；introspect 已限时/单次/验签 |
+| 内部 SSO 密钥泄露 | 新系统使用目标独立 secret；`INTERNAL_SSO_SHARED_SECRET` 仅兼容旧系统；定期轮换；introspect 已目标绑定、限时、单次、验签 |
 | IP 白名单过宽（OA 侧教训） | 新系统若要登记白名单，只登记必要出口 IP，勿为测试放宽 |
 
 ## 九、新系统接入检查单
 
 - [ ] 确定路线（默认 B，按决策矩阵确认）
 - [ ] 复制接入模板（后端 exchange 视图 + 前端落地页，见 05 §五）
-- [ ] 生成/下发共享密钥；登记 `INTERNAL_SSO_TARGETS`（landing + introspect 双地址）
+- [ ] 生成/下发本系统独立 secret；登记 `INTERNAL_SSO_TARGETS`（landing + introspect + secret）
 - [ ] DMS 侧加卡片：`iam_target_system_id = internal:<标识>`
 - [ ] 端到端实测（无痕窗口复核，老规矩）
 - [ ] 登录日志确认 `login_type=5` 落库

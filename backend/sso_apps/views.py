@@ -5,6 +5,7 @@ import logging
 
 from django.core.files.storage import default_storage
 from django.shortcuts import redirect
+from django.utils import timezone
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 
@@ -53,7 +54,11 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
                 "scene_group_label": group_labels.get(obj.scene_group, "未分类"),
                 "access_mode": obj.access_mode,
                 "release_state": obj.release_state,
+                "system_code": obj.system_code,
+                "verification_status": obj.verification_status,
+                "last_verified_at": obj.last_verified_at,
                 "owner_name": obj.owner_name,
+                "owner_department": obj.owner_department,
             }
             for obj in visible_sso_apps(request.user)
         ]
@@ -144,3 +149,34 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
                 obj.save(update_fields=["sort", "update_datetime"])
                 updated += 1
         return DetailResponse(data={"updated": updated}, msg="排序已更新")
+
+    @action(detail=True, methods=["post"], url_path="mark-verified")
+    def mark_verified(self, request, pk=None):
+        """登记一次真实链路验证结果，补齐验证时间和验证人。"""
+        link = self.get_object()
+        link.verification_status = "verified"
+        link.last_verified_at = timezone.now()
+        link.last_verified_by = str(
+            getattr(request.user, "username", "") or getattr(request.user, "name", "") or ""
+        )[:64]
+        link.save(update_fields=["verification_status", "last_verified_at", "last_verified_by", "update_datetime"])
+        return DetailResponse(
+            data={
+                "id": link.id,
+                "verification_status": link.verification_status,
+                "last_verified_at": link.last_verified_at,
+                "last_verified_by": link.last_verified_by,
+            },
+            msg="已登记为真实链路验证通过",
+        )
+
+    @action(detail=True, methods=["post"], url_path="invalidate-verification")
+    def invalidate_verification(self, request, pk=None):
+        """外部系统变更或链路失效时，快速撤销验证状态。"""
+        link = self.get_object()
+        link.verification_status = "expired"
+        link.save(update_fields=["verification_status", "update_datetime"])
+        return DetailResponse(
+            data={"id": link.id, "verification_status": link.verification_status},
+            msg="已撤销验证状态",
+        )

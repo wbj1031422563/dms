@@ -1,6 +1,7 @@
 import { h } from 'vue';
 import * as api from './api';
 import { AddReq, DelReq, EditReq, CreateCrudOptionsProps, CreateCrudOptionsRet, dict } from '@fast-crud/fast-crud';
+import { ElMessage } from 'element-plus';
 import { auth } from '/@/utils/authFunction';
 import { ref, nextTick } from 'vue';
 import XEUtils from 'xe-utils';
@@ -58,11 +59,31 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
       },
       rowHandle: {
         fixed: 'right',
-        width: 220,
+        width: 300,
         buttons: {
           view: { type: 'text', show: auth('ssoAppLink:Retrieve') },
           edit: { type: 'text', show: auth('ssoAppLink:Update') },
           remove: { type: 'text', show: auth('ssoAppLink:Delete') },
+          verify: {
+            text: '验证通过',
+            type: 'text',
+            show: (ctx: any) => auth('ssoAppLink:Update') && ctx.row?.verification_status !== 'verified',
+            click: async ({ row }: any) => {
+              await api.MarkVerified(row.id);
+              ElMessage.success('已登记为真实链路验证通过');
+              crudExpose.doRefresh();
+            },
+          },
+          invalidate: {
+            text: '撤销验证',
+            type: 'text',
+            show: (ctx: any) => auth('ssoAppLink:Update') && ctx.row?.verification_status === 'verified',
+            click: async ({ row }: any) => {
+              await api.InvalidateVerification(row.id);
+              ElMessage.success('已撤销验证状态');
+              crudExpose.doRefresh();
+            },
+          },
         },
       },
       columns: {
@@ -79,21 +100,29 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
           column: { minWidth: 140 },
           form: { rules: [{ required: true, message: '请输入系统名称' }], component: { placeholder: '系统名称' } },
         },
+        system_code: {
+          title: '系统标识', type: 'input',
+          column: { minWidth: 120 },
+          form: {
+            component: { placeholder: '如研发试验平台，保持稳定且唯一' },
+            helper: '用于接入登记、日志和后续健康检查，不建议频繁修改',
+          },
+        },
         url: {
           title: '跳转地址', type: 'input',
           column: { minWidth: 220 },
           form: { rules: [{ required: true, message: '请输入跳转地址' }], component: { placeholder: 'https://...' } },
         },
         iam_target_system_id: {
-          title: '竹云应用编号', type: 'input',
+		  title: '认证目标标识', type: 'input',
           column: {
             minWidth: 120,
             cellRender: ({ row }: any) => row?.iam_target_system_id || '-',
           },
-          form: {
+		  form: {
             value: '',
-            component: { placeholder: '目标系统在竹云注册的 appId，暂无可留空' },
-            helper: '只作登记。首页是否走免密，由下方「接入方式」和「发布状态」决定',
+            component: { placeholder: '竹云 appId，或 internal:sys_x' },
+            helper: '竹云免密填写 appId；内部子系统填写 internal:<系统标识>，由门户走内部一次性票据 SSO',
           },
         },
         scene_group: {
@@ -119,12 +148,13 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
               { label: '普通链接', value: 'link' },
               { label: '竹云免密', value: 'iam' },
               { label: '经 OA', value: 'oa' },
+              { label: '内部票据', value: 'internal' },
             ],
           }),
           column: { width: 100 },
           form: {
             value: 'link',
-            helper: '经 OA 的免密尚未对用户开放，首页仍直接打开跳转地址',
+            helper: '内部票据填写 internal:<目标系统标识>；经 OA 的免密需完成真实链路验证',
           },
         },
         release_state: {
@@ -196,6 +226,54 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
           title: '负责人', type: 'input',
           column: { width: 100 },
           form: { value: '', component: { placeholder: '出问题找谁' } },
+        },
+        owner_department: {
+          title: '责任部门', type: 'input',
+          column: { show: false },
+          form: { value: '', component: { placeholder: '系统维护或业务责任部门' } },
+        },
+        vendor_name: {
+          title: '厂商/维护方', type: 'input',
+          column: { show: false },
+          form: { value: '', component: { placeholder: '外部厂商或内部维护团队' } },
+        },
+        oa_app_id: {
+          title: 'OA 应用标识', type: 'input',
+          column: { show: false },
+          form: { value: '', component: { placeholder: '仅 OA 系统填写，不填写密钥' } },
+        },
+        getticket_url: {
+          title: 'Ticket 地址', type: 'input',
+          column: { show: false },
+          form: { value: '', component: { placeholder: 'OA 异构系统接收/验证 Ticket 地址' } },
+        },
+        health_check_url: {
+          title: '健康检查地址', type: 'input',
+          column: { show: false },
+          form: { value: '', component: { placeholder: '可选，仅登记受控地址' } },
+        },
+        verification_status: {
+          title: '验证状态', type: 'dict-select',
+          dict: dict({
+            data: [
+              { label: '未验证', value: 'unverified' },
+              { label: '联调中', value: 'testing' },
+              { label: '已验证', value: 'verified', color: '#67C23A' },
+              { label: '已失效', value: 'expired', color: '#F56C6C' },
+            ],
+          }),
+          column: { width: 90 },
+          form: { value: 'unverified', helper: '请先完成真实链路验证，再通过 mark-verified 动作标记为已验证' },
+        },
+        last_verified_at: {
+          title: '最近验证时间', type: 'datetime',
+          column: { width: 170 },
+          form: { show: false },
+        },
+        last_verified_by: {
+          title: '最近验证人', type: 'input',
+          column: { show: false },
+          form: { value: '', component: { placeholder: '验证人姓名或账号' } },
         },
         icon: {
           title: '图标', type: 'dict-select',

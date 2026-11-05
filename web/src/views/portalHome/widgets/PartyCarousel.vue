@@ -138,10 +138,9 @@ import * as partyCommitteeApi from '/@/views/party_committee/api';
 import { PARTY_COMMITTEE_PUBLIC_DETAIL_NAME } from '/@/views/party_committee/routes';
 import { getMediaURL } from '/@/utils/baseUrl';
 import { useCoverMarquee } from './useCoverMarquee';
+import type { PortalWidgetProps } from '/@/types/portalWidget';
 
-const props = defineProps({
-	config: { type: Object, default: () => ({}) },
-});
+const props = defineProps<PortalWidgetProps>();
 
 const router = useRouter();
 const route = useRoute();

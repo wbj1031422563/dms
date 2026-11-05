@@ -76,3 +76,7 @@ description: 研究总院研发门户的架构口径 — 竹云认人、泛微�
 - **板块样式拍板**（11-04）：旧首页 8 模块"原样剥离"进引擎（模板/状态/样式零改动，仅外层宽 100%），勿顺手重画内部。11-05 已补 `party-carousel`/`bi-report-list`/`tool-download-list`（registry + moreHandlers），引擎页「建设中」消失；此前重画的三组件（profile/article/sso-grid）待按此口径返工或保留由用户定。通知公告旧首页是三 Tab 收件箱，当前仍是包壳列表。
 - **样式**：只许引 tokens（`web/src/theme/tokens.scss` + README 三条规矩）；硬编码色值/魔法 px 评审打回。
 - **⚠️ 服务器**：`portal` 迁移 0001/0002 只在本地跑过；上线时需 `migrate portal` + 执行种子 `python manage.py seed_portal_home`（幂等）。本地 makemigrations 必须带显式 app 名（老教训）。
+- **内部 SSO 安全升级（2026-11-05）**：内部票据 payload 已绑定 `target`/`issuer`，签名覆盖 `target|ticket|ts`，消费增加短锁；`INTERNAL_SSO_TARGETS` 支持每个目标系统独立 `secret`，`INTERNAL_SSO_SHARED_SECRET` 仅作为兼容配置。新系统优先使用独立 secret，并在 `Introspect` 请求中携带 `target`。
+- **内部 SSO 接入执行（2026-11-05）**：真实子系统接入前运行 `python manage.py check_internal_sso_targets --strict`；HMAC 只能在目标系统后端完成，浏览器只提交一次性 ticket；目标系统按 `docs/统一认证框架设计/07-首个自研子系统内部SSO接入模板.md` 完成 L0/L1/L2 验收后，门户应用才允许发布为 `sso`。
+- **本地启动与审计（2026-11-05）**：开发启动前运行 `python manage.py check_local_runtime --json`；`--strict` 用于发布前阻止 Redis、迁移或门户种子缺失。IAM/OA/Internal 登录和跳转统一写 `AuthAuditLog`，错误响应保留数字 `code` 并增加稳定 `error_code`，不把 ticket/token/secret 写入审计。
+- **复用客户端（2026-11-05）**：后续自研子系统优先复用 `backend/internal_sso/protocol.py` + `client.py`；前者是无 Django 依赖的协议层，后者是服务端 introspect 客户端。复制到独立系统后仍须保持 `target|ticket|ts` 字段顺序和服务端密钥边界。

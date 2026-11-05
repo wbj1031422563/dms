@@ -1,0 +1,210 @@
+"""内部 SSO 票据协议测试：目标绑定、一次性消费和并发消费保护。"""
+
+import json
+import time
+from io import StringIO
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from django.core.cache import cache
+from django.core.management import call_command, CommandError
+from django.test import TestCase, override_settings
+
+from dvadmin.system.auth_audit import record_auth_audit
+from dvadmin.system.models import AuthAuditLog
+
+from .client import InternalSsoClient
+from .protocol import sign_target_bound
+from .services import exchange_with_target, introspect, issue_ticket, sign
+
+
+@override_settings(
+    CACHES={
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "internal-sso-tests",
+        }
+    },
+    INTERNAL_SSO_SHARED_SECRET="legacy-shared-secret",
+    INTERNAL_SSO_REQUIRE_TARGET_SECRET=True,
+    INTERNAL_SSO_TARGETS={
+        "sys_x": {
+            "landing": "https://system-x.example/sso-ticket",
+            "introspect": "https://system-x.example/api/sso-ticket/introspect/",
+            "secret": "sys-x-secret",
+        },
+        "sys_y": {
+            "landing": "https://system-y.example/sso-ticket",
+            "introspect": "https://system-y.example/api/sso-ticket/introspect/",
+            "secret": "sys-y-secret",
+        },
+    },
+)
+class InternalSsoServiceTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = SimpleNamespace(
+            id=7,
+            username="tester",
+            name="测试用户",
+            first_name="100001",
+            email="tester@example.com",
+            mobile="13800000000",
+            dept=None,
+        )
+
+    def test_ticket_is_bound_to_target_and_consumed_once(self):
+        ticket = issue_ticket(self.user, "sys_x")
+        ts = int(time.time())
+        signature = sign(ticket, ts, "sys_x")
+
+        ok, payload = introspect(ticket, ts, signature, "sys_x")
+
+        self.assertTrue(ok)
+        self.assertEqual(payload["target"], "sys_x")
+        self.assertEqual(payload["issuer"], "dms")
+
+        replay_ok, replay_error = introspect(ticket, ts, signature, "sys_x")
+        self.assertFalse(replay_ok)
+        self.assertIn("无效", replay_error)
+
+    def test_wrong_target_cannot_consume_ticket(self):
+        ticket = issue_ticket(self.user, "sys_x")
+        ts = int(time.time())
+        signature = sign(ticket, ts, "sys_x")
+
+        ok, error = introspect(ticket, ts, signature, "sys_y")
+
+        self.assertFalse(ok)
+        self.assertIn("目标系统", error)
+
+    def test_wrong_secret_cannot_consume_ticket(self):
+        ticket = issue_ticket(self.user, "sys_x")
+        ts = int(time.time())
+        signature = sign(ticket, ts, "sys_y")
+
+        ok, error = introspect(ticket, ts, signature, "sys_x")
+
+        self.assertFalse(ok)
+        self.assertIn("签名", error)
+
+    @patch("internal_sso.client.requests.post")
+    def test_exchange_contract_sends_target_bound_signature(self, post):
+        response = Mock()
+        response.json.return_value = {
+            "code": 2000,
+            "data": {
+                "username": "peer-user",
+                "name": "兄弟系统用户",
+                "work_no": "100002",
+            },
+        }
+        response.raise_for_status.return_value = None
+        post.return_value = response
+
+        ok, identity = exchange_with_target("sys_x", "peer-ticket")
+
+        self.assertTrue(ok)
+        self.assertEqual(identity["work_no"], "100002")
+        request = post.call_args.kwargs
+        self.assertEqual(
+            post.call_args.args[0],
+            "https://system-x.example/api/sso-ticket/introspect/",
+        )
+        self.assertEqual(request["json"]["target"], "sys_x")
+        self.assertEqual(
+            request["json"]["sig"],
+            sign("peer-ticket", request["json"]["ts"], "sys_x"),
+        )
+
+    @patch("internal_sso.client.requests.post")
+    def test_exchange_rejects_non_success_contract(self, post):
+        response = Mock()
+        response.json.return_value = {"code": 4001, "msg": "票据已使用"}
+        response.raise_for_status.return_value = None
+        post.return_value = response
+
+        ok, error = exchange_with_target("sys_x", "peer-ticket")
+
+        self.assertFalse(ok)
+        self.assertEqual(error, "票据已使用")
+
+    def test_target_check_command_passes_ready_target(self):
+        output = StringIO()
+
+        call_command("check_internal_sso_targets", target="sys_x", strict=True, stdout=output)
+
+        self.assertIn("[OK] sys_x", output.getvalue())
+        self.assertIn("检查通过", output.getvalue())
+
+    @override_settings(
+        INTERNAL_SSO_REQUIRE_TARGET_SECRET=True,
+        INTERNAL_SSO_TARGETS={
+            "sys_missing_secret": {
+                "landing": "https://system.example/sso-ticket",
+                "introspect": "https://system.example/api/sso-ticket/introspect/",
+            }
+        },
+    )
+    def test_target_check_command_fails_strict_without_secret(self):
+        with self.assertRaises(CommandError):
+            call_command("check_internal_sso_targets", strict=True, stdout=StringIO())
+
+    def test_auth_audit_drops_sensitive_detail_keys(self):
+        record_auth_audit(
+            None,
+            provider="internal",
+            action="issue_ticket",
+            result="failure",
+            error_code="AUTH_TICKET_INVALID",
+            target_system="sys_x",
+            detail={"ticket": "must-not-be-stored", "sig": "must-not-be-stored", "reason": "replay"},
+        )
+
+        audit = AuthAuditLog.objects.get(action="issue_ticket")
+        self.assertEqual(audit.error_code, "AUTH_TICKET_INVALID")
+        self.assertEqual(audit.detail, {"reason": "replay"})
+        self.assertNotIn("must-not-be-stored", str(audit.detail))
+
+    def test_local_runtime_check_has_machine_readable_output(self):
+        output = StringIO()
+
+        call_command("check_local_runtime", json=True, stdout=output)
+
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["database"]["status"], "ok")
+        self.assertEqual(report["cache"]["status"], "ok")
+        self.assertEqual(report["status"], "warning")
+
+    def test_reusable_client_builds_target_bound_payload(self):
+        client = InternalSsoClient(
+            "https://dms.example/api/internal-sso/introspect/",
+            "sys_x",
+            "sys-x-secret",
+        )
+
+        payload = client.build_payload("ticket-value", timestamp=1700000000)
+
+        self.assertEqual(payload["target"], "sys_x")
+        self.assertEqual(payload["ticket"], "ticket-value")
+        self.assertEqual(
+            payload["sig"],
+            sign_target_bound("ticket-value", "sys_x", 1700000000, "sys-x-secret"),
+        )
+        self.assertNotIn("sys-x-secret", str(payload))
+
+    @patch("internal_sso.client.requests.post")
+    def test_reusable_client_rejects_identity_without_account(self, post):
+        response = Mock()
+        response.raise_for_status.return_value = None
+        response.json.return_value = {"code": 2000, "data": {"name": "没有账号字段"}}
+        post.return_value = response
+
+        ok, error = InternalSsoClient(
+            "https://dms.example/api/internal-sso/introspect/",
+            "sys_x",
+            "sys-x-secret",
+        ).exchange_ticket("ticket-value")
+
+        self.assertFalse(ok)
+        self.assertIn("工号或账号", error)

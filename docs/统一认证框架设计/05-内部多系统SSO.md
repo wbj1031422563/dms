@@ -17,8 +17,8 @@ DMS 及后续自研系统之间的免密互跳。**唯一零外部阻塞的 SSO 
   → DMS 为目标系统 X 签发一次性 ticket（缓存 60 秒）
   → 返回跳转 URL：http://x/sso-ticket?ticket=xxx
   → 浏览器落到系统 X 落地页
-  → 系统 X 前端 POST 本系统 /sso-ticket/exchange/ {ticket, ts, sig}
-  → 系统 X 后端（HMAC 签名）POST DMS /api/internal-sso/introspect/
+  → 系统 X 前端 POST 本系统 /api/internal-sso/exchange/ {ticket}
+  → 系统 X 后端（HMAC 签名）POST DMS /api/internal-sso/introspect/ {ticket, target, ts, sig}
   → DMS 验签 + 取票（用后即删）→ 返回 {username, name, work_no, email, mobile, dept_id, dept_name}
   → 系统 X 匹配/自动建号 → 发自己的 JWT → 进首页 ✅
 
@@ -49,11 +49,13 @@ POST /api/internal-sso/issue-ticket/          （需 DMS 登录态 JWT）
 - `target` 必须在服务器 `conf/env.py` 的 `INTERNAL_SSO_TARGETS` 里登记（白名单，防开放重定向）：
 
 ```python
-INTERNAL_SSO_SHARED_SECRET = "内部共享密钥，各系统一致"
+INTERNAL_SSO_SHARED_SECRET = "旧版本兼容密钥；新系统优先使用目标系统独立 secret"
+INTERNAL_SSO_REQUIRE_TARGET_SECRET = True
 INTERNAL_SSO_TARGETS = {
     # "sys_x": {
     #     "landing": "http://10.4.1.xxx/sso-ticket",                 # 出站落地页
     #     "introspect": "http://10.4.1.xxx/api/sso-ticket/introspect/",  # 入站时换身份接口
+    #     "secret": "目标系统独立密钥（只放服务器 env.py）",
     # },
 }
 ```
@@ -62,7 +64,7 @@ INTERNAL_SSO_TARGETS = {
 
 ```
 POST /api/internal-sso/introspect/            （AllowAny，靠 HMAC 签名认证）
-请求: {"ticket": "...", "ts": 1698567890, "sig": "<HMAC-SHA256(secret, ticket|ts) 的 hex>"}
+请求: {"ticket": "...", "target": "sys_x", "ts": 1698567890, "sig": "<HMAC-SHA256(secret, target|ticket|ts) 的 hex>"}
 成功: {"code": 2000, "data": {"user_id", "username", "name", "work_no", "email", "mobile", "dept_id", "dept_name"}}
 失败: 4001 签名无效或已过期 / 票据无效或已过期
 ```
@@ -84,14 +86,16 @@ POST /api/internal-sso/sso-ticket-exchange/    （AllowAny）
 | 机制 | 参数 |
 | --- | --- |
 | ticket 一次性 | 缓存 60 秒，introspect 用后即删 |
-| HMAC-SHA256 签名 | 共享密钥；时间戳偏差允许 ±300 秒；`compare_digest` 防时序攻击 |
+| HMAC-SHA256 签名 | 目标系统独立密钥优先；签名覆盖 `target|ticket|ts`；时间戳偏差允许 ±300 秒；`compare_digest` 防时序攻击 |
+| 目标绑定 | 票据 payload 保存 target，换身份请求必须匹配目标；避免一个系统拿到另一个系统的票据 |
+| 并发消费保护 | 消费时增加短锁，避免同一票据在并发请求下重复使用 |
 | 目标白名单 | 跳转 URL 只能来自 `INTERNAL_SSO_TARGETS`，杜绝开放重定向 |
 | 身份字段 | 工号 = 本地 `first_name`（IAM 同步来的 employeeNumber） |
 
 ## 五、目标系统接入清单（三步）
 
 1. **复制接入模板**（下方代码）：后端一个 exchange 视图 + 前端一个落地页
-2. **配置三个键**：DMS 地址、`INTERNAL_SSO_SHARED_SECRET`（与 DMS 一致）、本系统在 DMS 的 `INTERNAL_SSO_TARGETS` 登记
+2. **配置三个键**：DMS 地址、本系统独立 secret、本系统在 DMS 的 `INTERNAL_SSO_TARGETS` 登记；旧系统才兼容全局 `INTERNAL_SSO_SHARED_SECRET`
 3. **用户匹配/自动建号**：复用 DMS 的 `_match_local_user_for_oa` / `_create_oa_user` 模式（工号 → first_name 优先，匹配不到自动建号 + 默认角色）
 
 ### 接入模板（后端，Django）
@@ -105,21 +109,22 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework_simplejwt.tokens import RefreshToken
 
-def _sig(ticket, ts):
-    return hmac.new(settings.INTERNAL_SSO_SHARED_SECRET.encode(),
-                    f"{ticket}|{ts}".encode(), hashlib.sha256).hexdigest()
+def _sig(ticket, target, ts):
+    return hmac.new(settings.INTERNAL_SSO_SECRET.encode(),
+                    f"{target}|{ticket}|{ts}".encode(), hashlib.sha256).hexdigest()
 
 class SsoTicketExchangeView(APIView):
     authentication_classes, permission_classes = [], []
 
     def post(self, request):
         ticket = (request.data.get("ticket") or "").strip()
+        target = settings.INTERNAL_SSO_TARGET  # 服务端固定值，不能信任浏览器传入
         ts = int(time.time())
-        sig = _sig(ticket, ts)
+        sig = _sig(ticket, target, ts)
         try:
             r = requests.post(
                 f"{settings.DMS_BASE_URL}/api/internal-sso/introspect/",
-                json={"ticket": ticket, "ts": ts, "sig": sig}, timeout=10)
+                json={"ticket": ticket, "target": target, "ts": ts, "sig": sig}, timeout=10)
             body = r.json()
         except Exception as e:
             return Response({"code": 4001, "msg": f"DMS 不可达: {e}"}, status=502)
@@ -136,18 +141,24 @@ class SsoTicketExchangeView(APIView):
 
 ### 接入模板（前端落地页 `/sso-ticket`）
 
+前端只读取 URL 中的一次性 `ticket`，然后提交给目标系统自己的后端
+`/api/internal-sso/exchange/`。HMAC 签名和 DMS introspect 调用必须在目标系统服务端完成，
+不能在浏览器计算签名，也不能把 `INTERNAL_SSO_SECRET` 打进前端包。
+
 ```ts
 // 路由 /sso-ticket?ticket=xxx → 页面 onMounted：
-const ticket = new URLSearchParams(location.search).get('ticket');
-const res = await request.post('/sso-ticket/exchange/', { ticket });
+const ticket = new URLSearchParams(location.search).get('ticket') || '';
+const res = await request.post('/api/internal-sso/exchange/', { ticket });
 if (res.code === 2000) {
-  Session.set('token', res.data.access);
-  Cookies.set('username', res.data.user.username);
+  // 目标系统后端已经建立本系统会话；随后清理 URL 参数并进入首页
   router.replace('/');
 } else {
   ElMessage.error(res.msg || '单点登录失败');
 }
 ```
+
+完整的目标系统后端、入站流程和 L0/L1/L2 验收清单见
+`docs/统一认证框架设计/07-首个自研子系统内部SSO接入模板.md`。
 
 ## 六、三通道并存决策（新系统接入时选）
 

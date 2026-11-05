@@ -23,6 +23,8 @@
 	--dms-card-header-height: 42px;    // 卡片标题栏高
 	--dms-card-header-weight: 600;     // 标题字重
 	--dms-card-gap: 16px;              // 卡片间距（= --dms-space-4）
+	--dms-widget-icon-size: 40px;      // 应用类 Widget 图标基准尺寸
+	--dms-widget-tile-min-width: 72px; // 应用磁贴最小宽度
 
 	// ---- 圆角 ----
 	--dms-radius-sm: 4px;
@@ -66,6 +68,7 @@
 	--dms-color-success: var(--el-color-success);
 	--dms-color-warning: var(--el-color-warning);
 	--dms-color-danger: var(--el-color-danger);
+	--dms-on-primary: #ffffff;          // 主色背景上的反差文字/图标
 
 	// ---- 门户拖拽编辑态（完整档 vue-grid-layout 占位块，配合 portalDragDemo 风格）----
 	--dms-drag-placeholder-bg: rgba(64, 158, 255, 0.12);

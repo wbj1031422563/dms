@@ -24,7 +24,14 @@ class SsoAppLink(SoftDeleteCoreModel):
     ACCESS_MODE_CHOICES = (
         ("iam", "竹云免密"),
         ("oa", "经 OA"),
+        ("internal", "内部票据"),
         ("link", "普通链接"),
+    )
+    VERIFICATION_STATUS_CHOICES = (
+        ("unverified", "未验证"),
+        ("testing", "联调中"),
+        ("verified", "已验证"),
+        ("expired", "已失效"),
     )
     RELEASE_STATE_CHOICES = (
         ("building", "建设中"),
@@ -38,6 +45,14 @@ class SsoAppLink(SoftDeleteCoreModel):
     )
 
     name = models.CharField(max_length=64, verbose_name="系统名称", help_text="系统名称")
+    system_code = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        db_index=True,
+        verbose_name="系统标识",
+        help_text="系统接入登记用的稳定标识，不使用名称或 URL 作为主键",
+    )
     url = models.CharField(max_length=512, verbose_name="跳转地址", help_text="跳转地址")
     icon = models.CharField(
         max_length=32, blank=True, default="Link",
@@ -53,8 +68,8 @@ class SsoAppLink(SoftDeleteCoreModel):
     )
     iam_target_system_id = models.CharField(
         max_length=128, blank=True, default="",
-        verbose_name="IAM目标系统ID",
-        help_text="目标系统在竹云的应用编号。免密是否生效由「接入方式=竹云免密」且「发布状态=可免密」决定，不靠本字段单独开关",
+        verbose_name="认证目标标识",
+        help_text="竹云接入填写 appId；内部票据填写 internal:<目标系统标识>。是否免密仍由接入方式、发布状态和验证状态共同决定",
     )
     scene_group = models.CharField(
         max_length=32, choices=SCENE_GROUP_CHOICES, default="other",
@@ -62,7 +77,7 @@ class SsoAppLink(SoftDeleteCoreModel):
     )
     access_mode = models.CharField(
         max_length=16, choices=ACCESS_MODE_CHOICES, default="link",
-        verbose_name="接入方式", help_text="iam 竹云免密 / oa 经 OA / link 普通链接",
+        verbose_name="接入方式", help_text="iam 竹云免密 / oa 经 OA / internal 内部票据 / link 普通链接",
     )
     release_state = models.CharField(
         max_length=16, choices=RELEASE_STATE_CHOICES, default="link",
@@ -72,6 +87,40 @@ class SsoAppLink(SoftDeleteCoreModel):
     owner_name = models.CharField(
         max_length=64, blank=True, default="",
         verbose_name="负责人", help_text="出问题找谁",
+    )
+    owner_department = models.CharField(
+        max_length=128, blank=True, default="",
+        verbose_name="责任部门", help_text="系统维护或业务责任部门",
+    )
+    vendor_name = models.CharField(
+        max_length=128, blank=True, default="",
+        verbose_name="厂商/维护方", help_text="外部厂商或内部维护团队",
+    )
+    oa_app_id = models.CharField(
+        max_length=128, blank=True, default="",
+        verbose_name="OA 应用标识", help_text="泛微 OA 应用编号，不保存 OA 密钥",
+    )
+    getticket_url = models.CharField(
+        max_length=512, blank=True, default="",
+        verbose_name="Ticket 地址", help_text="OA 异构系统接收或验证 Ticket 的地址",
+    )
+    health_check_url = models.CharField(
+        max_length=512, blank=True, default="",
+        verbose_name="健康检查地址", help_text="预留；只登记地址，不在请求中信任任意用户输入",
+    )
+    verification_status = models.CharField(
+        max_length=16,
+        choices=VERIFICATION_STATUS_CHOICES,
+        default="unverified",
+        verbose_name="验证状态",
+        help_text="未验证 / 联调中 / 已验证 / 已失效；可免密发布前应完成真实链路验证",
+    )
+    last_verified_at = models.DateTimeField(
+        null=True, blank=True, verbose_name="最近验证时间",
+    )
+    last_verified_by = models.CharField(
+        max_length=64, blank=True, default="",
+        verbose_name="最近验证人",
     )
     scope_type = models.IntegerField(
         choices=SCOPE_TYPE_CHOICES, default=3,

@@ -1,7 +1,12 @@
 <template>
 	<div v-loading="loading" class="sso-app-grid">
 		<template v-if="apps.length">
-			<div v-for="app in apps" :key="app.id" class="sso-app-grid__item" @click="onOpen(app)">
+			<div
+				v-for="app in apps"
+				:key="app.id"
+				:class="['sso-app-grid__item', { 'is-disabled': isPortalAppUnavailable(app) }]"
+				@click="onOpen(app)"
+			>
 				<div class="sso-app-grid__icon" :style="{ background: app.color || 'var(--dms-color-primary)' }">
 					<img v-if="app.icon_image" :src="app.icon_image" class="sso-app-grid__icon-img" alt="" />
 					<span v-else>{{ (app.name || '?').slice(0, 1) }}</span>
@@ -16,10 +21,16 @@
 <script setup lang="ts">
 /** sso-app-grid：单点登录应用格（数据：sso_apps 公开接口，可见性已在后端过滤）。 */
 import { onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { getSsoAppLinksPublic } from '/@/views/sso_apps/api';
+import type { PortalWidgetProps } from '/@/types/portalWidget';
+import { isPortalAppUnavailable, launchPortalApp } from './appLaunch';
+
+defineProps<PortalWidgetProps>();
 
 const loading = ref(false);
 const apps = ref<any[]>([]);
+const router = useRouter();
 
 async function load() {
 	loading.value = true;
@@ -35,8 +46,7 @@ async function load() {
 }
 
 function onOpen(app: any) {
-	// 阶段 1 包壳版：直接新窗口打开；出站免密链路（ssoJump）随引擎二期接入
-	if (app?.url) window.open(app.url, '_blank');
+	launchPortalApp(app, router);
 }
 
 onMounted(load);
@@ -46,7 +56,7 @@ defineExpose({ reload: load });
 <style scoped>
 .sso-app-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(var(--dms-widget-tile-min-width), 1fr));
 	gap: var(--dms-space-3);
 }
 .sso-app-grid__item {
@@ -61,14 +71,18 @@ defineExpose({ reload: load });
 .sso-app-grid__item:hover {
 	background: var(--dms-page-bg);
 }
+.sso-app-grid__item.is-disabled {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
 .sso-app-grid__icon {
-	width: 40px;
-	height: 40px;
+	width: var(--dms-widget-icon-size);
+	height: var(--dms-widget-icon-size);
 	border-radius: var(--dms-radius-md);
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	color: #fff;
+	color: var(--dms-on-primary);
 	font-size: var(--dms-font-lg);
 	overflow: hidden;
 }

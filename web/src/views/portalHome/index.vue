@@ -299,7 +299,7 @@ function onMore(w: any) {
 }
 
 function goLegacy() {
-	router.push('/');
+	router.push('/home-legacy');
 }
 
 onMounted(load);

@@ -42,3 +42,13 @@ export function UploadIcon(file: File) {
   formData.append('file', file);
   return request({ url: BASE + '/upload_icon/', method: 'post', data: formData, headers: { 'Content-Type': 'multipart/form-data' } });
 }
+
+/** 登记真实链路验证通过，后端自动记录验证时间和人员 */
+export function MarkVerified(id: number) {
+  return request({ url: `${BASE}/${id}/mark-verified/`, method: 'post' });
+}
+
+/** 外部系统变更或链路失效时撤销验证状态 */
+export function InvalidateVerification(id: number) {
+  return request({ url: `${BASE}/${id}/invalidate-verification/`, method: 'post' });
+}
