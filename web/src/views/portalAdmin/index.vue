@@ -1,0 +1,528 @@
+<template>
+	<div class="portal-admin">
+		<div class="portal-admin__header">
+			<div>
+				<h3>门户管理中心</h3>
+				<p class="portal-admin__hint">改的是全员默认首页模板。员工自己的拖拽存在个人层，互不影响。预览走引擎页，默认登录首页暂仍是旧版。</p>
+			</div>
+			<div class="portal-admin__header-actions">
+				<el-button :icon="Refresh" @click="reload">刷新</el-button>
+				<el-button type="primary" :icon="View" @click="goPreview">预览首页</el-button>
+			</div>
+		</div>
+
+		<el-tabs v-model="tab">
+			<el-tab-pane label="首页排版" name="layout">
+				<div class="portal-admin__toolbar">
+					<span class="portal-admin__page-name">{{ homePage?.name || 'home' }}</span>
+					<el-tag size="small">{{ layoutModeLabel }}</el-tag>
+					<el-button size="small" type="success" plain :icon="Plus" @click="openAdd">添加卡片</el-button>
+					<el-button size="small" type="primary" :loading="saving" @click="saveLayout">保存排版</el-button>
+				</div>
+				<div v-loading="loading" class="portal-admin__columns">
+					<div
+						v-for="col in editCols"
+						:key="col.flag"
+						class="portal-admin__column"
+						:style="{ width: col.size || 'auto', flex: col.size ? 'none' : '1' }"
+					>
+						<div class="portal-admin__column-title">{{ slotLabel(col.flag) }}</div>
+						<VueDraggable
+							v-model="col.items"
+							:animation="160"
+							group="portal-admin-widgets"
+							ghost-class="portal-ghost"
+							chosen-class="portal-chosen"
+							class="portal-admin__drag-body"
+						>
+							<div v-for="w in col.items" :key="w.id" class="portal-admin__drag-item">
+								<el-icon class="portal-admin__drag-handle"><Rank /></el-icon>
+								<div class="portal-admin__drag-info">
+									<div class="portal-admin__drag-name">{{ w.title }}</div>
+									<div class="portal-admin__drag-meta">{{ typeName(w.widget_type) }}</div>
+								</div>
+								<el-tag v-if="w.status === 2" size="small" type="info">占位</el-tag>
+								<el-tag v-else-if="w.status === 0" size="small" type="warning">下架</el-tag>
+								<el-button link type="primary" @click.stop="openEdit(w)">配置</el-button>
+							</div>
+						</VueDraggable>
+						<div v-if="!col.items.length" class="portal-admin__empty">拖到这里</div>
+					</div>
+				</div>
+			</el-tab-pane>
+
+			<el-tab-pane label="卡片实例" name="instances">
+				<el-table :data="instances" border v-loading="loading" style="width: 100%">
+					<el-table-column prop="title" label="标题" min-width="140" />
+					<el-table-column label="类型" min-width="140">
+						<template #default="{ row }">{{ row.widget_type_name || typeName(row.widget_type) }}</template>
+					</el-table-column>
+					<el-table-column label="栏位" width="90">
+						<template #default="{ row }">{{ slotLabel(row.slot) }}</template>
+					</el-table-column>
+					<el-table-column prop="sort" label="排序" width="70" />
+					<el-table-column label="可见范围" width="100">
+						<template #default="{ row }">{{ scopeLabel(row.scope_type) }}</template>
+					</el-table-column>
+					<el-table-column label="状态" width="90">
+						<template #default="{ row }">{{ statusLabel(row.status) }}</template>
+					</el-table-column>
+					<el-table-column label="操作" width="180" fixed="right">
+						<template #default="{ row }">
+							<el-button size="small" @click="openEdit(row)">配置</el-button>
+							<el-button size="small" type="danger" @click="removeInstance(row)">删除</el-button>
+						</template>
+					</el-table-column>
+				</el-table>
+			</el-tab-pane>
+
+			<el-tab-pane label="组件库" name="types">
+				<p class="portal-admin__hint">上架后才能往首页加实例。允许用户添加 = 出现在个人「添加组件」市场。新系统入口先在这里登记类型，再落到卡片。</p>
+				<el-table :data="types" border v-loading="loading" style="width: 100%">
+					<el-table-column prop="name" label="名称" min-width="140" />
+					<el-table-column prop="code" label="标识" min-width="140" />
+					<el-table-column label="分类" width="100">
+						<template #default="{ row }">{{ categoryLabel(row.category) }}</template>
+					</el-table-column>
+					<el-table-column prop="description" label="说明" min-width="180" show-overflow-tooltip />
+					<el-table-column label="上架" width="90">
+						<template #default="{ row }">
+							<el-switch :model-value="row.status === 1" @change="(v) => toggleType(row, 'status', v)" />
+						</template>
+					</el-table-column>
+					<el-table-column label="用户可加" width="100">
+						<template #default="{ row }">
+							<el-switch :model-value="!!row.allow_user_add" @change="(v) => toggleType(row, 'allow_user_add', v)" />
+						</template>
+					</el-table-column>
+					<el-table-column label="内置" width="70">
+						<template #default="{ row }">
+							<el-tag v-if="row.is_builtin" size="small">是</el-tag>
+							<span v-else class="portal-admin__muted">否</span>
+						</template>
+					</el-table-column>
+				</el-table>
+			</el-tab-pane>
+		</el-tabs>
+
+		<el-dialog v-model="formVisible" :title="form.id ? '配置卡片' : '添加卡片'" width="520px">
+			<el-form label-width="96px">
+				<el-form-item v-if="!form.id" label="组件类型">
+					<el-select v-model="form.widget_type" filterable placeholder="选择已上架类型" @change="onTypePicked">
+						<el-option v-for="t in shelvedTypes" :key="t.id" :label="`${t.name} (${t.code})`" :value="t.id" />
+					</el-select>
+				</el-form-item>
+				<el-form-item label="标题">
+					<el-input v-model="form.title" placeholder="卡片标题栏显示名" />
+				</el-form-item>
+				<el-form-item label="栏位">
+					<el-select v-model="form.slot">
+						<el-option v-for="s in slots" :key="s.flag" :label="slotLabel(s.flag)" :value="s.flag" />
+					</el-select>
+				</el-form-item>
+				<el-form-item label="可见范围">
+					<el-select v-model="form.scope_type">
+						<el-option :value="3" label="全员" />
+						<el-option :value="2" label="按部门" />
+						<el-option :value="1" label="按角色" />
+					</el-select>
+				</el-form-item>
+				<el-form-item label="状态">
+					<el-select v-model="form.status">
+						<el-option :value="1" label="启用" />
+						<el-option :value="2" label="占位（扩展预留）" />
+						<el-option :value="0" label="下架" />
+					</el-select>
+				</el-form-item>
+				<el-form-item v-if="schemaFields.dataSource" label="数据源">
+					<el-select v-model="form.config.dataSource">
+						<el-option v-for="item in schemaFields.dataSource.items || []" :key="item" :label="item" :value="item" />
+					</el-select>
+				</el-form-item>
+				<el-form-item v-if="schemaFields.count" label="条数">
+					<el-input-number v-model="form.config.count" :min="1" :max="50" />
+				</el-form-item>
+			</el-form>
+			<template #footer>
+				<el-button @click="formVisible = false">取消</el-button>
+				<el-button type="primary" :loading="saving" @click="saveForm">保存</el-button>
+			</template>
+		</el-dialog>
+	</div>
+</template>
+
+<script setup lang="ts" name="portalAdmin">
+/**
+ * 门户管理中心（阶段 2）：管理员改全员默认模板。
+ * 排版保存走 batch_layout；个人自定义仍走 /portal-home 的 user-layout。
+ */
+import { computed, onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { Plus, Rank, Refresh, View } from '@element-plus/icons-vue';
+import { VueDraggable } from 'vue-draggable-plus';
+import {
+	batchLayout,
+	createWidgetInstance,
+	deleteWidgetInstance,
+	listPortalPages,
+	listWidgetInstances,
+	listWidgetTypes,
+	unwrapList,
+	updateWidgetInstance,
+	updateWidgetType,
+} from '/@/api/portal';
+
+const SLOT_LABELS: Record<string, string> = { left: '左栏', center: '中栏', right: '右栏' };
+const SCOPE_LABELS: Record<number, string> = { 1: '按角色', 2: '按部门', 3: '全员' };
+const STATUS_LABELS: Record<number, string> = { 0: '下架', 1: '启用', 2: '占位' };
+const CATEGORY_LABELS: Record<string, string> = {
+	info: '信息展示',
+	nav: '导航入口',
+	data: '数据看板',
+	media: '媒体轮播',
+	embed: '外部嵌入',
+	tool: '工具下载',
+};
+
+const router = useRouter();
+const tab = ref('layout');
+const loading = ref(false);
+const saving = ref(false);
+const homePage = ref<any>(null);
+const types = ref<any[]>([]);
+const instances = ref<any[]>([]);
+const editCols = ref<{ flag: string; size?: string; items: any[] }[]>([]);
+const formVisible = ref(false);
+const form = reactive<any>(emptyForm());
+
+const slots = computed(() => homePage.value?.layout_config?.slots || []);
+const layoutModeLabel = computed(() => (homePage.value?.layout_mode === 'grid' ? '栅格模式' : '槽位模式'));
+const shelvedTypes = computed(() => types.value.filter((t) => t.status === 1));
+const schemaFields = computed(() => {
+	const t = types.value.find((x) => x.id === form.widget_type);
+	return t?.config_schema || {};
+});
+
+function emptyForm() {
+	return { id: null, widget_type: null, title: '', slot: 'center', scope_type: 3, status: 1, config: {} as Record<string, any> };
+}
+
+function slotLabel(flag: string) {
+	return SLOT_LABELS[flag] || flag || '未分栏';
+}
+function scopeLabel(v: number) {
+	return SCOPE_LABELS[v] || String(v);
+}
+function statusLabel(v: number) {
+	return STATUS_LABELS[v] || String(v);
+}
+function categoryLabel(v: string) {
+	return CATEGORY_LABELS[v] || v;
+}
+function typeName(id: number) {
+	return types.value.find((t) => t.id === id)?.name || String(id || '');
+}
+
+function typePayload(row: any, patch: Record<string, unknown>) {
+	return {
+		code: row.code,
+		name: row.name,
+		category: row.category,
+		description: row.description,
+		config_schema: row.config_schema,
+		default_chrome: row.default_chrome,
+		default_slot: row.default_slot,
+		default_w: row.default_w,
+		default_h: row.default_h,
+		is_builtin: row.is_builtin,
+		allow_user_add: row.allow_user_add,
+		status: row.status,
+		sort: row.sort,
+		...patch,
+	};
+}
+
+function instancePayload(row: any, patch: Record<string, unknown>) {
+	return {
+		page: row.page,
+		widget_type: row.widget_type,
+		title: row.title,
+		chrome: row.chrome || {},
+		config: row.config || {},
+		data_adapter: row.data_adapter || '',
+		scope_type: row.scope_type,
+		slot: row.slot,
+		sort: row.sort,
+		x: row.x,
+		y: row.y,
+		w: row.w,
+		h: row.h,
+		status: row.status,
+		...patch,
+	};
+}
+
+function rebuildCols() {
+	const live = instances.value.filter((w) => w.status !== 0);
+	editCols.value = slots.value.map((s: any) => ({
+		flag: s.flag,
+		size: s.size,
+		items: live.filter((w) => (w.slot || '') === s.flag).sort((a, b) => (a.sort ?? 99) - (b.sort ?? 99)),
+	}));
+}
+
+async function reload() {
+	loading.value = true;
+	try {
+		const [pageRes, typeRes] = await Promise.all([listPortalPages(), listWidgetTypes()]);
+		const pages = unwrapList(pageRes);
+		homePage.value = pages.find((p) => p.code === 'home') || pages[0] || null;
+		types.value = unwrapList(typeRes);
+		if (homePage.value?.id) {
+			const instRes = await listWidgetInstances();
+			instances.value = unwrapList(instRes).filter((w) => w.page === homePage.value.id);
+		} else {
+			instances.value = [];
+		}
+		rebuildCols();
+	} catch (e: any) {
+		ElMessage.error(e?.msg || '加载门户配置失败');
+	} finally {
+		loading.value = false;
+	}
+}
+
+async function saveLayout() {
+	saving.value = true;
+	try {
+		const items: Array<Record<string, unknown>> = [];
+		editCols.value.forEach((col) => {
+			col.items.forEach((w, idx) => {
+				items.push({ id: w.id, slot: col.flag, sort: idx + 1 });
+			});
+		});
+		await batchLayout(items);
+		ElMessage.success('全员默认排版已保存');
+		await reload();
+	} catch (e: any) {
+		ElMessage.error(e?.msg || '保存失败');
+	} finally {
+		saving.value = false;
+	}
+}
+
+function openAdd() {
+	Object.assign(form, emptyForm(), { slot: slots.value[0]?.flag || 'center' });
+	formVisible.value = true;
+}
+
+function openEdit(row: any) {
+	Object.assign(form, emptyForm(), {
+		id: row.id,
+		widget_type: row.widget_type,
+		title: row.title,
+		slot: row.slot,
+		scope_type: row.scope_type,
+		status: row.status,
+		config: { ...(row.config || {}) },
+		_row: row,
+	});
+	formVisible.value = true;
+}
+
+function onTypePicked(id: number) {
+	const t = types.value.find((x) => x.id === id);
+	if (!t) return;
+	if (!form.title) form.title = t.name;
+	if (t.default_slot) form.slot = t.default_slot;
+	form.config = {};
+	const schema = t.config_schema || {};
+	if (schema.dataSource?.items?.length) form.config.dataSource = schema.dataSource.items[0];
+	if (schema.count?.default != null) form.config.count = schema.count.default;
+}
+
+async function saveForm() {
+	if (!form.title) return ElMessage.warning('请填写标题');
+	if (!form.id && !form.widget_type) return ElMessage.warning('请选择组件类型');
+	saving.value = true;
+	try {
+		if (form.id) {
+			await updateWidgetInstance(form.id, instancePayload(form._row, {
+				title: form.title,
+				slot: form.slot,
+				scope_type: form.scope_type,
+				status: form.status,
+				config: form.config || {},
+			}));
+		} else {
+			await createWidgetInstance({
+				page: homePage.value.id,
+				widget_type: form.widget_type,
+				title: form.title,
+				slot: form.slot,
+				sort: 99,
+				scope_type: form.scope_type,
+				status: form.status,
+				config: form.config || {},
+				chrome: {},
+				data_adapter: '',
+			});
+		}
+		ElMessage.success('已保存');
+		formVisible.value = false;
+		await reload();
+	} catch (e: any) {
+		ElMessage.error(e?.msg || '保存失败');
+	} finally {
+		saving.value = false;
+	}
+}
+
+async function removeInstance(row: any) {
+	try {
+		await ElMessageBox.confirm(`删除卡片「${row.title}」？全员首页不再显示（个人覆盖一并失效）。`, '删除卡片', {
+			type: 'warning',
+			confirmButtonText: '删除',
+			cancelButtonText: '取消',
+		});
+	} catch {
+		return;
+	}
+	await deleteWidgetInstance(row.id);
+	ElMessage.success('已删除');
+	await reload();
+}
+
+async function toggleType(row: any, field: 'status' | 'allow_user_add', v: boolean) {
+	const patch = field === 'status' ? { status: v ? 1 : 0 } : { allow_user_add: v };
+	await updateWidgetType(row.id, typePayload(row, patch));
+	ElMessage.success('已更新');
+	await reload();
+}
+
+function goPreview() {
+	router.push('/portal-home');
+}
+
+onMounted(reload);
+</script>
+
+<style scoped>
+.portal-admin {
+	padding: var(--dms-space-4);
+	background: var(--dms-page-bg);
+	min-height: 100%;
+	box-sizing: border-box;
+}
+.portal-admin__header {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: var(--dms-space-4);
+	margin-bottom: var(--dms-space-3);
+}
+.portal-admin__header h3 {
+	margin: 0;
+	font-size: var(--dms-font-xl);
+	color: var(--dms-text-primary);
+}
+.portal-admin__header-actions {
+	display: flex;
+	gap: var(--dms-space-2);
+	flex-shrink: 0;
+}
+.portal-admin__hint {
+	margin: var(--dms-space-1) 0 0;
+	font-size: var(--dms-font-sm);
+	color: var(--dms-text-secondary);
+	line-height: 1.5;
+}
+.portal-admin__toolbar {
+	display: flex;
+	align-items: center;
+	gap: var(--dms-space-2);
+	margin-bottom: var(--dms-space-3);
+}
+.portal-admin__page-name {
+	font-weight: 600;
+	color: var(--dms-text-primary);
+}
+.portal-admin__columns {
+	display: flex;
+	gap: var(--dms-card-gap);
+	align-items: flex-start;
+}
+.portal-admin__column {
+	background: var(--dms-page-bg-deep);
+	border-radius: var(--dms-radius-md);
+	padding: var(--dms-space-2);
+	min-height: 240px;
+	min-width: 0;
+}
+.portal-admin__column-title {
+	font-size: var(--dms-font-sm);
+	color: var(--dms-text-secondary);
+	margin-bottom: var(--dms-space-2);
+}
+.portal-admin__drag-body {
+	display: flex;
+	flex-direction: column;
+	gap: var(--dms-space-2);
+	min-height: 160px;
+}
+.portal-admin__drag-item {
+	display: flex;
+	align-items: center;
+	gap: var(--dms-space-2);
+	background: var(--dms-card-bg);
+	border: 1px dashed var(--dms-line);
+	border-radius: var(--dms-radius-md);
+	padding: var(--dms-space-3);
+	cursor: move;
+	box-shadow: var(--dms-shadow-card);
+}
+.portal-admin__drag-handle {
+	color: var(--dms-text-secondary);
+}
+.portal-admin__drag-info {
+	min-width: 0;
+	flex: 1;
+}
+.portal-admin__drag-name {
+	font-size: var(--dms-font-md);
+	color: var(--dms-text-primary);
+}
+.portal-admin__drag-meta {
+	font-size: var(--dms-font-xs);
+	color: var(--dms-text-secondary);
+}
+.portal-admin__empty {
+	text-align: center;
+	color: var(--dms-text-placeholder);
+	font-size: var(--dms-font-sm);
+	padding: var(--dms-space-5) 0;
+}
+.portal-admin__muted {
+	color: var(--dms-text-placeholder);
+	font-size: var(--dms-font-sm);
+}
+:deep(.portal-ghost) {
+	opacity: 0.5;
+	background: var(--dms-drag-placeholder-bg);
+	border: 1px dashed var(--dms-drag-placeholder-border);
+}
+:deep(.portal-chosen) {
+	box-shadow: var(--dms-shadow-card-hover);
+	border-color: var(--dms-color-primary);
+}
+@media (max-width: 1200px) {
+	.portal-admin__columns {
+		flex-wrap: wrap;
+	}
+	.portal-admin__column {
+		width: 100% !important;
+		flex: none !important;
+	}
+}
+</style>

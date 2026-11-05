@@ -21,6 +21,7 @@ deploy_backups/
 
 # 业务数据导出与教程资源
 /backend/sql/
+/sql/
 /help/
 
 # 含生产密钥的本地配置（已提交脱敏版 env.example.py）

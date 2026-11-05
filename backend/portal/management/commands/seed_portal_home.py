@@ -5,7 +5,7 @@
 （8 张在线卡片 + 1 个"OA 待办"扩展占位实例，演示占位机制）。
 
 幂等：按唯一 code update_or_create，可重复执行。
-依据：docs/研发门户B侧规划/01-阶段0盘点（卡片清单/数据源已于 home/index.vue 第 796~813 行核实）。
+依据：docs/研发门户B侧规划/01-阶段0盘点。数据源对照旧首页：资讯快报=inform_bulletin、通知公告=inform_notic、贴士=daily_tips、党建=party_committee、看板=bi_report、应用=sso_apps。
 """
 
 from django.core.management.base import BaseCommand
@@ -67,8 +67,9 @@ INSTANCES = [
       "placeholderText": "待 OA 侧开通 appid 后点亮（F1，见泛微知识库 05）"}),
     ("党建园地", "party-carousel", "center", 1, {}, "party_committee", 1,
      {"toolbar": {"more": True, "refresh": False, "close": False, "setting": False, "lock": False}}),
-    ("资讯快报", "article-list", "center", 2, {"dataSource": "inform_notic", "count": 8}, "inform_notic", 1, {}),
-    ("通知公告", "article-list", "right", 1, {"dataSource": "inform_bulletin", "count": 8}, "inform_bulletin", 1, {}),
+    # 旧首页对照：资讯快报=内部宣传栏(inform_bulletin)，通知公告=通知收件箱(inform_notic)
+    ("资讯快报", "article-list", "center", 2, {"dataSource": "inform_bulletin", "count": 8}, "inform_bulletin", 1, {}),
+    ("通知公告", "article-list", "right", 1, {"dataSource": "inform_notic", "count": 8}, "inform_notic", 1, {}),
     ("日常贴士", "article-list", "right", 2, {"dataSource": "daily_tips", "count": 8}, "daily_tips", 1, {}),
     ("工具软件", "tool-download-list", "right", 3, {"showVersion": True}, "tool_software", 1, {}),
 ]

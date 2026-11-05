@@ -134,6 +134,7 @@ import { request } from '/@/utils/service';
 import PortalCard from './widgets/PortalCard.vue';
 import WidgetUnknown from './widgets/WidgetUnknown.vue';
 import { widgetRegistry } from './widgets/registry';
+import { widgetMoreHandlers } from './widgets/moreHandlers';
 
 const router = useRouter();
 const loading = ref(false);
@@ -289,7 +290,12 @@ function onRefresh(_w: any) {
 
 function onMore(w: any) {
 	const href = w.config?.moreHref;
-	if (href) router.push(href);
+	if (href) {
+		router.push(href);
+		return;
+	}
+	// 无静态 moreHref 时按类型复刻旧首页「更多」行为（BI/工具软件动态菜单搜索、党委公开页、文章三数据源）
+	widgetMoreHandlers[w.type]?.(router, w);
 }
 
 function goLegacy() {

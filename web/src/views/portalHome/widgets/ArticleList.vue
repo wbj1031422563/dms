@@ -17,14 +17,20 @@
  * 数据源函数与旧首页一致（home/index.vue 1232~1398 行核实）。
  */
 import { onMounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import * as noticeApi from '/@/views/inform_notic/api';
 import * as bulletinApi from '/@/views/inform_bulletin/api';
 import * as dailyTipsApi from '/@/views/daily_tips/api';
+import { NOTICE_INBOX_DETAIL_NAME } from '/@/views/inform_notic/routes';
+import { BULLETIN_PUBLIC_DETAIL_NAME } from '/@/views/inform_bulletin/routes';
+import { DAILY_TIPS_CENTER_DETAIL_NAME } from '/@/views/daily_tips/routes';
 
 const props = defineProps({
 	config: { type: Object, default: () => ({}) },
 });
 
+const router = useRouter();
+const route = useRoute();
 const loading = ref(false);
 const rows = ref<any[]>([]);
 
@@ -67,8 +73,21 @@ async function load() {
 	}
 }
 
-function onOpen(_row: any) {
-	// 阶段 1 包壳版：详情跳转待各模块详情路由统一后接入（记录于 01 文档）
+function onOpen(row: any) {
+	const ds = props.config?.dataSource || 'inform_notic';
+	const from = encodeURIComponent(route.fullPath);
+	if (ds === 'inform_bulletin') {
+		if (row?.id == null) return;
+		router.push({ name: BULLETIN_PUBLIC_DETAIL_NAME, params: { bulletinId: String(row.id) }, query: { from } }).catch(() => {});
+		return;
+	}
+	if (ds === 'daily_tips') {
+		if (row?.id == null) return;
+		router.push({ name: DAILY_TIPS_CENTER_DETAIL_NAME, params: { tipId: String(row.id) }, query: { from } }).catch(() => {});
+		return;
+	}
+	if (row?.notice == null) return;
+	router.push({ name: NOTICE_INBOX_DETAIL_NAME, params: { noticeId: String(row.notice) }, query: { from } }).catch(() => {});
 }
 
 onMounted(load);

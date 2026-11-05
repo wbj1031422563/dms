@@ -15,4 +15,8 @@ export const widgetRegistry: Record<string, Component> = {
 	'article-list': defineAsyncComponent(() => import('./ArticleList.vue')),
 	'sso-app-grid': defineAsyncComponent(() => import('./SsoAppGrid.vue')),
 	'app-shortcuts': defineAsyncComponent(() => import('./AppShortcuts.vue')),
+	// 2026-11-05 原样剥离（旧首页板块模样保持现状，只整卡可拖，勿重画内部）
+	'party-carousel': defineAsyncComponent(() => import('./PartyCarousel.vue')),
+	'bi-report-list': defineAsyncComponent(() => import('./BiReportList.vue')),
+	'tool-download-list': defineAsyncComponent(() => import('./ToolDownloadList.vue')),
 };

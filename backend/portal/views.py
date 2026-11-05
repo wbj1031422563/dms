@@ -52,6 +52,7 @@ class PortalPageViewSet(SoftDeleteViewSet):
     search_fields = ["name", "code"]
     filterset_fields = ["layout_mode", "status"]
     renderer_classes = [JSONRenderer]
+    extra_filter_class = []  # 门户模板全院一份，不按创建人部门过滤
 
 
 class PortalWidgetTypeViewSet(SoftDeleteViewSet):
@@ -62,6 +63,7 @@ class PortalWidgetTypeViewSet(SoftDeleteViewSet):
     search_fields = ["name", "code"]
     filterset_fields = ["category", "status", "allow_user_add"]
     renderer_classes = [JSONRenderer]
+    extra_filter_class = []
 
     @action(detail=False, methods=["get"], url_path="market", permission_classes=[IsAuthenticated])
     def market(self, request):
@@ -91,8 +93,9 @@ class PortalWidgetInstanceViewSet(SoftDeleteViewSet):
     create_serializer_class = PortalWidgetInstanceCreateUpdateSerializer
     update_serializer_class = PortalWidgetInstanceCreateUpdateSerializer
     search_fields = ["title"]
-    filterset_fields = ["page", "widget_type", "slot", "status", "scope_type"]
+    filterset_fields = ["widget_type", "slot", "status", "scope_type"]
     renderer_classes = [JSONRenderer]
+    extra_filter_class = []  # 可见范围走 scope_type，不走部门数据权限
 
     @action(detail=False, methods=["put"], url_path="batch_layout")
     def batch_layout(self, request):
@@ -255,6 +258,7 @@ class PortalUserWidgetViewSet(SoftDeleteViewSet):
     filterset_fields = ["widget_type"]
     renderer_classes = [JSONRenderer]
     permission_classes = [IsAuthenticated]
+    extra_filter_class = []  # 已按 user 过滤，不再叠部门权限
 
     def get_queryset(self):
         if self.request.user.is_superuser:
@@ -263,20 +267,6 @@ class PortalUserWidgetViewSet(SoftDeleteViewSet):
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
-
-    @action(detail=True, methods=["post"], url_path="config")
-    def save_config(self, request, pk=None):
-        """个人组件配置保存（自助编辑用，如 app-shortcuts 的 appIds 排序/增删）。
-
-        不用 PATCH：dvadmin DataLevelPermissionsFilter 的 methodList 不含 PATCH 会直接
-        ValueError；PUT 全量又要前端回传全部字段。专用动作最干净。
-        """
-        obj = self.get_object()
-        if not request.user.is_superuser and obj.user_id != request.user.id:
-            return ErrorResponse(msg="只能修改自己的组件")
-        obj.config = request.data.get("config") or {}
-        obj.save(update_fields=["config", "update_datetime"])
-        return DetailResponse(data={"id": obj.id, "config": obj.config}, msg="配置已保存")
 
     @action(detail=True, methods=["post"], url_path="config")
     def save_config(self, request, pk=None):
