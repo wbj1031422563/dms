@@ -135,13 +135,40 @@
 						<el-option :value="0" label="下架" />
 					</el-select>
 				</el-form-item>
-				<el-form-item v-if="schemaFields.dataSource" label="数据源">
-					<el-select v-model="form.config.dataSource">
-						<el-option v-for="item in schemaFields.dataSource.items || []" :key="item" :label="item" :value="item" />
+				<el-divider v-if="schemaEntries.length" content-position="left">组件配置</el-divider>
+				<el-form-item v-for="field in schemaEntries" :key="field.name" :label="fieldLabel(field)">
+					<el-select
+						v-if="field.schema.type === 'enum'"
+						v-model="form.config[field.name]"
+						class="portal-admin__schema-control"
+					>
+						<el-option v-for="item in field.schema.items || []" :key="item" :label="String(item)" :value="item" />
 					</el-select>
-				</el-form-item>
-				<el-form-item v-if="schemaFields.count" label="条数">
-					<el-input-number v-model="form.config.count" :min="1" :max="50" />
+					<el-input-number
+						v-else-if="field.schema.type === 'int'"
+						v-model="form.config[field.name]"
+						:min="fieldMin(field)"
+						:max="fieldMax(field)"
+						class="portal-admin__schema-control"
+					/>
+					<el-switch v-else-if="field.schema.type === 'bool'" v-model="form.config[field.name]" />
+					<el-select
+						v-else-if="field.schema.type === 'array' && Array.isArray(field.schema.items)"
+						v-model="form.config[field.name]"
+						multiple
+						collapse-tags
+						class="portal-admin__schema-control"
+					>
+						<el-option v-for="item in field.schema.items" :key="item" :label="String(item)" :value="item" />
+					</el-select>
+					<el-input
+						v-else-if="field.schema.type === 'array'"
+						v-model="arrayDraft[field.name]"
+						class="portal-admin__schema-control"
+						placeholder="请输入 JSON 数组，例如 [1, 2]"
+					/>
+					<el-input v-else v-model="form.config[field.name]" class="portal-admin__schema-control" />
+					<div v-if="field.schema.note" class="portal-admin__schema-note">{{ field.schema.note }}</div>
 				</el-form-item>
 			</el-form>
 			<template #footer>
@@ -231,6 +258,31 @@ const schemaFields = computed(() => {
 	const t = types.value.find((x) => x.id === form.widget_type);
 	return t?.config_schema || {};
 });
+const schemaEntries = computed(() =>
+	Object.entries(schemaFields.value).map(([name, schema]) => ({
+		name,
+		schema: (schema || {}) as Record<string, any>,
+	}))
+);
+const arrayDraft = reactive<Record<string, string>>({});
+const FIELD_LABELS: Record<string, string> = {
+	dataSource: '数据源',
+	count: '条数',
+	compact: '紧凑模式',
+	showGroups: '显示分组',
+	showVersion: '显示版本',
+	interval: '轮播间隔',
+	coverRatio: '封面比例',
+	moreHref: '更多链接',
+	emptyText: '空态文案',
+	topic: '引导主题',
+	trigger: '触发方式',
+	sources: '数据来源',
+	target: '目标系统',
+	ticketMode: '票据模式',
+	fields: '展示字段',
+	appIds: '应用 ID 列表',
+};
 
 function emptyForm() {
 	return { id: null, widget_type: null, title: '', slot: 'center', scope_type: 3, status: 1, config: {} as Record<string, any> };
@@ -250,6 +302,44 @@ function categoryLabel(v: string) {
 }
 function typeName(id: number) {
 	return types.value.find((t) => t.id === id)?.name || String(id || '');
+}
+function fieldLabel(field: { name: string; schema: Record<string, any> }) {
+	return field.schema.label || FIELD_LABELS[field.name] || field.name;
+}
+function fieldMin(field: { name: string; schema: Record<string, any> }) {
+	return Number.isInteger(field.schema.min) ? field.schema.min : field.name === 'interval' ? 500 : 1;
+}
+function fieldMax(field: { name: string; schema: Record<string, any> }) {
+	return Number.isInteger(field.schema.max) ? field.schema.max : field.name === 'interval' ? 60000 : 50;
+}
+function cloneValue(value: any) {
+	return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+}
+function prepareSchemaConfig() {
+	Object.keys(arrayDraft).forEach((name) => delete arrayDraft[name]);
+	for (const field of schemaEntries.value) {
+		const name = field.name;
+		if (form.config[name] === undefined && Object.prototype.hasOwnProperty.call(field.schema, 'default')) {
+			form.config[name] = cloneValue(field.schema.default);
+		}
+		if (field.schema.type === 'array' && !Array.isArray(field.schema.items)) {
+			arrayDraft[name] = JSON.stringify(Array.isArray(form.config[name]) ? form.config[name] : []);
+		}
+	}
+}
+function syncSchemaConfig() {
+	for (const field of schemaEntries.value) {
+		if (field.schema.type !== 'array' || Array.isArray(field.schema.items)) continue;
+		try {
+			const parsed = JSON.parse(arrayDraft[field.name] || '[]');
+			if (!Array.isArray(parsed)) throw new Error('not-array');
+			form.config[field.name] = parsed;
+		} catch {
+			ElMessage.warning(`${fieldLabel(field)}必须是合法的 JSON 数组`);
+			return false;
+		}
+	}
+	return true;
 }
 
 function typePayload(row: any, patch: Record<string, unknown>) {
@@ -362,6 +452,7 @@ function openEdit(row: any) {
 		config: { ...(row.config || {}) },
 		_row: row,
 	});
+	prepareSchemaConfig();
 	formVisible.value = true;
 }
 
@@ -374,11 +465,13 @@ function onTypePicked(id: number) {
 	const schema = t.config_schema || {};
 	if (schema.dataSource?.items?.length) form.config.dataSource = schema.dataSource.items[0];
 	if (schema.count?.default != null) form.config.count = schema.count.default;
+	prepareSchemaConfig();
 }
 
 async function saveForm() {
 	if (!form.title) return ElMessage.warning('请填写标题');
 	if (!form.id && !form.widget_type) return ElMessage.warning('请选择组件类型');
+	if (!syncSchemaConfig()) return;
 	saving.value = true;
 	try {
 		if (form.id) {
@@ -584,6 +677,19 @@ onMounted(reload);
 .portal-admin__muted {
 	color: var(--dms-text-placeholder);
 	font-size: var(--dms-font-sm);
+}
+.portal-admin__schema-control {
+	width: 100%;
+}
+.portal-admin__schema-note {
+	width: 100%;
+	margin-top: 4px;
+	font-size: var(--dms-font-xs);
+	line-height: 1.4;
+	color: var(--dms-text-secondary);
+}
+.portal-admin__revision-tip {
+	margin-bottom: var(--dms-space-3);
 }
 :deep(.portal-ghost) {
 	opacity: 0.5;

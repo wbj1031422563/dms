@@ -10,7 +10,7 @@ from portal.models import (
     PortalWidgetInstance,
     PortalWidgetType,
 )
-from portal.validation import validate_layout_values, validate_user_widget_config
+from portal.validation import validate_layout_values, validate_widget_config, validate_user_widget_config
 
 
 class PortalPageSerializer(CustomModelSerializer):
@@ -50,6 +50,20 @@ class PortalWidgetInstanceCreateUpdateSerializer(CustomModelSerializer):
     class Meta:
         model = PortalWidgetInstance
         fields = "__all__"
+
+    def validate(self, attrs):
+        widget_type = attrs.get("widget_type") or getattr(self.instance, "widget_type", None)
+        if widget_type is not None:
+            config = attrs.get("config", getattr(self.instance, "config", {}))
+            attrs["config"] = validate_widget_config(widget_type, config)
+
+        page = attrs.get("page") or getattr(self.instance, "page", None)
+        layout_values = {
+            field: attrs.get(field, getattr(self.instance, field, None))
+            for field in ("slot", "sort", "x", "y", "w", "h")
+        }
+        validate_layout_values(layout_values, page=page)
+        return attrs
 
 
 class PortalUserLayoutSerializer(CustomModelSerializer):

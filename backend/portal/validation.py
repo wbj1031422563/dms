@@ -1,8 +1,8 @@
 """门户个人配置的边界校验。
 
 个人首页的编辑请求来自浏览器，不能把布局和组件配置直接写入数据库。
-这里集中约束槽位、栅格范围和 WidgetType config_schema，管理端模板仍走
-自己的 serializer，不与个人自助配置混用。
+这里集中约束槽位、栅格范围和 WidgetType config_schema，管理员模板实例和
+个人自助组件共用同一套配置边界，避免前后端及两类入口口径分叉。
 """
 
 from __future__ import annotations
@@ -98,8 +98,8 @@ def _validate_scalar(name: str, value: Any, field_schema: dict[str, Any]) -> Non
             raise ValidationError({name: "不在组件允许的选项范围内"})
 
 
-def validate_user_widget_config(widget_type, config: Any) -> dict[str, Any]:
-    """按 WidgetType 的 schema 校验个人组件配置，不接受未知字段。"""
+def validate_widget_config(widget_type, config: Any) -> dict[str, Any]:
+    """按 WidgetType 的 schema 校验组件配置，不接受未知字段。"""
 
     if config in (None, ""):
         config = {}
@@ -134,3 +134,9 @@ def validate_user_widget_config(widget_type, config: Any) -> dict[str, Any]:
             continue
         _validate_scalar(name, value, field_schema)
     return config
+
+
+def validate_user_widget_config(widget_type, config: Any) -> dict[str, Any]:
+    """兼容旧调用名；个人组件与管理员实例共用同一配置校验。"""
+
+    return validate_widget_config(widget_type, config)

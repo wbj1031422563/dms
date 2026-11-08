@@ -170,6 +170,26 @@ class PortalPersonalizationTests(TestCase):
         self.assertEqual(self.instance.slot, "left")
         self.assertEqual(PortalPageLayoutRevision.objects.filter(page=self.page).count(), 2)
 
+    def test_admin_widget_instance_rejects_config_outside_schema(self):
+        response = self.client.post(
+            "/api/portal/widget-instances/",
+            {
+                "page": self.page.id,
+                "widget_type": self.widget_type.id,
+                "title": "异常组件",
+                "slot": "left",
+                "sort": 2,
+                "scope_type": 3,
+                "status": 1,
+                "config": {"notInSchema": True},
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["code"], 4000)
+        self.assertFalse(PortalWidgetInstance.objects.filter(title="异常组件").exists())
+
     def test_personal_widget_rejects_unknown_config_field(self):
         response = self.client.post(
             "/api/portal/user-widgets/",
