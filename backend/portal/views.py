@@ -24,6 +24,7 @@ from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
 from portal.models import (
     PortalPage,
+    PortalPageLayoutRevision,
     PortalUserLayout,
     PortalUserWidget,
     PortalWidgetInstance,
@@ -56,6 +57,29 @@ def _portal_page_version(page):
     return max(candidates).isoformat() if candidates else ""
 
 
+def _layout_snapshot_items(page):
+    """只快照实例布局字段，回滚不覆盖组件配置、权限和上下架状态。"""
+
+    return list(
+        PortalWidgetInstance.objects.filter(page=page).values(
+            "id", "slot", "sort", "x", "y", "w", "h"
+        )
+    )
+
+
+def _create_layout_revision(page, request, note):
+    user = request.user if getattr(request.user, "is_authenticated", False) else None
+    return PortalPageLayoutRevision.objects.create(
+        page=page,
+        page_version=_portal_page_version(page),
+        layout_mode=page.layout_mode,
+        layout_config=page.layout_config or {},
+        items=_layout_snapshot_items(page),
+        note=(note or "管理员保存排版")[:255],
+        creator=user,
+    )
+
+
 # ==================== 管理端 CRUD（门户管理中心） ====================
 
 
@@ -68,6 +92,63 @@ class PortalPageViewSet(SoftDeleteViewSet):
     filterset_fields = ["layout_mode", "status"]
     renderer_classes = [JSONRenderer]
     extra_filter_class = []  # 门户模板全院一份，不按创建人部门过滤
+
+    @action(detail=True, methods=["get"], url_path="layout-revisions")
+    def layout_revisions(self, request, pk=None):
+        page = self.get_object()
+        revisions = PortalPageLayoutRevision.objects.filter(page=page).select_related("creator")[:20]
+        data = [
+            {
+                "id": revision.id,
+                "page_version": revision.page_version,
+                "layout_mode": revision.layout_mode,
+                "note": revision.note,
+                "created_at": revision.create_datetime.isoformat() if revision.create_datetime else "",
+                "creator_name": getattr(revision.creator, "name", "") if revision.creator else "",
+            }
+            for revision in revisions
+        ]
+        return DetailResponse(data=data)
+
+    @action(detail=True, methods=["post"], url_path="rollback-layout")
+    def rollback_layout(self, request, pk=None):
+        page = self.get_object()
+        revision_id = request.data.get("revision_id")
+        revision = PortalPageLayoutRevision.objects.filter(page=page, id=revision_id).first()
+        if revision is None:
+            return ErrorResponse(msg="布局快照不存在或不属于当前页面", code=404, status=404)
+
+        expected_version = request.data.get("page_version", "")
+        current_version = _portal_page_version(page)
+        if expected_version and expected_version != current_version:
+            return ErrorResponse(
+                msg="门户模板已发生变化，请刷新历史版本后再回滚",
+                code=409,
+                status=409,
+            )
+
+        layout_fields = ("slot", "sort", "x", "y", "w", "h")
+        with transaction.atomic():
+            _create_layout_revision(page, request, "回滚前自动快照")
+            for item in revision.items or []:
+                if not isinstance(item, dict) or not item.get("id"):
+                    continue
+                changes = {field: item[field] for field in layout_fields if field in item}
+                if changes:
+                    PortalWidgetInstance.objects.filter(id=item["id"], page=page).update(
+                        **changes, update_datetime=timezone.now()
+                    )
+            PortalPage.objects.filter(id=page.id).update(
+                layout_mode=revision.layout_mode,
+                layout_config=revision.layout_config or {},
+                update_datetime=timezone.now(),
+            )
+
+        page.refresh_from_db()
+        return DetailResponse(
+            data={"revision_id": revision.id, "page_version": _portal_page_version(page)},
+            msg="布局已回滚",
+        )
 
 
 class PortalWidgetTypeViewSet(SoftDeleteViewSet):
@@ -120,29 +201,79 @@ class PortalWidgetInstanceViewSet(SoftDeleteViewSet):
         只更新报文里出现的字段，未出现的不动。
         """
         items = request.data.get("items", [])
+        if not isinstance(items, list) or len(items) > MAX_LAYOUT_ITEMS:
+            return ErrorResponse(msg=f"布局项必须是最多 {MAX_LAYOUT_ITEMS} 项的数组", code=400, status=400)
+        if not items:
+            return DetailResponse(data={"updated": 0}, msg="没有需要保存的布局")
+
         fields = ("slot", "sort", "x", "y", "w", "h")
-        updated = 0
-        touched_pages = set()
+        ids = []
         for it in items:
+            if not isinstance(it, dict):
+                return ErrorResponse(msg="布局项必须是对象", code=400, status=400)
             inst_id = it.get("id")
             if not inst_id:
-                continue
-            changes = {f: it[f] for f in fields if f in it}
-            if not changes:
-                continue
-            changes["update_datetime"] = None  # 让 auto_now 生效
-            changes.pop("update_datetime")
-            instance = PortalWidgetInstance.objects.filter(id=inst_id).only("id", "page_id").first()
-            if instance is None:
-                continue
-            PortalWidgetInstance.objects.filter(id=inst_id).update(
-                **changes, update_datetime=timezone.now()
+                return ErrorResponse(msg="布局项缺少实例 ID", code=400, status=400)
+            ids.append(inst_id)
+
+        if len(set(ids)) != len(ids):
+            return ErrorResponse(msg="布局项不能包含重复实例", code=400, status=400)
+
+        instances = list(
+            PortalWidgetInstance.objects.select_related("page").filter(id__in=ids)
+        )
+        by_id = {instance.id: instance for instance in instances}
+        if len(by_id) != len(ids):
+            return ErrorResponse(msg="部分组件实例不存在或已下架", code=400, status=400)
+        page_ids = {instance.page_id for instance in instances}
+        if len(page_ids) != 1:
+            return ErrorResponse(msg="一次只能保存同一门户页面的布局", code=400, status=400)
+
+        page = instances[0].page
+        page_id = request.data.get("page_id")
+        if page_id is not None and str(page_id) != str(page.id):
+            return ErrorResponse(msg="布局页面与组件实例不一致", code=400, status=400)
+
+        expected_version = request.data.get("page_version", "")
+        current_version = _portal_page_version(page)
+        if expected_version and expected_version != current_version:
+            return ErrorResponse(
+                msg="管理员模板已被其他人更新，请刷新页面后重新保存",
+                code=409,
+                status=409,
             )
-            touched_pages.add(instance.page_id)
-            updated += 1
-        if touched_pages:
-            PortalPage.objects.filter(id__in=touched_pages).update(update_datetime=timezone.now())
-        return DetailResponse(data={"updated": updated}, msg="布局已保存")
+
+        changes_by_id = {}
+        for item in items:
+            changes = {field: item[field] for field in fields if field in item}
+            if changes:
+                try:
+                    validate_layout_values(changes, page=page)
+                except ValidationError as exc:
+                    return ErrorResponse(msg=str(exc.detail), code=400, status=400)
+                changes_by_id[item["id"]] = changes
+
+        if not changes_by_id:
+            return DetailResponse(data={"updated": 0}, msg="没有需要保存的布局")
+
+        with transaction.atomic():
+            revision = _create_layout_revision(page, request, request.data.get("note"))
+            now = timezone.now()
+            for inst_id, changes in changes_by_id.items():
+                PortalWidgetInstance.objects.filter(id=inst_id, page=page).update(
+                    **changes, update_datetime=now
+                )
+            PortalPage.objects.filter(id=page.id).update(update_datetime=now)
+
+        page.refresh_from_db()
+        return DetailResponse(
+            data={
+                "updated": len(changes_by_id),
+                "revision_id": revision.id,
+                "page_version": _portal_page_version(page),
+            },
+            msg="布局已保存",
+        )
 
 
 # ==================== 用户端 ====================

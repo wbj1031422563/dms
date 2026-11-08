@@ -8,14 +8,27 @@ from rest_framework.test import APIClient
 
 from dvadmin.system.models import Users
 
-from .models import PortalPage, PortalUserLayout, PortalUserWidget, PortalWidgetInstance, PortalWidgetType
+from .models import (
+    PortalPage,
+    PortalPageLayoutRevision,
+    PortalUserLayout,
+    PortalUserWidget,
+    PortalWidgetInstance,
+    PortalWidgetType,
+)
 
 
 class PortalPersonalizationTests(TestCase):
     def setUp(self):
         self.client = APIClient()
         self.client.defaults["HTTP_USER_AGENT"] = "portal-test"
-        self.user = Users.objects.create(username="portal-test", name="门户测试用户")
+        self.user = Users.objects.create(
+            username="portal-test",
+            name="门户测试用户",
+            is_staff=True,
+            is_superuser=True,
+            is_active=True,
+        )
         self.client.force_authenticate(user=self.user)
         self.page = PortalPage.objects.create(
             name="测试首页",
@@ -85,6 +98,77 @@ class PortalPersonalizationTests(TestCase):
 
         self.assertEqual(response.status_code, 409)
         self.assertFalse(PortalUserLayout.objects.filter(user=self.user).exists())
+
+    def test_admin_batch_layout_validates_versions_and_creates_revision(self):
+        old_version = self._page_version()
+        response = self.client.put(
+            "/api/portal/widget-instances/batch_layout/",
+            {
+                "page_id": self.page.id,
+                "page_version": old_version,
+                "note": "测试排版",
+                "items": [{"id": self.instance.id, "slot": "right", "sort": 1}],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["updated"], 1)
+        self.instance.refresh_from_db()
+        self.assertEqual(self.instance.slot, "right")
+        self.assertEqual(PortalPageLayoutRevision.objects.filter(page=self.page).count(), 1)
+
+        stale_response = self.client.put(
+            "/api/portal/widget-instances/batch_layout/",
+            {
+                "page_id": self.page.id,
+                "page_version": old_version,
+                "items": [{"id": self.instance.id, "slot": "left", "sort": 1}],
+            },
+            format="json",
+        )
+        self.assertEqual(stale_response.status_code, 409)
+        self.instance.refresh_from_db()
+        self.assertEqual(self.instance.slot, "right")
+
+    def test_admin_batch_layout_rejects_unknown_slot_without_write(self):
+        response = self.client.put(
+            "/api/portal/widget-instances/batch_layout/",
+            {
+                "page_id": self.page.id,
+                "items": [{"id": self.instance.id, "slot": "unknown", "sort": 1}],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.instance.refresh_from_db()
+        self.assertEqual(self.instance.slot, "left")
+        self.assertFalse(PortalPageLayoutRevision.objects.filter(page=self.page).exists())
+
+    def test_admin_can_rollback_layout_revision(self):
+        response = self.client.put(
+            "/api/portal/widget-instances/batch_layout/",
+            {
+                "page_id": self.page.id,
+                "items": [{"id": self.instance.id, "slot": "right", "sort": 1}],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        revision = PortalPageLayoutRevision.objects.get(page=self.page)
+        current_version = self._page_version()
+
+        rollback_response = self.client.post(
+            f"/api/portal/pages/{self.page.id}/rollback-layout/",
+            {"revision_id": revision.id, "page_version": current_version},
+            format="json",
+        )
+
+        self.assertEqual(rollback_response.status_code, 200, rollback_response.data)
+        self.instance.refresh_from_db()
+        self.assertEqual(self.instance.slot, "left")
+        self.assertEqual(PortalPageLayoutRevision.objects.filter(page=self.page).count(), 2)
 
     def test_personal_widget_rejects_unknown_config_field(self):
         response = self.client.post(

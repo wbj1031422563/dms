@@ -7,6 +7,7 @@
 			</div>
 			<div class="portal-admin__header-actions">
 				<el-button :icon="Refresh" @click="reload">刷新</el-button>
+				<el-button :disabled="!homePage?.id" @click="openRevisions">历史版本</el-button>
 				<el-button type="primary" :icon="View" @click="goPreview">预览首页</el-button>
 			</div>
 		</div>
@@ -148,6 +149,27 @@
 				<el-button type="primary" :loading="saving" @click="saveForm">保存</el-button>
 			</template>
 		</el-dialog>
+
+		<el-dialog v-model="revisionVisible" title="首页布局历史版本" width="760px">
+			<el-alert
+				title="回滚只恢复页面布局和卡片位置，不会覆盖组件配置、可见范围和上下架状态。"
+				type="info"
+				:closable="false"
+				show-icon
+				class="portal-admin__revision-tip"
+			/>
+			<el-table :data="revisions" v-loading="revisionLoading" border>
+				<el-table-column prop="created_at" label="保存时间" min-width="190" />
+				<el-table-column prop="creator_name" label="操作人" width="110" />
+				<el-table-column prop="note" label="说明" min-width="180" show-overflow-tooltip />
+				<el-table-column label="操作" width="100" fixed="right">
+					<template #default="{ row }">
+						<el-button link type="danger" @click="rollback(row)">回滚</el-button>
+					</template>
+				</el-table-column>
+			</el-table>
+			<el-empty v-if="!revisionLoading && !revisions.length" description="暂无布局快照" />
+		</el-dialog>
 	</div>
 </template>
 
@@ -165,9 +187,12 @@ import {
 	batchLayout,
 	createWidgetInstance,
 	deleteWidgetInstance,
+	getPortalHome,
 	listPortalPages,
+	listLayoutRevisions,
 	listWidgetInstances,
 	listWidgetTypes,
+	rollbackLayout,
 	unwrapList,
 	updateWidgetInstance,
 	updateWidgetType,
@@ -195,6 +220,9 @@ const instances = ref<any[]>([]);
 const editCols = ref<{ flag: string; size?: string; items: any[] }[]>([]);
 const formVisible = ref(false);
 const form = reactive<any>(emptyForm());
+const revisionVisible = ref(false);
+const revisionLoading = ref(false);
+const revisions = ref<any[]>([]);
 
 const slots = computed(() => homePage.value?.layout_config?.slots || []);
 const layoutModeLabel = computed(() => (homePage.value?.layout_mode === 'grid' ? '栅格模式' : '槽位模式'));
@@ -275,9 +303,11 @@ function rebuildCols() {
 async function reload() {
 	loading.value = true;
 	try {
-		const [pageRes, typeRes] = await Promise.all([listPortalPages(), listWidgetTypes()]);
+		const [pageRes, typeRes, homeRes] = await Promise.all([listPortalPages(), listWidgetTypes(), getPortalHome()]);
 		const pages = unwrapList(pageRes);
-		homePage.value = pages.find((p) => p.code === 'home') || pages[0] || null;
+		const pageVersion = homeRes?.data?.page?.version || '';
+		const page = pages.find((p) => p.code === 'home') || pages[0] || null;
+		homePage.value = page ? { ...page, version: pageVersion } : null;
 		types.value = unwrapList(typeRes);
 		if (homePage.value?.id) {
 			const instRes = await listWidgetInstances();
@@ -302,7 +332,11 @@ async function saveLayout() {
 				items.push({ id: w.id, slot: col.flag, sort: idx + 1 });
 			});
 		});
-		await batchLayout(items);
+		await batchLayout(items, {
+			pageId: homePage.value?.id,
+			pageVersion: homePage.value?.version,
+			note: '管理员保存排版',
+		});
 		ElMessage.success('全员默认排版已保存');
 		await reload();
 	} catch (e: any) {
@@ -403,6 +437,50 @@ async function toggleType(row: any, field: 'status' | 'allow_user_add', v: boole
 
 function goPreview() {
 	router.push('/portal-home');
+}
+
+async function openRevisions() {
+	if (!homePage.value?.id) return;
+	revisionVisible.value = true;
+	revisionLoading.value = true;
+	try {
+		const res: any = await listLayoutRevisions(homePage.value.id);
+		revisions.value = res?.data || [];
+	} catch (e: any) {
+		ElMessage.error(e?.msg || '加载布局历史失败');
+	} finally {
+		revisionLoading.value = false;
+	}
+}
+
+async function rollback(revision: any) {
+	try {
+		await ElMessageBox.confirm(
+			`确定回滚到 ${revision.created_at || '选定版本'} 吗？当前布局会自动生成一个回滚前快照。`,
+			'确认回滚',
+			{ type: 'warning', confirmButtonText: '回滚', cancelButtonText: '取消' }
+		);
+	} catch {
+		return;
+	}
+	if (!homePage.value?.id) return;
+	revisionLoading.value = true;
+	try {
+		await rollbackLayout(homePage.value.id, revision.id, homePage.value.version);
+		ElMessage.success('布局已回滚');
+		revisionVisible.value = false;
+		await reload();
+	} catch (e: any) {
+		if (e?.code === 409 || e?.response?.status === 409) {
+			ElMessage.warning('模板已被其他人更新，已刷新历史版本，请重新选择');
+			await reload();
+			await openRevisions();
+		} else {
+			ElMessage.error(e?.msg || '回滚失败');
+		}
+	} finally {
+		revisionLoading.value = false;
+	}
 }
 
 onMounted(reload);

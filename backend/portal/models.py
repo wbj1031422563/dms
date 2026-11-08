@@ -63,6 +63,36 @@ class PortalPage(SoftDeleteCoreModel):
         return f"{self.name}({self.code})"
 
 
+class PortalPageLayoutRevision(CoreModel):
+    """管理员模板排版快照，仅记录页面结构和实例位置，支持可审计回滚。"""
+
+    page = models.ForeignKey(
+        to="portal.PortalPage",
+        on_delete=models.CASCADE,
+        related_name="layout_revisions",
+        verbose_name="门户页面",
+    )
+    page_version = models.CharField(max_length=64, verbose_name="快照版本")
+    layout_mode = models.CharField(max_length=8, default="slot", verbose_name="布局模式")
+    layout_config = models.JSONField(default=dict, blank=True, verbose_name="布局配置")
+    items = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name="实例布局快照",
+        help_text="仅保存实例 ID 与 slot/sort/x/y/w/h，回滚不覆盖组件配置和可见范围",
+    )
+    note = models.CharField(max_length=255, default="", blank=True, verbose_name="快照说明")
+
+    class Meta:
+        db_table = table_prefix + "portal_page_layout_revision"
+        verbose_name = "门户布局快照"
+        verbose_name_plural = verbose_name
+        ordering = ("-create_datetime", "-id")
+
+    def __str__(self):
+        return f"{self.page.code}/{self.id}"
+
+
 class PortalWidgetType(SoftDeleteCoreModel):
     """组件类型注册表（门户管理中心的"元素库"）。
 

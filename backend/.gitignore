@@ -95,6 +95,8 @@ ENV/
 !sso_apps/migrations/0006_*.py
 !dvadmin/system/migrations/0005_*.py
 !dvadmin/system/migrations/0006_*.py
+# 门户布局快照用于管理员排版回滚，迁移必须随门户代码发布。
+!portal/migrations/0003_*.py
 *.pyc
 conf/*
 !conf/env.example.py

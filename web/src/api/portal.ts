@@ -13,6 +13,10 @@ export function listPortalPages() {
 	return request({ url: '/api/portal/pages/', method: 'get', params: { limit: 1000 } });
 }
 
+export function getPortalHome() {
+	return request({ url: '/api/portal/home/', method: 'get', params: { code: 'home' } });
+}
+
 export function listWidgetTypes() {
 	return request({ url: '/api/portal/widget-types/', method: 'get', params: { limit: 1000 } });
 }
@@ -42,6 +46,30 @@ export function deleteWidgetInstance(id: number) {
 	return request({ url: `/api/portal/widget-instances/${id}/`, method: 'delete' });
 }
 
-export function batchLayout(items: Array<Record<string, unknown>>) {
-	return request({ url: '/api/portal/widget-instances/batch_layout/', method: 'put', data: { items } });
+export function batchLayout(
+	items: Array<Record<string, unknown>>,
+	options: { pageId?: number; pageVersion?: string; note?: string } = {}
+) {
+	return request({
+		url: '/api/portal/widget-instances/batch_layout/',
+		method: 'put',
+		data: {
+			items,
+			page_id: options.pageId,
+			page_version: options.pageVersion,
+			note: options.note,
+		},
+	});
+}
+
+export function listLayoutRevisions(pageId: number) {
+	return request({ url: `/api/portal/pages/${pageId}/layout-revisions/`, method: 'get' });
+}
+
+export function rollbackLayout(pageId: number, revisionId: number, pageVersion?: string) {
+	return request({
+		url: `/api/portal/pages/${pageId}/rollback-layout/`,
+		method: 'post',
+		data: { revision_id: revisionId, page_version: pageVersion },
+	});
 }
