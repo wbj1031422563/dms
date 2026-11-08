@@ -52,15 +52,16 @@
 						@refresh="onRefresh(w)"
 						@more="onMore(w)"
 					>
-					<component
-						:is="resolveWidget(w.type)"
+					<WidgetHost
 						v-if="!w.placeholder"
+						:component="resolveWidget(w.type)"
 						:type="w.type"
 						:widget-id="w.id"
 						:config="w.config"
 						:chrome="w.chrome"
 						:data-adapter="w.dataAdapter"
 						@saved="load"
+						@error="onWidgetError"
 					/>
 					</PortalCard>
 					<el-empty v-if="!widgetsBySlot(slotDef.flag).length" description="该栏暂无组件" :image-size="48" />
@@ -148,6 +149,7 @@ import { Close, EditPen, Plus, Rank } from '@element-plus/icons-vue';
 import { VueDraggable } from 'vue-draggable-plus';
 import { request } from '/@/utils/service';
 import PortalCard from './widgets/PortalCard.vue';
+import WidgetHost from './widgets/WidgetHost.vue';
 import WidgetUnknown from './widgets/WidgetUnknown.vue';
 import { widgetRegistry } from './widgets/registry';
 import { widgetMoreHandlers } from './widgets/moreHandlers';
@@ -320,6 +322,11 @@ async function removeUserWidget(col: any, w: any) {
 
 function onRefresh(_w: any) {
 	load();
+}
+
+function onWidgetError(payload: { widgetId: string | number; widgetType: string; message: string }) {
+	// 组件错误已经在卡片内隔离；保留结构化日志，便于后续接入前端监控。
+	console.warn('[portal-widget-error]', payload);
 }
 
 function onMore(w: any) {
