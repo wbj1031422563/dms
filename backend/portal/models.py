@@ -93,6 +93,48 @@ class PortalPageLayoutRevision(CoreModel):
         return f"{self.page.code}/{self.id}"
 
 
+class PortalAuditLog(CoreModel):
+    """门户管理操作审计，不保存组件密钥或完整配置，仅记录可追溯摘要。"""
+
+    ACTION_CHOICES = (
+        ("layout_save", "保存排版"),
+        ("layout_rollback", "回滚排版"),
+        ("instance_create", "新增卡片"),
+        ("instance_update", "修改卡片"),
+        ("instance_delete", "删除卡片"),
+        ("widget_type_update", "修改组件类型"),
+    )
+
+    page = models.ForeignKey(
+        to="portal.PortalPage",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_constraint=False,
+        related_name="audit_logs",
+        verbose_name="关联页面",
+    )
+    action = models.CharField(max_length=32, choices=ACTION_CHOICES, verbose_name="操作类型")
+    target_type = models.CharField(max_length=32, verbose_name="目标类型")
+    target_id = models.CharField(max_length=64, default="", blank=True, verbose_name="目标标识")
+    summary = models.CharField(max_length=255, default="", blank=True, verbose_name="操作摘要")
+    before_data = models.JSONField(default=dict, blank=True, verbose_name="变更前摘要")
+    after_data = models.JSONField(default=dict, blank=True, verbose_name="变更后摘要")
+
+    class Meta:
+        db_table = table_prefix + "portal_audit_log"
+        verbose_name = "门户操作审计"
+        verbose_name_plural = verbose_name
+        ordering = ("-create_datetime", "-id")
+        indexes = [
+            models.Index(fields=["action", "create_datetime"]),
+            models.Index(fields=["target_type", "target_id"]),
+        ]
+
+    def __str__(self):
+        return f"{self.action}/{self.target_type}/{self.target_id}"
+
+
 class PortalWidgetType(SoftDeleteCoreModel):
     """组件类型注册表（门户管理中心的"元素库"）。
 

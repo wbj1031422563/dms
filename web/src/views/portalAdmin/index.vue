@@ -12,7 +12,7 @@
 			</div>
 		</div>
 
-		<el-tabs v-model="tab">
+		<el-tabs v-model="tab" @tab-change="handleTabChange">
 			<el-tab-pane label="首页排版" name="layout">
 				<div class="portal-admin__toolbar">
 					<span class="portal-admin__page-name">{{ homePage?.name || 'home' }}</span>
@@ -103,6 +103,21 @@
 						</template>
 					</el-table-column>
 				</el-table>
+			</el-tab-pane>
+
+			<el-tab-pane label="操作审计" name="audit">
+				<p class="portal-admin__hint">记录管理员对门户排版、卡片实例和组件类型的变更；布局审计只保存位置摘要，不保存组件密钥或完整配置。</p>
+				<el-table :data="auditLogs" border v-loading="auditLoading" style="width: 100%">
+					<el-table-column prop="create_datetime" label="时间" min-width="190" />
+					<el-table-column prop="creator_name" label="操作人" width="120" />
+					<el-table-column label="操作" width="120">
+						<template #default="{ row }">{{ auditActionLabel(row.action) }}</template>
+					</el-table-column>
+					<el-table-column prop="target_type" label="目标类型" width="140" />
+					<el-table-column prop="target_id" label="目标标识" width="120" />
+					<el-table-column prop="summary" label="摘要" min-width="240" show-overflow-tooltip />
+				</el-table>
+				<el-empty v-if="!auditLoading && !auditLogs.length" description="暂无操作审计" />
 			</el-tab-pane>
 		</el-tabs>
 
@@ -216,6 +231,7 @@ import {
 	deleteWidgetInstance,
 	getPortalHome,
 	listPortalPages,
+	listPortalAuditLogs,
 	listLayoutRevisions,
 	listWidgetInstances,
 	listWidgetTypes,
@@ -236,6 +252,14 @@ const CATEGORY_LABELS: Record<string, string> = {
 	embed: '外部嵌入',
 	tool: '工具下载',
 };
+const AUDIT_ACTION_LABELS: Record<string, string> = {
+	layout_save: '保存排版',
+	layout_rollback: '回滚排版',
+	instance_create: '新增卡片',
+	instance_update: '修改卡片',
+	instance_delete: '删除卡片',
+	widget_type_update: '修改组件类型',
+};
 
 const router = useRouter();
 const tab = ref('layout');
@@ -250,6 +274,8 @@ const form = reactive<any>(emptyForm());
 const revisionVisible = ref(false);
 const revisionLoading = ref(false);
 const revisions = ref<any[]>([]);
+const auditLoading = ref(false);
+const auditLogs = ref<any[]>([]);
 
 const slots = computed(() => homePage.value?.layout_config?.slots || []);
 const layoutModeLabel = computed(() => (homePage.value?.layout_mode === 'grid' ? '栅格模式' : '槽位模式'));
@@ -302,6 +328,9 @@ function categoryLabel(v: string) {
 }
 function typeName(id: number) {
 	return types.value.find((t) => t.id === id)?.name || String(id || '');
+}
+function auditActionLabel(action: string) {
+	return AUDIT_ACTION_LABELS[action] || action;
 }
 function fieldLabel(field: { name: string; schema: Record<string, any> }) {
 	return field.schema.label || FIELD_LABELS[field.name] || field.name;
@@ -544,6 +573,22 @@ async function openRevisions() {
 	} finally {
 		revisionLoading.value = false;
 	}
+}
+
+async function loadAudit() {
+	auditLoading.value = true;
+	try {
+		const res: any = await listPortalAuditLogs();
+		auditLogs.value = unwrapList(res);
+	} catch (e: any) {
+		ElMessage.error(e?.msg || '加载操作审计失败');
+	} finally {
+		auditLoading.value = false;
+	}
+}
+
+function handleTabChange(name: string | number) {
+	if (String(name) === 'audit') loadAudit();
 }
 
 async function rollback(revision: any) {

@@ -66,6 +66,14 @@ export function listLayoutRevisions(pageId: number) {
 	return request({ url: `/api/portal/pages/${pageId}/layout-revisions/`, method: 'get' });
 }
 
+export function listPortalAuditLogs(params: Record<string, unknown> = {}) {
+	return request({
+		url: '/api/portal/audit-logs/',
+		method: 'get',
+		params: { limit: 100, ...params },
+	});
+}
+
 export function rollbackLayout(pageId: number, revisionId: number, pageVersion?: string) {
 	return request({
 		url: `/api/portal/pages/${pageId}/rollback-layout/`,

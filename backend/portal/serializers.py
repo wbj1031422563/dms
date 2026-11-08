@@ -4,6 +4,7 @@ from rest_framework import serializers
 
 from dvadmin.utils.serializers import CustomModelSerializer
 from portal.models import (
+    PortalAuditLog,
     PortalPage,
     PortalUserLayout,
     PortalUserWidget,
@@ -22,6 +23,15 @@ class PortalPageSerializer(CustomModelSerializer):
 class PortalPageCreateUpdateSerializer(CustomModelSerializer):
     class Meta:
         model = PortalPage
+        fields = "__all__"
+
+
+class PortalAuditLogSerializer(CustomModelSerializer):
+    page_name = serializers.CharField(source="page.name", read_only=True)
+    creator_name = serializers.CharField(source="creator.name", read_only=True)
+
+    class Meta:
+        model = PortalAuditLog
         fields = "__all__"
 
 

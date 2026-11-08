@@ -3,6 +3,7 @@ from rest_framework.routers import SimpleRouter
 
 from portal.views import (
     PortalHomeView,
+    PortalAuditLogViewSet,
     PortalPageViewSet,
     PortalUserLayoutView,
     PortalUserWidgetViewSet,
@@ -14,6 +15,7 @@ app_name = "portal"
 
 router = SimpleRouter()
 router.register("api/portal/pages", PortalPageViewSet, basename="portal-pages")
+router.register("api/portal/audit-logs", PortalAuditLogViewSet, basename="portal-audit-logs")
 router.register("api/portal/widget-types", PortalWidgetTypeViewSet, basename="portal-widget-types")
 router.register("api/portal/widget-instances", PortalWidgetInstanceViewSet, basename="portal-widget-instances")
 router.register("api/portal/user-widgets", PortalUserWidgetViewSet, basename="portal-user-widgets")

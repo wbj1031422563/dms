@@ -9,6 +9,7 @@ from rest_framework.test import APIClient
 from dvadmin.system.models import Users
 
 from .models import (
+    PortalAuditLog,
     PortalPage,
     PortalPageLayoutRevision,
     PortalUserLayout,
@@ -117,6 +118,7 @@ class PortalPersonalizationTests(TestCase):
         self.instance.refresh_from_db()
         self.assertEqual(self.instance.slot, "right")
         self.assertEqual(PortalPageLayoutRevision.objects.filter(page=self.page).count(), 1)
+        self.assertTrue(PortalAuditLog.objects.filter(action="layout_save", page=self.page).exists())
 
         stale_response = self.client.put(
             "/api/portal/widget-instances/batch_layout/",
@@ -169,6 +171,12 @@ class PortalPersonalizationTests(TestCase):
         self.instance.refresh_from_db()
         self.assertEqual(self.instance.slot, "left")
         self.assertEqual(PortalPageLayoutRevision.objects.filter(page=self.page).count(), 2)
+        self.assertTrue(PortalAuditLog.objects.filter(action="layout_rollback", page=self.page).exists())
+
+        audit_response = self.client.get("/api/portal/audit-logs/", {"page_id": self.page.id})
+        self.assertEqual(audit_response.status_code, 200, audit_response.data)
+        self.assertEqual(audit_response.data["code"], 2000)
+        self.assertGreaterEqual(len(audit_response.data["data"]), 2)
 
     def test_admin_widget_instance_rejects_config_outside_schema(self):
         response = self.client.post(

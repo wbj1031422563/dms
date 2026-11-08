@@ -23,6 +23,7 @@ from rest_framework.views import APIView
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
 from portal.models import (
+    PortalAuditLog,
     PortalPage,
     PortalPageLayoutRevision,
     PortalUserLayout,
@@ -31,6 +32,7 @@ from portal.models import (
     PortalWidgetType,
 )
 from portal.serializers import (
+    PortalAuditLogSerializer,
     PortalPageCreateUpdateSerializer,
     PortalPageSerializer,
     PortalUserLayoutSerializer,
@@ -78,6 +80,48 @@ def _create_layout_revision(page, request, note):
         note=(note or "管理员保存排版")[:255],
         creator=user,
     )
+
+
+def _write_portal_audit(request, *, action, target_type, target_id, summary, page=None, before=None, after=None):
+    user = request.user if getattr(request.user, "is_authenticated", False) else None
+    return PortalAuditLog.objects.create(
+        page=page,
+        action=action,
+        target_type=target_type,
+        target_id=str(target_id or ""),
+        summary=(summary or "")[:255],
+        before_data=before or {},
+        after_data=after or {},
+        creator=user,
+    )
+
+
+def _instance_audit_snapshot(instance):
+    return {
+        "id": instance.id,
+        "page_id": instance.page_id,
+        "widget_type_id": instance.widget_type_id,
+        "title": instance.title,
+        "status": instance.status,
+        "scope_type": instance.scope_type,
+        "slot": instance.slot,
+        "sort": instance.sort,
+        "x": instance.x,
+        "y": instance.y,
+        "w": instance.w,
+        "h": instance.h,
+    }
+
+
+def _widget_type_audit_snapshot(instance):
+    return {
+        "id": instance.id,
+        "code": instance.code,
+        "name": instance.name,
+        "status": instance.status,
+        "allow_user_add": instance.allow_user_add,
+        "sort": instance.sort,
+    }
 
 
 # ==================== 管理端 CRUD（门户管理中心） ====================
@@ -129,6 +173,7 @@ class PortalPageViewSet(SoftDeleteViewSet):
 
         layout_fields = ("slot", "sort", "x", "y", "w", "h")
         with transaction.atomic():
+            before_items = _layout_snapshot_items(page)
             _create_layout_revision(page, request, "回滚前自动快照")
             for item in revision.items or []:
                 if not isinstance(item, dict) or not item.get("id"):
@@ -143,12 +188,39 @@ class PortalPageViewSet(SoftDeleteViewSet):
                 layout_config=revision.layout_config or {},
                 update_datetime=timezone.now(),
             )
+            _write_portal_audit(
+                request,
+                action="layout_rollback",
+                target_type="page",
+                target_id=page.code,
+                summary=f"回滚门户排版：{page.name}",
+                page=page,
+                before={"items": before_items},
+                after={"revision_id": revision.id, "items": revision.items or []},
+            )
 
         page.refresh_from_db()
         return DetailResponse(
             data={"revision_id": revision.id, "page_version": _portal_page_version(page)},
             msg="布局已回滚",
         )
+
+
+class PortalAuditLogViewSet(SoftDeleteViewSet):
+    queryset = PortalAuditLog.objects.select_related("page", "creator").all()
+    serializer_class = PortalAuditLogSerializer
+    search_fields = ["summary", "target_id", "target_type"]
+    filterset_fields = ["action", "target_type"]
+    renderer_classes = [JSONRenderer]
+    extra_filter_class = []
+    http_method_names = ["get", "head", "options"]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        page_id = self.request.query_params.get("page_id")
+        if page_id:
+            queryset = queryset.filter(page_id=page_id)
+        return queryset
 
 
 class PortalWidgetTypeViewSet(SoftDeleteViewSet):
@@ -160,6 +232,20 @@ class PortalWidgetTypeViewSet(SoftDeleteViewSet):
     filterset_fields = ["category", "status", "allow_user_add"]
     renderer_classes = [JSONRenderer]
     extra_filter_class = []
+
+    def perform_update(self, serializer):
+        before = _widget_type_audit_snapshot(serializer.instance)
+        instance = serializer.save()
+        PortalPage.objects.filter(widget_instances__widget_type=instance).update(update_datetime=timezone.now())
+        _write_portal_audit(
+            self.request,
+            action="widget_type_update",
+            target_type="widget_type",
+            target_id=instance.id,
+            summary=f"修改组件类型：{instance.name}",
+            before=before,
+            after=_widget_type_audit_snapshot(instance),
+        )
 
     @action(detail=False, methods=["get"], url_path="market", permission_classes=[IsAuthenticated])
     def market(self, request):
@@ -192,6 +278,52 @@ class PortalWidgetInstanceViewSet(SoftDeleteViewSet):
     filterset_fields = ["widget_type", "slot", "status", "scope_type"]
     renderer_classes = [JSONRenderer]
     extra_filter_class = []  # 可见范围走 scope_type，不走部门数据权限
+
+    def perform_create(self, serializer):
+        instance = serializer.save()
+        PortalPage.objects.filter(id=instance.page_id).update(update_datetime=timezone.now())
+        _write_portal_audit(
+            self.request,
+            action="instance_create",
+            target_type="widget_instance",
+            target_id=instance.id,
+            summary=f"新增门户卡片：{instance.title}",
+            page=instance.page,
+            after=_instance_audit_snapshot(instance),
+        )
+
+    def perform_update(self, serializer):
+        before = _instance_audit_snapshot(serializer.instance)
+        instance = serializer.save()
+        PortalPage.objects.filter(id=instance.page_id).update(update_datetime=timezone.now())
+        _write_portal_audit(
+            self.request,
+            action="instance_update",
+            target_type="widget_instance",
+            target_id=instance.id,
+            summary=f"修改门户卡片：{instance.title}",
+            page=instance.page,
+            before=before,
+            after=_instance_audit_snapshot(instance),
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        before = _instance_audit_snapshot(instance)
+        page = instance.page
+        instance.delete()
+        PortalPage.objects.filter(id=page.id).update(update_datetime=timezone.now())
+        _write_portal_audit(
+            request,
+            action="instance_delete",
+            target_type="widget_instance",
+            target_id=instance.id,
+            summary=f"删除门户卡片：{instance.title}",
+            page=page,
+            before=before,
+            after={"is_deleted": True},
+        )
+        return DetailResponse(data=[], msg="删除成功")
 
     @action(detail=False, methods=["put"], url_path="batch_layout")
     def batch_layout(self, request):
@@ -264,6 +396,16 @@ class PortalWidgetInstanceViewSet(SoftDeleteViewSet):
                     **changes, update_datetime=now
                 )
             PortalPage.objects.filter(id=page.id).update(update_datetime=now)
+            _write_portal_audit(
+                request,
+                action="layout_save",
+                target_type="page",
+                target_id=page.code,
+                summary=f"保存门户排版：{page.name}",
+                page=page,
+                before={"page_version": revision.page_version, "items": revision.items},
+                after={"items": _layout_snapshot_items(page)},
+            )
 
         page.refresh_from_db()
         return DetailResponse(
