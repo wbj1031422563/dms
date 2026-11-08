@@ -10,6 +10,7 @@ from portal.models import (
     PortalWidgetInstance,
     PortalWidgetType,
 )
+from portal.validation import validate_layout_values, validate_user_widget_config
 
 
 class PortalPageSerializer(CustomModelSerializer):
@@ -90,4 +91,14 @@ class PortalUserWidgetCreateUpdateSerializer(CustomModelSerializer):
                     count = PortalUserWidget.objects.filter(user=user, widget_type=widget_type).count()
                     if count >= 3:
                         raise serializers.ValidationError({"widget_type": "同类型组件最多添加 3 份"})
+
+            config = attrs.get("config", getattr(self.instance, "config", {}))
+            attrs["config"] = validate_user_widget_config(widget_type, config)
+
+        page = PortalPage.objects.filter(code="home", status=1).first()
+        layout_values = {
+            field: attrs.get(field, getattr(self.instance, field, None))
+            for field in ("slot", "sort", "x", "y", "w", "h")
+        }
+        validate_layout_values(layout_values, page=page)
         return attrs

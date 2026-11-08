@@ -11,7 +11,11 @@
 
 import logging
 
+from django.db import transaction
+from django.db.models import Max
+from django.utils import timezone
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.renderers import JSONRenderer
 from rest_framework.views import APIView
@@ -37,8 +41,19 @@ from portal.serializers import (
     PortalWidgetTypeSerializer,
 )
 from portal.visibility import visible_widget_instances
+from portal.validation import MAX_LAYOUT_ITEMS, validate_layout_values, validate_user_widget_config
 
 logger = logging.getLogger(__name__)
+
+
+def _portal_page_version(page):
+    """以页面和模板实例的最新更新时间作为个人保存的轻量版本号。"""
+
+    latest_instance = PortalWidgetInstance.objects.filter(page=page).aggregate(
+        latest=Max("update_datetime")
+    ).get("latest")
+    candidates = [value for value in (page.update_datetime, latest_instance) if value is not None]
+    return max(candidates).isoformat() if candidates else ""
 
 
 # ==================== 管理端 CRUD（门户管理中心） ====================
@@ -107,6 +122,7 @@ class PortalWidgetInstanceViewSet(SoftDeleteViewSet):
         items = request.data.get("items", [])
         fields = ("slot", "sort", "x", "y", "w", "h")
         updated = 0
+        touched_pages = set()
         for it in items:
             inst_id = it.get("id")
             if not inst_id:
@@ -116,8 +132,16 @@ class PortalWidgetInstanceViewSet(SoftDeleteViewSet):
                 continue
             changes["update_datetime"] = None  # 让 auto_now 生效
             changes.pop("update_datetime")
-            PortalWidgetInstance.objects.filter(id=inst_id).update(**changes)
+            instance = PortalWidgetInstance.objects.filter(id=inst_id).only("id", "page_id").first()
+            if instance is None:
+                continue
+            PortalWidgetInstance.objects.filter(id=inst_id).update(
+                **changes, update_datetime=timezone.now()
+            )
+            touched_pages.add(instance.page_id)
             updated += 1
+        if touched_pages:
+            PortalPage.objects.filter(id__in=touched_pages).update(update_datetime=timezone.now())
         return DetailResponse(data={"updated": updated}, msg="布局已保存")
 
 
@@ -208,6 +232,7 @@ class PortalHomeView(APIView):
                 "bgcolor": page.bgcolor,
                 "styleid": page.styleid,
                 "isRememberTab": page.is_remember_tab,
+                "version": _portal_page_version(page),
             },
             "widgets": widgets,
         }
@@ -226,6 +251,20 @@ class PortalUserLayoutView(APIView):
     renderer_classes = [JSONRenderer]
 
     def post(self, request):
+        page = PortalPage.objects.filter(code=request.data.get("page_code", "home"), status=1).first()
+        if page is None:
+            return ErrorResponse(msg="门户页面不存在或已停用", code=404, status=404)
+
+        expected_version = request.data.get("page_version")
+        current_version = _portal_page_version(page)
+        if expected_version and expected_version != current_version:
+            return ErrorResponse(
+                data={"page_version": current_version},
+                msg="管理员模板已更新，请刷新首页后重新保存个人布局",
+                code=409,
+                status=409,
+            )
+
         if request.data.get("reset"):
             deleted_layout = PortalUserLayout.objects.filter(user=request.user).delete()
             deleted_widget = PortalUserWidget.objects.filter(user=request.user).delete()
@@ -235,17 +274,45 @@ class PortalUserLayoutView(APIView):
             )
 
         overrides = request.data.get("overrides", [])
-        fields = ("slot", "sort", "x", "y", "w", "h", "hidden")
-        saved = 0
-        for it in overrides:
-            inst_id = it.get("instance")
-            if not inst_id:
-                continue
-            defaults = {f: it[f] for f in fields if f in it}
-            PortalUserLayout.objects.update_or_create(
-                user=request.user, instance_id=inst_id, defaults=defaults
+        if not isinstance(overrides, list) or len(overrides) > MAX_LAYOUT_ITEMS:
+            return ErrorResponse(
+                msg=f"一次最多保存 {MAX_LAYOUT_ITEMS} 个个人布局项",
+                code=400,
+                status=400,
             )
-            saved += 1
+
+        fields = ("slot", "sort", "x", "y", "w", "h", "hidden")
+        visible_ids = set(
+            visible_widget_instances(request.user, page).values_list("id", flat=True)
+        )
+        saved = 0
+        with transaction.atomic():
+            for it in overrides:
+                if not isinstance(it, dict):
+                    return ErrorResponse(msg="个人布局项格式不合法", code=400, status=400)
+                inst_id = it.get("instance")
+                if not inst_id:
+                    continue
+                if inst_id not in visible_ids:
+                    return ErrorResponse(
+                        msg="不能修改当前用户不可见的门户组件",
+                        code=403,
+                        status=403,
+                    )
+                defaults = {f: it[f] for f in fields if f in it}
+                try:
+                    validate_layout_values(defaults, page=page)
+                except ValidationError as exc:
+                    return ErrorResponse(
+                        data=exc.detail,
+                        msg="个人布局参数不合法",
+                        code=400,
+                        status=400,
+                    )
+                PortalUserLayout.objects.update_or_create(
+                    user=request.user, instance_id=inst_id, defaults=defaults
+                )
+                saved += 1
         return DetailResponse(data={"saved": saved}, msg="布局已保存")
 
 
@@ -278,6 +345,16 @@ class PortalUserWidgetViewSet(SoftDeleteViewSet):
         obj = self.get_object()
         if not request.user.is_superuser and obj.user_id != request.user.id:
             return ErrorResponse(msg="只能修改自己的组件")
-        obj.config = request.data.get("config") or {}
+        try:
+            obj.config = validate_user_widget_config(
+                obj.widget_type, request.data.get("config") or {}
+            )
+        except ValidationError as exc:
+            return ErrorResponse(
+                data=exc.detail,
+                msg="组件配置不合法",
+                code=400,
+                status=400,
+            )
         obj.save(update_fields=["config", "update_datetime"])
         return DetailResponse(data={"id": obj.id, "config": obj.config}, msg="配置已保存")

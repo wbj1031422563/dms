@@ -206,15 +206,29 @@ async function onSave() {
 				}
 			});
 		});
-		await request({ url: '/api/portal/user-layout/', method: 'post', data: { overrides } });
+		await request({
+			url: '/api/portal/user-layout/',
+			method: 'post',
+			data: {
+				overrides,
+				page_code: page.value?.code || 'home',
+				page_version: page.value?.version || '',
+			},
+		});
 		for (const pos of userWidgetPos) {
 			await request({ url: `/api/portal/user-widgets/${pos.id}/`, method: 'put', data: pos });
 		}
 		ElMessage.success('布局已保存');
 		editMode.value = false;
 		await load();
-	} catch (e) {
-		ElMessage.error('保存失败，请重试');
+	} catch (e: any) {
+		if (e?.code === 409 || e?.response?.status === 409) {
+			ElMessage.warning('管理员刚更新了门户模板，已刷新页面，请重新保存你的布局');
+			editMode.value = false;
+			await load();
+		} else {
+			ElMessage.error(e?.msg || '保存失败，请重试');
+		}
 	} finally {
 		saving.value = false;
 	}
