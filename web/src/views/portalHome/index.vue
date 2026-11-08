@@ -17,6 +17,22 @@
 				</template>
 				</div>
 			</div>
+			<el-alert
+				v-if="degraded.userWidgetCount"
+				type="warning"
+				:closable="false"
+				show-icon
+				class="portal-engine__degraded"
+				:title="`有 ${degraded.userWidgetCount} 个个人组件暂不可用；数据已保留，组件重新上架后会自动恢复。`"
+			/>
+			<el-alert
+				v-if="degraded.suppressedTemplateCount"
+				type="info"
+				:closable="false"
+				show-icon
+				class="portal-engine__degraded"
+				:title="`有 ${degraded.suppressedTemplateCount} 个模板组件当前已下架，暂不渲染。`"
+			/>
 
 			<!-- 浏览态：静态渲染 -->
 			<div v-if="!editMode" class="portal-engine__columns">
@@ -141,6 +157,7 @@ const loading = ref(false);
 const saving = ref(false);
 const page = ref<any>(null);
 const widgets = ref<any[]>([]);
+const degraded = ref<any>({ suppressedTemplateCount: 0, userWidgetCount: 0, userWidgets: [] });
 const editMode = ref(false);
 const editCols = ref<{ flag: string; size?: string; items: any[] }[]>([]);
 const marketVisible = ref(false);
@@ -167,11 +184,14 @@ async function load() {
 		if (data?.page) {
 			page.value = data.page;
 			widgets.value = data.widgets || [];
+			degraded.value = data.degraded || { suppressedTemplateCount: 0, userWidgetCount: 0, userWidgets: [] };
 		} else {
 			page.value = null;
+			degraded.value = { suppressedTemplateCount: 0, userWidgetCount: 0, userWidgets: [] };
 		}
 	} catch (e) {
 		page.value = null;
+		degraded.value = { suppressedTemplateCount: 0, userWidgetCount: 0, userWidgets: [] };
 	} finally {
 		loading.value = false;
 	}
@@ -344,6 +364,9 @@ onMounted(load);
 .portal-engine__bar-tip {
 	font-size: var(--dms-font-sm);
 	color: var(--dms-text-secondary);
+}
+.portal-engine__degraded {
+	margin-bottom: var(--dms-space-3);
 }
 .portal-engine__columns {
 	display: flex;

@@ -454,9 +454,11 @@ class PortalHomeView(APIView):
             }
 
         widgets = []
+        suppressed_template_count = 0
         for inst in instances:
             wt = inst.widget_type
             if wt.status != 1:  # 类型下架后存量实例不渲染（数据保留）
+                suppressed_template_count += 1
                 continue
             ov = overrides.get(inst.id)
             if ov is not None and ov.hidden:
@@ -480,9 +482,16 @@ class PortalHomeView(APIView):
                 },
             })
 
+        suppressed_user_widgets = []
         if user is not None:
             for uw in PortalUserWidget.objects.filter(user=user).select_related("widget_type"):
                 if uw.widget_type.status != 1:
+                    suppressed_user_widgets.append({
+                        "id": uw.id,
+                        "title": uw.title,
+                        "widgetType": uw.widget_type.code,
+                        "reason": "组件类型已下架，数据保留，重新上架后自动恢复",
+                    })
                     continue
                 widgets.append({
                     "id": f"u{uw.id}",
@@ -508,6 +517,11 @@ class PortalHomeView(APIView):
                 "version": _portal_page_version(page),
             },
             "widgets": widgets,
+            "degraded": {
+                "suppressedTemplateCount": suppressed_template_count,
+                "userWidgetCount": len(suppressed_user_widgets),
+                "userWidgets": suppressed_user_widgets,
+            },
         }
         return DetailResponse(data=data)
 

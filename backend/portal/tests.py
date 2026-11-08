@@ -1,7 +1,9 @@
 """门户个人定制的安全边界和模板版本保护测试。"""
 
 from datetime import timedelta
+from io import StringIO
 
+from django.core.management import call_command
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -214,3 +216,46 @@ class PortalPersonalizationTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["code"], 4000)
         self.assertFalse(PortalUserWidget.objects.filter(user=self.user).exists())
+
+    def test_disabled_personal_widget_is_hidden_and_recovers_after_republish(self):
+        personal = PortalUserWidget.objects.create(
+            user=self.user,
+            widget_type=self.widget_type,
+            title="个人列表",
+            slot="left",
+            sort=1,
+            config={"count": 8},
+        )
+        PortalWidgetType.objects.filter(id=self.widget_type.id).update(status=0)
+
+        unavailable_response = self.client.get("/api/portal/home/")
+        unavailable_data = unavailable_response.data["data"]
+        self.assertFalse(any(widget["id"] == f"u{personal.id}" for widget in unavailable_data["widgets"]))
+        self.assertEqual(unavailable_data["degraded"]["userWidgetCount"], 1)
+
+        PortalWidgetType.objects.filter(id=self.widget_type.id).update(status=1)
+        restored_response = self.client.get("/api/portal/home/")
+        restored_widgets = restored_response.data["data"]["widgets"]
+        self.assertTrue(any(widget["id"] == f"u{personal.id}" for widget in restored_widgets))
+        self.assertEqual(restored_response.data["data"]["degraded"]["userWidgetCount"], 0)
+
+    def test_cleanup_command_is_dry_run_by_default_and_soft_deletes_on_apply(self):
+        personal = PortalUserWidget.objects.create(
+            user=self.user,
+            widget_type=self.widget_type,
+            title="待清理列表",
+            slot="left",
+            sort=1,
+        )
+        PortalWidgetType.objects.filter(id=self.widget_type.id).update(status=0)
+        PortalUserWidget.objects.filter(id=personal.id).update(
+            update_datetime=timezone.now() - timedelta(days=120)
+        )
+
+        output = StringIO()
+        call_command("cleanup_portal_user_widgets", "--older-than-days", "30", stdout=output)
+        self.assertIn("dry-run", output.getvalue())
+        self.assertTrue(PortalUserWidget.objects.filter(id=personal.id).exists())
+
+        call_command("cleanup_portal_user_widgets", "--older-than-days", "30", "--apply", stdout=StringIO())
+        self.assertFalse(PortalUserWidget.objects.filter(id=personal.id).exists())
