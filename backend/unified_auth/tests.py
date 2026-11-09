@@ -7,12 +7,19 @@ from rest_framework.test import APIClient
 
 from .coordinator import AuthCoordinator
 from .configuration import build_auth_config
-from .errors import AUTH_BAD_CREDENTIALS, AUTH_PROVIDER_DISABLED, AUTH_PROVIDER_NOT_FOUND
+from .errors import (
+    AUTH_BAD_CREDENTIALS,
+    AUTH_PARAM_MISSING,
+    AUTH_PROVIDER_DISABLED,
+    AUTH_PROVIDER_NOT_ALLOWED,
+    AUTH_PROVIDER_NOT_FOUND,
+)
 from .providers.base import AuthContext, AuthResult, Identity
 from .providers.iam import IamRestProvider
 from .providers.local import LocalProvider
 from .providers.oa import OaBrokerProvider
 from .registry import ProviderRegistry
+from .runtime import build_default_registry
 from dvadmin.system.models import Users
 
 
@@ -371,3 +378,113 @@ class AuthConfigApiTests(SimpleTestCase):
         self.assertEqual(response.data["code"], 4000)
         self.assertIsNone(response.data["data"])
         self.assertIn("POST", response.data["msg"])
+
+
+class AuthAuthenticateApiTests(SimpleTestCase):
+    def test_default_registry_contains_adapters_without_external_calls(self):
+        registry = build_default_registry()
+        self.assertEqual(registry.names(), ("iam", "local", "oa"))
+
+    def test_authenticate_returns_normalized_identity_without_session_token(self):
+        calls = []
+
+        class FakeCoordinator:
+            def authenticate(self, provider, credentials, context):
+                calls.append((provider, credentials, context))
+                return AuthResult.success(
+                    Identity(
+                        source=provider,
+                        subject="subject-1",
+                        username="alice",
+                        display_name="Alice",
+                        attrs={"upstream_token": "secret-token"},
+                    ),
+                    provider=provider,
+                    correlation_id=context.correlation_id,
+                    metadata={"access": "secret-token"},
+                )
+
+        with patch(
+            "unified_auth.views.get_default_coordinator",
+            return_value=FakeCoordinator(),
+        ):
+            response = APIClient().post(
+                "/api/auth/authenticate/",
+                {
+                    "provider": "local",
+                    "credentials": {"username": "alice", "password": "secret"},
+                },
+                format="json",
+                HTTP_X_CORRELATION_ID="login-20261109-001",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 2000)
+        payload = response.data["data"]
+        self.assertTrue(payload["ok"])
+        self.assertEqual(payload["identity"]["username"], "alice")
+        self.assertEqual(payload["correlation_id"], "login-20261109-001")
+        self.assertNotIn("secret-token", str(response.data))
+        self.assertEqual(calls[0][0], "local")
+        self.assertEqual(calls[0][1]["password"], "secret")
+        self.assertEqual(calls[0][2].channel, "web")
+
+    def test_missing_credentials_returns_stable_error(self):
+        response = APIClient().post(
+            "/api/auth/authenticate/",
+            {"provider": "local"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 4000)
+        self.assertEqual(response.data["data"]["error_code"], AUTH_PARAM_MISSING)
+
+    def test_non_object_request_body_returns_stable_error(self):
+        response = APIClient().post(
+            "/api/auth/authenticate/",
+            ["local", {"username": "alice"}],
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 4000)
+        self.assertEqual(response.data["data"]["error_code"], AUTH_PARAM_MISSING)
+
+    def test_oa_ticket_is_rejected_by_generic_entrypoint(self):
+        with patch("unified_auth.views.get_default_coordinator") as coordinator:
+            response = APIClient().post(
+                "/api/auth/authenticate/",
+                {"provider": "oa", "credentials": {"ticket": "oa-ticket"}},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 4000)
+        self.assertEqual(
+            response.data["data"]["error_code"], AUTH_PROVIDER_NOT_ALLOWED
+        )
+        coordinator.assert_not_called()
+
+    def test_provider_failure_does_not_leak_raw_error(self):
+        class FailingCoordinator:
+            def authenticate(self, provider, credentials, context):
+                return AuthResult.failure(
+                    AUTH_BAD_CREDENTIALS,
+                    provider=provider,
+                    raw_error="upstream secret must not leak",
+                    correlation_id=context.correlation_id,
+                )
+
+        with patch(
+            "unified_auth.views.get_default_coordinator",
+            return_value=FailingCoordinator(),
+        ):
+            response = APIClient().post(
+                "/api/auth/authenticate/",
+                {
+                    "provider": "iam",
+                    "credentials": {"username": "alice", "password": "secret"},
+                },
+                format="json",
+            )
+        self.assertEqual(response.data["code"], 4000)
+        self.assertEqual(response.data["data"]["error_code"], AUTH_BAD_CREDENTIALS)
+        self.assertNotIn("upstream secret", str(response.data))

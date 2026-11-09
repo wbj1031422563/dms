@@ -21,11 +21,38 @@ export interface AuthConfigResponse {
 	};
 }
 
+export interface UnifiedAuthResult {
+	ok: boolean;
+	provider: string;
+	correlation_id: string;
+	identity?: {
+		source: string;
+		subject: string;
+		username: string;
+		display_name: string;
+		email: string;
+		mobile: string;
+		org_code: string;
+		roles: string[];
+	};
+	error_code?: string;
+	message?: string;
+}
+
 // 读取统一认证能力清单；只返回低敏元数据，不触发 IAM/OA 请求
 export function getAuthConfig() {
 	return request({
 		url: '/api/auth/config/',
 		method: 'get',
+	});
+}
+
+// 统一认证编排入口；首版只返回身份结果，不签发 JWT，不替换旧登录接口
+export function authenticateProvider(data: { provider: string; credentials: Record<string, unknown> }) {
+	return request({
+		url: '/api/auth/authenticate/',
+		method: 'post',
+		data,
 	});
 }
 

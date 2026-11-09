@@ -228,6 +228,10 @@ STATICFILES_FINDERS = (
 CORS_ORIGIN_ALLOW_ALL = True
 # 允许cookie
 CORS_ALLOW_CREDENTIALS = True  # 指明在跨域访问中，后端是否支持对cookie的操作
+# 统一认证使用关联 ID 做跨系统排障；显式加入预检允许头，避免前端跨端口 POST 被浏览器拦截
+from corsheaders.defaults import default_headers
+
+CORS_ALLOW_HEADERS = (*default_headers, "x-correlation-id")
 
 # ===================================================== #
 # ********************* channels配置 ******************* #

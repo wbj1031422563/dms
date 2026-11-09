@@ -1,12 +1,25 @@
 """统一认证能力清单接口。"""
 
+import re
+import uuid
+from collections.abc import Mapping
+
 from rest_framework.permissions import AllowAny
 from rest_framework.renderers import JSONRenderer
 from rest_framework.views import APIView
 
 from dvadmin.utils.json_response import DetailResponse
+from dvadmin.utils.json_response import ErrorResponse
+from dvadmin.utils.request_util import get_request_ip
 
 from .configuration import build_auth_config
+from .errors import AUTH_PARAM_MISSING, AUTH_PROVIDER_NOT_ALLOWED, public_message
+from .providers.base import AuthContext, AuthResult
+from .runtime import get_default_coordinator
+
+
+_CORRELATION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
+_PUBLIC_AUTHENTICATE_PROVIDERS = frozenset(("local", "iam"))
 
 
 class AuthConfigView(APIView):
@@ -18,3 +31,65 @@ class AuthConfigView(APIView):
 
     def get(self, request):
         return DetailResponse(data=build_auth_config())
+
+
+class AuthAuthenticateView(APIView):
+    """统一认证编排入口的首版。
+
+    只返回统一身份和错误结果，不创建 DMS 用户、不签发 JWT；OA ticket
+    继续使用专用入站链路，避免把票据换身份能力暴露为通用入口。
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    renderer_classes = [JSONRenderer]
+
+    @staticmethod
+    def _correlation_id(request) -> str:
+        candidate = str(request.headers.get("X-Correlation-ID", "") or "").strip()
+        if _CORRELATION_ID_RE.fullmatch(candidate):
+            return candidate
+        return f"auth-{uuid.uuid4().hex}"
+
+    @staticmethod
+    def _failure(result: AuthResult):
+        return ErrorResponse(
+            data=result.public_dict(),
+            msg=result.error_message or public_message(result.error_code),
+            code=4000,
+        )
+
+    def post(self, request):
+        payload = request.data if isinstance(request.data, Mapping) else {}
+        provider_name = str(payload.get("provider", "") or "").strip().lower()
+        correlation_id = self._correlation_id(request)
+        credentials = payload.get("credentials")
+        if not provider_name or not isinstance(credentials, Mapping):
+            result = AuthResult.failure(
+                AUTH_PARAM_MISSING,
+                provider=provider_name,
+                correlation_id=correlation_id,
+            )
+            return self._failure(result)
+        if provider_name not in _PUBLIC_AUTHENTICATE_PROVIDERS:
+            result = AuthResult.failure(
+                AUTH_PROVIDER_NOT_ALLOWED,
+                provider=provider_name,
+                correlation_id=correlation_id,
+            )
+            return self._failure(result)
+
+        context = AuthContext(
+            client_ip=get_request_ip(request),
+            channel="web",
+            correlation_id=correlation_id,
+            request=request,
+        )
+        result = get_default_coordinator().authenticate(
+            provider_name,
+            dict(credentials),
+            context,
+        )
+        if not result.ok:
+            return self._failure(result)
+        return DetailResponse(data=result.public_dict(), msg="认证编排成功")
