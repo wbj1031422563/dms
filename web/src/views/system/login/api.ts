@@ -56,6 +56,15 @@ export function authenticateProvider(data: { provider: string; credentials: Reco
 	});
 }
 
+// 统一注销编排入口；IAM 可能返回全局注销 URL，OA/本地只声明本地注销边界
+export function logoutProvider(provider: string) {
+	return request({
+		url: '/api/auth/logout/',
+		method: 'post',
+		data: { provider },
+	});
+}
+
 
 
 

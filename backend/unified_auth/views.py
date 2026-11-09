@@ -13,13 +13,26 @@ from dvadmin.utils.json_response import ErrorResponse
 from dvadmin.utils.request_util import get_request_ip
 
 from .configuration import build_auth_config
-from .errors import AUTH_PARAM_MISSING, AUTH_PROVIDER_NOT_ALLOWED, public_message
+from .errors import (
+    AUTH_LOGOUT_FAILED,
+    AUTH_PARAM_MISSING,
+    AUTH_PROVIDER_NOT_ALLOWED,
+    public_message,
+)
 from .providers.base import AuthContext, AuthResult
 from .runtime import get_default_coordinator
 
 
 _CORRELATION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
 _PUBLIC_AUTHENTICATE_PROVIDERS = frozenset(("local", "iam"))
+_PUBLIC_LOGOUT_PROVIDERS = frozenset(("local", "iam", "oa"))
+
+
+def _correlation_id(request) -> str:
+    candidate = str(request.headers.get("X-Correlation-ID", "") or "").strip()
+    if _CORRELATION_ID_RE.fullmatch(candidate):
+        return candidate
+    return f"auth-{uuid.uuid4().hex}"
 
 
 class AuthConfigView(APIView):
@@ -45,13 +58,6 @@ class AuthAuthenticateView(APIView):
     renderer_classes = [JSONRenderer]
 
     @staticmethod
-    def _correlation_id(request) -> str:
-        candidate = str(request.headers.get("X-Correlation-ID", "") or "").strip()
-        if _CORRELATION_ID_RE.fullmatch(candidate):
-            return candidate
-        return f"auth-{uuid.uuid4().hex}"
-
-    @staticmethod
     def _failure(result: AuthResult):
         return ErrorResponse(
             data=result.public_dict(),
@@ -62,7 +68,7 @@ class AuthAuthenticateView(APIView):
     def post(self, request):
         payload = request.data if isinstance(request.data, Mapping) else {}
         provider_name = str(payload.get("provider", "") or "").strip().lower()
-        correlation_id = self._correlation_id(request)
+        correlation_id = _correlation_id(request)
         credentials = payload.get("credentials")
         if not provider_name or not isinstance(credentials, Mapping):
             result = AuthResult.failure(
@@ -93,3 +99,58 @@ class AuthAuthenticateView(APIView):
         if not result.ok:
             return self._failure(result)
         return DetailResponse(data=result.public_dict(), msg="认证编排成功")
+
+
+class AuthLogoutView(APIView):
+    """统一注销编排入口，不把 Provider 能力冒充为所有系统的全局注销。"""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    renderer_classes = [JSONRenderer]
+
+    def post(self, request):
+        payload = request.data if isinstance(request.data, Mapping) else {}
+        provider_name = str(payload.get("provider", "") or "").strip().lower()
+        correlation_id = _correlation_id(request)
+        if not provider_name:
+            result = {
+                "ok": False,
+                "provider": "",
+                "error_code": AUTH_PARAM_MISSING,
+                "correlation_id": correlation_id,
+            }
+            return ErrorResponse(
+                data=result,
+                msg=public_message(AUTH_PARAM_MISSING),
+                code=4000,
+            )
+        if provider_name not in _PUBLIC_LOGOUT_PROVIDERS:
+            result = {
+                "ok": False,
+                "provider": provider_name,
+                "error_code": AUTH_PROVIDER_NOT_ALLOWED,
+                "correlation_id": correlation_id,
+            }
+            return ErrorResponse(
+                data=result,
+                msg=public_message(AUTH_PROVIDER_NOT_ALLOWED),
+                code=4000,
+            )
+
+        context = AuthContext(
+            client_ip=get_request_ip(request),
+            channel="web",
+            correlation_id=correlation_id,
+            request=request,
+        )
+        result = dict(get_default_coordinator().logout(provider_name, context))
+        result.setdefault("provider", provider_name)
+        result.setdefault("correlation_id", correlation_id)
+        if not result.get("ok"):
+            result["error_code"] = result.get("error_code") or AUTH_LOGOUT_FAILED
+            return ErrorResponse(
+                data=result,
+                msg=public_message(str(result["error_code"])),
+                code=4000,
+            )
+        return DetailResponse(data=result, msg="注销编排完成")

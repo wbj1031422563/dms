@@ -128,11 +128,13 @@ POST /api/internal-sso/issue-ticket/
 POST /api/internal-sso/introspect/
 GET  /api/auth/config/
 POST /api/auth/authenticate/
+POST /api/auth/logout/
 ```
 
 `management-summary` 只返回汇总数据和脱敏审计摘要，不返回 IP、detail、ticket、token、secret 或完整异常对象。健康检查只使用登记册已有地址，不接受前端临时 URL。
 `/api/auth/config/` 是匿名可读的低敏能力清单，只返回 Provider 名称、能力、方向和配置状态；它不执行网络探测、不返回凭据，不应被当作 IAM/OA 健康检查或真实端到端接通证明。
 `/api/auth/authenticate/` 是统一认证编排入口首版，只接受 `provider + credentials` 对象并返回低敏身份/错误结果；当前不创建用户、不签发 JWT，且拒绝从通用入口提交 OA ticket，OA 仍使用专用入站协议。
+`/api/auth/logout/` 是统一注销编排入口，只接受已登记的 `local`、`iam`、`oa` Provider；IAM 返回由上游生成的注销跳转地址，本地和 OA 返回 `local_only=true`，DMS JWT/前端存储仍由现有退出流程清理。它不共享 Cookie、不吊销兄弟系统会话，也不把局部注销结果当成全局注销证明。
 
 ## 六、演进门槛
 

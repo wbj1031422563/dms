@@ -9,6 +9,7 @@ from .coordinator import AuthCoordinator
 from .configuration import build_auth_config
 from .errors import (
     AUTH_BAD_CREDENTIALS,
+    AUTH_LOGOUT_FAILED,
     AUTH_PARAM_MISSING,
     AUTH_PROVIDER_DISABLED,
     AUTH_PROVIDER_NOT_ALLOWED,
@@ -488,3 +489,71 @@ class AuthAuthenticateApiTests(SimpleTestCase):
         self.assertEqual(response.data["code"], 4000)
         self.assertEqual(response.data["data"]["error_code"], AUTH_BAD_CREDENTIALS)
         self.assertNotIn("upstream secret", str(response.data))
+
+
+class AuthLogoutApiTests(SimpleTestCase):
+    def test_logout_returns_provider_owned_result_and_correlation_id(self):
+        calls = []
+
+        class FakeCoordinator:
+            def logout(self, provider, context):
+                calls.append((provider, context))
+                return {
+                    "ok": True,
+                    "local_only": True,
+                    "provider": provider,
+                    "correlation_id": context.correlation_id,
+                }
+
+        with patch(
+            "unified_auth.views.get_default_coordinator",
+            return_value=FakeCoordinator(),
+        ):
+            response = APIClient().post(
+                "/api/auth/logout/",
+                {"provider": "oa"},
+                format="json",
+                HTTP_X_CORRELATION_ID="logout-20261109-001",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 2000)
+        self.assertTrue(response.data["data"]["local_only"])
+        self.assertEqual(response.data["data"]["correlation_id"], "logout-20261109-001")
+        self.assertEqual(calls[0][0], "oa")
+        self.assertEqual(calls[0][1].channel, "web")
+
+    def test_missing_provider_returns_stable_error(self):
+        response = APIClient().post("/api/auth/logout/", {}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 4000)
+        self.assertEqual(response.data["data"]["error_code"], AUTH_PARAM_MISSING)
+
+    def test_authenticate_only_provider_cannot_be_used_for_logout(self):
+        with patch("unified_auth.views.get_default_coordinator") as coordinator:
+            response = APIClient().post(
+                "/api/auth/logout/",
+                {"provider": "internal"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 4000)
+        self.assertEqual(response.data["data"]["error_code"], AUTH_PROVIDER_NOT_ALLOWED)
+        coordinator.assert_not_called()
+
+    def test_provider_failure_is_normalized(self):
+        class FailingCoordinator:
+            def logout(self, provider, context):
+                return {"ok": False, "provider": provider, "correlation_id": context.correlation_id}
+
+        with patch(
+            "unified_auth.views.get_default_coordinator",
+            return_value=FailingCoordinator(),
+        ):
+            response = APIClient().post(
+                "/api/auth/logout/",
+                {"provider": "iam"},
+                format="json",
+            )
+        self.assertEqual(response.data["code"], 4000)
+        self.assertEqual(response.data["data"]["error_code"], AUTH_LOGOUT_FAILED)
