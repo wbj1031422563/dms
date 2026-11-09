@@ -148,6 +148,8 @@ My_Urls = (
         path('', include('oa_integration.urls')),
         # 内部多系统 SSO 路由（DMS 内部身份中心：签发/换取内部票据）
         path('', include('internal_sso.urls')),
+        # 统一认证能力清单（匿名低敏配置，不触发外部认证）
+        path('', include('unified_auth.urls')),
         # 页面引导小系统路由（配置化引导流程 + 发布推送 + 完成记录）
         path('', include('page_guide.urls')),
         path('', include('task_input.urls')),

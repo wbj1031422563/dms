@@ -1,5 +1,34 @@
 import { request } from "/@/utils/service";
 
+export interface AuthProviderConfig {
+	name: string;
+	label: string;
+	enabled: boolean;
+	configured: boolean;
+	state: string;
+	directions: string[];
+	capabilities: string[];
+}
+
+export interface AuthConfigResponse {
+	contract_version: string;
+	default_provider: string;
+	providers: AuthProviderConfig[];
+	security: {
+		network_probe_performed: boolean;
+		sensitive_values_included: boolean;
+		browser_receives_credentials: boolean;
+	};
+}
+
+// 读取统一认证能力清单；只返回低敏元数据，不触发 IAM/OA 请求
+export function getAuthConfig() {
+	return request({
+		url: '/api/auth/config/',
+		method: 'get',
+	});
+}
+
 
 
 

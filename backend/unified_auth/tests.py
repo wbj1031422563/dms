@@ -1,9 +1,12 @@
 from dataclasses import dataclass
+from unittest.mock import patch
 
 from django.test import SimpleTestCase
 from django.test import TestCase
+from rest_framework.test import APIClient
 
 from .coordinator import AuthCoordinator
+from .configuration import build_auth_config
 from .errors import AUTH_BAD_CREDENTIALS, AUTH_PROVIDER_DISABLED, AUTH_PROVIDER_NOT_FOUND
 from .providers.base import AuthContext, AuthResult, Identity
 from .providers.iam import IamRestProvider
@@ -316,3 +319,55 @@ class OaBrokerProviderTests(SimpleTestCase):
         self.assertTrue(result["ok"])
         self.assertTrue(result["local_only"])
         self.assertFalse(result["global_logout_supported"])
+
+
+class AuthConfigApiTests(SimpleTestCase):
+    def test_config_is_public_stable_and_low_sensitivity(self):
+        response = APIClient().get("/api/auth/config/", HTTP_ACCEPT="application/json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 2000)
+        payload = response.data["data"]
+        self.assertEqual(payload["contract_version"], "auth-config-v1")
+        self.assertEqual(payload["default_provider"], "local")
+        self.assertEqual(
+            {item["name"] for item in payload["providers"]},
+            {"local", "iam", "oa", "internal"},
+        )
+        self.assertFalse(payload["security"]["network_probe_performed"])
+        self.assertFalse(payload["security"]["sensitive_values_included"])
+        serialised = str(payload).lower()
+        for sensitive in ("appsecret", "access_token", "tokenid", "iamhost"):
+            self.assertNotIn(sensitive, serialised)
+
+    @patch("unified_auth.configuration.get_iam_config", return_value="")
+    def test_config_reports_external_provider_configuration_without_failing(self, _mock_iam):
+        with self.settings(
+            OA_BASE_URL="https://oa.example",
+            OA_APP_ID="oa-app",
+            OA_APP_SECRET="oa-secret",
+            INTERNAL_SSO_TARGETS={"sys_x": {"landing": "https://system.example/sso"}},
+        ):
+            payload = build_auth_config()
+        providers = {item["name"]: item for item in payload["providers"]}
+        self.assertEqual(providers["iam"]["state"], "configuration_required")
+        self.assertTrue(providers["oa"]["enabled"])
+        self.assertTrue(providers["internal"]["enabled"])
+        self.assertNotIn("oa-secret", str(payload))
+
+    def test_config_builder_does_not_make_network_calls(self):
+        with patch("unified_auth.configuration.get_iam_config", return_value="iam") as iam:
+            payload = build_auth_config()
+        iam.assert_any_call("IAM_HOST", "")
+        iam.assert_any_call("APP_ID", "")
+        self.assertEqual(payload["contract_version"], "auth-config-v1")
+
+    def test_config_is_read_only(self):
+        response = APIClient().post(
+            "/api/auth/config/", {}, format="json", HTTP_ACCEPT="application/json"
+        )
+        # The project-wide exception handler keeps HTTP transport responses at
+        # 200 and exposes business failures through ``code``.
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 4000)
+        self.assertIsNone(response.data["data"])
+        self.assertIn("POST", response.data["msg"])
