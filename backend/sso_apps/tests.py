@@ -65,6 +65,26 @@ class SsoAppRegistrySerializerTests(TestCase):
         self.assertFalse(serializer.is_valid())
         self.assertTrue(serializer.errors)
 
+    def test_registry_cannot_directly_set_verification_status(self):
+        link = SsoAppLink.objects.create(
+            name="只能通过验证动作变更的系统",
+            system_code="verification-guard",
+            url="https://system.example/",
+            verification_status="unverified",
+        )
+
+        serializer = SsoAppLinkCreateUpdateSerializer(
+            instance=link,
+            data={"verification_status": "verified"},
+            partial=True,
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        self.assertNotIn("verification_status", serializer.validated_data)
+        serializer.save()
+        link.refresh_from_db()
+        self.assertEqual(link.verification_status, "unverified")
+
 
 class SsoAppHealthProbeTests(SimpleTestCase):
     def response(self, status_code):

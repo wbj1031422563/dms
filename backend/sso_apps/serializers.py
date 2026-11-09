@@ -112,7 +112,14 @@ class SsoAppLinkCreateUpdateSerializer(CustomModelSerializer):
     class Meta:
         model = SsoAppLink
         fields = "__all__"
-        read_only_fields = ("health_status", "last_health_checked_at", "last_health_message")
+        read_only_fields = (
+            "health_status",
+            "last_health_checked_at",
+            "last_health_message",
+            "verification_status",
+            "last_verified_at",
+            "last_verified_by",
+        )
 
 
 class SsoVerificationRecordSerializer(CustomModelSerializer):

@@ -308,7 +308,7 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
             ],
           }),
           column: { width: 90 },
-          form: { value: 'unverified', helper: '请先完成真实链路验证，再通过 mark-verified 动作标记为已验证' },
+          form: { show: false },
         },
         last_verified_at: {
           title: '最近验证时间', type: 'datetime',
