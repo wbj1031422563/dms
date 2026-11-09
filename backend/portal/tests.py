@@ -72,6 +72,55 @@ class PortalPersonalizationTests(TestCase):
         version = self._page_version()
         self.assertTrue(version)
 
+    def test_rollout_policy_can_disable_engine_and_records_audit(self):
+        response = self.client.put(
+            "/api/portal/home-rollout/",
+            {
+                "enabled": False,
+                "environments": [],
+                "department_ids": [],
+                "fallback_enabled": True,
+                "failure_threshold": 2,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(response.data["data"]["enabled"])
+        home = self.client.get("/api/portal/home/")
+        self.assertEqual(home.status_code, 200, home.data)
+        self.assertFalse(home.data["data"]["rollout"]["use_engine"])
+        self.assertIsNone(home.data["data"]["page"])
+        self.assertTrue(PortalAuditLog.objects.filter(action="home_rollout_update").exists())
+
+    def test_rollout_department_scope_falls_back_for_user_outside_scope(self):
+        response = self.client.put(
+            "/api/portal/home-rollout/",
+            {"enabled": True, "department_ids": [999999], "fallback_enabled": True, "failure_threshold": 1},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
+        normal_user = Users.objects.create(
+            username="portal-rollout-user",
+            name="灰度测试用户",
+            is_active=True,
+        )
+        normal_client = APIClient()
+        normal_client.force_authenticate(user=normal_user)
+        home = normal_client.get("/api/portal/home/")
+        self.assertEqual(home.status_code, 200, home.data)
+        self.assertFalse(home.data["data"]["rollout"]["use_engine"])
+        self.assertEqual(home.data["data"]["rollout"]["reason"], "department_not_in_rollout")
+
+    def test_rollout_policy_rejects_unknown_fields(self):
+        response = self.client.put(
+            "/api/portal/home-rollout/",
+            {"enabled": True, "secret": "must not be stored"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400, response.data)
+
     def test_template_cache_does_not_cache_personal_layout_result(self):
         from .template_cache import get_portal_template
 

@@ -41,6 +41,14 @@ export function getPortalHome() {
 	return request({ url: '/api/portal/home/', method: 'get', params: { code: 'home' } });
 }
 
+export function getPortalHomeRollout() {
+	return request({ url: '/api/portal/home-rollout/', method: 'get' });
+}
+
+export function updatePortalHomeRollout(data: Record<string, unknown>) {
+	return request({ url: '/api/portal/home-rollout/', method: 'put', data });
+}
+
 export function listWidgetTypes() {
 	return request({ url: '/api/portal/widget-types/', method: 'get', params: { limit: 1000 } });
 }

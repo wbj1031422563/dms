@@ -11,6 +11,7 @@ from portal.views import (
     PortalWidgetTypeViewSet,
 )
 from portal.telemetry import PortalTelemetryView
+from portal.rollout import PortalHomeRolloutView
 
 app_name = "portal"
 
@@ -25,4 +26,5 @@ urlpatterns = [
     path("api/portal/home/", PortalHomeView.as_view(), name="portal-home"),
     path("api/portal/user-layout/", PortalUserLayoutView.as_view(), name="portal-user-layout"),
     path("api/portal/telemetry/", PortalTelemetryView.as_view(), name="portal-telemetry"),
+    path("api/portal/home-rollout/", PortalHomeRolloutView.as_view(), name="portal-home-rollout"),
 ] + router.urls

@@ -56,6 +56,43 @@
 				</div>
 			</el-tab-pane>
 
+			<el-tab-pane label="灰度与回退" name="rollout">
+				<el-alert
+					title="策略独立于草稿发布：关闭引擎或不满足灰度条件时，普通用户自动进入旧版首页；管理员草稿预览仍可正常使用。"
+					type="warning"
+					:closable="false"
+					show-icon
+					class="portal-admin__rollout-tip"
+				/>
+				<el-form v-loading="rolloutLoading" label-width="128px" class="portal-admin__rollout-form">
+					<el-form-item label="门户引擎开关">
+						<el-switch v-model="rollout.enabled" active-text="启用" inactive-text="关闭" />
+					</el-form-item>
+					<el-form-item label="环境白名单">
+						<el-input v-model="rollout.environmentsText" placeholder="留空=全部环境；多个环境用逗号分隔，如 local,test" />
+					</el-form-item>
+					<el-form-item label="部门 ID 白名单">
+						<el-input v-model="rollout.departmentIdsText" placeholder="留空=全部部门；多个部门 ID 用逗号分隔" />
+					</el-form-item>
+					<el-form-item label="失败自动回退">
+						<el-switch v-model="rollout.fallback_enabled" active-text="允许回旧首页" inactive-text="仅提示" />
+					</el-form-item>
+					<el-form-item label="失败阈值">
+						<el-input-number v-model="rollout.failure_threshold" :min="1" :max="10" />
+						<span class="portal-admin__hint portal-admin__rollout-inline-hint">用于后续监控平台告警；当前接口异常会立即保留旧首页兜底。</span>
+					</el-form-item>
+					<el-form-item label="当前判定">
+						<el-tag :type="rollout.decision?.use_engine ? 'success' : 'warning'">
+							{{ rollout.decision?.use_engine ? '当前环境/用户进入引擎' : '当前环境/用户使用旧首页' }}
+						</el-tag>
+						<span class="portal-admin__hint portal-admin__rollout-inline-hint">环境：{{ rollout.environment || 'local' }}；原因：{{ rollout.decision?.reason || '未加载' }}</span>
+					</el-form-item>
+					<el-form-item>
+						<el-button type="primary" :loading="rolloutSaving" @click="saveRollout">保存灰度与回退策略</el-button>
+					</el-form-item>
+				</el-form>
+			</el-tab-pane>
+
 			<el-tab-pane label="卡片实例" name="instances">
 				<el-table :data="instances" border v-loading="loading" style="width: 100%">
 					<el-table-column prop="title" label="标题" min-width="140" />
@@ -321,9 +358,11 @@ import {
 	listPortalReleases,
 	listWidgetInstances,
 	listWidgetTypes,
+	getPortalHomeRollout,
 	publishPortalDraft,
 	rollbackLayout,
 	rollbackPortalRelease,
+	updatePortalHomeRollout,
 	unwrapList,
 	updateWidgetInstance,
 	updateWidgetType,
@@ -350,6 +389,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
 	draft_create: '创建草稿',
 	page_publish: '发布门户',
 	page_publish_rollback: '回滚发布版本',
+	home_rollout_update: '修改灰度回退策略',
 };
 
 const router = useRouter();
@@ -377,6 +417,9 @@ const releaseLoading = ref(false);
 const releases = ref<any[]>([]);
 const auditLoading = ref(false);
 const auditLogs = ref<any[]>([]);
+const rolloutLoading = ref(false);
+const rolloutSaving = ref(false);
+const rollout = reactive<any>(emptyRollout());
 
 const slots = computed(() => homePage.value?.layout_config?.slots || []);
 const layoutModeLabel = computed(() => (homePage.value?.layout_mode === 'grid' ? '栅格模式' : '槽位模式'));
@@ -417,6 +460,18 @@ const SCHEMA_TYPE_OPTIONS = [
 
 function emptyForm() {
 	return { id: null, widget_type: null, title: '', slot: 'center', scope_type: 3, status: 1, config: {} as Record<string, any> };
+}
+
+function emptyRollout() {
+	return {
+		enabled: true,
+		environmentsText: '',
+		departmentIdsText: '',
+		fallback_enabled: true,
+		failure_threshold: 1,
+		environment: 'local',
+		decision: null,
+	};
 }
 
 function slotLabel(flag: string) {
@@ -865,8 +920,77 @@ async function loadAudit() {
 	}
 }
 
+async function loadRollout() {
+	rolloutLoading.value = true;
+	try {
+		const res: any = await getPortalHomeRollout();
+		const data = res?.data || {};
+		rollout.enabled = Boolean(data.enabled);
+		rollout.environmentsText = (data.environments || []).join(',');
+		rollout.departmentIdsText = (data.department_ids || []).join(',');
+		rollout.fallback_enabled = Boolean(data.fallback_enabled);
+		rollout.failure_threshold = Number(data.failure_threshold || 1);
+		rollout.environment = data.environment || 'local';
+		rollout.decision = data.decision || null;
+	} catch (e: any) {
+		ElMessage.error(e?.msg || '加载首页灰度策略失败');
+	} finally {
+		rolloutLoading.value = false;
+	}
+}
+
+function parseRolloutIds(value: string) {
+	const parts = String(value || '')
+		.split(/[，,\s]+/)
+		.map((item) => item.trim())
+		.filter(Boolean);
+	const ids = parts.map((item) => Number(item));
+	if (ids.some((item) => !Number.isInteger(item) || item < 1)) throw new Error('部门 ID 必须是正整数');
+	return [...new Set(ids)];
+}
+
+function parseRolloutEnvironments(value: string) {
+	const environments = String(value || '')
+		.split(/[，,\s]+/)
+		.map((item) => item.trim())
+		.filter(Boolean);
+	if (environments.some((item) => !/^[A-Za-z0-9_.-]{1,32}$/.test(item))) throw new Error('环境标识格式不合法');
+	return [...new Set(environments)];
+}
+
+async function saveRollout() {
+	let environments: string[];
+	let departmentIds: number[];
+	try {
+		environments = parseRolloutEnvironments(rollout.environmentsText);
+		departmentIds = parseRolloutIds(rollout.departmentIdsText);
+	} catch (e: any) {
+		ElMessage.warning(e?.message || '灰度范围填写不合法');
+		return;
+	}
+	rolloutSaving.value = true;
+	try {
+		const res: any = await updatePortalHomeRollout({
+			enabled: Boolean(rollout.enabled),
+			environments,
+			department_ids: departmentIds,
+			fallback_enabled: Boolean(rollout.fallback_enabled),
+			failure_threshold: Number(rollout.failure_threshold || 1),
+		});
+		const data = res?.data || {};
+		rollout.environment = data.environment || rollout.environment;
+		rollout.decision = data.decision || null;
+		ElMessage.success('首页灰度与回退策略已保存，并已记录审计');
+	} catch (e: any) {
+		ElMessage.error(e?.msg || '保存首页灰度策略失败');
+	} finally {
+		rolloutSaving.value = false;
+	}
+}
+
 function handleTabChange(name: string | number) {
 	if (String(name) === 'audit') loadAudit();
+	if (String(name) === 'rollout') loadRollout();
 }
 
 async function rollback(revision: any) {
@@ -1048,6 +1172,21 @@ onMounted(reload);
 }
 .portal-admin__revision-tip {
 	margin-bottom: var(--dms-space-3);
+}
+.portal-admin__rollout-tip {
+	max-width: 900px;
+	margin-bottom: var(--dms-space-4);
+}
+.portal-admin__rollout-form {
+	max-width: 900px;
+	padding: var(--dms-space-4);
+	border: 1px solid var(--dms-line);
+	border-radius: var(--dms-radius-md);
+	background: var(--dms-card-bg);
+}
+.portal-admin__rollout-inline-hint {
+	display: inline-block;
+	margin-left: var(--dms-space-3);
 }
 :deep(.portal-ghost) {
 	opacity: 0.5;

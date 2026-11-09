@@ -52,6 +52,12 @@ class PortalPage(SoftDeleteCoreModel):
         choices=((0, "停用"), (1, "启用")), default=1, verbose_name="状态",
     )
     sort = models.IntegerField(default=1, verbose_name="排序", help_text="数字越小越靠前")
+    rollout_config = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name="首页灰度与回退配置",
+        help_text="独立于草稿发布的首页运行策略：引擎开关、环境/部门白名单、失败回退和阈值",
+    )
 
     class Meta:
         db_table = table_prefix + "portal_page"
@@ -127,6 +133,7 @@ class PortalAuditLog(CoreModel):
         ("draft_create", "创建草稿"),
         ("page_publish", "发布门户"),
         ("page_publish_rollback", "回滚发布版本"),
+        ("home_rollout_update", "修改首页灰度回退策略"),
         ("layout_save", "保存排版"),
         ("layout_rollback", "回滚排版"),
         ("instance_create", "新增卡片"),

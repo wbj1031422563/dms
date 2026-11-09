@@ -45,6 +45,7 @@ from portal.serializers import (
     PortalWidgetTypeSerializer,
 )
 from portal.template_cache import get_portal_template, invalidate_portal_template
+from portal.rollout import evaluate_home_rollout
 from portal.visibility import visible_template_instances, visible_widget_instances
 from portal.validation import MAX_LAYOUT_ITEMS, validate_layout_values, validate_user_widget_config
 
@@ -789,6 +790,18 @@ class PortalHomeView(APIView):
         if page is None:
             return DetailResponse(data=None, msg=f"页面 {code} 未配置或已停用")
 
+        rollout = evaluate_home_rollout(page, user=user, preview=preview)
+        if not rollout["use_engine"]:
+            return DetailResponse(
+                data={
+                    "page": None,
+                    "widgets": [],
+                    "degraded": {"suppressedTemplateCount": 0, "userWidgetCount": 0, "userWidgets": []},
+                    "rollout": rollout,
+                },
+                msg="当前用户未进入门户引擎灰度范围",
+            )
+
         template = get_portal_template(page)
         instances = visible_template_instances(user, template)
 
@@ -853,6 +866,7 @@ class PortalHomeView(APIView):
                 })
 
         data = {
+            "rollout": rollout,
             "page": {
                 **template["page"],
                 "version": _portal_page_version(page),

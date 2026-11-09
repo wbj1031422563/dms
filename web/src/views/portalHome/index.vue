@@ -176,6 +176,7 @@ const marketVisible = ref(false);
 const marketList = ref<any[]>([]);
 const addingCode = ref('');
 const previewMode = ref(false);
+const fallbackEnabled = ref(true);
 
 const slots = computed(() => page.value?.layoutConfig?.slots || []);
 
@@ -210,6 +211,20 @@ async function load() {
 			params: isDraftPreview ? { code: 'home__draft', preview: 'draft' } : { code: 'home' },
 		});
 		const data = res?.data;
+		if (data?.rollout) fallbackEnabled.value = data.rollout.fallback_enabled !== false;
+		if (data?.rollout?.use_engine === false && !isDraftPreview) {
+			page.value = null;
+			previewMode.value = false;
+			reportPortalTelemetry({
+				event: 'home_request',
+				page_code: pageCode,
+				duration_ms: performance.now() - startedAt,
+				preview: false,
+				status: 'success',
+			});
+			void router.replace('/home-legacy');
+			return;
+		}
 		if (data?.page) {
 			page.value = data.page;
 			previewMode.value = Boolean(data.page.preview);
@@ -246,6 +261,7 @@ async function load() {
 			preview: isDraftPreview,
 			status: 'failure',
 		});
+		if (!isDraftPreview && fallbackEnabled.value) void router.replace('/home-legacy');
 	} finally {
 		loading.value = false;
 	}
