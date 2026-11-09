@@ -7,11 +7,12 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any
 
 from rest_framework.exceptions import ValidationError
 
-from portal.schema import validate_schema_definition
+from portal.schema import user_editable_schema, validate_schema_definition
 
 
 MAX_LAYOUT_ITEMS = 100
@@ -21,6 +22,19 @@ MAX_GRID_H = 100
 MAX_CONFIG_KEYS = 24
 MAX_ARRAY_ITEMS = 100
 MAX_STRING_LENGTH = 255
+REGISTERED_DATA_ADAPTERS = frozenset(
+    {
+        "",
+        "bi_report",
+        "daily_tips",
+        "inform_bulletin",
+        "inform_notic",
+        "oa_integration",
+        "party_committee",
+        "sso_apps",
+        "tool_software",
+    }
+)
 
 
 def page_slots(page) -> set[str]:
@@ -111,7 +125,32 @@ def _validate_scalar(name: str, value: Any, field_schema: dict[str, Any]) -> Non
             raise ValidationError({name: "不在组件允许的选项范围内"})
 
 
-def validate_widget_config(widget_type, config: Any) -> dict[str, Any]:
+def _required_value_missing(value: Any) -> bool:
+    return value is None or value == "" or value == [] or value == {}
+
+
+def _schema_field_visible(field_schema: dict[str, Any], values: dict[str, Any]) -> bool:
+    condition = field_schema.get("visibleWhen")
+    if not isinstance(condition, dict):
+        return True
+    current = values.get(condition.get("field"))
+    if isinstance(condition.get("in"), list):
+        return current in condition["in"]
+    if "equals" in condition:
+        return current == condition["equals"]
+    return True
+
+
+def validate_data_adapter(value: Any) -> str:
+    """只允许已经在门户运行时登记过的数据适配器。"""
+
+    adapter = str(value or "").strip()
+    if adapter not in REGISTERED_DATA_ADAPTERS:
+        raise ValidationError({"data_adapter": f"未登记的数据适配器：{adapter}"})
+    return adapter
+
+
+def validate_widget_config(widget_type, config: Any, *, user_scope: bool = False) -> dict[str, Any]:
     """按 WidgetType 的 schema 校验组件配置，不接受未知字段。"""
 
     if config in (None, ""):
@@ -122,21 +161,29 @@ def validate_widget_config(widget_type, config: Any) -> dict[str, Any]:
         raise ValidationError({"config": f"组件配置最多 {MAX_CONFIG_KEYS} 个字段"})
 
     schema = validate_schema_definition(widget_type.config_schema or {})
-    unknown = sorted(set(config) - set(schema))
+    allowed_schema = user_editable_schema(schema) if user_scope else schema
+    unknown = sorted(set(config) - set(allowed_schema))
     if unknown:
-        raise ValidationError({"config": f"不允许的组件配置字段：{', '.join(unknown)}"})
+        scope_text = "个人可配置" if user_scope else "组件"
+        raise ValidationError({"config": f"不允许的{scope_text}配置字段：{', '.join(unknown)}"})
+
+    normalized = deepcopy(config)
+    for name, field_schema in schema.items():
+        if name not in normalized and "default" in field_schema:
+            normalized[name] = deepcopy(field_schema["default"])
 
     supported_types = {"bool", "int", "string", "textarea", "url", "enum", "array", "json"}
     for name, field_schema in schema.items():
         if not isinstance(field_schema, dict) or field_schema.get("type") not in supported_types:
             raise ValidationError({"config": f"组件字段 {name} 的 schema 类型不支持"})
-        if field_schema.get("required") and name not in config and "default" not in field_schema:
-            raise ValidationError({name: "该配置项不能为空"})
-        if name not in config:
+        visible = _schema_field_visible(field_schema, normalized)
+        if name not in normalized:
+            if visible and field_schema.get("required") and (not user_scope or field_schema.get("userEditable") is True):
+                raise ValidationError({name: "该配置项不能为空"})
             continue
-        value = config[name]
-        if not isinstance(field_schema, dict):
-            raise ValidationError({"config": f"组件字段 {name} 的 schema 配置错误"})
+        value = normalized[name]
+        if visible and field_schema.get("required") and _required_value_missing(value):
+            raise ValidationError({name: "该配置项不能为空"})
         if field_schema.get("type") == "array":
             min_items = field_schema.get("minItems", 0)
             max_items = field_schema.get("maxItems", MAX_ARRAY_ITEMS)
@@ -162,10 +209,10 @@ def validate_widget_config(widget_type, config: Any) -> dict[str, Any]:
                     raise ValidationError({name: "数组项必须是短文本"})
             continue
         _validate_scalar(name, value, field_schema)
-    return config
+    return normalized
 
 
 def validate_user_widget_config(widget_type, config: Any) -> dict[str, Any]:
     """兼容旧调用名；个人组件与管理员实例共用同一配置校验。"""
 
-    return validate_widget_config(widget_type, config)
+    return validate_widget_config(widget_type, config, user_scope=True)

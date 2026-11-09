@@ -554,6 +554,166 @@ class PortalPersonalizationTests(TestCase):
         self.assertEqual(invalid_response.data["code"], 4000)
         self.assertFalse(PortalWidgetInstance.objects.filter(title="错误选项组件").exists())
 
+    def test_low_code_applies_defaults_and_rejects_empty_required_values(self):
+        PortalWidgetType.objects.filter(id=self.widget_type.id).update(
+            config_schema={
+                "summary": {"type": "textarea", "required": True},
+                "count": {"type": "int", "default": 8, "min": 1, "max": 20},
+            }
+        )
+
+        valid_response = self.client.post(
+            "/api/portal/widget-instances/",
+            {
+                "page": self.page.id,
+                "widget_type": self.widget_type.id,
+                "title": "默认值组件",
+                "slot": "left",
+                "sort": 2,
+                "scope_type": 3,
+                "status": 1,
+                "config": {"summary": "有默认值"},
+            },
+            format="json",
+        )
+
+        self.assertEqual(valid_response.data["code"], 2000, valid_response.data)
+        self.assertEqual(valid_response.data["data"]["config"]["count"], 8)
+
+        invalid_response = self.client.post(
+            "/api/portal/widget-instances/",
+            {
+                "page": self.page.id,
+                "widget_type": self.widget_type.id,
+                "title": "空必填组件",
+                "slot": "left",
+                "sort": 3,
+                "scope_type": 3,
+                "status": 1,
+                "config": {"summary": ""},
+            },
+            format="json",
+        )
+
+        self.assertEqual(invalid_response.data["code"], 4000, invalid_response.data)
+        self.assertFalse(PortalWidgetInstance.objects.filter(title="空必填组件").exists())
+
+    def test_low_code_visible_when_keeps_hidden_required_field_optional(self):
+        PortalWidgetType.objects.filter(id=self.widget_type.id).update(
+            config_schema={
+                "advanced": {"type": "bool", "default": False},
+                "advancedText": {
+                    "type": "string",
+                    "required": True,
+                    "visibleWhen": {"field": "advanced", "equals": True},
+                },
+            }
+        )
+
+        hidden_response = self.client.post(
+            "/api/portal/widget-instances/",
+            {
+                "page": self.page.id,
+                "widget_type": self.widget_type.id,
+                "title": "隐藏高级配置",
+                "slot": "left",
+                "sort": 2,
+                "scope_type": 3,
+                "status": 1,
+                "config": {"advanced": False},
+            },
+            format="json",
+        )
+        self.assertEqual(hidden_response.data["code"], 2000, hidden_response.data)
+
+        visible_response = self.client.post(
+            "/api/portal/widget-instances/",
+            {
+                "page": self.page.id,
+                "widget_type": self.widget_type.id,
+                "title": "缺少高级配置",
+                "slot": "left",
+                "sort": 3,
+                "scope_type": 3,
+                "status": 1,
+                "config": {"advanced": True},
+            },
+            format="json",
+        )
+        self.assertEqual(visible_response.data["code"], 4000, visible_response.data)
+
+    def test_personal_widget_only_accepts_user_editable_schema_fields(self):
+        PortalWidgetType.objects.filter(id=self.widget_type.id).update(
+            config_schema={
+                "count": {"type": "int", "default": 8, "userEditable": True},
+                "lockedSource": {"type": "string", "default": "server", "userEditable": False},
+            }
+        )
+
+        valid_response = self.client.post(
+            "/api/portal/user-widgets/",
+            {
+                "widget_type": self.widget_type.id,
+                "title": "个人可配置列表",
+                "slot": "left",
+                "sort": 1,
+                "config": {"count": 4},
+            },
+            format="json",
+        )
+
+        self.assertEqual(valid_response.data["code"], 2000, valid_response.data)
+        self.assertEqual(valid_response.data["data"]["config"]["lockedSource"], "server")
+
+        invalid_response = self.client.post(
+            "/api/portal/user-widgets/",
+            {
+                "widget_type": self.widget_type.id,
+                "title": "个人越权配置",
+                "slot": "left",
+                "sort": 2,
+                "config": {"lockedSource": "client"},
+            },
+            format="json",
+        )
+
+        self.assertEqual(invalid_response.data["code"], 4000, invalid_response.data)
+        self.assertFalse(PortalUserWidget.objects.filter(title="个人越权配置").exists())
+
+    def test_component_market_exposes_only_user_config_schema(self):
+        PortalWidgetType.objects.filter(id=self.widget_type.id).update(
+            config_schema={
+                "count": {"type": "int", "default": 8, "userEditable": True},
+                "internalSource": {"type": "string", "default": "server", "userEditable": False},
+            }
+        )
+
+        response = self.client.get("/api/portal/widget-types/market/")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        market_item = next(item for item in response.data["data"] if item["id"] == self.widget_type.id)
+        self.assertEqual(set(market_item["config_schema"]), {"count"})
+        self.assertEqual(set(market_item["user_config_schema"]), {"count"})
+
+    def test_low_code_rejects_unregistered_data_adapter(self):
+        response = self.client.post(
+            "/api/portal/widget-instances/",
+            {
+                "page": self.page.id,
+                "widget_type": self.widget_type.id,
+                "title": "未登记适配器",
+                "slot": "left",
+                "sort": 2,
+                "scope_type": 3,
+                "status": 1,
+                "data_adapter": "runtime:arbitrary",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.data["code"], 4000, response.data)
+        self.assertFalse(PortalWidgetInstance.objects.filter(title="未登记适配器").exists())
+
     def test_widget_type_rejects_unsafe_low_code_schema_definition(self):
         payload = {
             "code": self.widget_type.code,

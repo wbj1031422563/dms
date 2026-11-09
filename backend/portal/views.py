@@ -46,6 +46,7 @@ from portal.serializers import (
 )
 from portal.template_cache import get_portal_template, invalidate_portal_template
 from portal.rollout import evaluate_home_rollout
+from portal.schema import user_editable_schema
 from portal.visibility import visible_template_instances, visible_widget_instances
 from portal.validation import MAX_LAYOUT_ITEMS, validate_layout_values, validate_user_widget_config
 
@@ -590,7 +591,9 @@ class PortalWidgetTypeViewSet(SoftDeleteViewSet):
                 "name": t.name,
                 "category": t.category,
                 "description": t.description,
-                "config_schema": t.config_schema,
+                # 组件市场只暴露个人可配置字段，管理员字段仍留在管理端契约中。
+                "config_schema": user_editable_schema(t.config_schema),
+                "user_config_schema": user_editable_schema(t.config_schema),
                 "default_chrome": t.default_chrome,
                 "default_slot": t.default_slot,
                 "default_w": t.default_w,

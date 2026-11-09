@@ -41,6 +41,7 @@ SCHEMA_KEYS = {
     "maxItems",
     "items",
     "visibleWhen",
+    "userEditable",
 }
 
 
@@ -101,6 +102,32 @@ def _validate_default(field: str, value: Any, definition: dict[str, Any]) -> Non
             _schema_error(field, "json 类型默认值必须是对象")
 
 
+def _validate_visible_when(field: str, condition: Any) -> None:
+    if not isinstance(condition, dict) or not isinstance(condition.get("field"), str):
+        _schema_error(field, "visibleWhen 必须包含 field")
+    unknown_keys = sorted(set(condition) - {"field", "equals", "in"})
+    if unknown_keys:
+        _schema_error(field, f"visibleWhen 包含不支持的属性：{', '.join(unknown_keys)}")
+    if "equals" in condition and "in" in condition:
+        _schema_error(field, "visibleWhen 不能同时使用 equals 和 in")
+    if "in" in condition:
+        values = condition["in"]
+        if not isinstance(values, list) or len(values) > SCHEMA_MAX_OPTIONS:
+            _schema_error(field, f"visibleWhen.in 必须是最多 {SCHEMA_MAX_OPTIONS} 项的数组")
+
+
+def user_editable_schema(schema: Any) -> dict[str, dict[str, Any]]:
+    """返回允许个人组件修改的字段；未显式标记的字段默认不可由用户修改。"""
+
+    if not isinstance(schema, dict):
+        return {}
+    return {
+        name: definition
+        for name, definition in schema.items()
+        if isinstance(definition, dict) and definition.get("userEditable") is True
+    }
+
+
 def validate_schema_definition(schema: Any) -> dict[str, dict[str, Any]]:
     """校验并返回受控 Schema 定义。"""
 
@@ -131,6 +158,8 @@ def validate_schema_definition(schema: Any) -> dict[str, dict[str, Any]]:
 
         if "required" in definition and not isinstance(definition["required"], bool):
             _schema_error(name, "required 必须是布尔值")
+        if "userEditable" in definition and not isinstance(definition["userEditable"], bool):
+            _schema_error(name, "userEditable 必须是布尔值")
 
         if field_type == "int":
             for key, default in (("min", 0), ("max", SCHEMA_MAX_INT)):
@@ -156,9 +185,7 @@ def validate_schema_definition(schema: Any) -> dict[str, dict[str, Any]]:
                 _schema_error(name, f"数组数量必须在 0~{SCHEMA_MAX_OPTIONS} 范围内")
 
         if "visibleWhen" in definition:
-            condition = definition["visibleWhen"]
-            if not isinstance(condition, dict) or not isinstance(condition.get("field"), str):
-                _schema_error(name, "visibleWhen 必须包含 field")
+            _validate_visible_when(name, definition["visibleWhen"])
 
         if "default" in definition:
             _validate_default(name, definition["default"], definition)
@@ -167,5 +194,7 @@ def validate_schema_definition(schema: Any) -> dict[str, dict[str, Any]]:
         condition = definition.get("visibleWhen")
         if condition and condition["field"] not in schema:
             _schema_error(name, f"visibleWhen 引用了不存在的字段 {condition['field']}")
+        if condition and condition["field"] == name:
+            _schema_error(name, "visibleWhen 不能引用自身")
 
     return schema

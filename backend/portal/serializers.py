@@ -11,7 +11,12 @@ from portal.models import (
     PortalWidgetInstance,
     PortalWidgetType,
 )
-from portal.validation import validate_layout_values, validate_widget_config, validate_user_widget_config
+from portal.validation import (
+    validate_data_adapter,
+    validate_layout_values,
+    validate_widget_config,
+    validate_user_widget_config,
+)
 from portal.schema import validate_schema_definition
 
 
@@ -72,6 +77,9 @@ class PortalWidgetInstanceCreateUpdateSerializer(CustomModelSerializer):
         if widget_type is not None:
             config = attrs.get("config", getattr(self.instance, "config", {}))
             attrs["config"] = validate_widget_config(widget_type, config)
+
+        data_adapter = attrs.get("data_adapter", getattr(self.instance, "data_adapter", ""))
+        attrs["data_adapter"] = validate_data_adapter(data_adapter)
 
         page = attrs.get("page") or getattr(self.instance, "page", None)
         layout_values = {

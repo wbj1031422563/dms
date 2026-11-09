@@ -242,6 +242,11 @@
 							<el-switch v-model="field.required" />
 						</el-form-item>
 					</el-col>
+					<el-col :xs="24" :sm="8" :md="4">
+						<el-form-item label="用户可配" label-width="70px">
+							<el-switch v-model="field.userEditable" />
+						</el-form-item>
+					</el-col>
 					<el-col :xs="24" :sm="8" :md="5">
 						<el-form-item label="默认值" label-width="70px">
 							<el-input v-model="field.defaultText" :placeholder="field.type === 'string' || field.type === 'textarea' || field.type === 'url' ? '文本' : 'JSON 或数字'" />
@@ -281,7 +286,7 @@
 			</div>
 			<div class="portal-admin__schema-footer">
 				<el-button plain type="primary" @click="addSchemaField">添加字段</el-button>
-				<span class="portal-admin__hint">字段名只能使用英文字母、数字和下划线，且必须以字母开头。</span>
+				<span class="portal-admin__hint">字段名只能使用英文字母、数字和下划线，且必须以字母开头；“用户可配”只对个人组件生效。</span>
 			</div>
 			<template #footer>
 				<el-button @click="schemaVisible = false">取消</el-button>
@@ -516,6 +521,7 @@ function schemaDraftField(name = '', schema: Record<string, any> = {}) {
 		label: schema.label || '',
 		type: schema.type || 'string',
 		required: Boolean(schema.required),
+		userEditable: Boolean(schema.userEditable),
 		note: schema.note || schema.description || '',
 		defaultEnabled: hasDefault,
 		defaultText: hasDefault && textType ? String(defaultValue ?? '') : hasDefault ? JSON.stringify(defaultValue) : '',
@@ -578,6 +584,7 @@ function buildSchemaDefinition() {
 			type: field.type,
 			label: String(field.label || '').trim() || name,
 			required: Boolean(field.required),
+			userEditable: Boolean(field.userEditable),
 		};
 		if (String(field.note || '').trim()) definition.note = String(field.note).trim();
 		if (field.defaultEnabled || String(field.defaultText ?? '').trim() !== '') {

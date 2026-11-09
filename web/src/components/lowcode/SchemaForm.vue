@@ -65,6 +65,14 @@
 					@update:model-value="(value) => updateField(field.name, value)"
 				/>
 				<el-input
+					v-else-if="field.schema.type === 'url'"
+					:model-value="fieldValue(field)"
+					type="url"
+					:placeholder="field.schema.placeholder || '仅支持站内路径或 HTTPS 地址'"
+					class="lowcode-schema-form__control"
+					@update:model-value="(value) => updateField(field.name, value)"
+				/>
+				<el-input
 					v-else
 					:model-value="fieldValue(field)"
 					:placeholder="field.schema.placeholder || ''"
