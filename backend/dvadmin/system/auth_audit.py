@@ -39,6 +39,7 @@ SAFE_DETAIL_KEYS = {
     "scene",
     "return_url",
     "correlation_id",
+    "session_mode",
 }
 
 

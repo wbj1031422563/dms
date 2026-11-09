@@ -44,6 +44,8 @@ DEBUG = True
 ENABLE_LOGIN_ANALYSIS_LOG = True
 # 登录接口 /api/token/ 是否需要验证码认证，用于测试，正式环境建议取消
 LOGIN_NO_CAPTCHA_AUTH = True
+# 统一认证到 DMS JWT 会话的门面，默认关闭；开启前先完成本地身份映射验收
+# UNIFIED_AUTH_SESSION_ENABLED = False
 # ================================================= #
 # ****************** 图库 / ffmpeg  **************** #
 # ================================================= #

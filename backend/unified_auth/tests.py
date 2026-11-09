@@ -3,17 +3,20 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 from django.test import TestCase
+from django.test import override_settings
 from rest_framework.test import APIClient
 
 from .coordinator import AuthCoordinator
 from .configuration import build_auth_config
 from .errors import (
     AUTH_BAD_CREDENTIALS,
+    AUTH_FEATURE_DISABLED,
     AUTH_LOGOUT_FAILED,
     AUTH_PARAM_MISSING,
     AUTH_PROVIDER_DISABLED,
     AUTH_PROVIDER_NOT_ALLOWED,
     AUTH_PROVIDER_NOT_FOUND,
+    AUTH_USER_NOT_FOUND,
 )
 from .providers.base import AuthContext, AuthResult, Identity
 from .providers.iam import IamRestProvider
@@ -21,7 +24,7 @@ from .providers.local import LocalProvider
 from .providers.oa import OaBrokerProvider
 from .registry import ProviderRegistry
 from .runtime import build_default_registry
-from dvadmin.system.models import Users
+from dvadmin.system.models import AuthAuditLog, Users
 
 
 @dataclass
@@ -337,6 +340,9 @@ class AuthConfigApiTests(SimpleTestCase):
         payload = response.data["data"]
         self.assertEqual(payload["contract_version"], "auth-config-v1")
         self.assertEqual(payload["default_provider"], "local")
+        self.assertFalse(payload["session"]["enabled"])
+        self.assertEqual(payload["session"]["endpoint"], "/api/auth/session/")
+        self.assertEqual(payload["session"]["providers"], ["local", "iam"])
         self.assertEqual(
             {item["name"] for item in payload["providers"]},
             {"local", "iam", "oa", "internal"},
@@ -557,3 +563,133 @@ class AuthLogoutApiTests(SimpleTestCase):
             )
         self.assertEqual(response.data["code"], 4000)
         self.assertEqual(response.data["data"]["error_code"], AUTH_LOGOUT_FAILED)
+
+
+class AuthSessionApiTests(TestCase):
+    def setUp(self):
+        self.user = Users.objects.create(
+            username="unified-session-user",
+            name="统一会话用户",
+            email="unified-session@example.com",
+            first_name="600099",
+            is_active=True,
+        )
+
+    def test_session_is_disabled_by_default_and_does_not_call_provider(self):
+        with patch("unified_auth.views.get_default_coordinator") as coordinator:
+            response = APIClient().post(
+                "/api/auth/session/",
+                {
+                    "provider": "local",
+                    "credentials": {"username": "unified-session-user", "password": "secret"},
+                },
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 4000)
+        self.assertEqual(response.data["data"]["error_code"], AUTH_FEATURE_DISABLED)
+        coordinator.assert_not_called()
+
+    def test_enabled_local_provider_issues_existing_jwt_shape(self):
+        class FakeCoordinator:
+            def authenticate(self, provider, credentials, context):
+                return AuthResult.success(
+                    Identity(
+                        source=provider,
+                        subject=str(self.user.pk),
+                        username=self.user.username,
+                        display_name=self.user.name,
+                        email=self.user.email,
+                    ),
+                    provider=provider,
+                    correlation_id=context.correlation_id,
+                )
+
+        fake = FakeCoordinator()
+        fake.user = self.user
+        with self.settings(UNIFIED_AUTH_SESSION_ENABLED=True), patch(
+            "unified_auth.views.get_default_coordinator", return_value=fake
+        ):
+            response = APIClient().post(
+                "/api/auth/session/",
+                {"provider": "local", "credentials": {"username": "unified-session-user"}},
+                format="json",
+                HTTP_X_CORRELATION_ID="session-20261109-001",
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 2000)
+        payload = response.data["data"]
+        self.assertEqual(payload["provider"], "local")
+        self.assertEqual(payload["correlation_id"], "session-20261109-001")
+        self.assertEqual(payload["session"]["session_type"], "dms-jwt")
+        self.assertTrue(payload["session"]["access"])
+        self.assertTrue(payload["session"]["refresh"])
+        self.assertEqual(payload["session"]["user"]["id"], self.user.id)
+        audit = AuthAuditLog.objects.filter(
+            provider="local", action="session_login", result="success"
+        ).latest("id")
+        self.assertEqual(audit.subject_user_id, self.user.id)
+        self.assertEqual(audit.detail["session_mode"], "dms-jwt")
+
+    def test_enabled_iam_identity_can_match_by_employee_number(self):
+        class FakeCoordinator:
+            def authenticate(self, provider, credentials, context):
+                return AuthResult.success(
+                    Identity(
+                        source=provider,
+                        subject="600099",
+                        username="iam-session-user",
+                        display_name="IAM 用户",
+                    ),
+                    provider=provider,
+                    correlation_id=context.correlation_id,
+                )
+
+        with self.settings(UNIFIED_AUTH_SESSION_ENABLED=True), patch(
+            "unified_auth.views.get_default_coordinator", return_value=FakeCoordinator()
+        ):
+            response = APIClient().post(
+                "/api/auth/session/",
+                {"provider": "iam", "credentials": {"username": "iam-session-user"}},
+                format="json",
+            )
+        self.assertEqual(response.data["code"], 2000)
+        self.assertEqual(response.data["data"]["session"]["user"]["id"], self.user.id)
+
+    def test_unmapped_identity_is_rejected_without_auto_provisioning(self):
+        class FakeCoordinator:
+            def authenticate(self, provider, credentials, context):
+                return AuthResult.success(
+                    Identity(
+                        source=provider,
+                        subject="unknown-600000",
+                        username="unknown-session-user",
+                    ),
+                    provider=provider,
+                    correlation_id=context.correlation_id,
+                )
+
+        with self.settings(UNIFIED_AUTH_SESSION_ENABLED=True), patch(
+            "unified_auth.views.get_default_coordinator", return_value=FakeCoordinator()
+        ):
+            response = APIClient().post(
+                "/api/auth/session/",
+                {"provider": "iam", "credentials": {"username": "unknown-session-user"}},
+                format="json",
+            )
+        self.assertEqual(response.data["code"], 4000)
+        self.assertEqual(response.data["data"]["error_code"], AUTH_USER_NOT_FOUND)
+        self.assertEqual(Users.objects.filter(username="unknown-session-user").count(), 0)
+
+    def test_oa_session_is_not_opened_by_generic_session_facade(self):
+        with self.settings(UNIFIED_AUTH_SESSION_ENABLED=True), patch(
+            "unified_auth.views.get_default_coordinator"
+        ) as coordinator:
+            response = APIClient().post(
+                "/api/auth/session/",
+                {"provider": "oa", "credentials": {"ticket": "oa-ticket"}},
+                format="json",
+            )
+        self.assertEqual(response.data["code"], 4000)
+        self.assertEqual(response.data["data"]["error_code"], AUTH_PROVIDER_NOT_ALLOWED)
+        coordinator.assert_not_called()

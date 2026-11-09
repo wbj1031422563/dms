@@ -8,12 +8,16 @@ from rest_framework.permissions import AllowAny
 from rest_framework.renderers import JSONRenderer
 from rest_framework.views import APIView
 
+from dvadmin.system.auth_audit import record_auth_audit
 from dvadmin.utils.json_response import DetailResponse
 from dvadmin.utils.json_response import ErrorResponse
 from dvadmin.utils.request_util import get_request_ip
 
 from .configuration import build_auth_config
 from .errors import (
+    AUTH_FEATURE_DISABLED,
+    AUTH_IDENTITY_MISSING,
+    AUTH_INTERNAL_ERROR,
     AUTH_LOGOUT_FAILED,
     AUTH_PARAM_MISSING,
     AUTH_PROVIDER_NOT_ALLOWED,
@@ -21,6 +25,13 @@ from .errors import (
 )
 from .providers.base import AuthContext, AuthResult
 from .runtime import get_default_coordinator
+from .session import (
+    SESSION_PROVIDER_ALLOWLIST,
+    build_session_payload,
+    resolve_local_user,
+    session_enabled,
+    validate_session_user,
+)
 
 
 _CORRELATION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
@@ -154,3 +165,134 @@ class AuthLogoutView(APIView):
                 code=4000,
             )
         return DetailResponse(data=result, msg="注销编排完成")
+
+
+class AuthSessionView(APIView):
+    """统一认证到 DMS JWT 的门面，默认关闭且不替换旧登录接口。"""
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+    renderer_classes = [JSONRenderer]
+
+    @staticmethod
+    def _failure(error_code: str, provider: str, correlation_id: str):
+        result = AuthResult.failure(
+            error_code,
+            provider=provider,
+            correlation_id=correlation_id,
+        )
+        return ErrorResponse(
+            data=result.public_dict(),
+            msg=public_message(error_code),
+            code=4000,
+        )
+
+    @staticmethod
+    def _audit(request, provider: str, result: str, *, error_code: str = "", username: str = "", user=None):
+        record_auth_audit(
+            request,
+            provider=provider or "unified",
+            action="session_login",
+            result=result,
+            error_code=error_code,
+            username=username,
+            target_system="dms",
+            subject_user=user,
+            detail={"session_mode": "dms-jwt"},
+        )
+
+    def post(self, request):
+        correlation_id = _correlation_id(request)
+        provider_name = ""
+        if not session_enabled():
+            return self._failure(AUTH_FEATURE_DISABLED, provider_name, correlation_id)
+
+        payload = request.data if isinstance(request.data, Mapping) else {}
+        provider_name = str(payload.get("provider", "") or "").strip().lower()
+        credentials = payload.get("credentials")
+        if not provider_name or not isinstance(credentials, Mapping):
+            return self._failure(AUTH_PARAM_MISSING, provider_name, correlation_id)
+        if provider_name not in SESSION_PROVIDER_ALLOWLIST:
+            return self._failure(AUTH_PROVIDER_NOT_ALLOWED, provider_name, correlation_id)
+
+        context = AuthContext(
+            client_ip=get_request_ip(request),
+            channel="web",
+            correlation_id=correlation_id,
+            request=request,
+        )
+        result = get_default_coordinator().authenticate(
+            provider_name,
+            dict(credentials),
+            context,
+        )
+        if not result.ok:
+            self._audit(
+                request,
+                provider_name,
+                "failure",
+                error_code=result.error_code,
+            )
+            return ErrorResponse(
+                data=result.public_dict(),
+                msg=result.error_message or public_message(result.error_code),
+                code=4000,
+            )
+        if result.identity is None:
+            self._audit(
+                request,
+                provider_name,
+                "failure",
+                error_code=AUTH_IDENTITY_MISSING,
+            )
+            return self._failure(AUTH_IDENTITY_MISSING, provider_name, correlation_id)
+
+        user, match_error = resolve_local_user(result.identity, provider_name)
+        if match_error:
+            self._audit(
+                request,
+                provider_name,
+                "failure",
+                error_code=match_error,
+                username=result.identity.username,
+            )
+            return self._failure(match_error, provider_name, correlation_id)
+        user_error = validate_session_user(user)
+        if user_error:
+            self._audit(
+                request,
+                provider_name,
+                "failure",
+                error_code=user_error,
+                username=result.identity.username,
+            )
+            return self._failure(user_error, provider_name, correlation_id)
+        try:
+            session = build_session_payload(user)
+        except Exception:  # pragma: no cover - defensive token boundary
+            self._audit(
+                request,
+                provider_name,
+                "failure",
+                error_code=AUTH_INTERNAL_ERROR,
+                username=result.identity.username,
+            )
+            return self._failure(AUTH_INTERNAL_ERROR, provider_name, correlation_id)
+        request.user = user
+        self._audit(
+            request,
+            provider_name,
+            "success",
+            username=user.username,
+            user=user,
+        )
+        return DetailResponse(
+            data={
+                "ok": True,
+                "provider": provider_name,
+                "correlation_id": correlation_id,
+                "identity": result.identity.public_dict(),
+                "session": session,
+            },
+            msg="统一会话创建成功",
+        )

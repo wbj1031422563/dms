@@ -34,6 +34,12 @@ def build_auth_config() -> dict:
     return {
         "contract_version": CONFIG_VERSION,
         "default_provider": "local",
+        "session": {
+            "enabled": bool(getattr(settings, "UNIFIED_AUTH_SESSION_ENABLED", False)),
+            "type": "dms-jwt",
+            "endpoint": "/api/auth/session/",
+            "providers": ["local", "iam"],
+        },
         "providers": [
             {
                 "name": "local",

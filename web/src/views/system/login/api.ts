@@ -65,6 +65,15 @@ export function logoutProvider(provider: string) {
 	});
 }
 
+// 统一会话门面；默认关闭，启用后返回现有 DMS SimpleJWT 格式的会话
+export function createUnifiedSession(data: { provider: string; credentials: Record<string, unknown> }) {
+	return request({
+		url: '/api/auth/session/',
+		method: 'post',
+		data,
+	});
+}
+
 
 
 

@@ -667,6 +667,7 @@ class AuthAuditLog(CoreModel):
         ("introspect", "验证票据"),
         ("exchange", "换取身份"),
         ("redirect", "跳转"),
+        ("session_login", "统一会话登录"),
     )
     RESULT_CHOICES = (
         ("success", "成功"),
