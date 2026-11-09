@@ -7,12 +7,13 @@ from .protocol import InternalSsoProtocolError, normalize_target
 
 
 IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,95}$")
+CORRELATION_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}$")
 MAX_RETURN_URL_LENGTH = 512
 
 
-def _normalize_identifier(value, field, default):
+def _normalize_identifier(value, field, default, pattern=IDENTIFIER_PATTERN):
     normalized = str(value or default).strip()
-    if not IDENTIFIER_PATTERN.fullmatch(normalized):
+    if not pattern.fullmatch(normalized):
         raise InternalSsoProtocolError(f"{field} 格式无效")
     return normalized
 
@@ -47,6 +48,9 @@ def normalize_launch_context(target, raw=None):
         "scene": _normalize_identifier(payload.get("scene"), "scene", "portal-app"),
         "return_url": _normalize_return_url(payload.get("return_url")),
         "correlation_id": _normalize_identifier(
-            payload.get("correlation_id"), "correlation_id", uuid.uuid4().hex
+            payload.get("correlation_id"),
+            "correlation_id",
+            f"c-{uuid.uuid4().hex}",
+            pattern=CORRELATION_ID_PATTERN,
         ),
     }

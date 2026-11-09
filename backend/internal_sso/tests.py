@@ -8,7 +8,9 @@ from unittest.mock import Mock, patch
 
 from django.core.cache import cache
 from django.core.management import call_command, CommandError
+from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
 
 from dvadmin.system.auth_audit import record_auth_audit
 from dvadmin.system.models import AuthAuditLog
@@ -18,6 +20,7 @@ from .contract import build_contract_document
 from .launch_context import normalize_launch_context
 from .protocol import sign_target_bound
 from .services import exchange_with_target, introspect, issue_ticket, sign
+from sso_apps.models import SsoAppLink
 
 
 @override_settings(
@@ -228,6 +231,11 @@ class InternalSsoServiceTests(TestCase):
         self.assertEqual(context["scene"], "todo-detail")
         self.assertNotIn("ticket", context)
 
+        numeric_correlation = normalize_launch_context(
+            "sys_x", {"correlation_id": "7f3a9c2e-001"}
+        )
+        self.assertEqual(numeric_correlation["correlation_id"], "7f3a9c2e-001")
+
     def test_launch_context_rejects_external_return_url_or_wrong_target(self):
         with self.assertRaises(ValueError):
             normalize_launch_context("sys_x", {"return_url": "https://evil.example"})
@@ -255,3 +263,79 @@ class InternalSsoServiceTests(TestCase):
         document = json.loads(output.getvalue())
         self.assertEqual(document["contract_version"], "internal-sso-v1")
         self.assertTrue(document["lifetime"]["single_use"])
+
+
+@override_settings(
+    CACHES={
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "internal-sso-launch-tests",
+        }
+    },
+    INTERNAL_SSO_SHARED_SECRET="legacy-shared-secret",
+    INTERNAL_SSO_REQUIRE_TARGET_SECRET=True,
+    INTERNAL_SSO_TARGETS={
+        "sys_x": {
+            "landing": "https://system-x.example/sso-ticket",
+            "introspect": "https://system-x.example/api/sso-ticket/introspect/",
+            "secret": "sys-x-secret",
+        },
+    },
+)
+class InternalSsoLaunchApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = get_user_model()(
+            username="internal-launch-user",
+            name="内部跳转用户",
+            is_superuser=True,
+            is_staff=True,
+            is_active=True,
+        )
+        self.user.set_password("test-password")
+        self.user.save()
+        self.client.force_authenticate(self.user)
+
+    def post_issue_ticket(self, target="sys_x"):
+        return self.client.post(
+            "/api/internal-sso/issue-ticket/",
+            {
+                "target": target,
+                "launch_context": {
+                    "source": "dms-portal",
+                    "target": target,
+                    "scene": "portal-app",
+                    "return_url": "/home",
+                },
+            },
+            format="json",
+            HTTP_USER_AGENT="sso-tests",
+        )
+
+    def test_issue_ticket_requires_registered_visible_app(self):
+        response = self.post_issue_ticket()
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["error_code"], "AUTH_INTERNAL_TARGET_NOT_REGISTERED")
+
+    def test_issue_ticket_follows_registered_app_release_gate(self):
+        SsoAppLink.objects.create(
+            name="内部试验系统",
+            system_code="sys-x",
+            url="https://system-x.example/",
+            access_mode="internal",
+            iam_target_system_id="internal:sys_x",
+            release_state="sso",
+            verification_status="unverified",
+        )
+        blocked = self.post_issue_ticket()
+        self.assertEqual(blocked.status_code, 400)
+        self.assertEqual(blocked.data["error_code"], "AUTH_INTERNAL_TARGET_NOT_READY")
+
+        SsoAppLink.objects.filter(system_code="sys-x").update(
+            release_state="sso", verification_status="verified"
+        )
+        allowed = self.post_issue_ticket()
+        self.assertEqual(allowed.status_code, 200)
+        self.assertEqual(allowed.data["code"], 2000)
+        self.assertIn("ticket=", allowed.data["data"]["url"])

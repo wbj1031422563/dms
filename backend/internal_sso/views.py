@@ -22,6 +22,7 @@ from dvadmin.utils.request_util import (
 )
 from oa_integration.views import _create_oa_user, _match_local_user_for_oa
 from dvadmin.system.auth_audit import AUTH_ERROR_CODES, record_auth_audit
+from sso_apps.visibility import visible_sso_apps
 
 from .launch_context import normalize_launch_context
 from .services import exchange_with_target, introspect, issue_ticket, resolve_target_url
@@ -91,6 +92,46 @@ class IssueTicketView(APIView):
                 "code": 4000,
                 "error_code": AUTH_ERROR_CODES["launch_context_invalid"],
                 "msg": str(exc),
+                "data": None,
+            }, status=400)
+        app = visible_sso_apps(request.user).filter(
+            access_mode="internal",
+            iam_target_system_id=f"internal:{target}",
+        ).first()
+        if app is None:
+            error_code = AUTH_ERROR_CODES["target_not_registered"]
+            record_auth_audit(
+                request,
+                provider="internal",
+                action="issue_ticket",
+                result="failure",
+                error_code=error_code,
+                target_system=target,
+                detail={"reason": "应用未登记或当前用户不可见"},
+            )
+            return Response({
+                "code": 4001,
+                "error_code": error_code,
+                "msg": "目标系统未在当前应用目录登记或当前用户不可见",
+                "data": None,
+            }, status=400)
+        if app.release_state == "building" or (
+            app.release_state == "sso" and app.verification_status != "verified"
+        ):
+            error_code = AUTH_ERROR_CODES["target_not_ready"]
+            record_auth_audit(
+                request,
+                provider="internal",
+                action="issue_ticket",
+                result="failure",
+                error_code=error_code,
+                target_system=target,
+                detail={"reason": "应用尚未达到当前发布状态要求"},
+            )
+            return Response({
+                "code": 4001,
+                "error_code": error_code,
+                "msg": "目标系统当前未达到内部 SSO 发布条件",
                 "data": None,
             }, status=400)
         try:

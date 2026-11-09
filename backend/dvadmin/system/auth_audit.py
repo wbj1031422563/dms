@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 AUTH_ERROR_CODES = {
     "missing_target": "AUTH_INTERNAL_TARGET_REQUIRED",
     "target_not_registered": "AUTH_INTERNAL_TARGET_NOT_REGISTERED",
+    "target_not_ready": "AUTH_INTERNAL_TARGET_NOT_READY",
     "target_secret_missing": "AUTH_INTERNAL_TARGET_SECRET_MISSING",
     "ticket_missing": "AUTH_TICKET_REQUIRED",
     "ticket_invalid": "AUTH_TICKET_INVALID",
