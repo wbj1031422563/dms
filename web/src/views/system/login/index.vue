@@ -20,14 +20,23 @@
           </div>
 					<div class="login-right-warp-main-form">
 						<div v-if="!state.isScan">
-							<el-tabs v-model="state.tabsActiveName">
-								<!--iam统一身份认证登录-->
-								<el-tab-pane label="统一身份认证" name="iam">
-									<IAMLogin />
-								</el-tab-pane>
-								<el-tab-pane :label="$t('message.label.one1')" name="account">
-									<Account />
-								</el-tab-pane>
+								<el-tabs v-if="loginProviders.length" v-model="state.tabsActiveName">
+									<el-tab-pane
+										v-for="provider in loginProviders"
+										:key="provider.name"
+										:label="provider.label"
+										:name="provider.name"
+									>
+										<IAMLogin v-if="provider.name === 'iam'" />
+										<Account v-else-if="provider.name === 'local'" />
+									</el-tab-pane>
+								</el-tabs>
+								<el-alert
+									v-else
+									type="warning"
+									:title="'当前没有可用的登录方式，请联系管理员'"
+									:closable="false"
+								/>
 
 								<!-- TODO 手机号码登录未接入，展示隐藏 -->
 								<!-- <el-tab-pane :label="$t('message.label.two2')" name="mobile">
@@ -39,7 +48,6 @@
 								</el-tab-pane> -->
 
 
-							</el-tabs>
 						</div>
             <OAuth2 />
 
@@ -76,7 +84,7 @@
 </template>
 
 <script setup lang="ts" name="loginIndex">
-import {defineAsyncComponent, onMounted, reactive, computed} from 'vue';
+import {defineAsyncComponent, onMounted, reactive, computed, ref} from 'vue';
 import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '/@/stores/themeConfig';
 import { NextLoading } from '/@/utils/loading';
@@ -85,6 +93,7 @@ import loginMain from '/@/assets/login-main.svg';
 import loginBg from '/@/assets/login-bg.png';
 import { SystemConfigStore } from '/@/stores/systemConfig'
 import { getBaseURL } from "/@/utils/baseUrl";
+import { getAuthConfig, type AuthConfigResponse, type AuthProviderConfig } from '/@/views/system/login/api';
 // 引入组件
 const Account = defineAsyncComponent(() => import('/@/views/system/login/component/account.vue'));
 const Mobile = defineAsyncComponent(() => import('/@/views/system/login/component/mobile.vue'));
@@ -100,6 +109,52 @@ const state = reactive({
 	tabsActiveName: 'iam',
 	isScan: false,
 });
+
+// 后端能力清单不可用时保留旧登录入口；接口返回后仅展示已启用且已配置的登录 Provider。
+const fallbackAuthProviders: AuthProviderConfig[] = [
+	{
+		name: 'iam',
+		label: '统一身份认证',
+		enabled: true,
+		configured: true,
+		state: 'legacy_fallback',
+		directions: ['login'],
+		capabilities: ['password'],
+	},
+	{
+		name: 'local',
+		label: '账号登录',
+		enabled: true,
+		configured: true,
+		state: 'legacy_fallback',
+		directions: ['login'],
+		capabilities: ['password'],
+	},
+];
+const authProviders = ref<AuthProviderConfig[]>(fallbackAuthProviders);
+const loginProviders = computed(() => authProviders.value.filter((provider) =>
+	['iam', 'local'].includes(provider.name) && provider.enabled && provider.configured && provider.directions.includes('login')
+));
+
+async function loadAuthConfig() {
+	try {
+		const response = await getAuthConfig() as { code?: number; data?: AuthConfigResponse };
+		if (response?.code !== 2000 || !Array.isArray(response.data?.providers)) {
+			return;
+		}
+		const providers = response.data.providers.filter((provider) => ['iam', 'local'].includes(provider.name));
+		authProviders.value = providers;
+		if (!loginProviders.value.some((provider) => provider.name === state.tabsActiveName)) {
+			const preferred = response.data.default_provider;
+			state.tabsActiveName = loginProviders.value.some((provider) => provider.name === preferred)
+				? preferred
+				: loginProviders.value[0]?.name || '';
+		}
+	} catch (error) {
+		// 能力清单仅用于展示，不阻断现有登录流程。
+		console.warn('统一认证能力清单读取失败，继续使用本地登录入口', error);
+	}
+}
 
 // 获取布局配置信息
 const getThemeConfig = computed(() => {
@@ -128,6 +183,7 @@ const siteBg = computed(() => {
 // 页面加载时
 onMounted(() => {
 	systemConfigStore.getSystemConfigs();
+	loadAuthConfig();
 	NextLoading.done();
 });
 </script>
