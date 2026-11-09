@@ -84,6 +84,19 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
               crudExpose.doRefresh();
             },
           },
+          health: {
+            text: '检查健康',
+            type: 'text',
+            show: (ctx: any) => auth('ssoAppLink:Update') && !!ctx.row?.health_check_url,
+            click: async ({ row }: any) => {
+              const res: any = await api.CheckHealth(row.id);
+              const status = res?.data?.health_status || 'unknown';
+              const message = res?.data?.last_health_message || res?.msg || '健康检查完成';
+              if (status === 'healthy') ElMessage.success(message);
+              else ElMessage.warning(message);
+              crudExpose.doRefresh();
+            },
+          },
         },
       },
       columns: {
@@ -251,6 +264,28 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
           title: '健康检查地址', type: 'input',
           column: { show: false },
           form: { value: '', component: { placeholder: '可选，仅登记受控地址' } },
+        },
+        health_status: {
+          title: '健康状态', type: 'dict-select',
+          dict: dict({
+            data: [
+              { label: '未检查', value: 'unknown', color: '#909399' },
+              { label: '正常', value: 'healthy', color: '#67C23A' },
+              { label: '异常', value: 'unhealthy', color: '#F56C6C' },
+            ],
+          }),
+          column: { width: 90 },
+          form: { show: false },
+        },
+        last_health_checked_at: {
+          title: '最近健康检查', type: 'datetime',
+          column: { width: 170 },
+          form: { show: false },
+        },
+        last_health_message: {
+          title: '检查摘要', type: 'text',
+          column: { minWidth: 150 },
+          form: { show: false },
         },
         verification_status: {
           title: '验证状态', type: 'dict-select',

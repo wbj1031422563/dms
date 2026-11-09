@@ -15,6 +15,7 @@ from dvadmin.utils.minio_storage import minio_upload, minio_build_url
 from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
 from sso_apps.models import SsoAppLink
 from sso_apps.visibility import visible_sso_apps
+from sso_apps.health import probe_health_url
 
 logger = logging.getLogger(__name__)
 from sso_apps.serializers import SsoAppLinkSerializer, SsoAppLinkCreateUpdateSerializer
@@ -179,4 +180,46 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
         return DetailResponse(
             data={"id": link.id, "verification_status": link.verification_status},
             msg="已撤销验证状态",
+        )
+
+    @action(detail=True, methods=["post"], url_path="check-health")
+    def check_health(self, request, pk=None):
+        """只探测登记册中的健康地址，并保存低敏结果。"""
+        link = self.get_object()
+        if not str(link.health_check_url or "").strip():
+            link.health_status = "unknown"
+            link.last_health_checked_at = timezone.now()
+            link.last_health_message = "未登记健康检查地址"
+            link.save(update_fields=[
+                "health_status", "last_health_checked_at", "last_health_message", "update_datetime",
+            ])
+            return ErrorResponse(
+                data={
+                    "id": link.id,
+                    "health_status": link.health_status,
+                    "last_health_checked_at": link.last_health_checked_at,
+                    "last_health_message": link.last_health_message,
+                },
+                msg="未登记健康检查地址",
+                code=4000,
+            )
+
+        try:
+            result = probe_health_url(link.health_check_url)
+        except ValueError:
+            result = {"status": "unhealthy", "message": "登记地址格式无效"}
+        link.health_status = result["status"]
+        link.last_health_checked_at = timezone.now()
+        link.last_health_message = result["message"][:255]
+        link.save(update_fields=[
+            "health_status", "last_health_checked_at", "last_health_message", "update_datetime",
+        ])
+        return DetailResponse(
+            data={
+                "id": link.id,
+                "health_status": link.health_status,
+                "last_health_checked_at": link.last_health_checked_at,
+                "last_health_message": link.last_health_message,
+            },
+            msg="健康检查通过" if link.health_status == "healthy" else "健康检查异常",
         )

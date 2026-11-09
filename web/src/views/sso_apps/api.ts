@@ -52,3 +52,8 @@ export function MarkVerified(id: number) {
 export function InvalidateVerification(id: number) {
   return request({ url: `${BASE}/${id}/invalidate-verification/`, method: 'post' });
 }
+
+/** 只检查登记册中的健康检查地址，不接受前端临时 URL */
+export function CheckHealth(id: number) {
+  return request({ url: `${BASE}/${id}/check-health/`, method: 'post' });
+}

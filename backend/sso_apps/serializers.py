@@ -64,6 +64,15 @@ class SsoAppLinkCreateUpdateSerializer(CustomModelSerializer):
                 raise serializers.ValidationError({field: "地址必须是 http:// 或 https:// URL"})
             attrs[field] = value
 
+        if instance is not None and "health_check_url" in attrs:
+            old_health_url = str(getattr(instance, "health_check_url", "") or "").strip()
+            if attrs["health_check_url"] != old_health_url:
+                attrs.update({
+                    "health_status": "unknown",
+                    "last_health_checked_at": None,
+                    "last_health_message": "",
+                })
+
         access_mode = attrs.get("access_mode", getattr(instance, "access_mode", "link"))
         release_state = attrs.get("release_state", getattr(instance, "release_state", "link"))
         verification_status = attrs.get(
@@ -103,3 +112,4 @@ class SsoAppLinkCreateUpdateSerializer(CustomModelSerializer):
     class Meta:
         model = SsoAppLink
         fields = "__all__"
+        read_only_fields = ("health_status", "last_health_checked_at", "last_health_message")

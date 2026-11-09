@@ -33,6 +33,11 @@ class SsoAppLink(SoftDeleteCoreModel):
         ("verified", "已验证"),
         ("expired", "已失效"),
     )
+    HEALTH_STATUS_CHOICES = (
+        ("unknown", "未检查"),
+        ("healthy", "正常"),
+        ("unhealthy", "异常"),
+    )
     RELEASE_STATE_CHOICES = (
         ("building", "建设中"),
         ("link", "仅链接"),
@@ -107,6 +112,17 @@ class SsoAppLink(SoftDeleteCoreModel):
     health_check_url = models.CharField(
         max_length=512, blank=True, default="",
         verbose_name="健康检查地址", help_text="预留；只登记地址，不在请求中信任任意用户输入",
+    )
+    health_status = models.CharField(
+        max_length=16, choices=HEALTH_STATUS_CHOICES, default="unknown",
+        verbose_name="健康状态", help_text="由管理端显式触发健康检查后更新",
+    )
+    last_health_checked_at = models.DateTimeField(
+        null=True, blank=True, verbose_name="最近检查时间",
+    )
+    last_health_message = models.CharField(
+        max_length=255, blank=True, default="", verbose_name="最近检查结果",
+        help_text="只保存状态摘要，不保存目标系统响应正文",
     )
     verification_status = models.CharField(
         max_length=16,
