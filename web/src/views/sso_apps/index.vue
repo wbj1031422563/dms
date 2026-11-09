@@ -81,7 +81,8 @@ function handleTabChange(name: string) {
 .sso-center-tabs {
   display: flex;
   flex: 1 1 auto;
-  flex-direction: column;
+  /* Element Plus 的 top tabs 将 header 放在 DOM 末尾，需要 reverse 才能视觉置顶。 */
+  flex-direction: column-reverse;
   min-height: 0;
   height: 100%;
 

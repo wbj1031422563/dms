@@ -1,7 +1,9 @@
 from unittest.mock import Mock
 
 import requests
+from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
+from rest_framework.test import APIClient
 
 from dvadmin.system.models import AuthAuditLog
 
@@ -159,3 +161,34 @@ class SsoManagementSummaryTests(TestCase):
         self.assertNotIn("ip", summary["recent_audits"][0])
         self.assertNotIn("detail", summary["recent_audits"][0])
         self.assertNotIn("must-not-be-returned", str(summary))
+
+
+class SsoHealthCheckApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = get_user_model()(
+            username="sso-health-admin",
+            is_superuser=True,
+            is_staff=True,
+            is_active=True,
+        )
+        self.user.set_password("test-password")
+        self.user.save()
+        self.client.force_authenticate(self.user)
+
+    def test_missing_health_url_is_a_governance_result_not_an_api_error(self):
+        link = SsoAppLink.objects.create(
+            name="未登记健康地址的系统",
+            url="https://system.example/",
+            health_check_url="",
+        )
+
+        response = self.client.post(
+            f"/api/sso_app_links/{link.id}/check-health/",
+            HTTP_USER_AGENT="sso-tests",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 2000)
+        self.assertEqual(response.data["data"]["health_status"], "unknown")
+        self.assertEqual(response.data["msg"], "未登记健康检查地址")

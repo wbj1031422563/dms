@@ -10,7 +10,7 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 
 from application import dispatch, settings
-from dvadmin.utils.json_response import DetailResponse, ErrorResponse
+from dvadmin.utils.json_response import DetailResponse
 from dvadmin.utils.minio_storage import minio_upload, minio_build_url
 from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
 from sso_apps.models import SsoAppLink
@@ -206,7 +206,7 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
             link.save(update_fields=[
                 "health_status", "last_health_checked_at", "last_health_message", "update_datetime",
             ])
-            return ErrorResponse(
+            return DetailResponse(
                 data={
                     "id": link.id,
                     "health_status": link.health_status,
@@ -214,7 +214,6 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
                     "last_health_message": link.last_health_message,
                 },
                 msg="未登记健康检查地址",
-                code=4000,
             )
 
         try:

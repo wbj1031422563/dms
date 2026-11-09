@@ -1,6 +1,6 @@
 import { h } from 'vue';
 import * as api from './api';
-import { AddReq, DelReq, EditReq, CreateCrudOptionsProps, CreateCrudOptionsRet, dict } from '@fast-crud/fast-crud';
+import { AddReq, DelReq, EditReq, CreateCrudOptionsProps, CreateCrudOptionsRet, dict, useCompute } from '@fast-crud/fast-crud';
 import { ElMessage } from 'element-plus';
 import { auth } from '/@/utils/authFunction';
 import { ref, nextTick } from 'vue';
@@ -16,6 +16,7 @@ const ICON_OPTIONS = [
 ];
 
 export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProps): CreateCrudOptionsRet {
+  const { compute } = useCompute();
   const pageRequest = async (query: any) => await api.GetList(query);
   const editRequest = async ({ form, row }: EditReq) => { form.id = row.id; return await api.UpdateObj(form); };
   const delRequest = async ({ row }: DelReq) => await api.DelObj(row.id);
@@ -67,7 +68,7 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
           verify: {
             text: '验证通过',
             type: 'text',
-            show: (ctx: any) => auth('ssoAppLink:Update') && ctx.row?.verification_status !== 'verified',
+            show: compute((ctx: any) => auth('ssoAppLink:Update') && ctx.row?.verification_status !== 'verified') as any,
             click: async ({ row }: any) => {
               await api.MarkVerified(row.id);
               ElMessage.success('已登记为真实链路验证通过');
@@ -77,7 +78,7 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
           invalidate: {
             text: '撤销验证',
             type: 'text',
-            show: (ctx: any) => auth('ssoAppLink:Update') && ctx.row?.verification_status === 'verified',
+            show: compute((ctx: any) => auth('ssoAppLink:Update') && ctx.row?.verification_status === 'verified') as any,
             click: async ({ row }: any) => {
               await api.InvalidateVerification(row.id);
               ElMessage.success('已撤销验证状态');
@@ -87,8 +88,12 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
           health: {
             text: '检查健康',
             type: 'text',
-            show: (ctx: any) => auth('ssoAppLink:Update') && !!ctx.row?.health_check_url,
+            show: compute((ctx: any) => auth('ssoAppLink:Update') && !!ctx.row?.health_check_url) as any,
             click: async ({ row }: any) => {
+              if (!String(row?.health_check_url || '').trim()) {
+                ElMessage.warning('请先在编辑中登记健康检查地址');
+                return;
+              }
               const res: any = await api.CheckHealth(row.id);
               const status = res?.data?.health_status || 'unknown';
               const message = res?.data?.last_health_message || res?.msg || '健康检查完成';
