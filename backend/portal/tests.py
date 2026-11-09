@@ -102,6 +102,61 @@ class PortalPersonalizationTests(TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertFalse(PortalUserLayout.objects.filter(user=self.user).exists())
 
+    def test_personal_layout_saves_template_and_user_widget_positions_together(self):
+        personal = PortalUserWidget.objects.create(
+            user=self.user,
+            widget_type=self.widget_type,
+            title="个人列表",
+            slot="left",
+            sort=9,
+        )
+
+        response = self.client.post(
+            "/api/portal/user-layout/",
+            {
+                "page_version": self._page_version(),
+                "overrides": [{"instance": self.instance.id, "slot": "right", "sort": 2}],
+                "user_widgets": [{"id": personal.id, "slot": "right", "sort": 1}],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["saved"], 1)
+        self.assertEqual(response.data["data"]["user_widgets_updated"], 1)
+        self.assertEqual(
+            PortalUserLayout.objects.get(user=self.user, instance=self.instance).slot,
+            "right",
+        )
+        personal.refresh_from_db()
+        self.assertEqual(personal.slot, "right")
+        self.assertEqual(personal.sort, 1)
+
+    def test_personal_layout_rejects_invalid_user_widget_without_partial_write(self):
+        personal = PortalUserWidget.objects.create(
+            user=self.user,
+            widget_type=self.widget_type,
+            title="个人列表",
+            slot="left",
+            sort=9,
+        )
+
+        response = self.client.post(
+            "/api/portal/user-layout/",
+            {
+                "page_version": self._page_version(),
+                "overrides": [{"instance": self.instance.id, "slot": "right", "sort": 2}],
+                "user_widgets": [{"id": personal.id, "slot": "unknown", "sort": 1}],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertFalse(PortalUserLayout.objects.filter(user=self.user).exists())
+        personal.refresh_from_db()
+        self.assertEqual(personal.slot, "left")
+        self.assertEqual(personal.sort, 9)
+
     def test_admin_batch_layout_validates_versions_and_creates_revision(self):
         old_version = self._page_version()
         response = self.client.put(

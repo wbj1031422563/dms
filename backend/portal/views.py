@@ -529,8 +529,12 @@ class PortalHomeView(APIView):
 class PortalUserLayoutView(APIView):
     """个人布局覆盖保存（阶段 2.5 个人编辑态用，接口先行）。
 
-    POST /api/portal/user-layout/  {"overrides":[{"instance":1,"slot":"left","sort":2,...,"hidden":false}]}
+    POST /api/portal/user-layout/  {
+        "overrides":[{"instance":1,"slot":"left","sort":2,...,"hidden":false}],
+        "user_widgets":[{"id":2,"slot":"right","sort":1}]
+    }
     - 每条 upsert 一条 (user, instance) 覆盖记录；hidden=true 表示个人移除；
+    - user_widgets 与 overrides 在同一事务中保存，避免个人拖拽布局逐条 PUT 造成半成功；
     - {"reset": true} 清空本人全部覆盖 + 个人组件（恢复默认布局）。
     """
 
@@ -572,35 +576,110 @@ class PortalUserLayoutView(APIView):
         visible_ids = set(
             visible_widget_instances(request.user, page).values_list("id", flat=True)
         )
+        validated_overrides = []
+        for it in overrides:
+            if not isinstance(it, dict):
+                return ErrorResponse(msg="个人布局项格式不合法", code=400, status=400)
+            inst_id = it.get("instance")
+            if not inst_id:
+                continue
+            if inst_id not in visible_ids:
+                return ErrorResponse(
+                    msg="不能修改当前用户不可见的门户组件",
+                    code=403,
+                    status=403,
+                )
+            defaults = {f: it[f] for f in fields if f in it}
+            try:
+                validate_layout_values(defaults, page=page)
+            except ValidationError as exc:
+                return ErrorResponse(
+                    data=exc.detail,
+                    msg="个人布局参数不合法",
+                    code=400,
+                    status=400,
+                )
+            validated_overrides.append((inst_id, defaults))
+
+        user_widgets = request.data.get("user_widgets", [])
+        if not isinstance(user_widgets, list) or len(user_widgets) > MAX_LAYOUT_ITEMS:
+            return ErrorResponse(
+                msg=f"一次最多保存 {MAX_LAYOUT_ITEMS} 个个人组件位置",
+                code=400,
+                status=400,
+            )
+
+        user_widget_fields = ("slot", "sort", "x", "y", "w", "h")
+        validated_user_widgets = []
+        user_widget_ids = []
+        for item in user_widgets:
+            if not isinstance(item, dict):
+                return ErrorResponse(msg="个人组件位置项格式不合法", code=400, status=400)
+            widget_id = item.get("id")
+            if isinstance(widget_id, bool) or not isinstance(widget_id, int) or widget_id <= 0:
+                return ErrorResponse(msg="个人组件位置项缺少合法 id", code=400, status=400)
+            if widget_id in user_widget_ids:
+                return ErrorResponse(msg="个人组件位置项不能重复", code=400, status=400)
+            defaults = {f: item[f] for f in user_widget_fields if f in item}
+            if not defaults:
+                return ErrorResponse(msg="个人组件位置项不能为空", code=400, status=400)
+            try:
+                validate_layout_values(defaults, page=page)
+            except ValidationError as exc:
+                return ErrorResponse(
+                    data=exc.detail,
+                    msg="个人组件位置参数不合法",
+                    code=400,
+                    status=400,
+                )
+            user_widget_ids.append(widget_id)
+            validated_user_widgets.append((widget_id, defaults))
+
+        owned_user_widget_ids = set(
+            PortalUserWidget.objects.filter(
+                user=request.user, id__in=user_widget_ids
+            ).values_list("id", flat=True)
+        )
+        if owned_user_widget_ids != set(user_widget_ids):
+            return ErrorResponse(
+                msg="只能修改自己的个人组件或组件不存在",
+                code=403,
+                status=403,
+            )
+
         saved = 0
+        widgets_updated = 0
         with transaction.atomic():
-            for it in overrides:
-                if not isinstance(it, dict):
-                    return ErrorResponse(msg="个人布局项格式不合法", code=400, status=400)
-                inst_id = it.get("instance")
-                if not inst_id:
-                    continue
-                if inst_id not in visible_ids:
-                    return ErrorResponse(
-                        msg="不能修改当前用户不可见的门户组件",
-                        code=403,
-                        status=403,
-                    )
-                defaults = {f: it[f] for f in fields if f in it}
-                try:
-                    validate_layout_values(defaults, page=page)
-                except ValidationError as exc:
-                    return ErrorResponse(
-                        data=exc.detail,
-                        msg="个人布局参数不合法",
-                        code=400,
-                        status=400,
-                    )
+            for inst_id, defaults in validated_overrides:
                 PortalUserLayout.objects.update_or_create(
                     user=request.user, instance_id=inst_id, defaults=defaults
                 )
                 saved += 1
-        return DetailResponse(data={"saved": saved}, msg="布局已保存")
+
+            if validated_user_widgets:
+                locked_widgets = {
+                    widget.id: widget
+                    for widget in PortalUserWidget.objects.select_for_update().filter(
+                        user=request.user, id__in=user_widget_ids
+                    )
+                }
+                if set(locked_widgets) != set(user_widget_ids):
+                    transaction.set_rollback(True)
+                    return ErrorResponse(
+                        msg="个人组件已发生变化，请刷新后重试",
+                        code=409,
+                        status=409,
+                    )
+                for widget_id, defaults in validated_user_widgets:
+                    widget = locked_widgets[widget_id]
+                    for field, value in defaults.items():
+                        setattr(widget, field, value)
+                    widget.save(update_fields=[*defaults.keys(), "update_datetime"])
+                    widgets_updated += 1
+        return DetailResponse(
+            data={"saved": saved, "user_widgets_updated": widgets_updated},
+            msg="布局已保存",
+        )
 
 
 class PortalUserWidgetViewSet(SoftDeleteViewSet):

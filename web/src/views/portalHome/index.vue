@@ -136,8 +136,7 @@
  * 数据：GET /api/portal/home/（后端已合并 模板→个人覆盖→个人组件 三段）。
  * 浏览态：slots 分栏 + PortalCard 外壳 + registry 组件；placeholder 实例渲染占位卡。
  * 编辑态（手机桌面式，阶段 2.5 提前到本阶段验证）：
- *   - 拖拽只产出布局字段（slot/sort），保存写个人层 POST /api/portal/user-layout/；
- *   - 个人自助组件（id 前缀 u）位置走 PUT /api/portal/user-widgets/{id}/；
+ *   - 拖拽只产出布局字段（slot/sort），模板覆盖和个人组件位置一次写入个人层 POST /api/portal/user-layout/；
  *   - 恢复默认 = POST user-layout {reset:true}（连清个人组件，后端已定义）。
  *   - 管理端统一排版走 batch_layout（阶段 2 门户管理中心），本页只动个人布局。
  * 降级：接口失败 → el-result + 回旧版首页。
@@ -233,13 +232,11 @@ async function onSave() {
 			method: 'post',
 			data: {
 				overrides,
+				user_widgets: userWidgetPos,
 				page_code: page.value?.code || 'home',
 				page_version: page.value?.version || '',
 			},
 		});
-		for (const pos of userWidgetPos) {
-			await request({ url: `/api/portal/user-widgets/${pos.id}/`, method: 'put', data: pos });
-		}
 		ElMessage.success('布局已保存');
 		editMode.value = false;
 		await load();
