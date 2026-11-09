@@ -302,6 +302,83 @@ class PortalPersonalizationTests(TestCase):
         self.assertEqual(invalid_response.data["code"], 4000)
         self.assertFalse(PortalWidgetInstance.objects.filter(title="越界配置卡片").exists())
 
+    def test_low_code_schema_supports_labeled_options_and_typed_arrays(self):
+        PortalWidgetType.objects.filter(id=self.widget_type.id).update(
+            config_schema={
+                "mode": {
+                    "type": "enum",
+                    "items": [{"value": "compact", "label": "紧凑模式"}],
+                    "default": "compact",
+                },
+                "ids": {"type": "array", "items": "int", "minItems": 1},
+            }
+        )
+
+        valid_response = self.client.post(
+            "/api/portal/widget-instances/",
+            {
+                "page": self.page.id,
+                "widget_type": self.widget_type.id,
+                "title": "带选项组件",
+                "slot": "left",
+                "sort": 2,
+                "scope_type": 3,
+                "status": 1,
+                "config": {"mode": "compact", "ids": [1, 2]},
+            },
+            format="json",
+        )
+
+        self.assertEqual(valid_response.status_code, 200, valid_response.data)
+        self.assertEqual(valid_response.data["code"], 2000)
+
+        invalid_response = self.client.post(
+            "/api/portal/widget-instances/",
+            {
+                "page": self.page.id,
+                "widget_type": self.widget_type.id,
+                "title": "错误选项组件",
+                "slot": "left",
+                "sort": 3,
+                "scope_type": 3,
+                "status": 1,
+                "config": {"mode": "full", "ids": ["not-int"]},
+            },
+            format="json",
+        )
+
+        self.assertEqual(invalid_response.status_code, 200, invalid_response.data)
+        self.assertEqual(invalid_response.data["code"], 4000)
+        self.assertFalse(PortalWidgetInstance.objects.filter(title="错误选项组件").exists())
+
+    def test_widget_type_rejects_unsafe_low_code_schema_definition(self):
+        payload = {
+            "code": self.widget_type.code,
+            "name": self.widget_type.name,
+            "category": self.widget_type.category,
+            "description": self.widget_type.description,
+            "config_schema": {"run": {"type": "script"}},
+            "default_chrome": self.widget_type.default_chrome,
+            "default_slot": self.widget_type.default_slot,
+            "default_w": self.widget_type.default_w,
+            "default_h": self.widget_type.default_h,
+            "is_builtin": self.widget_type.is_builtin,
+            "allow_user_add": self.widget_type.allow_user_add,
+            "status": self.widget_type.status,
+            "sort": self.widget_type.sort,
+        }
+
+        response = self.client.put(
+            f"/api/portal/widget-types/{self.widget_type.id}/",
+            payload,
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["code"], 4000)
+        self.widget_type.refresh_from_db()
+        self.assertEqual(self.widget_type.config_schema["count"]["type"], "int")
+
     def test_personal_widget_rejects_unknown_config_field(self):
         response = self.client.post(
             "/api/portal/user-widgets/",

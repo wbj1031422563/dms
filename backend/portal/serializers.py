@@ -12,6 +12,7 @@ from portal.models import (
     PortalWidgetType,
 )
 from portal.validation import validate_layout_values, validate_widget_config, validate_user_widget_config
+from portal.schema import validate_schema_definition
 
 
 class PortalPageSerializer(CustomModelSerializer):
@@ -45,6 +46,11 @@ class PortalWidgetTypeCreateUpdateSerializer(CustomModelSerializer):
     class Meta:
         model = PortalWidgetType
         fields = "__all__"
+
+    def validate(self, attrs):
+        schema = attrs.get("config_schema", getattr(self.instance, "config_schema", {}))
+        attrs["config_schema"] = validate_schema_definition(schema)
+        return attrs
 
 
 class PortalWidgetInstanceSerializer(CustomModelSerializer):

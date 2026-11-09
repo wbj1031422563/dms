@@ -11,6 +11,8 @@ from typing import Any
 
 from rest_framework.exceptions import ValidationError
 
+from portal.schema import validate_schema_definition
+
 
 MAX_LAYOUT_ITEMS = 100
 MAX_SORT = 9999
@@ -103,7 +105,9 @@ def _validate_scalar(name: str, value: Any, field_schema: dict[str, Any]) -> Non
         if not isinstance(value, dict) or len(value) > MAX_CONFIG_KEYS:
             raise ValidationError({name: f"必须是最多 {MAX_CONFIG_KEYS} 个字段的 JSON 对象"})
     elif field_type == "enum":
-        if value not in field_schema.get("items", []):
+        options = field_schema.get("items", [])
+        allowed = [item.get("value") if isinstance(item, dict) else item for item in options]
+        if value not in allowed:
             raise ValidationError({name: "不在组件允许的选项范围内"})
 
 
@@ -117,9 +121,7 @@ def validate_widget_config(widget_type, config: Any) -> dict[str, Any]:
     if len(config) > MAX_CONFIG_KEYS:
         raise ValidationError({"config": f"组件配置最多 {MAX_CONFIG_KEYS} 个字段"})
 
-    schema = widget_type.config_schema or {}
-    if not isinstance(schema, dict):
-        raise ValidationError({"config": "组件 schema 配置错误，请联系管理员"})
+    schema = validate_schema_definition(widget_type.config_schema or {})
     unknown = sorted(set(config) - set(schema))
     if unknown:
         raise ValidationError({"config": f"不允许的组件配置字段：{', '.join(unknown)}"})
@@ -146,7 +148,11 @@ def validate_widget_config(widget_type, config: Any) -> dict[str, Any]:
             if not isinstance(value, list) or not min_items <= len(value) <= max_items:
                 raise ValidationError({name: f"必须是最多 {MAX_ARRAY_ITEMS} 项的数组"})
             items = field_schema.get("items")
-            allowed = items if isinstance(items, list) else None
+            allowed = (
+                [item.get("value") if isinstance(item, dict) else item for item in items]
+                if isinstance(items, list)
+                else None
+            )
             for item in value:
                 if allowed is not None and item not in allowed:
                     raise ValidationError({name: "数组包含不允许的选项"})

@@ -78,7 +78,7 @@
 			</el-tab-pane>
 
 			<el-tab-pane label="组件库" name="types">
-				<p class="portal-admin__hint">上架后才能往首页加实例。允许用户添加 = 出现在个人「添加组件」市场。新系统入口先在这里登记类型，再落到卡片。</p>
+				<p class="portal-admin__hint">上架后才能往首页加实例。允许用户添加 = 出现在个人「添加组件」市场。组件 Schema 可在这里配置，实例表单会按 Schema 自动生成。</p>
 				<el-table :data="types" border v-loading="loading" style="width: 100%">
 					<el-table-column prop="name" label="名称" min-width="140" />
 					<el-table-column prop="code" label="标识" min-width="140" />
@@ -100,6 +100,11 @@
 						<template #default="{ row }">
 							<el-tag v-if="row.is_builtin" size="small">是</el-tag>
 							<span v-else class="portal-admin__muted">否</span>
+						</template>
+					</el-table-column>
+					<el-table-column label="操作" width="110" fixed="right">
+						<template #default="{ row }">
+							<el-button link type="primary" @click="openSchemaDesigner(row)">设计 Schema</el-button>
 						</template>
 					</el-table-column>
 				</el-table>
@@ -156,6 +161,90 @@
 			<template #footer>
 				<el-button @click="formVisible = false">取消</el-button>
 				<el-button type="primary" :loading="saving" @click="saveForm">保存</el-button>
+			</template>
+		</el-dialog>
+
+		<el-dialog v-model="schemaVisible" :title="`Schema 设计：${schemaTarget?.name || ''}`" width="920px">
+			<el-alert
+				title="这是受控低代码配置，不支持脚本、SQL 或未登记的数据适配器。保存后，组件实例和后续子系统表单会复用这份契约。"
+				type="info"
+				:closable="false"
+				show-icon
+				class="portal-admin__schema-tip"
+			/>
+			<div v-if="!schemaDraft.length" class="portal-admin__schema-empty">暂无字段，点击下方按钮添加第一个配置项。</div>
+			<div v-for="(field, index) in schemaDraft" :key="field.key" class="portal-admin__schema-row">
+				<div class="portal-admin__schema-row-header">
+					<span>字段 {{ index + 1 }}</span>
+					<el-button link type="danger" @click="removeSchemaField(index)">删除</el-button>
+				</div>
+				<el-row :gutter="12">
+					<el-col :xs="24" :sm="8" :md="5">
+						<el-form-item label="字段名" label-width="70px">
+							<el-input v-model="field.name" placeholder="如 dataSource" />
+						</el-form-item>
+					</el-col>
+					<el-col :xs="24" :sm="8" :md="5">
+						<el-form-item label="显示名" label-width="70px">
+							<el-input v-model="field.label" placeholder="用户看到的名称" />
+						</el-form-item>
+					</el-col>
+					<el-col :xs="24" :sm="8" :md="5">
+						<el-form-item label="类型" label-width="55px">
+							<el-select v-model="field.type" class="portal-admin__schema-control">
+								<el-option v-for="option in SCHEMA_TYPE_OPTIONS" :key="option.value" :label="option.label" :value="option.value" />
+							</el-select>
+						</el-form-item>
+					</el-col>
+					<el-col :xs="24" :sm="8" :md="4">
+						<el-form-item label="必填" label-width="55px">
+							<el-switch v-model="field.required" />
+						</el-form-item>
+					</el-col>
+					<el-col :xs="24" :sm="8" :md="5">
+						<el-form-item label="默认值" label-width="70px">
+							<el-input v-model="field.defaultText" :placeholder="field.type === 'string' || field.type === 'textarea' || field.type === 'url' ? '文本' : 'JSON 或数字'" />
+						</el-form-item>
+					</el-col>
+					<el-col v-if="field.type === 'enum' || field.type === 'array'" :xs="24" :sm="16" :md="10">
+						<el-form-item label="选项" label-width="55px">
+							<el-input v-model="field.itemsText" placeholder="enum: [a, b]；array: int/string 或数组" />
+						</el-form-item>
+					</el-col>
+					<el-col v-if="field.type === 'int'" :xs="24" :sm="8" :md="4">
+						<el-form-item label="最小" label-width="55px">
+							<el-input v-model="field.min" placeholder="0" />
+						</el-form-item>
+					</el-col>
+					<el-col v-if="field.type === 'int'" :xs="24" :sm="8" :md="4">
+						<el-form-item label="最大" label-width="55px">
+							<el-input v-model="field.max" placeholder="60000" />
+						</el-form-item>
+					</el-col>
+					<el-col v-if="field.type === 'array'" :xs="24" :sm="8" :md="4">
+						<el-form-item label="最少项" label-width="70px">
+							<el-input v-model="field.minItems" placeholder="0" />
+						</el-form-item>
+					</el-col>
+					<el-col v-if="field.type === 'array'" :xs="24" :sm="8" :md="4">
+						<el-form-item label="最多项" label-width="70px">
+							<el-input v-model="field.maxItems" placeholder="100" />
+						</el-form-item>
+					</el-col>
+					<el-col :xs="24" :sm="16" :md="10">
+						<el-form-item label="说明" label-width="55px">
+							<el-input v-model="field.note" placeholder="帮助用户理解这个配置项" />
+						</el-form-item>
+					</el-col>
+				</el-row>
+			</div>
+			<div class="portal-admin__schema-footer">
+				<el-button plain type="primary" @click="addSchemaField">添加字段</el-button>
+				<span class="portal-admin__hint">字段名只能使用英文字母、数字和下划线，且必须以字母开头。</span>
+			</div>
+			<template #footer>
+				<el-button @click="schemaVisible = false">取消</el-button>
+				<el-button type="primary" :loading="schemaSaving" @click="saveSchema">保存 Schema</el-button>
 			</template>
 		</el-dialog>
 
@@ -239,6 +328,11 @@ const instances = ref<any[]>([]);
 const editCols = ref<{ flag: string; size?: string; items: any[] }[]>([]);
 const formVisible = ref(false);
 const form = reactive<any>(emptyForm());
+const schemaVisible = ref(false);
+const schemaSaving = ref(false);
+const schemaTarget = ref<any>(null);
+const schemaDraft = ref<any[]>([]);
+let schemaKey = 0;
 const revisionVisible = ref(false);
 const revisionLoading = ref(false);
 const revisions = ref<any[]>([]);
@@ -271,6 +365,16 @@ const FIELD_LABELS: Record<string, string> = {
 	fields: '展示字段',
 	appIds: '应用 ID 列表',
 };
+const SCHEMA_TYPE_OPTIONS = [
+	{ value: 'string', label: '短文本' },
+	{ value: 'textarea', label: '多行文本' },
+	{ value: 'url', label: '安全链接' },
+	{ value: 'int', label: '整数' },
+	{ value: 'bool', label: '开关' },
+	{ value: 'enum', label: '单选枚举' },
+	{ value: 'array', label: '数组' },
+	{ value: 'json', label: 'JSON 对象' },
+];
 
 function emptyForm() {
 	return { id: null, widget_type: null, title: '', slot: 'center', scope_type: 3, status: 1, config: {} as Record<string, any> };
@@ -306,6 +410,136 @@ function prepareSchemaConfig() {
 }
 function syncSchemaConfig() {
 	return schemaFormRef.value?.sync?.() !== false;
+}
+
+function schemaDraftField(name = '', schema: Record<string, any> = {}) {
+	const hasDefault = Object.prototype.hasOwnProperty.call(schema, 'default');
+	const defaultValue = schema.default;
+	const textType = ['string', 'textarea', 'url'].includes(schema.type);
+	return {
+		key: `${name || 'field'}-${schemaKey++}`,
+		name,
+		label: schema.label || '',
+		type: schema.type || 'string',
+		required: Boolean(schema.required),
+		note: schema.note || schema.description || '',
+		defaultEnabled: hasDefault,
+		defaultText: hasDefault && textType ? String(defaultValue ?? '') : hasDefault ? JSON.stringify(defaultValue) : '',
+		itemsText:
+			Array.isArray(schema.items) ? JSON.stringify(schema.items) : typeof schema.items === 'string' ? schema.items : '',
+		min: schema.min ?? '',
+		max: schema.max ?? '',
+		minItems: schema.minItems ?? '',
+		maxItems: schema.maxItems ?? '',
+		// 保留当前版本尚未在设计器展开的条件显示元数据，避免保存时意外丢失。
+		preserved: {
+			description: schema.description,
+			placeholder: schema.placeholder,
+			visibleWhen: schema.visibleWhen,
+		},
+	};
+}
+
+function openSchemaDesigner(row: any) {
+	schemaTarget.value = row;
+	schemaDraft.value = Object.entries(row.config_schema || {}).map(([name, schema]) => schemaDraftField(name, schema as Record<string, any>));
+	schemaVisible.value = true;
+}
+
+function addSchemaField() {
+	schemaDraft.value.push(schemaDraftField(`field${schemaDraft.value.length + 1}`));
+}
+
+function removeSchemaField(index: number) {
+	schemaDraft.value.splice(index, 1);
+}
+
+function parseSchemaText(value: string, label: string, fallbackToText = false) {
+	const text = String(value ?? '').trim();
+	if (!text) return undefined;
+	try {
+		return JSON.parse(text);
+	} catch {
+		if (fallbackToText) return text;
+		throw new Error(`${label}必须是合法的 JSON`);
+	}
+}
+
+function parseSchemaInteger(value: any, label: string) {
+	if (value === '' || value === null || value === undefined) return undefined;
+	const parsed = Number(value);
+	if (!Number.isInteger(parsed)) throw new Error(`${label}必须是整数`);
+	return parsed;
+}
+
+function buildSchemaDefinition() {
+	const schema: Record<string, any> = {};
+	const fieldNamePattern = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+	for (const field of schemaDraft.value) {
+		const name = String(field.name || '').trim();
+		if (!fieldNamePattern.test(name)) throw new Error(`字段名「${name || '未命名'}」不合法`);
+		if (schema[name]) throw new Error(`字段名「${name}」重复`);
+		const definition: Record<string, any> = {
+			...(field.preserved || {}),
+			type: field.type,
+			label: String(field.label || '').trim() || name,
+			required: Boolean(field.required),
+		};
+		if (String(field.note || '').trim()) definition.note = String(field.note).trim();
+		if (field.defaultEnabled || String(field.defaultText ?? '').trim() !== '') {
+			const isText = ['string', 'textarea', 'url'].includes(field.type);
+			definition.default = isText ? String(field.defaultText) : parseSchemaText(field.defaultText, `${name} 默认值`, false);
+		}
+		if (field.type === 'enum' || field.type === 'array') {
+			const itemText = String(field.itemsText ?? '').trim();
+			if (!itemText) throw new Error(`${name}必须配置选项或数组项类型`);
+			if (field.type === 'array' && ['int', 'string'].includes(itemText)) {
+				definition.items = itemText;
+			} else {
+				definition.items = parseSchemaText(itemText, `${name} 选项`, false);
+				if (!Array.isArray(definition.items)) throw new Error(`${name} 选项必须是数组`);
+			}
+		}
+		if (field.type === 'int') {
+			const min = parseSchemaInteger(field.min, `${name} 最小值`);
+			const max = parseSchemaInteger(field.max, `${name} 最大值`);
+			if (min !== undefined) definition.min = min;
+			if (max !== undefined) definition.max = max;
+		}
+		if (field.type === 'array') {
+			const minItems = parseSchemaInteger(field.minItems, `${name} 最少项`);
+			const maxItems = parseSchemaInteger(field.maxItems, `${name} 最多项`);
+			if (minItems !== undefined) definition.minItems = minItems;
+			if (maxItems !== undefined) definition.maxItems = maxItems;
+		}
+		if (field.type === 'json' && definition.default !== undefined && (typeof definition.default !== 'object' || Array.isArray(definition.default))) {
+			throw new Error(`${name} 的默认值必须是 JSON 对象`);
+		}
+		schema[name] = definition;
+	}
+	return schema;
+}
+
+async function saveSchema() {
+	if (!schemaTarget.value) return;
+	let schema: Record<string, any>;
+	try {
+		schema = buildSchemaDefinition();
+	} catch (e: any) {
+		ElMessage.warning(e?.message || 'Schema 定义不完整');
+		return;
+	}
+	schemaSaving.value = true;
+	try {
+		await updateWidgetType(schemaTarget.value.id, typePayload(schemaTarget.value, { config_schema: schema }));
+		ElMessage.success('组件 Schema 已保存');
+		schemaVisible.value = false;
+		await reload();
+	} catch (e: any) {
+		ElMessage.error(e?.msg || 'Schema 保存失败');
+	} finally {
+		schemaSaving.value = false;
+	}
 }
 
 function typePayload(row: any, patch: Record<string, unknown>) {
@@ -669,6 +903,37 @@ onMounted(reload);
 	font-size: var(--dms-font-xs);
 	line-height: 1.4;
 	color: var(--dms-text-secondary);
+}
+.portal-admin__schema-tip {
+	margin-bottom: var(--dms-space-3);
+}
+.portal-admin__schema-empty {
+	padding: var(--dms-space-5);
+	border: 1px dashed var(--dms-line);
+	border-radius: var(--dms-radius-md);
+	color: var(--dms-text-secondary);
+	text-align: center;
+}
+.portal-admin__schema-row {
+	margin-bottom: var(--dms-space-3);
+	padding: var(--dms-space-3);
+	border: 1px solid var(--dms-line);
+	border-radius: var(--dms-radius-md);
+	background: var(--dms-page-bg-deep);
+}
+.portal-admin__schema-row-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: var(--dms-space-2);
+	font-size: var(--dms-font-sm);
+	font-weight: 600;
+	color: var(--dms-text-primary);
+}
+.portal-admin__schema-footer {
+	display: flex;
+	align-items: center;
+	gap: var(--dms-space-3);
 }
 .portal-admin__revision-tip {
 	margin-bottom: var(--dms-space-3);
