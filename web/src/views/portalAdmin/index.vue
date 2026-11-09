@@ -94,7 +94,7 @@
 			</el-tab-pane>
 
 			<el-tab-pane label="卡片实例" name="instances">
-				<el-table :data="instances" border v-loading="loading" style="width: 100%">
+				<el-table class="portal-admin__table" :data="instances" border v-loading="loading" style="width: 100%">
 					<el-table-column prop="title" label="标题" min-width="140" />
 					<el-table-column label="类型" min-width="140">
 						<template #default="{ row }">{{ row.widget_type_name || typeName(row.widget_type) }}</template>
@@ -109,7 +109,7 @@
 					<el-table-column label="状态" width="90">
 						<template #default="{ row }">{{ statusLabel(row.status) }}</template>
 					</el-table-column>
-					<el-table-column label="操作" width="180" fixed="right">
+					<el-table-column label="操作" min-width="180" fixed="right">
 						<template #default="{ row }">
 							<el-button size="small" @click="openEdit(row)">配置</el-button>
 							<el-button size="small" type="danger" @click="removeInstance(row)">删除</el-button>
@@ -120,7 +120,7 @@
 
 			<el-tab-pane label="组件库" name="types">
 				<p class="portal-admin__hint">上架后才能往首页加实例。允许用户添加 = 出现在个人「添加组件」市场。组件 Schema 可在这里配置，实例表单会按 Schema 自动生成。</p>
-				<el-table :data="types" border v-loading="loading" style="width: 100%">
+				<el-table class="portal-admin__table portal-admin__table--types" :data="types" border v-loading="loading" style="width: 100%">
 					<el-table-column prop="name" label="名称" min-width="140" />
 					<el-table-column prop="code" label="标识" min-width="140" />
 					<el-table-column label="分类" width="100">
@@ -143,9 +143,9 @@
 							<span v-else class="portal-admin__muted">否</span>
 						</template>
 					</el-table-column>
-					<el-table-column label="操作" width="110" fixed="right">
+					<el-table-column label="操作" width="128" fixed="right">
 						<template #default="{ row }">
-							<el-button link type="primary" @click="openSchemaDesigner(row)">设计 Schema</el-button>
+							<el-button class="portal-admin__action-button" link type="primary" @click="openSchemaDesigner(row)">设计 Schema</el-button>
 						</template>
 					</el-table-column>
 				</el-table>
@@ -153,7 +153,7 @@
 
 			<el-tab-pane label="操作审计" name="audit">
 				<p class="portal-admin__hint">记录管理员对门户排版、卡片实例和组件类型的变更；布局审计只保存位置摘要，不保存组件密钥或完整配置。</p>
-				<el-table :data="auditLogs" border v-loading="auditLoading" style="width: 100%">
+				<el-table class="portal-admin__table" :data="auditLogs" border v-loading="auditLoading" style="width: 100%">
 					<el-table-column prop="create_datetime" label="时间" min-width="190" />
 					<el-table-column prop="creator_name" label="操作人" width="120" />
 					<el-table-column label="操作" width="120">
@@ -167,7 +167,7 @@
 			</el-tab-pane>
 		</el-tabs>
 
-		<el-dialog v-model="formVisible" :title="form.id ? '配置卡片' : '添加卡片'" width="520px">
+		<el-dialog v-model="formVisible" class="portal-admin__dialog portal-admin__dialog--form" :title="form.id ? '配置卡片' : '添加卡片'" width="520px">
 			<el-form label-width="96px">
 				<el-form-item v-if="!form.id" label="组件类型">
 					<el-select v-model="form.widget_type" filterable placeholder="选择已上架类型" @change="onTypePicked">
@@ -205,7 +205,7 @@
 			</template>
 		</el-dialog>
 
-		<el-dialog v-model="schemaVisible" :title="`Schema 设计：${schemaTarget?.name || ''}`" width="920px">
+		<el-dialog v-model="schemaVisible" class="portal-admin__dialog portal-admin__dialog--schema" :title="`Schema 设计：${schemaTarget?.name || ''}`" width="920px">
 			<el-alert
 				title="这是受控低代码配置，不支持脚本、SQL 或未登记的数据适配器。保存后，组件实例和后续子系统表单会复用这份契约。"
 				type="info"
@@ -294,7 +294,7 @@
 			</template>
 		</el-dialog>
 
-		<el-dialog v-model="releaseVisible" title="正式发布历史" width="760px">
+		<el-dialog v-model="releaseVisible" class="portal-admin__dialog" title="正式发布历史" width="760px">
 			<el-alert
 				title="普通用户只会读取已发布版本；回滚会生成新的发布版本，并同步重置当前草稿。"
 				type="info"
@@ -302,7 +302,7 @@
 				show-icon
 				class="portal-admin__revision-tip"
 			/>
-			<el-table :data="releases" v-loading="releaseLoading" border>
+			<el-table class="portal-admin__table" :data="releases" v-loading="releaseLoading" border>
 				<el-table-column prop="version" label="版本" width="80">
 					<template #default="{ row }">v{{ row.version }}</template>
 				</el-table-column>
@@ -318,7 +318,7 @@
 			<el-empty v-if="!releaseLoading && !releases.length" description="暂无正式发布版本" />
 		</el-dialog>
 
-		<el-dialog v-model="revisionVisible" title="首页布局历史版本" width="760px">
+		<el-dialog v-model="revisionVisible" class="portal-admin__dialog" title="首页布局历史版本" width="760px">
 			<el-alert
 				title="回滚只恢复页面布局和卡片位置，不会覆盖组件配置、可见范围和上下架状态。"
 				type="info"
@@ -326,7 +326,7 @@
 				show-icon
 				class="portal-admin__revision-tip"
 			/>
-			<el-table :data="revisions" v-loading="revisionLoading" border>
+			<el-table class="portal-admin__table" :data="revisions" v-loading="revisionLoading" border>
 				<el-table-column prop="created_at" label="保存时间" min-width="190" />
 				<el-table-column prop="creator_name" label="操作人" width="110" />
 				<el-table-column prop="note" label="说明" min-width="180" show-overflow-tooltip />
@@ -1051,11 +1051,14 @@ onMounted(reload);
 	margin: 0;
 	font-size: var(--dms-font-xl);
 	color: var(--dms-text-primary);
+	white-space: nowrap;
 }
 .portal-admin__header-actions {
 	display: flex;
 	gap: var(--dms-space-2);
 	flex-shrink: 0;
+	flex-wrap: wrap;
+	justify-content: flex-end;
 }
 .portal-admin__hint {
 	margin: var(--dms-space-1) 0 0;
@@ -1068,6 +1071,7 @@ onMounted(reload);
 	align-items: center;
 	gap: var(--dms-space-2);
 	margin-bottom: var(--dms-space-3);
+	flex-wrap: wrap;
 }
 .portal-admin__page-name {
 	font-weight: 600;
@@ -1076,6 +1080,15 @@ onMounted(reload);
 .portal-admin__published-version {
 	font-size: var(--dms-font-xs);
 	color: var(--dms-text-secondary);
+}
+.portal-admin__table {
+	max-width: 100%;
+}
+.portal-admin__action-button {
+	width: 100%;
+	min-width: 0;
+	padding-inline: 4px;
+	white-space: nowrap;
 }
 .portal-admin__columns {
 	display: flex;
@@ -1176,6 +1189,25 @@ onMounted(reload);
 	display: flex;
 	align-items: center;
 	gap: var(--dms-space-3);
+	flex-wrap: wrap;
+}
+.portal-admin__schema-footer .portal-admin__hint {
+	margin-top: 0;
+	flex: 1 1 260px;
+}
+.portal-admin__schema-row :deep(.el-form-item) {
+	width: 100%;
+	margin-bottom: var(--dms-space-2);
+}
+.portal-admin__schema-row :deep(.el-form-item__content) {
+	min-width: 0;
+}
+.portal-admin__schema-row :deep(.el-input),
+.portal-admin__schema-row :deep(.el-select) {
+	width: 100%;
+}
+:deep(.portal-admin__dialog.el-dialog) {
+	max-width: calc(100vw - 24px);
 }
 .portal-admin__revision-tip {
 	margin-bottom: var(--dms-space-3);
@@ -1205,12 +1237,36 @@ onMounted(reload);
 	border-color: var(--dms-color-primary);
 }
 @media (max-width: 1200px) {
+	.portal-admin__header {
+		flex-direction: column;
+	}
+	.portal-admin__header-actions {
+		width: 100%;
+		justify-content: flex-start;
+	}
 	.portal-admin__columns {
 		flex-wrap: wrap;
 	}
 	.portal-admin__column {
 		width: 100% !important;
 		flex: none !important;
+	}
+}
+@media (max-width: 600px) {
+	.portal-admin {
+		padding: var(--dms-space-3);
+	}
+	.portal-admin__header h3 {
+		white-space: normal;
+	}
+	.portal-admin__header-actions {
+		justify-content: flex-start;
+	}
+	.portal-admin__header-actions .el-button {
+		flex: 1 1 auto;
+	}
+	.portal-admin__published-version {
+		flex-basis: 100%;
 	}
 }
 </style>
