@@ -13,6 +13,12 @@ export interface AuthProviderConfig {
 export interface AuthConfigResponse {
 	contract_version: string;
 	default_provider: string;
+	session?: {
+		enabled: boolean;
+		type: string;
+		endpoint: string;
+		providers: string[];
+	};
 	providers: AuthProviderConfig[];
 	security: {
 		network_probe_performed: boolean;

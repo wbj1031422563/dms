@@ -80,6 +80,7 @@ def build_session_payload(user: Users) -> dict:
         "access": str(refresh.access_token),
         "refresh": str(refresh),
         "session_type": "dms-jwt",
+        "pwd_change_count": user.pwd_change_count,
         "user": {
             "id": user.id,
             "username": user.username,

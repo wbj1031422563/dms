@@ -16,6 +16,7 @@ from .errors import (
     AUTH_PROVIDER_DISABLED,
     AUTH_PROVIDER_NOT_ALLOWED,
     AUTH_PROVIDER_NOT_FOUND,
+    AUTH_SESSION_LEGACY_REQUIRED,
     AUTH_USER_NOT_FOUND,
 )
 from .providers.base import AuthContext, AuthResult, Identity
@@ -692,4 +693,17 @@ class AuthSessionApiTests(TestCase):
             )
         self.assertEqual(response.data["code"], 4000)
         self.assertEqual(response.data["data"]["error_code"], AUTH_PROVIDER_NOT_ALLOWED)
+        coordinator.assert_not_called()
+
+    def test_local_session_falls_back_when_captcha_is_enabled(self):
+        with self.settings(UNIFIED_AUTH_SESSION_ENABLED=True), patch(
+            "unified_auth.views.dispatch.get_system_config_values", return_value=True
+        ), patch("unified_auth.views.get_default_coordinator") as coordinator:
+            response = APIClient().post(
+                "/api/auth/session/",
+                {"provider": "local", "credentials": {"username": "unified-session-user"}},
+                format="json",
+            )
+        self.assertEqual(response.data["code"], 4000)
+        self.assertEqual(response.data["data"]["error_code"], AUTH_SESSION_LEGACY_REQUIRED)
         coordinator.assert_not_called()

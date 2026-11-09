@@ -28,7 +28,7 @@
 										:name="provider.name"
 									>
 										<IAMLogin v-if="provider.name === 'iam'" />
-										<Account v-else-if="provider.name === 'local'" />
+										<Account v-else-if="provider.name === 'local'" :use-unified-session="unifiedSessionEnabled" />
 									</el-tab-pane>
 								</el-tabs>
 								<el-alert
@@ -132,6 +132,7 @@ const fallbackAuthProviders: AuthProviderConfig[] = [
 	},
 ];
 const authProviders = ref<AuthProviderConfig[]>(fallbackAuthProviders);
+const unifiedSessionEnabled = ref(false);
 const loginProviders = computed(() => authProviders.value.filter((provider) =>
 	['iam', 'local'].includes(provider.name) && provider.enabled && provider.configured && provider.directions.includes('login')
 ));
@@ -142,6 +143,7 @@ async function loadAuthConfig() {
 		if (response?.code !== 2000 || !Array.isArray(response.data?.providers)) {
 			return;
 		}
+		unifiedSessionEnabled.value = Boolean(response.data.session?.enabled);
 		const providers = response.data.providers.filter((provider) => ['iam', 'local'].includes(provider.name));
 		authProviders.value = providers;
 		if (!loginProviders.value.some((provider) => provider.name === state.tabsActiveName)) {

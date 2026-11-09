@@ -98,7 +98,13 @@ const decodePwd = (pwd: string) => {
 
 export default defineComponent({
 	name: 'loginAccount',
-	setup() {
+		props: {
+			useUnifiedSession: {
+				type: Boolean,
+				default: false,
+			},
+		},
+		setup(props) {
 		const { t } = useI18n();
 		const storesThemeConfig = useThemeConfig();
 		const { themeConfig } = storeToRefs(storesThemeConfig);
@@ -187,11 +193,51 @@ export default defineComponent({
 			}
 		};
 
+		const canFallbackToLegacyLogin = (error: any) => {
+			const businessCode = Number(error?.code);
+			if (businessCode >= 4000) {
+				return ['AUTH_FEATURE_DISABLED', 'AUTH_SESSION_LEGACY_REQUIRED'].includes(error?.data?.error_code);
+			}
+			const status = Number(error?.response?.status);
+			return !error?.response || [404, 502, 503, 504].includes(status);
+		};
+
+		const loginWithSelectedSession = async () => {
+			if (!props.useUnifiedSession) {
+				return loginApi.login({ ...state.ruleForm, password: Md5.hashStr(state.ruleForm.password) });
+			}
+			try {
+				const response: any = await loginApi.createUnifiedSession({
+					provider: 'local',
+					credentials: {
+						username: state.ruleForm.username,
+						password: state.ruleForm.password,
+					},
+				});
+				return {
+					...response,
+					data: (() => {
+						const session = response.data?.session || response.data;
+						return {
+							...session,
+							username: session.user?.username || session.username,
+						};
+					})(),
+				};
+			} catch (error) {
+				if (!canFallbackToLegacyLogin(error)) {
+					throw error;
+				}
+				console.warn('统一会话入口不可用，回退旧本地登录接口');
+				return loginApi.login({ ...state.ruleForm, password: Md5.hashStr(state.ruleForm.password) });
+			}
+		};
+
 		const loginClick = async () => {
 			if (!formRef.value) return
 			await formRef.value.validate((valid: any) => {
 				if (valid) {
-					loginApi.login({ ...state.ruleForm, password: Md5.hashStr(state.ruleForm.password) }).then(async (res: any) => {
+					loginWithSelectedSession().then(async (res: any) => {
 						if (res.code === 2000) {
               const {data} = res
 							saveRememberedAccount();

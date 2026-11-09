@@ -4,6 +4,7 @@ import re
 import uuid
 from collections.abc import Mapping
 
+from application import dispatch
 from rest_framework.permissions import AllowAny
 from rest_framework.renderers import JSONRenderer
 from rest_framework.views import APIView
@@ -21,6 +22,7 @@ from .errors import (
     AUTH_LOGOUT_FAILED,
     AUTH_PARAM_MISSING,
     AUTH_PROVIDER_NOT_ALLOWED,
+    AUTH_SESSION_LEGACY_REQUIRED,
     public_message,
 )
 from .providers.base import AuthContext, AuthResult
@@ -214,6 +216,9 @@ class AuthSessionView(APIView):
             return self._failure(AUTH_PARAM_MISSING, provider_name, correlation_id)
         if provider_name not in SESSION_PROVIDER_ALLOWLIST:
             return self._failure(AUTH_PROVIDER_NOT_ALLOWED, provider_name, correlation_id)
+        if provider_name == "local" and dispatch.get_system_config_values("base.captcha_state"):
+            # 统一会话暂不复制验证码校验；安全优先回到现有登录入口。
+            return self._failure(AUTH_SESSION_LEGACY_REQUIRED, provider_name, correlation_id)
 
         context = AuthContext(
             client_ip=get_request_ip(request),
