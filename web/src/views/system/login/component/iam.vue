@@ -217,6 +217,7 @@ export default defineComponent({
 						saveRememberedAccount();
 						Cookies.set('username', data.user.username);
 						Session.set('token', data.access);
+						Session.set('authProvider', 'iam');
 						Session.set('iamTokenId', data.tokenId);
 							Session.set('iamSetCookieUrl', data.setCookieUrl || '');
 						
@@ -277,6 +278,7 @@ export default defineComponent({
 				if (res.code === 2000 && res.data?.access) {
 					Cookies.set('username', res.data.user.username);
 					Session.set('token', res.data.access);
+					Session.set('authProvider', 'oa');
 					if (!themeConfig.value.isRequestRoutes) {
 						await initFrontEndControlRoutes();
 					} else {
@@ -305,6 +307,7 @@ export default defineComponent({
 					const { data } = tokenRes;
 					Cookies.set('username', data.user.username);
 					Session.set('token', data.access);
+					Session.set('authProvider', 'iam');
 					
 					if (data.setCookieUrl) {
 						Session.set('iamSetCookieUrl', data.setCookieUrl);

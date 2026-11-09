@@ -243,6 +243,7 @@ export default defineComponent({
 							saveRememberedAccount();
               Cookies.set('username', res.data.username);
               Session.set('token', res.data.access);
+							Session.set('authProvider', 'local');
               useUserInfo().setPwdChangeCount(data.pwd_change_count)
 							if (!themeConfig.value.isRequestRoutes) {
 								// 前端控制路由，2、请注意执行顺序

@@ -126,6 +126,7 @@ import { InfoFilled } from '@element-plus/icons-vue';
 import websocket from '/@/utils/websocket';
 import { messageCenterStore } from '/@/stores/messageCenter';
 import { getBaseURL } from '/@/utils/baseUrl';
+import { logoutProvider } from '/@/views/system/login/api';
 // 引入组件
 const UserNews = defineAsyncComponent(() => import('/@/layout/navBars/breadcrumb/userNews.vue'));
 const Search = defineAsyncComponent(() => import('/@/layout/navBars/breadcrumb/search.vue'));
@@ -219,8 +220,25 @@ const onHandleCommandClick = (path: string) => {
 			},
 		})
 			.then(async () => {
+					let globalLogoutUrl = '';
+					const authProvider = Session.get('authProvider');
+					if (['local', 'iam', 'oa'].includes(authProvider)) {
+						try {
+							const response: any = await logoutProvider(authProvider);
+							if (response?.code === 2000 && response.data?.logout_url) {
+								globalLogoutUrl = String(response.data.logout_url);
+							}
+						} catch (error) {
+							// Provider 注销失败不阻塞 DMS 本地退出；下次登录仍会重新校验。
+							console.warn('统一注销编排不可用，继续执行本地退出', error);
+						}
+					}
 				// 清除缓存/token等
 				Session.clear();
+					if (globalLogoutUrl && /^https?:\/\//i.test(globalLogoutUrl)) {
+						window.location.assign(globalLogoutUrl);
+						return;
+					}
 				// 使用 reload 时，不需要调用 resetRoute() 重置路由
 				window.location.reload();
 			})
