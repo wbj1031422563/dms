@@ -62,3 +62,33 @@ export function CheckHealth(id: number) {
 export function GetManagementSummary() {
   return request({ url: `${BASE}/management-summary/`, method: 'get' });
 }
+
+/** 获取 SSO 接入验证历史；只返回低敏检查项和结果摘要 */
+export function GetVerificationRecords(appId?: number | '') {
+  return request({
+    url: `${BASE}/verification-records/`,
+    method: 'get',
+    params: appId ? { app_id: appId, limit: 200 } : { limit: 200 },
+  });
+}
+
+/** 执行 L0 配置检查或 L1 静态协议配置检查 */
+export function ValidateRegistration(id: number, level: 'l0' | 'l1', environment = 'test') {
+  return request({
+    url: `${BASE}/${id}/validate-registration/`,
+    method: 'post',
+    data: { level, environment },
+  });
+}
+
+/** 登记 L2/L3 人工验收结果 */
+export function RecordVerification(id: number, data: {
+  level: 'l2' | 'l3';
+  result: 'pending' | 'passed' | 'failed';
+  environment: 'test' | 'production';
+  summary: string;
+  evidence_url?: string;
+  error_code?: string;
+}) {
+  return request({ url: `${BASE}/${id}/record-verification/`, method: 'post', data });
+}

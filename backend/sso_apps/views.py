@@ -2,6 +2,7 @@ import os
 import time
 import hashlib
 import logging
+import uuid
 
 from django.core.files.storage import default_storage
 from django.shortcuts import redirect
@@ -10,16 +11,21 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 
 from application import dispatch, settings
-from dvadmin.utils.json_response import DetailResponse
+from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 from dvadmin.utils.minio_storage import minio_upload, minio_build_url
 from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
-from sso_apps.models import SsoAppLink
+from sso_apps.models import SsoAppLink, SsoVerificationRecord
 from sso_apps.visibility import visible_sso_apps
 from sso_apps.health import probe_health_url
 from sso_apps.management_summary import build_sso_management_summary
 
 logger = logging.getLogger(__name__)
-from sso_apps.serializers import SsoAppLinkSerializer, SsoAppLinkCreateUpdateSerializer
+from sso_apps.serializers import (
+    SsoAppLinkSerializer,
+    SsoAppLinkCreateUpdateSerializer,
+    SsoVerificationRecordSerializer,
+)
+from sso_apps.verification import run_registration_checks
 from rest_framework.renderers import JSONRenderer
 
 
@@ -77,6 +83,22 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
     def management_summary(self, request):
         """SSO 管理中心概览；沿用应用目录的管理权限，不返回敏感审计字段。"""
         return DetailResponse(data=build_sso_management_summary())
+
+    @action(detail=False, methods=["get"], url_path="verification-records")
+    def verification_records(self, request):
+        """返回低敏验证历史；secret、ticket、token 和完整异常不进入记录。"""
+        queryset = SsoVerificationRecord.objects.select_related("app").filter(app__is_deleted=False)
+        app_id = str(request.query_params.get("app_id") or "").strip()
+        if app_id:
+            try:
+                queryset = queryset.filter(app_id=int(app_id))
+            except ValueError:
+                return ErrorResponse(msg="app_id 格式不正确", code=4000)
+        try:
+            limit = min(max(int(request.query_params.get("limit") or 100), 1), 200)
+        except (TypeError, ValueError):
+            limit = 100
+        return DetailResponse(data=SsoVerificationRecordSerializer(queryset[:limit], many=True).data)
 
     @action(detail=False, methods=["post"], url_path="upload_icon")
     def upload_icon(self, request):
@@ -164,15 +186,109 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
                 updated += 1
         return DetailResponse(data={"updated": updated}, msg="排序已更新")
 
+    def _verification_actor(self, request):
+        return str(
+            getattr(request.user, "username", "") or getattr(request.user, "name", "") or ""
+        )[:64]
+
+    def _create_verification_record(self, request, link, *, level, result, summary, checks=None):
+        environment = str(request.data.get("environment") or "test").strip()
+        if environment not in {"test", "production"}:
+            environment = "test"
+        record = SsoVerificationRecord.objects.create(
+            app=link,
+            creator=request.user if getattr(request.user, "is_authenticated", False) else None,
+            level=level,
+            result=result,
+            environment=environment,
+            protocol=link.access_mode or "link",
+            summary=str(summary or "")[:255],
+            error_code=str(request.data.get("error_code") or "")[:64],
+            evidence_url=str(request.data.get("evidence_url") or "")[:512],
+            executed_by=self._verification_actor(request),
+            executed_at=timezone.now(),
+            correlation_id=str(request.data.get("correlation_id") or uuid.uuid4().hex[:16])[:64],
+            checks=checks or {},
+        )
+        return record
+
+    @action(detail=True, methods=["post"], url_path="validate-registration")
+    def validate_registration(self, request, pk=None):
+        """执行不发起外部登录的 L0/L1 配置检查，并保存验证历史。"""
+        link = self.get_object()
+        level = str(request.data.get("level") or "l0").lower()
+        try:
+            result = run_registration_checks(link, level=level)
+        except ValueError as exc:
+            return ErrorResponse(msg=str(exc), code=4000)
+        record = self._create_verification_record(
+            request,
+            link,
+            level=result["level"],
+            result=result["result"],
+            summary=result["summary"],
+            checks=result["checks"],
+        )
+        return DetailResponse(
+            data={
+                "record": SsoVerificationRecordSerializer(record).data,
+                "checks": result["checks"],
+            },
+            msg=result["summary"],
+        )
+
+    @action(detail=True, methods=["post"], url_path="record-verification")
+    def record_verification(self, request, pk=None):
+        """登记 L2/L3 真实验收结果；L2 通过后才会更新应用为已验证。"""
+        link = self.get_object()
+        level = str(request.data.get("level") or "").lower()
+        result = str(request.data.get("result") or "").lower()
+        summary = str(request.data.get("summary") or "").strip()
+        if level not in {"l2", "l3"}:
+            return ErrorResponse(msg="人工验收只支持 L2 或 L3", code=4000)
+        if result not in {"passed", "failed", "pending"}:
+            return ErrorResponse(msg="验证结果必须是 pending、passed 或 failed", code=4000)
+        if not summary:
+            return ErrorResponse(msg="请填写验证结果摘要", code=4000)
+        evidence_url = str(request.data.get("evidence_url") or "").strip()
+        if evidence_url and not evidence_url.lower().startswith(("http://", "https://")):
+            return ErrorResponse(msg="验证证据地址必须是 HTTP(S) 地址", code=4000)
+        record = self._create_verification_record(
+            request,
+            link,
+            level=level,
+            result=result,
+            summary=summary,
+            checks={"manual": {"label": "人工验收", "passed": result == "passed", "detail": summary}},
+        )
+        if level == "l2" and result == "passed":
+            link.verification_status = "verified"
+            link.last_verified_at = record.executed_at
+            link.last_verified_by = record.executed_by
+            link.save(update_fields=["verification_status", "last_verified_at", "last_verified_by", "update_datetime"])
+        return DetailResponse(
+            data={
+                "record": SsoVerificationRecordSerializer(record).data,
+                "verification_status": link.verification_status,
+            },
+            msg="已登记真实用户验收通过" if level == "l2" and result == "passed" else "已登记验证结果",
+        )
+
     @action(detail=True, methods=["post"], url_path="mark-verified")
     def mark_verified(self, request, pk=None):
         """登记一次真实链路验证结果，补齐验证时间和验证人。"""
         link = self.get_object()
+        record = self._create_verification_record(
+            request,
+            link,
+            level="l2",
+            result="passed",
+            summary="管理员登记真实链路验证通过",
+            checks={"manual": {"label": "人工验收", "passed": True, "detail": "通过现有验证动作登记"}},
+        )
         link.verification_status = "verified"
-        link.last_verified_at = timezone.now()
-        link.last_verified_by = str(
-            getattr(request.user, "username", "") or getattr(request.user, "name", "") or ""
-        )[:64]
+        link.last_verified_at = record.executed_at
+        link.last_verified_by = record.executed_by
         link.save(update_fields=["verification_status", "last_verified_at", "last_verified_by", "update_datetime"])
         return DetailResponse(
             data={
@@ -188,6 +304,14 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
     def invalidate_verification(self, request, pk=None):
         """外部系统变更或链路失效时，快速撤销验证状态。"""
         link = self.get_object()
+        self._create_verification_record(
+            request,
+            link,
+            level="l2",
+            result="failed",
+            summary="管理员撤销真实链路验证状态",
+            checks={"manual": {"label": "人工验收", "passed": False, "detail": "验证状态被撤销"}},
+        )
         link.verification_status = "expired"
         link.save(update_fields=["verification_status", "update_datetime"])
         return DetailResponse(

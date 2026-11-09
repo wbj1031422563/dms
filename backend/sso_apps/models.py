@@ -1,6 +1,6 @@
 from django.db import models
 from dvadmin.utils.soft_delete_model import SoftDeleteCoreModel
-from dvadmin.utils.models import table_prefix
+from dvadmin.utils.models import CoreModel, table_prefix
 
 
 class SsoAppLink(SoftDeleteCoreModel):
@@ -169,3 +169,113 @@ class SsoAppLink(SoftDeleteCoreModel):
         verbose_name = "单点登录快捷入口"
         verbose_name_plural = verbose_name
         ordering = ("sort", "id")
+
+
+class SsoVerificationRecord(CoreModel):
+    """SSO 接入验证历史，不保存 ticket、token 或明文 secret。"""
+
+    LEVEL_CHOICES = (
+        ("l0", "L0 配置检查"),
+        ("l1", "L1 协议检查"),
+        ("l2", "L2 真实用户验收"),
+        ("l3", "L3 运行治理"),
+    )
+    RESULT_CHOICES = (
+        ("pending", "待处理"),
+        ("passed", "通过"),
+        ("failed", "失败"),
+    )
+    ENVIRONMENT_CHOICES = (
+        ("test", "测试环境"),
+        ("production", "生产环境"),
+    )
+    PROTOCOL_CHOICES = (
+        ("link", "普通链接"),
+        ("iam", "竹云 IAM"),
+        ("oa", "泛微 OA"),
+        ("internal", "内部票据"),
+        ("oidc", "OIDC"),
+    )
+
+    app = models.ForeignKey(
+        to=SsoAppLink,
+        related_name="verification_records",
+        on_delete=models.CASCADE,
+        db_constraint=False,
+        verbose_name="应用",
+    )
+    level = models.CharField(
+        max_length=8,
+        choices=LEVEL_CHOICES,
+        default="l0",
+        db_index=True,
+        verbose_name="验证级别",
+    )
+    result = models.CharField(
+        max_length=16,
+        choices=RESULT_CHOICES,
+        default="pending",
+        db_index=True,
+        verbose_name="验证结果",
+    )
+    environment = models.CharField(
+        max_length=16,
+        choices=ENVIRONMENT_CHOICES,
+        default="test",
+        db_index=True,
+        verbose_name="环境",
+    )
+    protocol = models.CharField(
+        max_length=16,
+        choices=PROTOCOL_CHOICES,
+        default="link",
+        verbose_name="认证协议",
+    )
+    summary = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        verbose_name="结果摘要",
+    )
+    error_code = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        verbose_name="错误码",
+    )
+    evidence_url = models.CharField(
+        max_length=512,
+        blank=True,
+        default="",
+        verbose_name="验证证据地址",
+        help_text="只登记受控的证据地址，不填写 ticket、token 或 secret",
+    )
+    executed_by = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        verbose_name="验证人",
+    )
+    executed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="验证时间",
+    )
+    correlation_id = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        verbose_name="关联 ID",
+    )
+    checks = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name="检查项",
+        help_text="只保存低敏检查项和布尔结果",
+    )
+
+    class Meta:
+        db_table = table_prefix + "sso_verification_record"
+        verbose_name = "SSO 接入验证记录"
+        verbose_name_plural = verbose_name
+        ordering = ("-executed_at", "-id")

@@ -27,6 +27,7 @@ SSO 管理中心不是一个新的登录页面，而是统一管理“身份来�
 - 应用登记：系统编码、负责人、责任部门、认证通道、发布状态和可见范围；支持按系统标识、接入方式、发布状态、验证状态和健康状态筛选。
 - 验证治理：未验证、联调中、已验证、已失效。
 - 健康治理：登记地址、显式检查、最近检查时间、低敏检查摘要。
+- 接入验证：L0 配置检查、L1 协议检查、L2 真实用户验收、L3 运行治理记录；支持检查项详情、证据链接和验证历史。
 - 审计概览：IAM、OA、内部 SSO、本地账号的最近认证结果。
 
 当前实现复用 `sso_apps`、`AuthAuditLog` 和 `internal_sso`，不新增权限体系。
@@ -42,7 +43,7 @@ SSO 管理中心不是一个新的登录页面，而是统一管理“身份来�
 
 因此，一个新系统的标准挂载结果是“门户统一入口 + 独立子系统会话 + 统一认证来源 + 独立业务权限”，不会因为 DMS 或某个兄弟系统临时不可用而失去本地登录能力。
 
-### 第二阶段：认证接入中心
+### 第二阶段：认证接入中心（先落地验证闭环）
 
 后续增加以下模块：
 
@@ -55,7 +56,7 @@ SSO 管理中心不是一个新的登录页面，而是统一管理“身份来�
 | 审计中心 | 登录、签发、换票、注销、失败原因、来源/目标系统 | 现有 `AuthAuditLog` |
 | 策略中心 | 允许的 redirect URI、scope、渠道、灰度和回滚 | `SsoClientPolicy` |
 
-第二阶段只在真实系统出现相应需求时增加模型，不提前建设空壳字段。
+当前已先落地 `SsoVerificationRecord` 和接入验证工作区：L0/L1 只做低敏静态检查，不发起外部登录、不读取或回显 secret；L2/L3 由管理员登记真实用户验收和运行治理结果。L2 通过后才允许把应用推进为“已验证”，避免把配置正确误判为端到端免密成功。Provider、Client、Secret 和策略模块仍只在真实接入需求出现后增加，不提前建设空壳字段。
 
 ### 第三阶段：标准 SSO Provider
 
@@ -114,6 +115,9 @@ GET  /api/sso_app_links/
 POST /api/sso_app_links/{id}/check-health/
 POST /api/sso_app_links/{id}/mark-verified/
 POST /api/sso_app_links/{id}/invalidate-verification/
+GET  /api/sso_app_links/verification-records/
+POST /api/sso_app_links/{id}/validate-registration/
+POST /api/sso_app_links/{id}/record-verification/
 POST /api/internal-sso/issue-ticket/
 POST /api/internal-sso/introspect/
 ```
@@ -133,8 +137,8 @@ POST /api/internal-sso/introspect/
 
 ## 七、当前开发顺序
 
-1. 完成当前 SSO 总览与应用登记管理中心首版。
-2. 选择首个真实自研子系统，按内部 SSO 模板完成 L0/L1/L2。
-3. 根据真实接入结果补 Provider/Client/VerificationRecord 数据模型。
+1. 完成当前 SSO 总览、应用登记和接入验证管理中心首版。
+2. 选择首个真实自研子系统，按内部 SSO 模板完成 L0/L1/L2，并把验收证据回填验证中心。
+3. 根据真实接入数量和协议差异补 Provider/Client/Secret/Policy 模型，不把明文密钥放入业务表。
 4. 抽取独立 `sso-center` 服务边界，DMS 门户改为应用目录和入口。
 5. 最后建设 OIDC Provider、JWKS、密钥轮换和高可用，不提前把未验证能力发布为生产登录方式。

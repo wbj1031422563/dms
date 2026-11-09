@@ -27,6 +27,11 @@
           </fs-crud>
         </div>
       </el-tab-pane>
+      <el-tab-pane label="接入验证" name="verification">
+        <div class="sso-verification-pane">
+          <VerificationCenter ref="verificationRef" />
+        </div>
+      </el-tab-pane>
     </el-tabs>
   </fs-page>
 </template>
@@ -41,10 +46,12 @@ import { Delete } from '@element-plus/icons-vue';
 import XEUtils from 'xe-utils';
 import FsIconUpload from '/@/components/fsIconUpload/index.vue';
 import ManagementSummary from './ManagementSummary.vue';
+import VerificationCenter from './VerificationCenter.vue';
 
 const { crudBinding, crudRef, crudExpose, selectedRows } = useFs({ createCrudOptions });
 const activeTab = ref('summary');
 const summaryRef = ref<InstanceType<typeof ManagementSummary>>();
+const verificationRef = ref<InstanceType<typeof VerificationCenter>>();
 
 const selectedRowsCount = computed(() => selectedRows.value.length);
 
@@ -62,6 +69,7 @@ const handleBatchDelete = async () => {
 function handleTabChange(name: string) {
   if (name === 'summary') summaryRef.value?.reload();
   if (name === 'apps') crudExpose.doRefresh();
+  if (name === 'verification') verificationRef.value?.reload();
 }
 
 </script>
@@ -111,6 +119,12 @@ function handleTabChange(name: string) {
   }
 
   .sso-app-pane {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .sso-verification-pane {
     height: 100%;
     min-height: 0;
     overflow: hidden;

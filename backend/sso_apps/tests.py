@@ -8,7 +8,7 @@ from rest_framework.test import APIClient
 from dvadmin.system.models import AuthAuditLog
 
 from .management_summary import build_sso_management_summary
-from .models import SsoAppLink
+from .models import SsoAppLink, SsoVerificationRecord
 from .serializers import SsoAppLinkCreateUpdateSerializer
 from .health import normalize_health_url, probe_health_url
 
@@ -192,3 +192,51 @@ class SsoHealthCheckApiTests(TestCase):
         self.assertEqual(response.data["code"], 2000)
         self.assertEqual(response.data["data"]["health_status"], "unknown")
         self.assertEqual(response.data["msg"], "未登记健康检查地址")
+
+    def test_l0_validation_creates_low_sensitivity_record(self):
+        link = SsoAppLink.objects.create(
+            name="配置检查系统",
+            system_code="config-check",
+            url="https://system.example/",
+            owner_name="负责人",
+            owner_department="研发中心",
+            health_check_url="https://system.example/healthz",
+        )
+
+        response = self.client.post(
+            f"/api/sso_app_links/{link.id}/validate-registration/",
+            {"level": "l0", "environment": "test"},
+            format="json",
+            HTTP_USER_AGENT="sso-tests",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 2000)
+        self.assertEqual(response.data["data"]["record"]["result"], "passed")
+        self.assertEqual(SsoVerificationRecord.objects.filter(app=link).count(), 1)
+        self.assertNotIn("secret", str(response.data).lower())
+
+    def test_l2_passed_record_promotes_app_to_verified(self):
+        link = SsoAppLink.objects.create(
+            name="真实验收系统",
+            system_code="real-check",
+            url="https://system.example/",
+        )
+
+        response = self.client.post(
+            f"/api/sso_app_links/{link.id}/record-verification/",
+            {
+                "level": "l2",
+                "result": "passed",
+                "environment": "test",
+                "summary": "测试账号已完成真实用户登录验收",
+            },
+            format="json",
+            HTTP_USER_AGENT="sso-tests",
+        )
+
+        link.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 2000)
+        self.assertEqual(link.verification_status, "verified")
+        self.assertEqual(response.data["data"]["record"]["level"], "l2")

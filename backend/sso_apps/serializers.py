@@ -6,7 +6,7 @@ from rest_framework import serializers
 from application import dispatch
 from dvadmin.utils.minio_storage import minio_build_url
 from dvadmin.utils.serializers import CustomModelSerializer
-from sso_apps.models import SsoAppLink
+from sso_apps.models import SsoAppLink, SsoVerificationRecord
 
 
 SYSTEM_CODE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}$")
@@ -113,3 +113,29 @@ class SsoAppLinkCreateUpdateSerializer(CustomModelSerializer):
         model = SsoAppLink
         fields = "__all__"
         read_only_fields = ("health_status", "last_health_checked_at", "last_health_message")
+
+
+class SsoVerificationRecordSerializer(CustomModelSerializer):
+    app_name = serializers.CharField(source="app.name", read_only=True)
+    system_code = serializers.CharField(source="app.system_code", read_only=True)
+    level_label = serializers.CharField(source="get_level_display", read_only=True)
+    result_label = serializers.CharField(source="get_result_display", read_only=True)
+    environment_label = serializers.CharField(source="get_environment_display", read_only=True)
+    protocol_label = serializers.CharField(source="get_protocol_display", read_only=True)
+
+    class Meta:
+        model = SsoVerificationRecord
+        fields = "__all__"
+        read_only_fields = (
+            "app_name",
+            "system_code",
+            "level_label",
+            "result_label",
+            "environment_label",
+            "protocol_label",
+            "creator",
+            "modifier",
+            "dept_belong_id",
+            "create_datetime",
+            "update_datetime",
+        )
