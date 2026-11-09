@@ -3,12 +3,14 @@
 		<div class="portal-admin__header">
 			<div>
 				<h3>门户管理中心</h3>
-				<p class="portal-admin__hint">改的是全员默认首页模板。员工自己的拖拽存在个人层，互不影响。预览走引擎页，默认登录首页暂仍是旧版。</p>
+				<p class="portal-admin__hint">当前编辑的是门户草稿，普通用户继续看到已发布版本；发布后才会切换正式首页。员工自己的拖拽仍存在个人层，互不影响。</p>
 			</div>
 			<div class="portal-admin__header-actions">
 				<el-button :icon="Refresh" @click="reload">刷新</el-button>
 				<el-button :disabled="!homePage?.id" @click="openRevisions">历史版本</el-button>
-				<el-button type="primary" :icon="View" @click="goPreview">预览首页</el-button>
+				<el-button :disabled="!homePage?.id" @click="openReleases">发布历史</el-button>
+				<el-button type="success" :loading="publishing" :disabled="!homePage?.id" @click="publishDraft">发布草稿</el-button>
+				<el-button type="primary" :icon="View" @click="goPreview">预览草稿</el-button>
 			</div>
 		</div>
 
@@ -16,7 +18,9 @@
 			<el-tab-pane label="首页排版" name="layout">
 				<div class="portal-admin__toolbar">
 					<span class="portal-admin__page-name">{{ homePage?.name || 'home' }}</span>
+					<el-tag size="small" type="warning">草稿</el-tag>
 					<el-tag size="small">{{ layoutModeLabel }}</el-tag>
+					<span class="portal-admin__published-version">正式版本：{{ publishedVersion || '尚未发布' }}</span>
 					<el-button size="small" type="success" plain :icon="Plus" @click="openAdd">添加卡片</el-button>
 					<el-button size="small" type="primary" :loading="saving" @click="saveLayout">保存排版</el-button>
 				</div>
@@ -248,6 +252,30 @@
 			</template>
 		</el-dialog>
 
+		<el-dialog v-model="releaseVisible" title="正式发布历史" width="760px">
+			<el-alert
+				title="普通用户只会读取已发布版本；回滚会生成新的发布版本，并同步重置当前草稿。"
+				type="info"
+				:closable="false"
+				show-icon
+				class="portal-admin__revision-tip"
+			/>
+			<el-table :data="releases" v-loading="releaseLoading" border>
+				<el-table-column prop="version" label="版本" width="80">
+					<template #default="{ row }">v{{ row.version }}</template>
+				</el-table-column>
+				<el-table-column prop="published_at" label="发布时间" min-width="190" />
+				<el-table-column prop="creator_name" label="发布人" width="110" />
+				<el-table-column prop="note" label="说明" min-width="180" show-overflow-tooltip />
+				<el-table-column label="操作" width="90" fixed="right">
+					<template #default="{ row }">
+						<el-button link type="danger" @click="rollbackRelease(row)">回滚</el-button>
+					</template>
+				</el-table-column>
+			</el-table>
+			<el-empty v-if="!releaseLoading && !releases.length" description="暂无正式发布版本" />
+		</el-dialog>
+
 		<el-dialog v-model="revisionVisible" title="首页布局历史版本" width="760px">
 			<el-alert
 				title="回滚只恢复页面布局和卡片位置，不会覆盖组件配置、可见范围和上下架状态。"
@@ -286,13 +314,16 @@ import {
 	batchLayout,
 	createWidgetInstance,
 	deleteWidgetInstance,
+	ensurePortalDraft,
 	getPortalHome,
-	listPortalPages,
 	listPortalAuditLogs,
 	listLayoutRevisions,
+	listPortalReleases,
 	listWidgetInstances,
 	listWidgetTypes,
+	publishPortalDraft,
 	rollbackLayout,
+	rollbackPortalRelease,
 	unwrapList,
 	updateWidgetInstance,
 	updateWidgetType,
@@ -316,13 +347,18 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
 	instance_update: '修改卡片',
 	instance_delete: '删除卡片',
 	widget_type_update: '修改组件类型',
+	draft_create: '创建草稿',
+	page_publish: '发布门户',
+	page_publish_rollback: '回滚发布版本',
 };
 
 const router = useRouter();
 const tab = ref('layout');
 const loading = ref(false);
 const saving = ref(false);
+const publishing = ref(false);
 const homePage = ref<any>(null);
+const publishedVersion = ref('');
 const types = ref<any[]>([]);
 const instances = ref<any[]>([]);
 const editCols = ref<{ flag: string; size?: string; items: any[] }[]>([]);
@@ -336,6 +372,9 @@ let schemaKey = 0;
 const revisionVisible = ref(false);
 const revisionLoading = ref(false);
 const revisions = ref<any[]>([]);
+const releaseVisible = ref(false);
+const releaseLoading = ref(false);
+const releases = ref<any[]>([]);
 const auditLoading = ref(false);
 const auditLogs = ref<any[]>([]);
 
@@ -593,11 +632,12 @@ function rebuildCols() {
 async function reload() {
 	loading.value = true;
 	try {
-		const [pageRes, typeRes, homeRes] = await Promise.all([listPortalPages(), listWidgetTypes(), getPortalHome()]);
-		const pages = unwrapList(pageRes);
-		const pageVersion = homeRes?.data?.page?.version || '';
-		const page = pages.find((p) => p.code === 'home') || pages[0] || null;
-		homePage.value = page ? { ...page, version: pageVersion } : null;
+		const [draftRes, typeRes, homeRes] = await Promise.all([ensurePortalDraft('home'), listWidgetTypes(), getPortalHome()]);
+		const draft = draftRes?.data?.draft;
+		publishedVersion.value = draftRes?.data?.published_version || homeRes?.data?.page?.version || '';
+		homePage.value = draft
+			? { ...draft, version: draftRes?.data?.draft_version || '', published_version: publishedVersion.value }
+			: null;
 		types.value = unwrapList(typeRes);
 		if (homePage.value?.id) {
 			const instRes = await listWidgetInstances();
@@ -625,9 +665,9 @@ async function saveLayout() {
 		await batchLayout(items, {
 			pageId: homePage.value?.id,
 			pageVersion: homePage.value?.version,
-			note: '管理员保存排版',
+			note: '管理员保存草稿排版',
 		});
-		ElMessage.success('全员默认排版已保存');
+		ElMessage.success('草稿排版已保存，发布后对普通用户生效');
 		await reload();
 	} catch (e: any) {
 		ElMessage.error(e?.msg || '保存失败');
@@ -729,7 +769,74 @@ async function toggleType(row: any, field: 'status' | 'allow_user_add', v: boole
 }
 
 function goPreview() {
-	router.push('/portal-home');
+	router.push({ path: '/portal-home', query: { preview: 'draft' } });
+}
+
+async function publishDraft() {
+	if (!homePage.value?.id) return;
+	const { value } = await ElMessageBox.prompt('可填写本次发布说明（选填）', '发布门户草稿', {
+		confirmButtonText: '发布',
+		cancelButtonText: '取消',
+		inputPlaceholder: '例如：上线新版研发门户布局',
+	}).catch(() => ({ value: null }));
+	if (value === null) return;
+	publishing.value = true;
+	try {
+		await publishPortalDraft('home', homePage.value.version, value || undefined);
+		ElMessage.success('门户草稿已发布，普通用户将看到新版本');
+		await reload();
+	} catch (e: any) {
+		if (e?.code === 409 || e?.response?.status === 409) {
+			ElMessage.warning('草稿已被其他管理员更新，已刷新后请重新确认发布');
+			await reload();
+		} else {
+			ElMessage.error(e?.msg || '发布失败');
+		}
+	} finally {
+		publishing.value = false;
+	}
+}
+
+async function openReleases() {
+	releaseVisible.value = true;
+	releaseLoading.value = true;
+	try {
+		const res: any = await listPortalReleases('home');
+		releases.value = res?.data || [];
+	} catch (e: any) {
+		ElMessage.error(e?.msg || '加载发布历史失败');
+	} finally {
+		releaseLoading.value = false;
+	}
+}
+
+async function rollbackRelease(release: any) {
+	try {
+		await ElMessageBox.confirm(
+			`确定回滚到正式版本 v${release.version} 吗？当前正式版本和草稿都会生成新的回滚结果。`,
+			'确认回滚发布版本',
+			{ type: 'warning', confirmButtonText: '回滚', cancelButtonText: '取消' }
+		);
+	} catch {
+		return;
+	}
+	releaseLoading.value = true;
+	try {
+		await rollbackPortalRelease('home', release.id, publishedVersion.value);
+		ElMessage.success(`已回滚到正式版本 v${release.version}`);
+		releaseVisible.value = false;
+		await reload();
+	} catch (e: any) {
+		if (e?.code === 409 || e?.response?.status === 409) {
+			ElMessage.warning('正式门户已被其他管理员更新，已刷新发布历史');
+			await reload();
+			await openReleases();
+		} else {
+			ElMessage.error(e?.msg || '发布版本回滚失败');
+		}
+	} finally {
+		releaseLoading.value = false;
+	}
 }
 
 async function openRevisions() {
@@ -834,6 +941,10 @@ onMounted(reload);
 .portal-admin__page-name {
 	font-weight: 600;
 	color: var(--dms-text-primary);
+}
+.portal-admin__published-version {
+	font-size: var(--dms-font-xs);
+	color: var(--dms-text-secondary);
 }
 .portal-admin__columns {
 	display: flex;

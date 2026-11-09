@@ -26,6 +26,7 @@ from portal.models import (
     PortalAuditLog,
     PortalPage,
     PortalPageLayoutRevision,
+    PortalPageRelease,
     PortalUserLayout,
     PortalUserWidget,
     PortalWidgetInstance,
@@ -48,6 +49,40 @@ from portal.validation import MAX_LAYOUT_ITEMS, validate_layout_values, validate
 
 logger = logging.getLogger(__name__)
 
+DRAFT_SUFFIX = "__draft"
+INSTANCE_COPY_FIELDS = (
+    "widget_type_id",
+    "title",
+    "chrome",
+    "config",
+    "data_adapter",
+    "scope_type",
+    "slot",
+    "sort",
+    "x",
+    "y",
+    "w",
+    "h",
+    "status",
+)
+INSTANCE_UPDATE_FIELDS = (
+    "widget_type",
+    "title",
+    "chrome",
+    "config",
+    "data_adapter",
+    "scope_type",
+    "slot",
+    "sort",
+    "x",
+    "y",
+    "w",
+    "h",
+    "status",
+    "is_deleted",
+    "update_datetime",
+)
+
 
 def _portal_page_version(page):
     """以页面和模板实例的最新更新时间作为个人保存的轻量版本号。"""
@@ -57,6 +92,199 @@ def _portal_page_version(page):
     ).get("latest")
     candidates = [value for value in (page.update_datetime, latest_instance) if value is not None]
     return max(candidates).isoformat() if candidates else ""
+
+
+def _draft_page_code(page_code):
+    return f"{page_code}{DRAFT_SUFFIX}"
+
+
+def _copy_instance_values(instance):
+    return {field: getattr(instance, field) for field in INSTANCE_COPY_FIELDS}
+
+
+def _sync_instance_scope(source, target):
+    target.target_dept.set(source.target_dept.all())
+    target.target_role.set(source.target_role.all())
+
+
+def _page_snapshot(page):
+    instances = []
+    for instance in PortalWidgetInstance.all_objects.filter(page=page).order_by("id"):
+        values = _copy_instance_values(instance)
+        values.update(
+            {
+                "id": instance.id,
+                "is_deleted": instance.is_deleted,
+                "target_dept_ids": list(instance.target_dept.values_list("id", flat=True)),
+                "target_role_ids": list(instance.target_role.values_list("id", flat=True)),
+            }
+        )
+        instances.append(values)
+    return {
+        "page": {
+            "name": page.name,
+            "layout_mode": page.layout_mode,
+            "layout_config": page.layout_config or {},
+            "bgcolor": page.bgcolor,
+            "styleid": page.styleid,
+            "is_remember_tab": page.is_remember_tab,
+            "status": page.status,
+            "sort": page.sort,
+        },
+        "instances": instances,
+    }
+
+
+def _clone_page_to_draft(page, request):
+    draft_code = _draft_page_code(page.code)
+    draft = PortalPage.all_objects.filter(code=draft_code).first()
+    if draft is not None:
+        if draft.is_deleted:
+            PortalPage.all_objects.filter(id=draft.id).update(is_deleted=False, update_datetime=timezone.now())
+            draft.refresh_from_db()
+        return draft, False
+
+    user = request.user if getattr(request.user, "is_authenticated", False) else None
+    draft = PortalPage.objects.create(
+        name=f"{page.name}（草稿）"[:64],
+        code=draft_code,
+        layout_mode=page.layout_mode,
+        layout_config=page.layout_config or {},
+        bgcolor=page.bgcolor,
+        styleid=page.styleid,
+        is_remember_tab=page.is_remember_tab,
+        status=1,
+        sort=page.sort,
+        creator=user,
+    )
+    for source in PortalWidgetInstance.objects.filter(page=page).select_related("widget_type"):
+        clone = PortalWidgetInstance.objects.create(
+            page=draft,
+            source_instance=source,
+            creator=user,
+            **_copy_instance_values(source),
+        )
+        _sync_instance_scope(source, clone)
+    _write_portal_audit(
+        request,
+        action="draft_create",
+        target_type="page",
+        target_id=page.code,
+        summary=f"创建门户草稿：{page.name}",
+        page=page,
+        after={"draft_code": draft.code},
+    )
+    return draft, True
+
+
+def _update_instance_from_draft(source, target):
+    for field, value in _copy_instance_values(source).items():
+        setattr(target, field, value)
+    target.is_deleted = False
+    target.save(update_fields=INSTANCE_UPDATE_FIELDS)
+    _sync_instance_scope(source, target)
+
+
+def _publish_draft(page, draft, request):
+    live_instances = {
+        instance.id: instance
+        for instance in PortalWidgetInstance.all_objects.filter(page=page)
+    }
+    seen_ids = set()
+    for source in PortalWidgetInstance.all_objects.filter(page=draft).select_related("source_instance"):
+        target = live_instances.get(source.source_instance_id) if source.source_instance_id else None
+        if source.is_deleted:
+            if target is not None and not target.is_deleted:
+                target.is_deleted = True
+                target.save(update_fields=["is_deleted", "update_datetime"])
+            continue
+        if target is None:
+            target = PortalWidgetInstance.objects.create(page=page, **_copy_instance_values(source))
+            source.source_instance = target
+            source.save(update_fields=["source_instance", "update_datetime"])
+        else:
+            _update_instance_from_draft(source, target)
+        _sync_instance_scope(source, target)
+        seen_ids.add(target.id)
+
+    for target in live_instances.values():
+        if target.id not in seen_ids and not target.is_deleted:
+            target.is_deleted = True
+            target.save(update_fields=["is_deleted", "update_datetime"])
+
+    for field in ("name", "layout_mode", "layout_config", "bgcolor", "styleid", "is_remember_tab", "sort"):
+        setattr(page, field, getattr(draft, field))
+    page.update_datetime = timezone.now()
+    page.save(update_fields=["name", "layout_mode", "layout_config", "bgcolor", "styleid", "is_remember_tab", "sort", "update_datetime"])
+    page.refresh_from_db()
+    latest = PortalPageRelease.objects.filter(page=page).aggregate(latest=Max("version")).get("latest") or 0
+    release = PortalPageRelease.objects.create(
+        page=page,
+        version=latest + 1,
+        note=(request.data.get("note") or "管理员发布门户草稿")[:255],
+        snapshot=_page_snapshot(page),
+        creator=request.user if getattr(request.user, "is_authenticated", False) else None,
+    )
+    _write_portal_audit(
+        request,
+        action="page_publish",
+        target_type="page",
+        target_id=page.code,
+        summary=f"发布门户草稿：{page.name}",
+        page=page,
+        after={"release_id": release.id, "version": release.version},
+    )
+    return release
+
+
+def _restore_page_snapshot(page, snapshot):
+    page_data = snapshot.get("page") or {}
+    for field in ("name", "layout_mode", "layout_config", "bgcolor", "styleid", "is_remember_tab", "status", "sort"):
+        if field in page_data:
+            setattr(page, field, page_data[field])
+    page.update_datetime = timezone.now()
+    page.save(update_fields=["name", "layout_mode", "layout_config", "bgcolor", "styleid", "is_remember_tab", "status", "sort", "update_datetime"])
+
+    existing = {instance.id: instance for instance in PortalWidgetInstance.all_objects.filter(page=page)}
+    seen_ids = set()
+    for item in snapshot.get("instances") or []:
+        if not isinstance(item, dict) or not item.get("id") or not item.get("widget_type_id"):
+            continue
+        target = existing.get(item["id"])
+        values = {field: item.get(field) for field in INSTANCE_COPY_FIELDS if field in item}
+        values["is_deleted"] = bool(item.get("is_deleted", False))
+        if target is None:
+            target = PortalWidgetInstance.objects.create(page=page, **values)
+        else:
+            for field, value in values.items():
+                setattr(target, field, value)
+            target.save(update_fields=[
+                "widget_type" if field == "widget_type_id" else field
+                for field in (*values.keys(), "update_datetime")
+            ])
+        target.target_dept.set(item.get("target_dept_ids") or [])
+        target.target_role.set(item.get("target_role_ids") or [])
+        seen_ids.add(target.id)
+    for target in existing.values():
+        if target.id not in seen_ids and not target.is_deleted:
+            target.is_deleted = True
+            target.save(update_fields=["is_deleted", "update_datetime"])
+
+
+def _reset_draft_from_page(page, draft):
+    for field in ("name", "layout_mode", "layout_config", "bgcolor", "styleid", "is_remember_tab", "status", "sort"):
+        setattr(draft, field, getattr(page, field) if field != "name" else f"{page.name}（草稿）"[:64])
+    draft.update_datetime = timezone.now()
+    draft.save(update_fields=["name", "layout_mode", "layout_config", "bgcolor", "styleid", "is_remember_tab", "status", "sort", "update_datetime"])
+    PortalWidgetInstance.all_objects.filter(page=draft).delete()
+    for source in PortalWidgetInstance.objects.filter(page=page).select_related("widget_type"):
+        clone = PortalWidgetInstance.objects.create(
+            page=draft,
+            source_instance=source,
+            creator=draft.creator,
+            **_copy_instance_values(source),
+        )
+        _sync_instance_scope(source, clone)
 
 
 def _layout_snapshot_items(page):
@@ -136,6 +364,107 @@ class PortalPageViewSet(SoftDeleteViewSet):
     filterset_fields = ["layout_mode", "status"]
     renderer_classes = [JSONRenderer]
     extra_filter_class = []  # 门户模板全院一份，不按创建人部门过滤
+
+    @action(detail=False, methods=["post"], url_path="ensure-draft")
+    def ensure_draft(self, request):
+        page_code = request.data.get("page_code", "home")
+        page = PortalPage.objects.filter(code=page_code, status=1).first()
+        if page is None:
+            return ErrorResponse(msg="正式门户页面不存在或已停用", code=404, status=404)
+        with transaction.atomic():
+            draft, created = _clone_page_to_draft(page, request)
+        return DetailResponse(
+            data={
+                "draft": PortalPageSerializer(draft, context={"request": request}).data,
+                "published": {"id": page.id, "code": page.code, "name": page.name},
+                "draft_version": _portal_page_version(draft),
+                "published_version": _portal_page_version(page),
+                "created": created,
+            },
+            msg="草稿已准备" if created else "草稿已加载",
+        )
+
+    @action(detail=False, methods=["get"], url_path="releases")
+    def releases(self, request):
+        page_code = request.query_params.get("page_code", "home")
+        page = PortalPage.objects.filter(code=page_code, status=1).first()
+        if page is None:
+            return ErrorResponse(msg="正式门户页面不存在或已停用", code=404, status=404)
+        releases = PortalPageRelease.objects.filter(page=page).select_related("creator")[:30]
+        return DetailResponse(
+            data=[
+                {
+                    "id": release.id,
+                    "version": release.version,
+                    "note": release.note,
+                    "published_at": release.published_at.isoformat() if release.published_at else "",
+                    "creator_name": getattr(release.creator, "name", "") if release.creator else "",
+                }
+                for release in releases
+            ]
+        )
+
+    @action(detail=False, methods=["post"], url_path="publish-draft")
+    def publish_draft(self, request):
+        page_code = request.data.get("page_code", "home")
+        expected_version = request.data.get("draft_version", "")
+        with transaction.atomic():
+            page = PortalPage.objects.select_for_update().filter(code=page_code, status=1).first()
+            draft = PortalPage.objects.select_for_update().filter(code=_draft_page_code(page_code), status=1).first()
+            if page is None or draft is None:
+                return ErrorResponse(msg="正式页面或草稿不存在，请先准备草稿", code=404, status=404)
+            current_version = _portal_page_version(draft)
+            if expected_version and expected_version != current_version:
+                return ErrorResponse(msg="草稿已被其他管理员更新，请刷新后再发布", code=409, status=409)
+            release = _publish_draft(page, draft, request)
+        return DetailResponse(
+            data={
+                "release_id": release.id,
+                "version": release.version,
+                "page_version": _portal_page_version(page),
+                "draft_version": _portal_page_version(draft),
+            },
+            msg=f"门户草稿已发布 v{release.version}",
+        )
+
+    @action(detail=False, methods=["post"], url_path="rollback-release")
+    def rollback_release(self, request):
+        page_code = request.data.get("page_code", "home")
+        release_id = request.data.get("release_id")
+        expected_version = request.data.get("page_version", "")
+        with transaction.atomic():
+            page = PortalPage.objects.select_for_update().filter(code=page_code, status=1).first()
+            if page is None:
+                return ErrorResponse(msg="正式门户页面不存在或已停用", code=404, status=404)
+            release = PortalPageRelease.objects.filter(page=page, id=release_id).first()
+            if release is None:
+                return ErrorResponse(msg="发布版本不存在或不属于当前页面", code=404, status=404)
+            if expected_version and expected_version != _portal_page_version(page):
+                return ErrorResponse(msg="正式门户已发生变化，请刷新发布历史后再回滚", code=409, status=409)
+            _restore_page_snapshot(page, release.snapshot or {})
+            draft, _ = _clone_page_to_draft(page, request)
+            _reset_draft_from_page(page, draft)
+            latest = PortalPageRelease.objects.filter(page=page).aggregate(latest=Max("version")).get("latest") or 0
+            rollback_release = PortalPageRelease.objects.create(
+                page=page,
+                version=latest + 1,
+                note=f"回滚到 v{release.version}",
+                snapshot=_page_snapshot(page),
+                creator=request.user if getattr(request.user, "is_authenticated", False) else None,
+            )
+            _write_portal_audit(
+                request,
+                action="page_publish_rollback",
+                target_type="page",
+                target_id=page.code,
+                summary=f"回滚门户发布版本：v{release.version}",
+                page=page,
+                after={"release_id": rollback_release.id, "source_release_id": release.id},
+            )
+        return DetailResponse(
+            data={"release_id": rollback_release.id, "version": rollback_release.version},
+            msg=f"已回滚到门户发布版本 v{release.version}",
+        )
 
     @action(detail=True, methods=["get"], url_path="layout-revisions")
     def layout_revisions(self, request, pk=None):
@@ -439,15 +768,23 @@ class PortalHomeView(APIView):
 
     def get(self, request):
         code = request.query_params.get("code", "home")
+        preview = request.query_params.get("preview") == "draft"
+        user = request.user if getattr(request.user, "is_authenticated", False) else None
+        if code != "home" and not (
+            preview
+            and code == _draft_page_code("home")
+            and user is not None
+            and getattr(user, "is_staff", False)
+        ):
+            return ErrorResponse(msg="门户页面不存在或无权预览", code=403, status=403)
         page = PortalPage.objects.filter(code=code, status=1).first()
         if page is None:
             return DetailResponse(data=None, msg=f"页面 {code} 未配置或已停用")
 
-        user = request.user if getattr(request.user, "is_authenticated", False) else None
         instances = visible_widget_instances(user, page)
 
         overrides = {}
-        if user is not None:
+        if user is not None and not preview:
             overrides = {
                 o.instance_id: o
                 for o in PortalUserLayout.objects.filter(user=user, instance__in=instances)
@@ -483,7 +820,7 @@ class PortalHomeView(APIView):
             })
 
         suppressed_user_widgets = []
-        if user is not None:
+        if user is not None and not preview:
             for uw in PortalUserWidget.objects.filter(user=user).select_related("widget_type"):
                 if uw.widget_type.status != 1:
                     suppressed_user_widgets.append({
@@ -515,6 +852,7 @@ class PortalHomeView(APIView):
                 "styleid": page.styleid,
                 "isRememberTab": page.is_remember_tab,
                 "version": _portal_page_version(page),
+                "preview": preview,
             },
             "widgets": widgets,
             "degraded": {

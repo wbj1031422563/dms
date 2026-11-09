@@ -14,6 +14,7 @@ from .models import (
     PortalAuditLog,
     PortalPage,
     PortalPageLayoutRevision,
+    PortalPageRelease,
     PortalUserLayout,
     PortalUserWidget,
     PortalWidgetInstance,
@@ -234,6 +235,93 @@ class PortalPersonalizationTests(TestCase):
         self.assertEqual(audit_response.status_code, 200, audit_response.data)
         self.assertEqual(audit_response.data["code"], 2000)
         self.assertGreaterEqual(len(audit_response.data["data"]), 2)
+
+    def test_draft_is_isolated_until_publish_and_release_can_rollback(self):
+        ensure_response = self.client.post(
+            "/api/portal/pages/ensure-draft/",
+            {"page_code": "home"},
+            format="json",
+        )
+
+        self.assertEqual(ensure_response.status_code, 200, ensure_response.data)
+        self.assertEqual(ensure_response.data["code"], 2000)
+        draft = PortalPage.objects.get(code="home__draft")
+        draft_instance = PortalWidgetInstance.objects.get(page=draft, source_instance=self.instance)
+        draft_instance.title = "草稿标题"
+        draft_instance.save()
+
+        live_response = self.client.get("/api/portal/home/")
+        self.assertFalse(any(widget["title"] == "草稿标题" for widget in live_response.data["data"]["widgets"]))
+
+        preview_response = self.client.get(
+            "/api/portal/home/",
+            {"code": "home__draft", "preview": "draft"},
+        )
+        self.assertEqual(preview_response.status_code, 200, preview_response.data)
+        self.assertTrue(any(widget["title"] == "草稿标题" for widget in preview_response.data["data"]["widgets"]))
+
+        ensure_again = self.client.post(
+            "/api/portal/pages/ensure-draft/",
+            {"page_code": "home"},
+            format="json",
+        )
+        first_publish = self.client.post(
+            "/api/portal/pages/publish-draft/",
+            {
+                "page_code": "home",
+                "draft_version": ensure_again.data["data"]["draft_version"],
+                "note": "第一版门户",
+            },
+            format="json",
+        )
+
+        self.assertEqual(first_publish.status_code, 200, first_publish.data)
+        first_release_id = first_publish.data["data"]["release_id"]
+        self.instance.refresh_from_db()
+        self.assertEqual(self.instance.title, "草稿标题")
+        self.assertEqual(self.instance.id, draft_instance.source_instance_id)
+
+        draft_instance.refresh_from_db()
+        draft_instance.title = "第二版标题"
+        draft_instance.save()
+        ensure_third = self.client.post(
+            "/api/portal/pages/ensure-draft/",
+            {"page_code": "home"},
+            format="json",
+        )
+        second_publish = self.client.post(
+            "/api/portal/pages/publish-draft/",
+            {
+                "page_code": "home",
+                "draft_version": ensure_third.data["data"]["draft_version"],
+                "note": "第二版门户",
+            },
+            format="json",
+        )
+        self.assertEqual(second_publish.status_code, 200, second_publish.data)
+        self.instance.refresh_from_db()
+        self.assertEqual(self.instance.title, "第二版标题")
+
+        current_version = self._page_version()
+        rollback_response = self.client.post(
+            "/api/portal/pages/rollback-release/",
+            {
+                "page_code": "home",
+                "release_id": first_release_id,
+                "page_version": current_version,
+            },
+            format="json",
+        )
+        self.assertEqual(rollback_response.status_code, 200, rollback_response.data)
+        self.instance.refresh_from_db()
+        self.assertEqual(self.instance.title, "草稿标题")
+        self.assertEqual(PortalPageRelease.objects.filter(page=self.page).count(), 3)
+
+        denied_preview = APIClient().get(
+            "/api/portal/home/",
+            {"code": "home__draft", "preview": "draft"},
+        )
+        self.assertEqual(denied_preview.status_code, 403, denied_preview.data)
 
     def test_admin_widget_instance_rejects_config_outside_schema(self):
         response = self.client.post(

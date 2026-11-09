@@ -5,10 +5,10 @@
 			<div class="portal-engine__bar">
 				<span class="portal-engine__bar-title">{{ page.name }}</span>
 				<div class="portal-engine__bar-actions">
-					<template v-if="!editMode">
+					<template v-if="!editMode && !previewMode">
 						<el-button size="small" :icon="EditPen" @click="enterEdit">自定义</el-button>
 					</template>
-				<template v-else>
+				<template v-else-if="editMode">
 					<span class="portal-engine__bar-tip">拖拽卡片调整位置，保存只影响你自己的首页</span>
 					<el-button size="small" type="success" plain :icon="Plus" @click="openMarket">添加组件</el-button>
 					<el-button size="small" type="primary" :loading="saving" @click="onSave">保存</el-button>
@@ -17,6 +17,14 @@
 				</template>
 				</div>
 			</div>
+			<el-alert
+				v-if="previewMode"
+				title="当前为管理员草稿预览，不会改变普通用户看到的正式首页。"
+				type="warning"
+				:closable="false"
+				show-icon
+				class="portal-engine__preview-tip"
+			/>
 			<el-alert
 				v-if="degraded.userWidgetCount"
 				type="warning"
@@ -142,7 +150,7 @@
  * 降级：接口失败 → el-result + 回旧版首页。
  */
 import { computed, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Close, EditPen, Plus, Rank } from '@element-plus/icons-vue';
 import { VueDraggable } from 'vue-draggable-plus';
@@ -154,6 +162,7 @@ import { widgetRegistry } from './widgets/registry';
 import { widgetMoreHandlers } from './widgets/moreHandlers';
 
 const router = useRouter();
+const route = useRoute();
 const loading = ref(false);
 const saving = ref(false);
 const page = ref<any>(null);
@@ -164,6 +173,7 @@ const editCols = ref<{ flag: string; size?: string; items: any[] }[]>([]);
 const marketVisible = ref(false);
 const marketList = ref<any[]>([]);
 const addingCode = ref('');
+const previewMode = ref(false);
 
 const slots = computed(() => page.value?.layoutConfig?.slots || []);
 
@@ -180,14 +190,21 @@ function resolveWidget(type: string) {
 async function load() {
 	loading.value = true;
 	try {
-		const res: any = await request({ url: '/api/portal/home/', method: 'get', params: { code: 'home' } });
+		const isDraftPreview = route.query.preview === 'draft';
+		const res: any = await request({
+			url: '/api/portal/home/',
+			method: 'get',
+			params: isDraftPreview ? { code: 'home__draft', preview: 'draft' } : { code: 'home' },
+		});
 		const data = res?.data;
 		if (data?.page) {
 			page.value = data.page;
+			previewMode.value = Boolean(data.page.preview);
 			widgets.value = data.widgets || [];
 			degraded.value = data.degraded || { suppressedTemplateCount: 0, userWidgetCount: 0, userWidgets: [] };
 		} else {
 			page.value = null;
+			previewMode.value = false;
 			degraded.value = { suppressedTemplateCount: 0, userWidgetCount: 0, userWidgets: [] };
 		}
 	} catch (e) {
@@ -370,6 +387,9 @@ onMounted(load);
 	color: var(--dms-text-secondary);
 }
 .portal-engine__degraded {
+	margin-bottom: var(--dms-space-3);
+}
+.portal-engine__preview-tip {
 	margin-bottom: var(--dms-space-3);
 }
 .portal-engine__columns {

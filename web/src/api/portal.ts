@@ -13,6 +13,30 @@ export function listPortalPages() {
 	return request({ url: '/api/portal/pages/', method: 'get', params: { limit: 1000 } });
 }
 
+export function ensurePortalDraft(pageCode = 'home') {
+	return request({ url: '/api/portal/pages/ensure-draft/', method: 'post', data: { page_code: pageCode } });
+}
+
+export function listPortalReleases(pageCode = 'home') {
+	return request({ url: '/api/portal/pages/releases/', method: 'get', params: { page_code: pageCode } });
+}
+
+export function publishPortalDraft(pageCode: string, draftVersion?: string, note?: string) {
+	return request({
+		url: '/api/portal/pages/publish-draft/',
+		method: 'post',
+		data: { page_code: pageCode, draft_version: draftVersion, note },
+	});
+}
+
+export function rollbackPortalRelease(pageCode: string, releaseId: number, pageVersion?: string) {
+	return request({
+		url: '/api/portal/pages/rollback-release/',
+		method: 'post',
+		data: { page_code: pageCode, release_id: releaseId, page_version: pageVersion },
+	});
+}
+
 export function getPortalHome() {
 	return request({ url: '/api/portal/home/', method: 'get', params: { code: 'home' } });
 }

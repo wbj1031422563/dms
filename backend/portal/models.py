@@ -93,10 +93,40 @@ class PortalPageLayoutRevision(CoreModel):
         return f"{self.page.code}/{self.id}"
 
 
+class PortalPageRelease(CoreModel):
+    """门户正式发布版本，保存可回滚的页面与组件完整快照。"""
+
+    page = models.ForeignKey(
+        to="portal.PortalPage",
+        on_delete=models.CASCADE,
+        related_name="releases",
+        verbose_name="正式页面",
+    )
+    version = models.PositiveIntegerField(verbose_name="发布版本")
+    note = models.CharField(max_length=255, default="", blank=True, verbose_name="发布说明")
+    snapshot = models.JSONField(default=dict, blank=True, verbose_name="发布快照")
+    published_at = models.DateTimeField(auto_now_add=True, verbose_name="发布时间")
+
+    class Meta:
+        db_table = table_prefix + "portal_page_release"
+        verbose_name = "门户发布版本"
+        verbose_name_plural = verbose_name
+        ordering = ("-version", "-id")
+        constraints = [
+            models.UniqueConstraint(fields=("page", "version"), name="portal_page_release_version_uniq"),
+        ]
+
+    def __str__(self):
+        return f"{self.page.code}/v{self.version}"
+
+
 class PortalAuditLog(CoreModel):
     """门户管理操作审计，不保存组件密钥或完整配置，仅记录可追溯摘要。"""
 
     ACTION_CHOICES = (
+        ("draft_create", "创建草稿"),
+        ("page_publish", "发布门户"),
+        ("page_publish_rollback", "回滚发布版本"),
         ("layout_save", "保存排版"),
         ("layout_rollback", "回滚排版"),
         ("instance_create", "新增卡片"),
@@ -274,6 +304,15 @@ class PortalWidgetInstance(SoftDeleteCoreModel):
     status = models.IntegerField(
         choices=STATUS_CHOICES, default=1, verbose_name="状态",
         help_text="2 占位 = 扩展预留位（首页显示占位卡，点亮后改启用）；0 下架不渲染",
+    )
+    source_instance = models.ForeignKey(
+        to="self",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="draft_copies",
+        verbose_name="草稿来源实例",
+        help_text="草稿页面实例映射到正式实例；发布时保持正式实例 ID，避免个人布局引用失效",
     )
 
     class Meta:
