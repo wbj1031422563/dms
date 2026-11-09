@@ -288,6 +288,22 @@
 				<el-button plain type="primary" @click="addSchemaField">添加字段</el-button>
 				<span class="portal-admin__hint">字段名只能使用英文字母、数字和下划线，且必须以字母开头；“用户可配”只对个人组件生效。</span>
 			</div>
+			<el-collapse v-if="schemaDraft.length" v-model="schemaPreviewOpen" class="portal-admin__schema-preview">
+				<el-collapse-item name="preview">
+					<template #title>
+						<span class="portal-admin__schema-preview-title">配置表单预览</span>
+						<el-tag size="small" type="info">仅预览，不保存</el-tag>
+					</template>
+					<el-alert
+						title="预览会复用门户实例的受控表单组件；字段值只保存在当前弹框内，保存 Schema 后才会成为正式契约。"
+						type="info"
+						:closable="false"
+						show-icon
+						class="portal-admin__schema-preview-tip"
+					/>
+					<SchemaForm v-model="schemaPreviewValues" :schema="schemaPreview" :field-labels="FIELD_LABELS" />
+				</el-collapse-item>
+			</el-collapse>
 			<template #footer>
 				<el-button @click="schemaVisible = false">取消</el-button>
 				<el-button type="primary" :loading="schemaSaving" @click="saveSchema">保存 Schema</el-button>
@@ -413,6 +429,8 @@ const schemaVisible = ref(false);
 const schemaSaving = ref(false);
 const schemaTarget = ref<any>(null);
 const schemaDraft = ref<any[]>([]);
+const schemaPreviewOpen = ref<string[]>([]);
+const schemaPreviewValues = ref<Record<string, any>>({});
 let schemaKey = 0;
 const revisionVisible = ref(false);
 const revisionLoading = ref(false);
@@ -432,6 +450,46 @@ const shelvedTypes = computed(() => types.value.filter((t) => t.status === 1));
 const schemaFields = computed(() => {
 	const t = types.value.find((x) => x.id === form.widget_type);
 	return t?.config_schema || {};
+});
+const schemaPreview = computed(() => {
+	const preview: Record<string, Record<string, any>> = {};
+	for (const [index, field] of schemaDraft.value.entries()) {
+		const name = String(field.name || `field${index + 1}`).trim() || `field${index + 1}`;
+		const type = SCHEMA_TYPE_OPTIONS.some((option) => option.value === field.type) ? field.type : 'string';
+		const definition: Record<string, any> = {
+			type,
+			label: String(field.label || '').trim() || name,
+			required: Boolean(field.required),
+			userEditable: Boolean(field.userEditable),
+		};
+		if (String(field.note || '').trim()) definition.note = String(field.note).trim();
+		if (String(field.defaultText ?? '').trim() || field.defaultEnabled) {
+			if (['string', 'textarea', 'url'].includes(type)) {
+				definition.default = String(field.defaultText ?? '');
+			} else {
+				try {
+					definition.default = JSON.parse(String(field.defaultText ?? ''));
+				} catch {
+					// 设计中的 JSON 尚未完成时，预览仍展示空控件，不阻断继续编辑。
+				}
+			}
+		}
+		if (type === 'enum' || type === 'array') {
+			const itemText = String(field.itemsText ?? '').trim();
+			if (type === 'array' && ['int', 'string'].includes(itemText)) {
+				definition.items = itemText;
+			} else if (itemText) {
+				try {
+					const items = JSON.parse(itemText);
+					if (Array.isArray(items)) definition.items = items;
+				} catch {
+					// 选项格式错误由保存时的正式校验提示，此处不阻断预览。
+				}
+			}
+		}
+		preview[name] = definition;
+	}
+	return preview;
 });
 const schemaFormRef = ref<any>(null);
 const FIELD_LABELS: Record<string, string> = {
@@ -543,6 +601,8 @@ function schemaDraftField(name = '', schema: Record<string, any> = {}) {
 function openSchemaDesigner(row: any) {
 	schemaTarget.value = row;
 	schemaDraft.value = Object.entries(row.config_schema || {}).map(([name, schema]) => schemaDraftField(name, schema as Record<string, any>));
+	schemaPreviewValues.value = {};
+	schemaPreviewOpen.value = [];
 	schemaVisible.value = true;
 }
 
@@ -1194,6 +1254,27 @@ onMounted(reload);
 .portal-admin__schema-footer .portal-admin__hint {
 	margin-top: 0;
 	flex: 1 1 260px;
+}
+.portal-admin__schema-preview {
+	margin-top: var(--dms-space-4);
+	border-top: 1px solid var(--dms-line);
+	border-bottom: 1px solid var(--dms-line);
+}
+.portal-admin__schema-preview-title {
+	margin-right: var(--dms-space-2);
+	font-weight: 600;
+}
+.portal-admin__schema-preview-tip {
+	margin-bottom: var(--dms-space-3);
+}
+.portal-admin__schema-preview :deep(.el-collapse-item__content) {
+	padding-bottom: var(--dms-space-3);
+}
+.portal-admin__schema-preview :deep(.lowcode-schema-form) {
+	padding: var(--dms-space-3);
+	border: 1px solid var(--dms-line-lighter);
+	border-radius: var(--dms-radius-md);
+	background: var(--dms-page-bg-deep);
 }
 .portal-admin__schema-row :deep(.el-form-item) {
 	width: 100%;
