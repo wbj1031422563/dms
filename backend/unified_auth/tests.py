@@ -1,11 +1,14 @@
 from dataclasses import dataclass
 
 from django.test import SimpleTestCase
+from django.test import TestCase
 
 from .coordinator import AuthCoordinator
 from .errors import AUTH_BAD_CREDENTIALS, AUTH_PROVIDER_DISABLED, AUTH_PROVIDER_NOT_FOUND
 from .providers.base import AuthContext, AuthResult, Identity
+from .providers.local import LocalProvider
 from .registry import ProviderRegistry
+from dvadmin.system.models import Users
 
 
 @dataclass
@@ -94,3 +97,53 @@ class AuthCoordinatorTests(SimpleTestCase):
         result = self.coordinator.logout("fake", AuthContext(correlation_id="corr-5"))
         self.assertEqual(result["provider"], "fake")
         self.assertEqual(result["correlation_id"], "corr-5")
+
+
+class LocalProviderTests(TestCase):
+    def setUp(self):
+        self.user = Users.objects.create(
+            username="local-provider-user",
+            name="本地测试用户",
+            email="local-provider@example.com",
+            mobile="13800000001",
+            is_active=True,
+        )
+        self.user.set_password("local-pass")
+        self.user.save(update_fields=["password"])
+        self.provider = LocalProvider()
+
+    def test_authenticates_by_username_and_returns_minimal_identity(self):
+        result = self.provider.authenticate(
+            {"username": "local-provider-user", "password": "local-pass"},
+            AuthContext(correlation_id="local-1"),
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(result.identity.username, "local-provider-user")
+        self.assertEqual(result.identity.source, "local")
+        self.assertEqual(result.correlation_id, "local-1")
+
+    def test_authenticates_by_email_or_mobile(self):
+        by_email = self.provider.authenticate(
+            {"identifier": "local-provider@example.com", "password": "local-pass"},
+            AuthContext(),
+        )
+        by_mobile = self.provider.authenticate(
+            {"identifier": "13800000001", "password": "local-pass"},
+            AuthContext(),
+        )
+        self.assertTrue(by_email.ok)
+        self.assertTrue(by_mobile.ok)
+
+    def test_missing_bad_and_disabled_credentials_are_normalized(self):
+        missing = self.provider.authenticate({}, AuthContext())
+        bad = self.provider.authenticate(
+            {"username": "local-provider-user", "password": "bad"}, AuthContext()
+        )
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+        disabled = self.provider.authenticate(
+            {"username": "local-provider-user", "password": "local-pass"}, AuthContext()
+        )
+        self.assertEqual(missing.error_code, "AUTH_PARAM_MISSING")
+        self.assertEqual(bad.error_code, AUTH_BAD_CREDENTIALS)
+        self.assertEqual(disabled.error_code, "AUTH_USER_DISABLED")
