@@ -36,7 +36,14 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
     create_serializer_class = SsoAppLinkCreateUpdateSerializer
     update_serializer_class = SsoAppLinkCreateUpdateSerializer
     search_fields = ["name"]
-    filterset_fields = ["is_enabled"]
+    filterset_fields = [
+        "is_enabled",
+        "access_mode",
+        "release_state",
+        "verification_status",
+        "health_status",
+        "scope_type",
+    ]
 
     @action(detail=False, methods=["get"], url_path="public", permission_classes=[])
     def public_list(self, request):

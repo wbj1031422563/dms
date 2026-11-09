@@ -115,6 +115,7 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
         },
         system_code: {
           title: '系统标识', type: 'input',
+          search: { show: true },
           column: { minWidth: 120 },
           form: {
             component: { placeholder: '如研发试验平台，保持稳定且唯一' },
@@ -156,6 +157,7 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
         },
         access_mode: {
           title: '接入方式', type: 'dict-select',
+          search: { show: true },
           dict: dict({
             data: [
               { label: '普通链接', value: 'link' },
@@ -172,6 +174,7 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
         },
         release_state: {
           title: '发布状态', type: 'dict-select',
+          search: { show: true },
           dict: dict({
             data: [
               { label: '仅链接', value: 'link' },
@@ -267,6 +270,7 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
         },
         health_status: {
           title: '健康状态', type: 'dict-select',
+          search: { show: true },
           dict: dict({
             data: [
               { label: '未检查', value: 'unknown', color: '#909399' },
@@ -289,6 +293,7 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
         },
         verification_status: {
           title: '验证状态', type: 'dict-select',
+          search: { show: true },
           dict: dict({
             data: [
               { label: '未验证', value: 'unverified' },

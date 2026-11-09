@@ -1,27 +1,31 @@
 <template>
-  <fs-page>
+  <fs-page class="sso-page">
     <el-tabs v-model="activeTab" class="sso-center-tabs" @tab-change="handleTabChange">
       <el-tab-pane label="SSO 总览" name="summary">
-        <ManagementSummary ref="summaryRef" />
+        <div class="sso-summary-pane">
+          <ManagementSummary ref="summaryRef" />
+        </div>
       </el-tab-pane>
       <el-tab-pane label="应用登记" name="apps">
-        <fs-crud ref="crudRef" v-bind="crudBinding">
-          <template #actionbar-right>
-            <el-button
-              type="danger"
-              v-auth="'ssoAppLink:BatchDelete'"
-              :icon="Delete"
-              :disabled="selectedRowsCount === 0"
-              @click="handleBatchDelete"
-            >
-              批量删除{{ selectedRowsCount > 0 ? `(${selectedRowsCount})` : '' }}
-            </el-button>
-          </template>
-          <!-- 自定义图标上传插槽 -->
-          <template #form_icon_image="{ form }">
-            <FsIconUpload v-model="form.icon_image" />
-          </template>
-        </fs-crud>
+        <div class="sso-app-pane">
+          <fs-crud ref="crudRef" v-bind="crudBinding">
+            <template #actionbar-right>
+              <el-button
+                type="danger"
+                v-auth="'ssoAppLink:BatchDelete'"
+                :icon="Delete"
+                :disabled="selectedRowsCount === 0"
+                @click="handleBatchDelete"
+              >
+                批量删除{{ selectedRowsCount > 0 ? `(${selectedRowsCount})` : '' }}
+              </el-button>
+            </template>
+            <!-- 自定义图标上传插槽 -->
+            <template #form_icon_image="{ form }">
+              <FsIconUpload v-model="form.icon_image" />
+            </template>
+          </fs-crud>
+        </div>
       </el-tab-pane>
     </el-tabs>
   </fs-page>
@@ -61,3 +65,59 @@ function handleTabChange(name: string) {
 }
 
 </script>
+
+<style scoped lang="scss">
+/*
+ * FastCrud 默认按内容计算高度。放入 el-tabs 后，如果 tabs 没有形成完整的
+ * flex 高度链，fs-crud-container 会退回 300px，表格体只剩一行左右。
+ * 这里让页面、tabs、pane、crud 逐级填满主内容区，并把滚动交给表格自身。
+ */
+.sso-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sso-center-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+
+  :deep(.el-tabs__header) {
+    flex: 0 0 auto;
+    margin-bottom: 0;
+  }
+
+  :deep(.el-tabs__content) {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 0;
+    overflow: hidden;
+  }
+
+  :deep(.el-tab-pane) {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .sso-summary-pane {
+    height: 100%;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .sso-app-pane {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  :deep(.fs-crud-container) {
+    height: 100%;
+    min-height: 0;
+  }
+}
+</style>
