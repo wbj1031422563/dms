@@ -65,6 +65,7 @@
 						:component="resolveWidget(w.type)"
 						:type="w.type"
 						:widget-id="w.id"
+						:page-code="previewMode ? 'home__draft' : 'home'"
 						:config="w.config"
 						:chrome="w.chrome"
 						:data-adapter="w.dataAdapter"
@@ -160,6 +161,7 @@ import WidgetHost from './widgets/WidgetHost.vue';
 import WidgetUnknown from './widgets/WidgetUnknown.vue';
 import { widgetRegistry } from './widgets/registry';
 import { widgetMoreHandlers } from './widgets/moreHandlers';
+import { reportPortalTelemetry } from '/@/utils/portalTelemetry';
 
 const router = useRouter();
 const route = useRoute();
@@ -187,10 +189,21 @@ function resolveWidget(type: string) {
 	return widgetRegistry[type] || WidgetUnknown;
 }
 
+function portalFailureType(error: any): 'network' | 'timeout' | 'http' | 'unknown' {
+	const status = Number(error?.response?.status || error?.status || 0);
+	const code = String(error?.code || '').toUpperCase();
+	if (status === 408 || code.includes('TIMEOUT')) return 'timeout';
+	if (status >= 400) return 'http';
+	if (error) return 'network';
+	return 'unknown';
+}
+
 async function load() {
 	loading.value = true;
+	const startedAt = performance.now();
+	const isDraftPreview = route.query.preview === 'draft';
+	const pageCode = isDraftPreview ? 'home__draft' : 'home';
 	try {
-		const isDraftPreview = route.query.preview === 'draft';
 		const res: any = await request({
 			url: '/api/portal/home/',
 			method: 'get',
@@ -202,14 +215,37 @@ async function load() {
 			previewMode.value = Boolean(data.page.preview);
 			widgets.value = data.widgets || [];
 			degraded.value = data.degraded || { suppressedTemplateCount: 0, userWidgetCount: 0, userWidgets: [] };
+			reportPortalTelemetry({
+				event: 'home_request',
+				page_code: pageCode,
+				duration_ms: performance.now() - startedAt,
+				preview: isDraftPreview,
+				status: 'success',
+			});
 		} else {
 			page.value = null;
 			previewMode.value = false;
 			degraded.value = { suppressedTemplateCount: 0, userWidgetCount: 0, userWidgets: [] };
+			reportPortalTelemetry({
+				event: 'home_request',
+				page_code: pageCode,
+				duration_ms: performance.now() - startedAt,
+				failure_type: 'unknown',
+				preview: isDraftPreview,
+				status: 'failure',
+			});
 		}
-	} catch (e) {
+	} catch (e: any) {
 		page.value = null;
 		degraded.value = { suppressedTemplateCount: 0, userWidgetCount: 0, userWidgets: [] };
+		reportPortalTelemetry({
+			event: 'home_request',
+			page_code: pageCode,
+			duration_ms: performance.now() - startedAt,
+			failure_type: portalFailureType(e),
+			preview: isDraftPreview,
+			status: 'failure',
+		});
 	} finally {
 		loading.value = false;
 	}
@@ -339,8 +375,8 @@ function onRefresh(_w: any) {
 }
 
 function onWidgetError(payload: { widgetId: string | number; widgetType: string; message: string }) {
-	// 组件错误已经在卡片内隔离；保留结构化日志，便于后续接入前端监控。
-	console.warn('[portal-widget-error]', payload);
+	// 组件错误已经在卡片内隔离；耗时与错误类型由 WidgetHost 上报，避免打印异常详情。
+	console.warn('[portal-widget-error]', { widgetId: payload.widgetId, widgetType: payload.widgetType });
 }
 
 function onMore(w: any) {

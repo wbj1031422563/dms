@@ -72,6 +72,40 @@ class PortalPersonalizationTests(TestCase):
         version = self._page_version()
         self.assertTrue(version)
 
+    def test_telemetry_accepts_low_risk_home_event_without_authentication(self):
+        response = APIClient().post(
+            "/api/portal/telemetry/",
+            {
+                "event": "home_request",
+                "page_code": "home",
+                "duration_ms": 42,
+                "preview": False,
+                "status": "success",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"], {"accepted": True})
+
+    def test_telemetry_rejects_unapproved_fields_and_widget_error_details(self):
+        response = APIClient().post(
+            "/api/portal/telemetry/",
+            {
+                "event": "widget_error",
+                "page_code": "home",
+                "widget_id": self.instance.id,
+                "widget_type": self.widget_type.code,
+                "duration_ms": 20,
+                "failure_type": "runtime",
+                "status": "failure",
+                "message": "this must never be collected",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+
     def test_personal_layout_rejects_unknown_slot(self):
         response = self.client.post(
             "/api/portal/user-layout/",

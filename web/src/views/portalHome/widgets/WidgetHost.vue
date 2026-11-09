@@ -17,6 +17,7 @@
 				:config="config"
 				:chrome="chrome"
 				:data-adapter="dataAdapter"
+				:onVnodeMounted="onWidgetMounted"
 				@saved="emit('saved')"
 			/>
 			<template #fallback>
@@ -32,8 +33,9 @@
  * 动态组件可能来自异步 chunk 或独立数据源，失败时只替换当前卡片内容，
  * 不让异常冒泡到门户根组件；重试会重新创建组件实例。
  */
-import { onErrorCaptured, ref, watch, type Component } from 'vue';
+import { nextTick, onErrorCaptured, ref, watch, type Component, type VNode } from 'vue';
 import { WarningFilled } from '@element-plus/icons-vue';
+import { reportPortalTelemetry } from '/@/utils/portalTelemetry';
 
 defineOptions({ name: 'PortalWidgetHost' });
 
@@ -41,6 +43,7 @@ const props = defineProps<{
 	component: Component;
 	type: string;
 	widgetId: string | number;
+	pageCode?: 'home' | 'home__draft';
 	config?: Record<string, any>;
 	chrome?: Record<string, any>;
 	dataAdapter?: string;
@@ -53,10 +56,50 @@ const emit = defineEmits<{
 
 const failed = ref(false);
 const renderKey = ref(0);
+const retryCount = ref(0);
+const loadStartedAt = ref(performance.now());
+const firstLoadReported = ref(false);
+
+function elapsed() {
+	return Math.max(0, Math.round(performance.now() - loadStartedAt.value));
+}
+
+function resetLoadMeasurement() {
+	loadStartedAt.value = performance.now();
+	firstLoadReported.value = false;
+}
+
+function onWidgetMounted(_vnode: VNode) {
+	if (failed.value || firstLoadReported.value) return;
+	firstLoadReported.value = true;
+	nextTick(() => {
+		reportPortalTelemetry({
+			event: 'widget_first_load',
+			page_code: props.pageCode || 'home',
+			widget_id: props.widgetId,
+			widget_type: props.type,
+			duration_ms: elapsed(),
+			retry_count: retryCount.value,
+			preview: props.pageCode === 'home__draft',
+			status: 'success',
+		});
+	});
+}
 
 onErrorCaptured((error) => {
 	if (!failed.value) {
 		failed.value = true;
+		reportPortalTelemetry({
+			event: 'widget_error',
+			page_code: props.pageCode || 'home',
+			widget_id: props.widgetId,
+			widget_type: props.type,
+			duration_ms: elapsed(),
+			failure_type: 'runtime',
+			retry_count: retryCount.value,
+			preview: props.pageCode === 'home__draft',
+			status: 'failure',
+		});
 		emit('error', {
 			widgetId: props.widgetId,
 			widgetType: props.type,
@@ -72,12 +115,25 @@ watch(
 	() => {
 		failed.value = false;
 		renderKey.value += 1;
+		resetLoadMeasurement();
 	},
 );
 
 function retry() {
+	retryCount.value += 1;
+	reportPortalTelemetry({
+		event: 'widget_retry',
+		page_code: props.pageCode || 'home',
+		widget_id: props.widgetId,
+		widget_type: props.type,
+		duration_ms: elapsed(),
+		retry_count: retryCount.value,
+		preview: props.pageCode === 'home__draft',
+		status: 'success',
+	});
 	failed.value = false;
 	renderKey.value += 1;
+	resetLoadMeasurement();
 }
 </script>
 

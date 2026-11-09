@@ -10,6 +10,7 @@ from portal.views import (
     PortalWidgetInstanceViewSet,
     PortalWidgetTypeViewSet,
 )
+from portal.telemetry import PortalTelemetryView
 
 app_name = "portal"
 
@@ -23,4 +24,5 @@ router.register("api/portal/user-widgets", PortalUserWidgetViewSet, basename="po
 urlpatterns = [
     path("api/portal/home/", PortalHomeView.as_view(), name="portal-home"),
     path("api/portal/user-layout/", PortalUserLayoutView.as_view(), name="portal-user-layout"),
+    path("api/portal/telemetry/", PortalTelemetryView.as_view(), name="portal-telemetry"),
 ] + router.urls
