@@ -3,6 +3,9 @@ from unittest.mock import Mock
 import requests
 from django.test import SimpleTestCase, TestCase
 
+from dvadmin.system.models import AuthAuditLog
+
+from .management_summary import build_sso_management_summary
 from .models import SsoAppLink
 from .serializers import SsoAppLinkCreateUpdateSerializer
 from .health import normalize_health_url, probe_health_url
@@ -111,3 +114,48 @@ class SsoAppHealthProbeTests(SimpleTestCase):
             normalize_health_url("https://admin:secret@system.example/healthz")
         with self.assertRaises(ValueError):
             normalize_health_url("https://system.example/healthz#private")
+
+
+class SsoManagementSummaryTests(TestCase):
+    def test_summary_aggregates_apps_and_redacts_audit_context(self):
+        SsoAppLink.objects.create(
+            name="已验证系统",
+            system_code="verified-system",
+            url="https://verified.example/",
+            access_mode="internal",
+            iam_target_system_id="internal:verified-system",
+            release_state="sso",
+            verification_status="verified",
+            health_status="healthy",
+            owner_name="负责人",
+        )
+        SsoAppLink.objects.create(
+            name="建设中系统",
+            system_code="building-system",
+            url="https://building.example/",
+            access_mode="link",
+            release_state="building",
+            verification_status="unverified",
+            health_status="unhealthy",
+        )
+        AuthAuditLog.objects.create(
+            provider="internal",
+            action="issue_ticket",
+            result="failure",
+            error_code="AUTH_TICKET_INVALID",
+            username="tester",
+            target_system="verified-system",
+            ip="10.0.0.1",
+            detail={"ticket": "must-not-be-returned", "reason": "replay"},
+        )
+
+        summary = build_sso_management_summary()
+
+        self.assertEqual(summary["overview"]["total"], 2)
+        self.assertEqual(summary["overview"]["ready_for_sso"], 1)
+        self.assertEqual(summary["overview"]["health_unhealthy"], 1)
+        self.assertEqual(summary["audit_24h"]["failure"], 1)
+        self.assertEqual(summary["recent_audits"][0]["target_system"], "verified-system")
+        self.assertNotIn("ip", summary["recent_audits"][0])
+        self.assertNotIn("detail", summary["recent_audits"][0])
+        self.assertNotIn("must-not-be-returned", str(summary))

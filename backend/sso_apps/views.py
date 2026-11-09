@@ -16,6 +16,7 @@ from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
 from sso_apps.models import SsoAppLink
 from sso_apps.visibility import visible_sso_apps
 from sso_apps.health import probe_health_url
+from sso_apps.management_summary import build_sso_management_summary
 
 logger = logging.getLogger(__name__)
 from sso_apps.serializers import SsoAppLinkSerializer, SsoAppLinkCreateUpdateSerializer
@@ -64,6 +65,11 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
             for obj in visible_sso_apps(request.user)
         ]
         return DetailResponse(data=data)
+
+    @action(detail=False, methods=["get"], url_path="management-summary")
+    def management_summary(self, request):
+        """SSO 管理中心概览；沿用应用目录的管理权限，不返回敏感审计字段。"""
+        return DetailResponse(data=build_sso_management_summary())
 
     @action(detail=False, methods=["post"], url_path="upload_icon")
     def upload_icon(self, request):

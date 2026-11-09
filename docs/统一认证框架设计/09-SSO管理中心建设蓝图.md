@@ -1,0 +1,129 @@
+# SSO 管理中心建设蓝图
+
+## 一、定位
+
+SSO 管理中心不是一个新的登录页面，而是统一管理“身份来源、应用接入、票据协议、验证发布和认证审计”的控制平面。
+
+```text
+身份来源平面       IAM / 泛微 OA / 本地账号 / 未来 OIDC
+                         ↓
+认证控制平面       SSO 管理中心
+                 Provider / Client / Secret / Audit
+                         ↓
+应用接入平面       DMS / 自研子系统 / OA 异构系统
+                         ↓
+业务权限平面       各系统自己的角色、菜单、数据权限和本地会话
+```
+
+核心原则：SSO 中心统一“认证”和“接入治理”，不统一接管所有业务权限。
+
+## 二、管理中心功能分层
+
+### 当前首版：接入治理中心
+
+已落地在现有“单点登录应用”菜单下：
+
+- SSO 总览：应用总数、可免密发布数、待治理项、24 小时认证审计。
+- 应用登记：系统编码、负责人、责任部门、认证通道、发布状态和可见范围。
+- 验证治理：未验证、联调中、已验证、已失效。
+- 健康治理：登记地址、显式检查、最近检查时间、低敏检查摘要。
+- 审计概览：IAM、OA、内部 SSO、本地账号的最近认证结果。
+
+当前实现复用 `sso_apps`、`AuthAuditLog` 和 `internal_sso`，不新增权限体系。
+
+### 第二阶段：认证接入中心
+
+后续增加以下模块：
+
+| 模块 | 管理内容 | 主要对象 |
+| --- | --- | --- |
+| Provider 管理 | IAM/OA/Internal/Local/OIDC 身份来源、启停、优先级 | `SsoProvider` |
+| Client 管理 | 新系统 client、回调地址、授权类型、环境、owner | `SsoClient` |
+| Secret 管理 | 目标独立 secret、密钥版本、启用/过期时间、轮换窗口 | `SsoSecretVersion` |
+| 验证记录 | L0/L1/L2/L3 结果、验证人、时间、证据链接、失效原因 | `SsoVerificationRecord` |
+| 审计中心 | 登录、签发、换票、注销、失败原因、来源/目标系统 | 现有 `AuthAuditLog` |
+| 策略中心 | 允许的 redirect URI、scope、渠道、灰度和回滚 | `SsoClientPolicy` |
+
+第二阶段只在真实系统出现相应需求时增加模型，不提前建设空壳字段。
+
+### 第三阶段：标准 SSO Provider
+
+当系统数量、跨域场景或独立审计需求达到条件后，增加：
+
+- OIDC Discovery：`/.well-known/openid-configuration`。
+- Authorization Code + PKCE。
+- RS256/ES256 非对称签名和 JWKS 公钥发布。
+- Access Token、Refresh Token、撤销、强制下线和会话管理。
+- 多节点、Redis/数据库票据存储、密钥轮换和告警。
+
+内部 ticket 继续作为遗留系统和内网快速接入通道，不强制一次性迁移。
+
+## 三、管理中心与新系统的关系
+
+新系统接入流程固定为：
+
+```text
+选择认证路线
+  → 注册系统和负责人
+  → 分配 target/client
+  → 配置独立 secret 或 OIDC 公钥
+  → 实现本地会话和登录兜底
+  → L0/L1 协议验证
+  → L2 真实用户验证
+  → 管理中心标记已验证
+  → 发布为可免密
+```
+
+新系统不得直接依赖门户页面内部实现。它只依赖以下稳定契约：
+
+- 内部 SSO v1：ticket + target + HMAC introspect。
+- OIDC：标准 discovery、授权码、token、userinfo、JWKS。
+- 统一审计字段：provider、action、result、source、target、correlation_id。
+- 统一状态机：建设中 → 仅链接 → 联调中 → 已验证 → 可免密。
+
+## 四、角色与权限
+
+| 角色 | 能力 |
+| --- | --- |
+| SSO 管理员 | 管理 Provider、Client、验证发布、密钥轮换和回滚 |
+| 系统负责人 | 查看和维护自己负责的系统信息，提交联调结果 |
+| 安全审计人员 | 查看认证审计、失败趋势、密钥和验证证据，不读取 secret |
+| 普通管理员 | 查看应用登记和健康状态，不执行密钥操作 |
+| 普通用户 | 只使用已发布且有可见权限的应用入口 |
+
+密钥查看、导出和轮换必须是独立高风险权限，并且不能通过前端回显明文 secret。
+
+## 五、当前版本的 API 边界
+
+当前首版使用：
+
+```text
+GET  /api/sso_app_links/management-summary/
+GET  /api/sso_app_links/
+POST /api/sso_app_links/{id}/check-health/
+POST /api/sso_app_links/{id}/mark-verified/
+POST /api/sso_app_links/{id}/invalidate-verification/
+POST /api/internal-sso/issue-ticket/
+POST /api/internal-sso/introspect/
+```
+
+`management-summary` 只返回汇总数据和脱敏审计摘要，不返回 IP、detail、ticket、token、secret 或完整异常对象。健康检查只使用登记册已有地址，不接受前端临时 URL。
+
+## 六、演进门槛
+
+| 触发信号 | 建议动作 |
+| --- | --- |
+| 1 个首个自研系统 | 继续使用内部 ticket，完成真实 L0/L1/L2 |
+| 2~3 个内部系统 | 增加 Provider/Client 登记和统一验证记录 |
+| 超过 3 个系统或开始跨域 | 评估独立 SSO Center 部署和 OIDC |
+| 需要移动端/第三方接入 | 直接采用 OIDC + PKCE，不扩展自定义 ticket |
+| DMS 不应成为运行依赖 | 新系统申请独立 IAM appId 或迁移 OIDC |
+| 出现集中踢人/全局注销需求 | 增加会话中心、撤销和 logout 机制 |
+
+## 七、当前开发顺序
+
+1. 完成当前 SSO 总览与应用登记管理中心首版。
+2. 选择首个真实自研子系统，按内部 SSO 模板完成 L0/L1/L2。
+3. 根据真实接入结果补 Provider/Client/VerificationRecord 数据模型。
+4. 抽取独立 `sso-center` 服务边界，DMS 门户改为应用目录和入口。
+5. 最后建设 OIDC Provider、JWKS、密钥轮换和高可用，不提前把未验证能力发布为生产登录方式。

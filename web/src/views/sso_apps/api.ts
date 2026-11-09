@@ -57,3 +57,8 @@ export function InvalidateVerification(id: number) {
 export function CheckHealth(id: number) {
   return request({ url: `${BASE}/${id}/check-health/`, method: 'post' });
 }
+
+/** SSO 管理中心低敏概览 */
+export function GetManagementSummary() {
+  return request({ url: `${BASE}/management-summary/`, method: 'get' });
+}
