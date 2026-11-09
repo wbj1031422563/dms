@@ -70,6 +70,7 @@ My_APPS = [
     "iam_role_integration.apps.IamRoleIntegrationConfig",
     "oa_integration",
     "internal_sso",
+    "unified_auth.apps.UnifiedAuthConfig",
     "page_guide",
     "task_input",
     "ai_knowledge.apps.AiKnowledgeConfig",
