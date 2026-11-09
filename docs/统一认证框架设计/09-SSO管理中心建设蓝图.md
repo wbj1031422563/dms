@@ -28,6 +28,7 @@ SSO 管理中心不是一个新的登录页面，而是统一管理“身份来�
 - 验证治理：未验证、联调中、已验证、已失效。
 - 健康治理：登记地址、显式检查、最近检查时间、低敏检查摘要。
 - 接入验证：L0 配置检查、L1 协议检查、L2 真实用户验收、L3 运行治理记录；支持检查项详情、证据链接和验证历史。
+- 接入契约：按登记项生成低敏“新系统接入契约包”，提供 target、路由、端点、接入步骤和 L0/L1 摘要，便于新系统独立开发和自测；契约包不回显 secret、ticket、token 或完整异常。
 - 审计概览：IAM、OA、内部 SSO、本地账号的最近认证结果。
 
 当前实现复用 `sso_apps`、`AuthAuditLog` 和 `internal_sso`，不新增权限体系。
@@ -120,6 +121,7 @@ POST /api/sso_app_links/{id}/invalidate-verification/
 GET  /api/sso_app_links/verification-records/
 POST /api/sso_app_links/{id}/validate-registration/
 POST /api/sso_app_links/{id}/record-verification/
+GET  /api/sso_app_links/{id}/onboarding-pack/
 POST /api/internal-sso/issue-ticket/
 POST /api/internal-sso/introspect/
 ```
@@ -145,3 +147,18 @@ POST /api/internal-sso/introspect/
 4. 根据真实接入数量和协议差异补 Provider/Client/Secret/Policy 模型，不把明文密钥放入业务表。
 5. 抽取独立 `sso-center` 服务边界，DMS 门户改为应用目录和入口。
 6. 最后建设 OIDC Provider、JWKS、密钥轮换和高可用，不提前把未验证能力发布为生产登录方式。
+
+## 八、外部方案借鉴后的协议分层
+
+CAS 的服务登记、服务绑定票据和单次校验适合作为 DMS 内部 ticket 的设计参照；Authelia 的会话 cookie、反向代理前置鉴权和基于规则的访问控制适合作为边缘访问层能力；泛微 OA 的统一工作台、应用目录、待办消息和异构系统 Adapter 适合作为门户运营层能力。三者不是同一层协议，DMS 按下面的边界组合：
+
+| 层 | DMS 当前/后续实现 | 适合借鉴的系统能力 |
+| --- | --- | --- |
+| 身份来源 | IAM/OA/本地账号 Provider Adapter | 泛微身份和组织集成 |
+| 票据接入 | target 绑定、短时、一次性内部 ticket | CAS service ticket |
+| 边缘访问 | DMS 门户入口、后续可选 forward-auth | Authelia session/access control |
+| 业务会话 | 每个子系统独立 session 和权限 | 不由 SSO 中心越权接管 |
+| 标准协议 | 达到跨域/移动端/第三方门槛后建设 OIDC | CAS 多协议演进思路 |
+| 运营治理 | 应用登记、健康、验证、回滚、待办/消息 | 泛微统一工作台 |
+
+当前不直接复制完整 CAS 或 Authelia 服务，原因是现阶段主要是同服务器自研系统，内部 ticket 已能覆盖目标；提前引入完整协议栈会增加密钥、会话、注销、代理和运维面。接入契约包先把新系统开发需要的稳定边界固化，后续以真实子系统和跨域需求驱动 Provider、Session、Policy 和 OIDC 模块。

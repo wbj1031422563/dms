@@ -15,6 +15,7 @@
         </el-select>
         <el-button :disabled="!selectedAppId" @click="runCheck('l0')">L0 配置检查</el-button>
         <el-button :disabled="!selectedAppId" @click="runCheck('l1')">L1 协议检查</el-button>
+        <el-button :disabled="!selectedAppId" @click="openOnboardingPack">接入契约</el-button>
         <el-button type="primary" :disabled="!selectedAppId" @click="openManualDialog">登记 L2/L3</el-button>
         <el-button :icon="Refresh" @click="loadAll">刷新</el-button>
       </div>
@@ -123,6 +124,45 @@
         <el-button type="primary" :loading="saving" @click="submitManualRecord">保存记录</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="packVisible" title="新系统接入契约" width="820px">
+      <template v-if="onboardingPack">
+        <el-alert
+          title="这是一份低敏接入包：只包含路由、协议路径、状态和布尔配置结果，不包含 ticket、token、secret。"
+          type="info"
+          :closable="false"
+          show-icon
+          class="sso-verification__pack-alert"
+        />
+        <el-descriptions :column="2" border size="small" class="sso-verification__detail">
+          <el-descriptions-item label="契约版本">{{ onboardingPack.contract_version }}</el-descriptions-item>
+          <el-descriptions-item label="接入路线">{{ onboardingPack.route?.route_mode }}</el-descriptions-item>
+          <el-descriptions-item label="系统标识">{{ onboardingPack.system?.system_code || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="内部 target">{{ onboardingPack.system?.target || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="门户启动路由">{{ onboardingPack.route?.portal_launch }}</el-descriptions-item>
+          <el-descriptions-item label="目标配置">
+            {{ onboardingPack.internal_target?.registered ? '已登记' : '待登记' }}
+          </el-descriptions-item>
+        </el-descriptions>
+        <el-divider content-position="left">接入步骤</el-divider>
+        <el-table :data="onboardingPack.steps || []" size="small" border>
+          <el-table-column prop="label" label="步骤" min-width="300" />
+          <el-table-column prop="required" label="要求" width="90">
+            <template #default="{ row }">{{ row.required ? '必需' : '按路线' }}</template>
+          </el-table-column>
+        </el-table>
+        <el-divider content-position="left">协议检查结果</el-divider>
+        <el-table :data="packCheckRows" size="small" border>
+          <el-table-column prop="level" label="级别" width="80" />
+          <el-table-column prop="summary" label="摘要" min-width="260" />
+          <el-table-column prop="result" label="结果" width="90" />
+        </el-table>
+      </template>
+      <template #footer>
+        <el-button @click="packVisible = false">关闭</el-button>
+        <el-button type="primary" @click="copyOnboardingPack">复制契约 JSON</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -130,7 +170,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { GetList, GetVerificationRecords, RecordVerification, ValidateRegistration } from './api';
+import { GetList, GetOnboardingPack, GetVerificationRecords, RecordVerification, ValidateRegistration } from './api';
 
 const loading = ref(false);
 const saving = ref(false);
@@ -141,6 +181,8 @@ const environment = ref<'test' | 'production'>('test');
 const detailVisible = ref(false);
 const detailRecord = ref<any>(null);
 const manualVisible = ref(false);
+const packVisible = ref(false);
+const onboardingPack = ref<any>(null);
 const manualForm = reactive({
   level: 'l2' as 'l2' | 'l3',
   result: 'passed' as 'passed' | 'failed' | 'pending',
@@ -154,6 +196,12 @@ const selectedAppLabel = computed(() => {
   return app ? appLabel(app) : '';
 });
 const detailChecks = computed(() => Object.values(detailRecord.value?.checks || {}));
+const packCheckRows = computed(() => {
+  return ['l0', 'l1'].map((level) => {
+    const check = onboardingPack.value?.checks?.[level] || {};
+    return { level: level.toUpperCase(), summary: check.summary || '-', result: check.result || '-' };
+  });
+});
 const metrics = computed(() => [
   { label: '验证记录', value: records.value.length, note: '当前筛选范围内' },
   { label: '通过记录', value: records.value.filter((item) => item.result === 'passed').length, note: '包括 L0/L1/L2/L3' },
@@ -229,6 +277,30 @@ function openManualDialog() {
   manualForm.evidence_url = '';
   manualForm.error_code = '';
   manualVisible.value = true;
+}
+
+async function openOnboardingPack() {
+  if (!selectedAppId.value) return ElMessage.warning('请先选择系统');
+  loading.value = true;
+  try {
+    const response: any = await GetOnboardingPack(Number(selectedAppId.value));
+    onboardingPack.value = response?.data || null;
+    packVisible.value = true;
+  } catch (error: any) {
+    ElMessage.error(error?.msg || '接入契约加载失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function copyOnboardingPack() {
+  if (!onboardingPack.value) return;
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(onboardingPack.value, null, 2));
+    ElMessage.success('契约 JSON 已复制');
+  } catch {
+    ElMessage.warning('当前浏览器不允许自动复制，请手动查看契约内容');
+  }
 }
 
 async function submitManualRecord() {

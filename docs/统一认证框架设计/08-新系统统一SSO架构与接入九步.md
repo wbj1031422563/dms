@@ -112,6 +112,8 @@ DMS 登录用户
 
 确定使用内部票据、IAM、OA 还是普通链接；补齐系统名称、`system_code`、负责人、责任部门、维护方、环境和本地登录兜底方式。没有 owner 的系统不进入可免密发布。
 
+登记完成后，管理员可以从接入验证中心生成该系统的“接入契约包”。契约包只包含系统标识、路由、端点、L0/L1 检查结果和接入步骤，不包含 secret、ticket、DMS JWT 或其他敏感值，便于直接交给 Java/Node/Go 等目标系统开发人员使用。
+
 ### 2. 申请并生成独立 target
 
 target 例如 `sys_x`，全局唯一且长期稳定。DMS 的 `INTERNAL_SSO_TARGETS`、应用登记册和目标系统配置必须使用同一个 target；不能用 URL、系统名称或可变版本号代替。
@@ -205,6 +207,7 @@ python manage.py export_internal_sso_contract --pretty
 | `check_internal_sso_targets --strict` | 发布前检查 landing、introspect、独立 secret 和重复地址 |
 | `07-首个自研子系统内部SSO接入模板.md` | Django 目标系统落地页、入站/出站示例与验收表 |
 | `sso_apps` 应用登记册 | owner、健康检查、验证状态、发布状态和门户入口 |
+| `GET /api/sso_app_links/{id}/onboarding-pack/` | 输出低敏接入契约包、路由说明、L0/L1 检查摘要和实施步骤 |
 
 新系统只需要实现自己的本地会话和 Adapter，不需要复制 DMS 的用户权限、门户布局或 OA 业务代码。
 
@@ -215,3 +218,13 @@ python manage.py export_internal_sso_contract --pretty
 - 不把 DMS JWT 作为跨系统通用 token。
 - 不在没有真实账号和地址时伪造 L2/L3 验收结果。
 - 不在当前阶段建设完整 ESB、完整低代码平台或大而全 OAuth Provider。
+
+## 九、借鉴 CAS / Authelia / 泛微 OA 后的落地边界
+
+这些系统适合借鉴的是成熟的边界和治理方式，不是把多个协议和产品代码直接拼进 DMS：
+
+- CAS 的核心启发是“服务登记 + 服务绑定的一次性 service ticket + 服务端一次性校验”。DMS 当前的 `target`、应用登记册、60 秒一次性 ticket 和 introspect 已经对应这一层；后续若要兼容 CAS，只增加 CAS Adapter，不改变内部 ticket 的安全边界。
+- Authelia 的核心启发是“集中会话 + 反向代理前置鉴权 + 按域名/路径/组配置访问策略”。这适合 DMS 部署在 Nginx/Traefik 前面的统一入口场景，后续可增加 `forward-auth` 适配和策略检查，但不让代理层替代各业务系统的本地权限。
+- 泛微 OA 的核心启发是“统一工作台、应用目录、待办/消息和异构系统适配”。DMS 保留应用登记、负责人、健康状态、发布状态和审计，再逐步接入 OA Ticket、待办和消息 Adapter；OA OpenAPI Token 只在服务端使用，不进入浏览器。
+
+因此，DMS 的完整路线固定为：内部 ticket 作为同服务器快速接入；CAS-like service registry 作为票据治理思路；Authelia-like session/policy 作为边缘访问控制能力；达到跨域、移动端或第三方接入门槛后，再建设标准 OIDC Provider。不同阶段共存，但不把 DMS JWT、OA Token 和内部 ticket 混用。

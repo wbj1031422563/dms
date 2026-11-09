@@ -1,0 +1,106 @@
+"""生成新系统 SSO 接入契约包。
+
+契约包只包含登记元数据、协议路径、布尔配置状态和低敏检查结果，
+不包含 ticket、token、secret、完整异常或目标系统响应正文。
+"""
+
+from django.conf import settings
+
+from .models import SsoAppLink
+from .verification import run_registration_checks
+
+
+CONTRACT_VERSION = "sso-onboarding-v1"
+
+
+def _internal_target(link):
+    target_id = str(link.iam_target_system_id or "").strip()
+    if not target_id.startswith("internal:"):
+        return ""
+    return target_id[len("internal:"):].strip()
+
+
+def _internal_target_status(target):
+    targets = dict(getattr(settings, "INTERNAL_SSO_TARGETS", {}) or {})
+    entry = targets.get(target)
+    if isinstance(entry, str):
+        entry = {"landing": entry}
+    entry = dict(entry or {})
+    shared_secret_ready = bool(str(getattr(settings, "INTERNAL_SSO_SHARED_SECRET", "") or "").strip())
+    target_secret_ready = bool(str(entry.get("secret") or entry.get("shared_secret") or "").strip())
+    secret_ready = target_secret_ready or (
+        shared_secret_ready and not getattr(settings, "INTERNAL_SSO_REQUIRE_TARGET_SECRET", False)
+    )
+    return {
+        "registered": bool(entry),
+        "landing_configured": bool(str(entry.get("landing") or "").strip()),
+        "introspect_configured": bool(str(entry.get("introspect") or "").strip()),
+        "secret_configured": secret_ready,
+    }
+
+
+def _route_name(access_mode):
+    return {
+        "internal": "dms-internal-ticket",
+        "iam": "iam-bridge",
+        "oa": "oa-ticket",
+        "link": "direct-link",
+    }.get(access_mode, "manual-review")
+
+
+def build_onboarding_pack(link: SsoAppLink) -> dict:
+    """返回可给新系统开发人员使用的低敏接入包。"""
+
+    target = _internal_target(link)
+    target_status = _internal_target_status(target) if link.access_mode == "internal" and target else {
+        "registered": False,
+        "landing_configured": False,
+        "introspect_configured": False,
+        "secret_configured": False,
+    }
+    l0 = run_registration_checks(link, level="l0")
+    l1 = run_registration_checks(link, level="l1")
+    return {
+        "contract_version": CONTRACT_VERSION,
+        "system": {
+            "id": link.id,
+            "name": link.name,
+            "system_code": link.system_code,
+            "target": target,
+            "access_mode": link.access_mode,
+            "release_state": link.release_state,
+            "verification_status": link.verification_status,
+            "owner_name": link.owner_name,
+            "owner_department": link.owner_department,
+            "entry_url": link.url,
+        },
+        "route": {
+            "route_mode": _route_name(link.access_mode),
+            "portal_launch": "internal-jump" if link.access_mode == "internal" else "direct-or-provider-route",
+            "issue_ticket_endpoint": "POST /api/internal-sso/issue-ticket/",
+            "introspect_endpoint": "POST /api/internal-sso/introspect/",
+            "inbound_exchange_endpoint": "POST /api/internal-sso/sso-ticket-exchange/",
+        },
+        "internal_target": target_status,
+        "checks": {
+            "l0": l0,
+            "l1": l1,
+        },
+        "steps": [
+            {"key": "register", "label": "登记系统、负责人和 system_code", "required": True},
+            {"key": "target", "label": "确定稳定 target 并完成服务端白名单配置", "required": link.access_mode == "internal"},
+            {"key": "adapter", "label": "实现目标系统落地页、后端换票和本地会话", "required": link.access_mode in {"internal", "iam", "oa"}},
+            {"key": "fallback", "label": "保留目标系统本地登录和退出能力", "required": True},
+            {"key": "l0-l1", "label": "完成 L0/L1 配置与协议检查", "required": True},
+            {"key": "l2", "label": "使用真实账号完成生产环境 L2", "required": True},
+            {"key": "release", "label": "管理员确认后发布为可免密", "required": True},
+        ],
+        "security": {
+            "ticket_single_use": True,
+            "ticket_ttl_seconds": 60,
+            "browser_must_not_compute_hmac": True,
+            "browser_must_not_store_ticket_as_session": True,
+            "secret_location": "server-side environment or secret manager",
+            "sensitive_values_included": False,
+        },
+    }

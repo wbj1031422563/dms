@@ -18,6 +18,7 @@ from sso_apps.models import SsoAppLink, SsoVerificationRecord
 from sso_apps.visibility import visible_sso_apps
 from sso_apps.health import probe_health_url
 from sso_apps.management_summary import build_sso_management_summary
+from sso_apps.onboarding import build_onboarding_pack
 
 logger = logging.getLogger(__name__)
 from sso_apps.serializers import (
@@ -83,6 +84,11 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
     def management_summary(self, request):
         """SSO 管理中心概览；沿用应用目录的管理权限，不返回敏感审计字段。"""
         return DetailResponse(data=build_sso_management_summary())
+
+    @action(detail=True, methods=["get"], url_path="onboarding-pack")
+    def onboarding_pack(self, request, pk=None):
+        """返回当前系统的新系统接入契约包，不返回任何 secret 或票据。"""
+        return DetailResponse(data=build_onboarding_pack(self.get_object()))
 
     @action(detail=False, methods=["get"], url_path="verification-records")
     def verification_records(self, request):

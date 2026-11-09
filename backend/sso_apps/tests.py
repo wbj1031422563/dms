@@ -293,3 +293,30 @@ class SsoHealthCheckApiTests(TestCase):
         self.assertEqual(response.data["code"], 2000)
         self.assertEqual(len(response.data["data"]), 1)
         self.assertEqual(response.data["data"][0]["environment"], "production")
+
+    def test_onboarding_pack_is_reusable_and_low_sensitivity(self):
+        link = SsoAppLink.objects.create(
+            name="契约包系统",
+            system_code="onboarding-pack",
+            url="https://system.example/",
+            access_mode="internal",
+            iam_target_system_id="internal:sys_pack",
+            owner_name="负责人",
+            owner_department="研发中心",
+            health_check_url="https://system.example/healthz",
+        )
+
+        response = self.client.get(
+            f"/api/sso_app_links/{link.id}/onboarding-pack/",
+            HTTP_USER_AGENT="sso-tests",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 2000)
+        pack = response.data["data"]
+        self.assertEqual(pack["contract_version"], "sso-onboarding-v1")
+        self.assertEqual(pack["system"]["target"], "sys_pack")
+        self.assertEqual(pack["route"]["portal_launch"], "internal-jump")
+        self.assertFalse(pack["security"]["sensitive_values_included"])
+        self.assertFalse(pack["internal_target"]["secret_configured"])
+        self.assertNotIn("sys_pack-secret", str(pack))

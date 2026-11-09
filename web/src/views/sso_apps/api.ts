@@ -75,6 +75,11 @@ export function GetVerificationRecords(appId?: number | '', environment?: 'test'
   });
 }
 
+/** 获取当前系统的新系统接入契约包；只返回低敏元数据和布尔配置状态 */
+export function GetOnboardingPack(id: number) {
+  return request({ url: `${BASE}/${id}/onboarding-pack/`, method: 'get' });
+}
+
 /** 执行 L0 配置检查或 L1 静态协议配置检查 */
 export function ValidateRegistration(id: number, level: 'l0' | 'l1', environment = 'test') {
   return request({
