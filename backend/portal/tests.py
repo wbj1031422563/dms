@@ -72,6 +72,38 @@ class PortalPersonalizationTests(TestCase):
         version = self._page_version()
         self.assertTrue(version)
 
+    def test_template_cache_does_not_cache_personal_layout_result(self):
+        from .template_cache import get_portal_template
+
+        # 先建立模板缓存，随后只修改个人覆盖层。
+        template = get_portal_template(self.page)
+        self.assertEqual(template["instances"][0]["id"], self.instance.id)
+
+        user = Users.objects.create(
+            username="portal-cache-user",
+            name="缓存边界测试用户",
+            is_active=True,
+        )
+        user_client = APIClient()
+        user_client.force_authenticate(user=user)
+        first = user_client.get("/api/portal/home/")
+        self.assertIn(self.instance.id, [item["id"] for item in first.data["data"]["widgets"]])
+
+        PortalUserLayout.objects.create(user=user, instance=self.instance, hidden=True)
+        second = user_client.get("/api/portal/home/")
+        self.assertNotIn(self.instance.id, [item["id"] for item in second.data["data"]["widgets"]])
+
+    def test_template_cache_revision_invalidates_after_instance_save(self):
+        from .template_cache import get_portal_template
+
+        get_portal_template(self.page)
+        self.instance.title = "缓存失效后的标题"
+        with self.captureOnCommitCallbacks(execute=True):
+            self.instance.save(update_fields=["title", "update_datetime"])
+
+        template = get_portal_template(self.page)
+        self.assertEqual(template["instances"][0]["title"], "缓存失效后的标题")
+
     def test_telemetry_accepts_low_risk_home_event_without_authentication(self):
         response = APIClient().post(
             "/api/portal/telemetry/",

@@ -44,7 +44,8 @@ from portal.serializers import (
     PortalWidgetTypeCreateUpdateSerializer,
     PortalWidgetTypeSerializer,
 )
-from portal.visibility import visible_widget_instances
+from portal.template_cache import get_portal_template, invalidate_portal_template
+from portal.visibility import visible_template_instances, visible_widget_instances
 from portal.validation import MAX_LAYOUT_ITEMS, validate_layout_values, validate_user_widget_config
 
 logger = logging.getLogger(__name__)
@@ -528,6 +529,7 @@ class PortalPageViewSet(SoftDeleteViewSet):
                 after={"revision_id": revision.id, "items": revision.items or []},
             )
 
+        invalidate_portal_template(page.id)
         page.refresh_from_db()
         return DetailResponse(
             data={"revision_id": revision.id, "page_version": _portal_page_version(page)},
@@ -736,6 +738,7 @@ class PortalWidgetInstanceViewSet(SoftDeleteViewSet):
                 after={"items": _layout_snapshot_items(page)},
             )
 
+        invalidate_portal_template(page.id)
         page.refresh_from_db()
         return DetailResponse(
             data={
@@ -751,7 +754,12 @@ class PortalWidgetInstanceViewSet(SoftDeleteViewSet):
 
 
 def _merged_chrome(widget_type, chrome):
-    merged = dict(widget_type.default_chrome or {})
+    default_chrome = (
+        widget_type.get("default_chrome")
+        if isinstance(widget_type, dict)
+        else widget_type.default_chrome
+    )
+    merged = dict(default_chrome or {})
     merged.update(chrome or {})
     return merged
 
@@ -781,41 +789,43 @@ class PortalHomeView(APIView):
         if page is None:
             return DetailResponse(data=None, msg=f"页面 {code} 未配置或已停用")
 
-        instances = visible_widget_instances(user, page)
+        template = get_portal_template(page)
+        instances = visible_template_instances(user, template)
 
         overrides = {}
         if user is not None and not preview:
+            visible_instance_ids = [item["id"] for item in instances]
             overrides = {
                 o.instance_id: o
-                for o in PortalUserLayout.objects.filter(user=user, instance__in=instances)
+                for o in PortalUserLayout.objects.filter(user=user, instance_id__in=visible_instance_ids)
             }
 
         widgets = []
         suppressed_template_count = 0
         for inst in instances:
-            wt = inst.widget_type
-            if wt.status != 1:  # 类型下架后存量实例不渲染（数据保留）
+            wt = inst["widget_type"]
+            if wt["status"] != 1:  # 类型下架后存量实例不渲染（数据保留）
                 suppressed_template_count += 1
                 continue
-            ov = overrides.get(inst.id)
+            ov = overrides.get(inst["id"])
             if ov is not None and ov.hidden:
                 continue
             widgets.append({
-                "id": inst.id,
+                "id": inst["id"],
                 "source": "template",
-                "type": wt.code,
-                "title": inst.title,
-                "chrome": _merged_chrome(wt, inst.chrome),
-                "config": inst.config,
-                "dataAdapter": inst.data_adapter,
-                "placeholder": inst.status == 2,
+                "type": wt["code"],
+                "title": inst["title"],
+                "chrome": _merged_chrome(wt, inst["chrome"]),
+                "config": inst["config"],
+                "dataAdapter": inst["data_adapter"],
+                "placeholder": inst["status"] == 2,
                 "layout": {
-                    "slot": (ov.slot if ov and ov.slot else inst.slot),
-                    "sort": (ov.sort if ov and ov.sort is not None else inst.sort),
-                    "x": (ov.x if ov and ov.x is not None else inst.x),
-                    "y": (ov.y if ov and ov.y is not None else inst.y),
-                    "w": (ov.w if ov and ov.w is not None else inst.w),
-                    "h": (ov.h if ov and ov.h is not None else inst.h),
+                    "slot": (ov.slot if ov and ov.slot else inst["slot"]),
+                    "sort": (ov.sort if ov and ov.sort is not None else inst["sort"]),
+                    "x": (ov.x if ov and ov.x is not None else inst["x"]),
+                    "y": (ov.y if ov and ov.y is not None else inst["y"]),
+                    "w": (ov.w if ov and ov.w is not None else inst["w"]),
+                    "h": (ov.h if ov and ov.h is not None else inst["h"]),
                 },
             })
 
@@ -844,13 +854,7 @@ class PortalHomeView(APIView):
 
         data = {
             "page": {
-                "code": page.code,
-                "name": page.name,
-                "layoutMode": page.layout_mode,
-                "layoutConfig": page.layout_config,
-                "bgcolor": page.bgcolor,
-                "styleid": page.styleid,
-                "isRememberTab": page.is_remember_tab,
+                **template["page"],
                 "version": _portal_page_version(page),
                 "preview": preview,
             },

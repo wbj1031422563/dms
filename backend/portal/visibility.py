@@ -32,3 +32,28 @@ def visible_widget_instances(user, page):
     if role_ids:
         visible_q |= Q(scope_type=1, target_role__id__in=role_ids)
     return qs.filter(visible_q).distinct().order_by("slot", "sort", "id")
+
+
+def visible_template_instances(user, template):
+    """仅在缓存的模板结构上做实时可见性计算，不缓存用户权限结果。"""
+
+    instances = template.get("instances", [])
+    if user is not None and getattr(user, "is_authenticated", False) and getattr(user, "is_superuser", False):
+        return instances
+
+    public_instances = [item for item in instances if item.get("scope_type") == 3]
+    if user is None or not getattr(user, "is_authenticated", False):
+        return public_instances
+
+    org_ids = user_org_ids(user)
+    role_ids = set(user.role.values_list("id", flat=True))
+    visible = []
+    for item in instances:
+        scope_type = item.get("scope_type")
+        if scope_type == 3:
+            visible.append(item)
+        elif scope_type == 2 and org_ids.intersection(item.get("target_dept_ids") or []):
+            visible.append(item)
+        elif scope_type == 1 and role_ids.intersection(item.get("target_role_ids") or []):
+            visible.append(item)
+    return visible
