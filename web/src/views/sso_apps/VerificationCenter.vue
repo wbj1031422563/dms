@@ -9,7 +9,7 @@
         <el-select v-model="selectedAppId" clearable filterable placeholder="选择系统" class="sso-verification__app-select" @change="loadRecords">
           <el-option v-for="app in apps" :key="app.id" :label="appLabel(app)" :value="app.id" />
         </el-select>
-        <el-select v-model="environment" class="sso-verification__env-select">
+        <el-select v-model="environment" class="sso-verification__env-select" @change="loadRecords">
           <el-option label="测试环境" value="test" />
           <el-option label="生产环境" value="production" />
         </el-select>
@@ -21,7 +21,7 @@
     </div>
 
     <el-alert
-      title="发布规则：L0/L1 通过不等于免密上线；必须用真实账号完成 L2，管理员确认后才允许发布为可免密。"
+      title="发布规则：L0/L1 通过不等于免密上线；测试环境 L2 只进入联调中，必须完成生产环境 L2 后才允许发布为可免密。"
       type="info"
       :closable="false"
       show-icon
@@ -182,7 +182,7 @@ async function loadApps() {
 }
 
 async function loadRecords() {
-  const response: any = await GetVerificationRecords(selectedAppId.value);
+  const response: any = await GetVerificationRecords(selectedAppId.value, environment.value);
   records.value = Array.isArray(response?.data) ? response.data : [];
 }
 

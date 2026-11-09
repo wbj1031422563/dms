@@ -141,7 +141,7 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
 		  form: {
             value: '',
             component: { placeholder: '竹云 appId，或 internal:sys_x' },
-            helper: '竹云免密填写 appId；内部子系统填写 internal:<系统标识>，由门户走内部一次性票据 SSO',
+            helper: '竹云免密填写 appId；同服务器自研子系统推荐填写 internal:<系统标识>，由 DMS 内部票据中心统一签发一次性票据',
           },
         },
         scene_group: {
@@ -168,13 +168,13 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
               { label: '普通链接', value: 'link' },
               { label: '竹云免密', value: 'iam' },
               { label: '经 OA', value: 'oa' },
-              { label: '内部票据', value: 'internal' },
+              { label: 'DMS 内部票据（推荐）', value: 'internal' },
             ],
           }),
           column: { width: 100 },
           form: {
             value: 'link',
-            helper: '内部票据填写 internal:<目标系统标识>；经 OA 的免密需完成真实链路验证',
+            helper: '同服务器自研系统优先使用 DMS 内部票据；经 OA 的免密需完成真实链路验证',
           },
         },
         release_state: {
@@ -190,7 +190,7 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
           column: { width: 90 },
           form: {
             value: 'link',
-            helper: '可免密仅在接入方式为「竹云免密」时走中转页；建设中的卡片可见但不能点',
+            helper: '可免密仅在 IAM 或 DMS 内部票据完成生产 L2 后走中转页；建设中的卡片可见但不能点',
           },
         },
         scope_type: {

@@ -2,7 +2,7 @@
 
 > 目标：后续每新增一个业务系统，都能单独验证、单独登录、统一从 DMS 门户进入，且不因为 DMS 或某个兄弟系统故障而失去本地登录能力。
 >
-> 当前默认路线：**DMS 作为内部身份枢纽，内部子系统使用 target 绑定的一次性票据；系统成熟后再申请独立 IAM appId 或接入 OIDC。**
+> 当前默认路线：**DMS 作为内部票据中心，内部子系统统一从 DMS 获取 target 绑定的一次性票据；系统成熟后再申请独立 IAM appId 或接入 OIDC。** 同服务器部署的多个自研系统可以复用同一个 DMS 签发入口，仍然保留各自 target、验签边界、本地会话和权限。
 >
 > 管理中心产品化蓝图见：[09-SSO管理中心建设蓝图](09-SSO管理中心建设蓝图.md)。
 
@@ -82,6 +82,8 @@ DMS 登录用户
 - 时间戳偏差不超过 300 秒；错误目标、错误 secret、过期票据统一失败。
 - 身份只返回 `work_no`、`username`、`name`、部门和必要联系方式，不返回密码、全量角色或业务正文。
 - 统一契约与跨语言测试向量可通过 `python manage.py export_internal_sso_contract --pretty` 导出。
+
+这里的“DMS 全局票据”是统一的签发中心和协议入口，不是跨系统长期通用 token。DMS 仍为每个 target 绑定票据，目标系统可按规模选择目标独立 secret；同服务器早期快速接入可以兼容 `INTERNAL_SSO_SHARED_SECRET`，但生产环境建议逐步切换 `INTERNAL_SSO_REQUIRE_TARGET_SECRET=True`，避免一个系统的密钥泄露扩大影响面。
 
 ### 3.2 入站流程：新系统回到 DMS
 

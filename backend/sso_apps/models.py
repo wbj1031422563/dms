@@ -87,7 +87,7 @@ class SsoAppLink(SoftDeleteCoreModel):
     release_state = models.CharField(
         max_length=16, choices=RELEASE_STATE_CHOICES, default="link",
         verbose_name="发布状态",
-        help_text="建设中不可点；仅链接直接打开地址；可免密且接入方式为竹云时走中转页。OA 免密未对用户开放前，oa 仍按普通链接打开",
+        help_text="建设中不可点；仅链接直接打开地址；可免密且接入方式为 IAM 或内部票据时走中转页。OA 免密未对用户开放前，oa 仍按普通链接打开",
     )
     owner_name = models.CharField(
         max_length=64, blank=True, default="",

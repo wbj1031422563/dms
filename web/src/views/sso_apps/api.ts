@@ -64,11 +64,14 @@ export function GetManagementSummary() {
 }
 
 /** 获取 SSO 接入验证历史；只返回低敏检查项和结果摘要 */
-export function GetVerificationRecords(appId?: number | '') {
+export function GetVerificationRecords(appId?: number | '', environment?: 'test' | 'production' | '') {
+  const params: Record<string, any> = { limit: 200 };
+  if (appId) params.app_id = appId;
+  if (environment) params.environment = environment;
   return request({
     url: `${BASE}/verification-records/`,
     method: 'get',
-    params: appId ? { app_id: appId, limit: 200 } : { limit: 200 },
+    params,
   });
 }
 

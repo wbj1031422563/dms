@@ -89,11 +89,17 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
         """返回低敏验证历史；secret、ticket、token 和完整异常不进入记录。"""
         queryset = SsoVerificationRecord.objects.select_related("app").filter(app__is_deleted=False)
         app_id = str(request.query_params.get("app_id") or "").strip()
+        environment = str(request.query_params.get("environment") or "").strip().lower()
         if app_id:
             try:
                 queryset = queryset.filter(app_id=int(app_id))
             except ValueError:
                 return ErrorResponse(msg="app_id 格式不正确", code=4000)
+        if environment:
+            valid_environments = {item[0] for item in SsoVerificationRecord.ENVIRONMENT_CHOICES}
+            if environment not in valid_environments:
+                return ErrorResponse(msg="environment 格式不正确", code=4000)
+            queryset = queryset.filter(environment=environment)
         try:
             limit = min(max(int(request.query_params.get("limit") or 100), 1), 200)
         except (TypeError, ValueError):
@@ -191,8 +197,10 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
             getattr(request.user, "username", "") or getattr(request.user, "name", "") or ""
         )[:64]
 
-    def _create_verification_record(self, request, link, *, level, result, summary, checks=None):
-        environment = str(request.data.get("environment") or "test").strip()
+    def _create_verification_record(
+        self, request, link, *, level, result, summary, checks=None, environment=None
+    ):
+        environment = str(environment or request.data.get("environment") or "test").strip()
         if environment not in {"test", "production"}:
             environment = "test"
         record = SsoVerificationRecord.objects.create(
@@ -261,17 +269,30 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
             summary=summary,
             checks={"manual": {"label": "人工验收", "passed": result == "passed", "detail": summary}},
         )
+        promoted = False
         if level == "l2" and result == "passed":
-            link.verification_status = "verified"
-            link.last_verified_at = record.executed_at
-            link.last_verified_by = record.executed_by
-            link.save(update_fields=["verification_status", "last_verified_at", "last_verified_by", "update_datetime"])
+            if record.environment == "production":
+                link.verification_status = "verified"
+                link.last_verified_at = record.executed_at
+                link.last_verified_by = record.executed_by
+                link.save(update_fields=["verification_status", "last_verified_at", "last_verified_by", "update_datetime"])
+                promoted = True
+            elif link.verification_status in {"unverified", "expired"}:
+                link.verification_status = "testing"
+                link.save(update_fields=["verification_status", "update_datetime"])
         return DetailResponse(
             data={
                 "record": SsoVerificationRecordSerializer(record).data,
                 "verification_status": link.verification_status,
+                "promoted": promoted,
             },
-            msg="已登记真实用户验收通过" if level == "l2" and result == "passed" else "已登记验证结果",
+            msg=(
+                "生产环境真实用户验收通过，应用已具备发布条件"
+                if promoted
+                else "测试环境验收通过，仍需生产环境 L2 才能发布免密"
+                if level == "l2" and result == "passed" and record.environment == "test"
+                else "已登记验证结果"
+            ),
         )
 
     @action(detail=True, methods=["post"], url_path="mark-verified")
@@ -285,6 +306,7 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
             result="passed",
             summary="管理员登记真实链路验证通过",
             checks={"manual": {"label": "人工验收", "passed": True, "detail": "通过现有验证动作登记"}},
+            environment="production",
         )
         link.verification_status = "verified"
         link.last_verified_at = record.executed_at
@@ -311,6 +333,7 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
             result="failed",
             summary="管理员撤销真实链路验证状态",
             checks={"manual": {"label": "人工验收", "passed": False, "detail": "验证状态被撤销"}},
+            environment="production",
         )
         link.verification_status = "expired"
         link.save(update_fields=["verification_status", "update_datetime"])

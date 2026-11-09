@@ -55,7 +55,8 @@ LOGIN_NO_CAPTCHA_AUTH = True
 # ****************** 其他 配置  ******************* #
 # ================================================= #
 
-# 内部多系统 SSO（示例配置；生产值只放服务器 env.py / 环境变量）
+# 内部多系统 SSO（DMS 全局票据中心；生产值只放服务器 env.py / 环境变量）
+# 同服务器快速接入可以先复用一份共享密钥；生产建议为每个 target 配置独立 secret。
 # INTERNAL_SSO_SHARED_SECRET = ""
 # INTERNAL_SSO_REQUIRE_TARGET_SECRET = False
 # INTERNAL_SSO_TARGETS = {

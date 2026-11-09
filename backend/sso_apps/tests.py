@@ -228,7 +228,7 @@ class SsoHealthCheckApiTests(TestCase):
             {
                 "level": "l2",
                 "result": "passed",
-                "environment": "test",
+                "environment": "production",
                 "summary": "测试账号已完成真实用户登录验收",
             },
             format="json",
@@ -240,3 +240,56 @@ class SsoHealthCheckApiTests(TestCase):
         self.assertEqual(response.data["code"], 2000)
         self.assertEqual(link.verification_status, "verified")
         self.assertEqual(response.data["data"]["record"]["level"], "l2")
+
+    def test_l2_test_pass_only_marks_app_as_testing(self):
+        link = SsoAppLink.objects.create(
+            name="测试环境验收系统",
+            system_code="test-only-check",
+            url="https://system.example/",
+        )
+
+        response = self.client.post(
+            f"/api/sso_app_links/{link.id}/record-verification/",
+            {
+                "level": "l2",
+                "result": "passed",
+                "environment": "test",
+                "summary": "测试环境账号完成登录验收",
+            },
+            format="json",
+            HTTP_USER_AGENT="sso-tests",
+        )
+
+        link.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["data"]["promoted"], False)
+        self.assertEqual(link.verification_status, "testing")
+
+    def test_verification_records_can_filter_by_environment(self):
+        link = SsoAppLink.objects.create(
+            name="环境筛选系统",
+            system_code="environment-filter",
+            url="https://system.example/",
+        )
+        for environment in ("test", "production"):
+            response = self.client.post(
+                f"/api/sso_app_links/{link.id}/record-verification/",
+                {
+                    "level": "l3",
+                    "result": "passed",
+                    "environment": environment,
+                    "summary": f"{environment} 运行治理记录",
+                },
+                format="json",
+                HTTP_USER_AGENT="sso-tests",
+            )
+            self.assertEqual(response.status_code, 200)
+
+        response = self.client.get(
+            f"/api/sso_app_links/verification-records/?app_id={link.id}&environment=production",
+            HTTP_USER_AGENT="sso-tests",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 2000)
+        self.assertEqual(len(response.data["data"]), 1)
+        self.assertEqual(response.data["data"][0]["environment"], "production")
