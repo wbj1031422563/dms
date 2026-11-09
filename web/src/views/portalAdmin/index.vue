@@ -285,9 +285,18 @@
 				</el-row>
 			</div>
 			<div class="portal-admin__schema-footer">
-				<el-button plain type="primary" @click="addSchemaField">添加字段</el-button>
+				<el-button plain type="primary" :disabled="schemaDraft.length >= SCHEMA_MAX_FIELDS" @click="addSchemaField">添加字段</el-button>
 				<span class="portal-admin__hint">字段名只能使用英文字母、数字和下划线，且必须以字母开头；“用户可配”只对个人组件生效。</span>
 			</div>
+			<el-alert
+				v-if="schemaDraftValidationError"
+				title="Schema 尚不能保存"
+				type="warning"
+				:description="schemaDraftValidationError"
+				:closable="false"
+				show-icon
+				class="portal-admin__schema-validation"
+			/>
 			<el-collapse v-if="schemaDraft.length" v-model="schemaPreviewOpen" class="portal-admin__schema-preview">
 				<el-collapse-item name="preview">
 					<template #title>
@@ -432,6 +441,7 @@ const schemaDraft = ref<any[]>([]);
 const schemaPreviewOpen = ref<string[]>([]);
 const schemaPreviewValues = ref<Record<string, any>>({});
 let schemaKey = 0;
+const SCHEMA_MAX_FIELDS = 24;
 const revisionVisible = ref(false);
 const revisionLoading = ref(false);
 const revisions = ref<any[]>([]);
@@ -490,6 +500,15 @@ const schemaPreview = computed(() => {
 		preview[name] = definition;
 	}
 	return preview;
+});
+const schemaDraftValidationError = computed(() => {
+	if (!schemaDraft.value.length) return '';
+	try {
+		buildSchemaDefinition();
+		return '';
+	} catch (error: any) {
+		return error?.message || '请先修正 Schema 定义';
+	}
 });
 const schemaFormRef = ref<any>(null);
 const FIELD_LABELS: Record<string, string> = {
@@ -607,6 +626,10 @@ function openSchemaDesigner(row: any) {
 }
 
 function addSchemaField() {
+	if (schemaDraft.value.length >= SCHEMA_MAX_FIELDS) {
+		ElMessage.warning(`Schema 最多支持 ${SCHEMA_MAX_FIELDS} 个字段`);
+		return;
+	}
 	schemaDraft.value.push(schemaDraftField(`field${schemaDraft.value.length + 1}`));
 }
 
@@ -635,10 +658,14 @@ function parseSchemaInteger(value: any, label: string) {
 function buildSchemaDefinition() {
 	const schema: Record<string, any> = {};
 	const fieldNamePattern = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+	if (schemaDraft.value.length > SCHEMA_MAX_FIELDS) {
+		throw new Error(`Schema 最多支持 ${SCHEMA_MAX_FIELDS} 个字段`);
+	}
 	for (const field of schemaDraft.value) {
 		const name = String(field.name || '').trim();
 		if (!fieldNamePattern.test(name)) throw new Error(`字段名「${name || '未命名'}」不合法`);
 		if (schema[name]) throw new Error(`字段名「${name}」重复`);
+		if (!SCHEMA_TYPE_OPTIONS.some((option) => option.value === field.type)) throw new Error(`${name} 的字段类型不受支持`);
 		const definition: Record<string, any> = {
 			...(field.preserved || {}),
 			type: field.type,
@@ -664,12 +691,18 @@ function buildSchemaDefinition() {
 		if (field.type === 'int') {
 			const min = parseSchemaInteger(field.min, `${name} 最小值`);
 			const max = parseSchemaInteger(field.max, `${name} 最大值`);
+			if (min !== undefined && (min < 0 || min > 60000)) throw new Error(`${name} 最小值必须在 0~60000 范围内`);
+			if (max !== undefined && (max < 0 || max > 60000)) throw new Error(`${name} 最大值必须在 0~60000 范围内`);
+			if (min !== undefined && max !== undefined && min > max) throw new Error(`${name} 最小值不能大于最大值`);
 			if (min !== undefined) definition.min = min;
 			if (max !== undefined) definition.max = max;
 		}
 		if (field.type === 'array') {
 			const minItems = parseSchemaInteger(field.minItems, `${name} 最少项`);
 			const maxItems = parseSchemaInteger(field.maxItems, `${name} 最多项`);
+			if (minItems !== undefined && (minItems < 0 || minItems > 100)) throw new Error(`${name} 最少项必须在 0~100 范围内`);
+			if (maxItems !== undefined && (maxItems < 0 || maxItems > 100)) throw new Error(`${name} 最多项必须在 0~100 范围内`);
+			if (minItems !== undefined && maxItems !== undefined && minItems > maxItems) throw new Error(`${name} 最少项不能大于最多项`);
 			if (minItems !== undefined) definition.minItems = minItems;
 			if (maxItems !== undefined) definition.maxItems = maxItems;
 		}
@@ -1254,6 +1287,9 @@ onMounted(reload);
 .portal-admin__schema-footer .portal-admin__hint {
 	margin-top: 0;
 	flex: 1 1 260px;
+}
+.portal-admin__schema-validation {
+	margin-top: var(--dms-space-3);
 }
 .portal-admin__schema-preview {
 	margin-top: var(--dms-space-4);

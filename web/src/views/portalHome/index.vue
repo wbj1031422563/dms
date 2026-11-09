@@ -123,7 +123,7 @@
 		</el-result>
 
 		<!-- 组件市场：allow_user_add 的上架类型，添加即建个人组件 -->
-		<el-dialog v-model="marketVisible" title="添加组件" width="440px">
+		<el-dialog v-model="marketVisible" class="portal-engine__market-dialog" title="添加组件" width="440px">
 			<div v-if="marketList.length" class="portal-engine__market">
 				<div v-for="t in marketList" :key="t.code" class="portal-engine__market-item">
 					<div class="portal-engine__market-info">
@@ -422,9 +422,13 @@ onMounted(load);
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	gap: var(--dms-space-3);
+	flex-wrap: wrap;
 	margin-bottom: var(--dms-space-3);
 }
 .portal-engine__bar-title {
+	min-width: 0;
+	flex: 0 1 auto;
 	font-size: var(--dms-font-lg);
 	font-weight: 600;
 	color: var(--dms-text-primary);
@@ -433,8 +437,13 @@ onMounted(load);
 	display: flex;
 	align-items: center;
 	gap: var(--dms-space-2);
+	min-width: 0;
+	flex-wrap: wrap;
+	justify-content: flex-end;
 }
 .portal-engine__bar-tip {
+	min-width: 220px;
+	flex: 1 1 260px;
 	font-size: var(--dms-font-sm);
 	color: var(--dms-text-secondary);
 }
@@ -514,6 +523,7 @@ onMounted(load);
 .portal-engine__market-info {
 	display: flex;
 	flex-direction: column;
+	flex: 1 1 auto;
 	min-width: 0;
 }
 .portal-engine__market-name {
@@ -526,6 +536,9 @@ onMounted(load);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+:deep(.portal-engine__market-dialog.el-dialog) {
+	max-width: calc(100vw - 24px);
 }
 .portal-engine__drag-empty {
 	text-align: center;
@@ -559,6 +572,25 @@ onMounted(load);
 	}
 	.portal-engine__columns .portal-engine__column:nth-child(even) {
 		width: calc(50% - var(--dms-card-gap) / 2) !important;
+	}
+}
+@media (max-width: 600px) {
+	.portal-engine {
+		padding: var(--dms-space-3);
+	}
+	.portal-engine__bar-title,
+	.portal-engine__bar-actions {
+		width: 100%;
+	}
+	.portal-engine__bar-actions {
+		justify-content: flex-start;
+	}
+	.portal-engine__bar-actions .el-button {
+		flex: 1 1 auto;
+	}
+	.portal-engine__bar-tip {
+		min-width: 0;
+		flex-basis: 100%;
 	}
 }
 </style>
