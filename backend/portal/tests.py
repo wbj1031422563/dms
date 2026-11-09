@@ -255,6 +255,53 @@ class PortalPersonalizationTests(TestCase):
         self.assertEqual(response.data["code"], 4000)
         self.assertFalse(PortalWidgetInstance.objects.filter(title="异常组件").exists())
 
+    def test_admin_widget_instance_supports_low_code_schema_contract(self):
+        PortalWidgetType.objects.filter(id=self.widget_type.id).update(
+            config_schema={
+                "summary": {"type": "textarea", "required": True},
+                "targetUrl": {"type": "url"},
+                "count": {"type": "int", "min": 2, "max": 4},
+            }
+        )
+
+        valid_response = self.client.post(
+            "/api/portal/widget-instances/",
+            {
+                "page": self.page.id,
+                "widget_type": self.widget_type.id,
+                "title": "低代码配置卡片",
+                "slot": "left",
+                "sort": 2,
+                "scope_type": 3,
+                "status": 1,
+                "config": {"summary": "可配置内容", "targetUrl": "/home", "count": 3},
+            },
+            format="json",
+        )
+
+        self.assertEqual(valid_response.status_code, 200, valid_response.data)
+        self.assertEqual(valid_response.data["code"], 2000)
+        self.assertTrue(PortalWidgetInstance.objects.filter(title="低代码配置卡片").exists())
+
+        invalid_response = self.client.post(
+            "/api/portal/widget-instances/",
+            {
+                "page": self.page.id,
+                "widget_type": self.widget_type.id,
+                "title": "越界配置卡片",
+                "slot": "left",
+                "sort": 3,
+                "scope_type": 3,
+                "status": 1,
+                "config": {"targetUrl": "javascript:alert(1)", "count": 5},
+            },
+            format="json",
+        )
+
+        self.assertEqual(invalid_response.status_code, 200, invalid_response.data)
+        self.assertEqual(invalid_response.data["code"], 4000)
+        self.assertFalse(PortalWidgetInstance.objects.filter(title="越界配置卡片").exists())
+
     def test_personal_widget_rejects_unknown_config_field(self):
         response = self.client.post(
             "/api/portal/user-widgets/",

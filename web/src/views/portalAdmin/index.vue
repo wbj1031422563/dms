@@ -150,41 +150,8 @@
 						<el-option :value="0" label="下架" />
 					</el-select>
 				</el-form-item>
-				<el-divider v-if="schemaEntries.length" content-position="left">组件配置</el-divider>
-				<el-form-item v-for="field in schemaEntries" :key="field.name" :label="fieldLabel(field)">
-					<el-select
-						v-if="field.schema.type === 'enum'"
-						v-model="form.config[field.name]"
-						class="portal-admin__schema-control"
-					>
-						<el-option v-for="item in field.schema.items || []" :key="item" :label="String(item)" :value="item" />
-					</el-select>
-					<el-input-number
-						v-else-if="field.schema.type === 'int'"
-						v-model="form.config[field.name]"
-						:min="fieldMin(field)"
-						:max="fieldMax(field)"
-						class="portal-admin__schema-control"
-					/>
-					<el-switch v-else-if="field.schema.type === 'bool'" v-model="form.config[field.name]" />
-					<el-select
-						v-else-if="field.schema.type === 'array' && Array.isArray(field.schema.items)"
-						v-model="form.config[field.name]"
-						multiple
-						collapse-tags
-						class="portal-admin__schema-control"
-					>
-						<el-option v-for="item in field.schema.items" :key="item" :label="String(item)" :value="item" />
-					</el-select>
-					<el-input
-						v-else-if="field.schema.type === 'array'"
-						v-model="arrayDraft[field.name]"
-						class="portal-admin__schema-control"
-						placeholder="请输入 JSON 数组，例如 [1, 2]"
-					/>
-					<el-input v-else v-model="form.config[field.name]" class="portal-admin__schema-control" />
-					<div v-if="field.schema.note" class="portal-admin__schema-note">{{ field.schema.note }}</div>
-				</el-form-item>
+				<el-divider v-if="Object.keys(schemaFields).length" content-position="left">低代码组件配置</el-divider>
+				<SchemaForm ref="schemaFormRef" v-model="form.config" :schema="schemaFields" :field-labels="FIELD_LABELS" />
 			</el-form>
 			<template #footer>
 				<el-button @click="formVisible = false">取消</el-button>
@@ -225,6 +192,7 @@ import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Rank, Refresh, View } from '@element-plus/icons-vue';
 import { VueDraggable } from 'vue-draggable-plus';
+import SchemaForm from '/@/components/lowcode/SchemaForm.vue';
 import {
 	batchLayout,
 	createWidgetInstance,
@@ -284,13 +252,7 @@ const schemaFields = computed(() => {
 	const t = types.value.find((x) => x.id === form.widget_type);
 	return t?.config_schema || {};
 });
-const schemaEntries = computed(() =>
-	Object.entries(schemaFields.value).map(([name, schema]) => ({
-		name,
-		schema: (schema || {}) as Record<string, any>,
-	}))
-);
-const arrayDraft = reactive<Record<string, string>>({});
+const schemaFormRef = ref<any>(null);
 const FIELD_LABELS: Record<string, string> = {
 	dataSource: '数据源',
 	count: '条数',
@@ -332,43 +294,18 @@ function typeName(id: number) {
 function auditActionLabel(action: string) {
 	return AUDIT_ACTION_LABELS[action] || action;
 }
-function fieldLabel(field: { name: string; schema: Record<string, any> }) {
-	return field.schema.label || FIELD_LABELS[field.name] || field.name;
-}
-function fieldMin(field: { name: string; schema: Record<string, any> }) {
-	return Number.isInteger(field.schema.min) ? field.schema.min : field.name === 'interval' ? 500 : 1;
-}
-function fieldMax(field: { name: string; schema: Record<string, any> }) {
-	return Number.isInteger(field.schema.max) ? field.schema.max : field.name === 'interval' ? 60000 : 50;
-}
 function cloneValue(value: any) {
 	return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 }
 function prepareSchemaConfig() {
-	Object.keys(arrayDraft).forEach((name) => delete arrayDraft[name]);
-	for (const field of schemaEntries.value) {
-		const name = field.name;
-		if (form.config[name] === undefined && Object.prototype.hasOwnProperty.call(field.schema, 'default')) {
-			form.config[name] = cloneValue(field.schema.default);
-		}
-		if (field.schema.type === 'array' && !Array.isArray(field.schema.items)) {
-			arrayDraft[name] = JSON.stringify(Array.isArray(form.config[name]) ? form.config[name] : []);
+	for (const [name, schema] of Object.entries(schemaFields.value)) {
+		if (form.config[name] === undefined && Object.prototype.hasOwnProperty.call(schema as Record<string, any>, 'default')) {
+			form.config[name] = cloneValue((schema as Record<string, any>).default);
 		}
 	}
 }
 function syncSchemaConfig() {
-	for (const field of schemaEntries.value) {
-		if (field.schema.type !== 'array' || Array.isArray(field.schema.items)) continue;
-		try {
-			const parsed = JSON.parse(arrayDraft[field.name] || '[]');
-			if (!Array.isArray(parsed)) throw new Error('not-array');
-			form.config[field.name] = parsed;
-		} catch {
-			ElMessage.warning(`${fieldLabel(field)}必须是合法的 JSON 数组`);
-			return false;
-		}
-	}
-	return true;
+	return schemaFormRef.value?.sync?.() !== false;
 }
 
 function typePayload(row: any, patch: Record<string, unknown>) {
