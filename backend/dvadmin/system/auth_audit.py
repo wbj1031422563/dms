@@ -24,6 +24,7 @@ AUTH_ERROR_CODES = {
     "credentials_missing": "AUTH_CREDENTIALS_REQUIRED",
     "iam_rejected": "AUTH_IAM_REJECTED",
     "user_sync_failed": "AUTH_USER_SYNC_FAILED",
+    "launch_context_invalid": "AUTH_LAUNCH_CONTEXT_INVALID",
 }
 
 # 只允许这些字段进入 detail，避免以后调用方把 ticket/token/sig 误写进数据库。
@@ -33,6 +34,10 @@ SAFE_DETAIL_KEYS = {
     "reason",
     "upstream_code",
     "login_type",
+    "source",
+    "scene",
+    "return_url",
+    "correlation_id",
 }
 
 

@@ -1,5 +1,6 @@
 import type { Router } from 'vue-router';
 import type { PortalAppLink } from '/@/types/portalWidget';
+import { createPortalLaunchContext } from '/@/utils/launchContext';
 
 /**
  * 统一应用启动策略。
@@ -21,7 +22,11 @@ export function launchPortalApp(app: PortalAppLink, router: Router): boolean {
   if (internalTarget) {
     const target = internalTarget;
 		if (!target) return false;
-		router.push({ path: '/internal-jump', query: { target, name: app.name || '目标系统' } }).catch(() => {});
+		const launchContext = createPortalLaunchContext(target, router.currentRoute.value.fullPath || '/home');
+		router.push({
+			path: '/internal-jump',
+			query: { target, name: app.name || '目标系统', launch_context: JSON.stringify(launchContext) },
+		}).catch(() => {});
 		return true;
 	}
 

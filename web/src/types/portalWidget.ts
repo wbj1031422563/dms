@@ -34,6 +34,7 @@ export interface PortalCardProps {
 export interface PortalAppLink {
 	id?: number | string;
 	name?: string;
+	system_code?: string;
 	url?: string;
   access_mode?: 'iam' | 'oa' | 'internal' | 'link' | string;
 	release_state?: 'building' | 'link' | 'sso' | string;

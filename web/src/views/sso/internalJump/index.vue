@@ -17,6 +17,7 @@
 import { onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { request } from '/@/utils/service';
+import { parsePortalLaunchContext } from '/@/utils/launchContext';
 
 /**
  * 内部多系统 SSO 出站中转页。
@@ -37,10 +38,11 @@ onMounted(async () => {
 		return;
 	}
 	try {
+		const launchContext = parsePortalLaunchContext(route.query.launch_context);
 		const res: any = await request({
 			url: '/api/internal-sso/issue-ticket/',
 			method: 'post',
-			data: { target },
+			data: { target, launch_context: launchContext },
 		});
 		if (res.code === 2000 && res.data?.url) {
 			statusText.value = '凭证签发成功，正在进入目标系统…';

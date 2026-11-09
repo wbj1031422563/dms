@@ -23,6 +23,7 @@ from dvadmin.utils.request_util import (
 from oa_integration.views import _create_oa_user, _match_local_user_for_oa
 from dvadmin.system.auth_audit import AUTH_ERROR_CODES, record_auth_audit
 
+from .launch_context import normalize_launch_context
 from .services import exchange_with_target, introspect, issue_ticket, resolve_target_url
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,24 @@ class IssueTicketView(APIView):
             return Response({"code": 4000, "error_code": AUTH_ERROR_CODES["missing_target"],
                              "msg": "缺少 target", "data": None}, status=400)
         try:
+            launch_context = normalize_launch_context(target, request.data.get("launch_context"))
+        except (TypeError, ValueError) as exc:
+            record_auth_audit(
+                request,
+                provider="internal",
+                action="issue_ticket",
+                result="failure",
+                error_code=AUTH_ERROR_CODES["launch_context_invalid"],
+                target_system=target,
+                detail={"reason": str(exc)},
+            )
+            return Response({
+                "code": 4000,
+                "error_code": AUTH_ERROR_CODES["launch_context_invalid"],
+                "msg": str(exc),
+                "data": None,
+            }, status=400)
+        try:
             base_url = resolve_target_url(target)
         except ValueError as e:
             record_auth_audit(request, provider="internal", action="issue_ticket", result="failure",
@@ -92,7 +111,10 @@ class IssueTicketView(APIView):
                              "msg": str(e), "data": None}, status=400)
         sep = "&" if "?" in base_url else "?"
         record_auth_audit(request, provider="internal", action="issue_ticket", result="success",
-                          target_system=target, detail={"login_type": LOGIN_TYPE_INTERNAL_SSO})
+                          target_system=target, detail={
+                              "login_type": LOGIN_TYPE_INTERNAL_SSO,
+                              **{key: launch_context[key] for key in ("source", "scene", "return_url", "correlation_id")},
+                          })
         logger.info(f"内部SSO签发票据: username={request.user.username}, target={target}")
         return Response({
             "code": 2000,

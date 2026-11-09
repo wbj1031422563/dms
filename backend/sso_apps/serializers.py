@@ -1,4 +1,5 @@
 import re
+from urllib.parse import urlparse
 
 from rest_framework import serializers
 
@@ -6,6 +7,15 @@ from application import dispatch
 from dvadmin.utils.minio_storage import minio_build_url
 from dvadmin.utils.serializers import CustomModelSerializer
 from sso_apps.models import SsoAppLink
+
+
+SYSTEM_CODE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}$")
+INTERNAL_TARGET_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}$")
+
+
+def _is_http_url(value):
+    parsed = urlparse(str(value or "").strip())
+    return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
 
 
 def _icon_image_display_url(obj) -> str:
@@ -37,6 +47,23 @@ class SsoAppLinkCreateUpdateSerializer(CustomModelSerializer):
         if not re.match(r"^https?://", url, re.IGNORECASE):
             raise serializers.ValidationError({"url": "跳转地址必须是 http:// 或 https:// 地址"})
 
+        system_code = str(attrs.get("system_code", getattr(instance, "system_code", "")) or "").strip()
+        if system_code and not SYSTEM_CODE_RE.fullmatch(system_code):
+            raise serializers.ValidationError({"system_code": "系统标识只能使用字母开头的字母、数字、下划线、点、冒号或短横线"})
+        if system_code:
+            duplicate = SsoAppLink.objects.filter(system_code=system_code, is_deleted=False)
+            if instance is not None:
+                duplicate = duplicate.exclude(id=instance.id)
+            if duplicate.exists():
+                raise serializers.ValidationError({"system_code": "系统标识已存在，必须保持唯一"})
+        attrs["system_code"] = system_code
+
+        for field in ("getticket_url", "health_check_url"):
+            value = str(attrs.get(field, getattr(instance, field, "")) or "").strip()
+            if value and not _is_http_url(value):
+                raise serializers.ValidationError({field: "地址必须是 http:// 或 https:// URL"})
+            attrs[field] = value
+
         access_mode = attrs.get("access_mode", getattr(instance, "access_mode", "link"))
         release_state = attrs.get("release_state", getattr(instance, "release_state", "link"))
         verification_status = attrs.get(
@@ -49,6 +76,12 @@ class SsoAppLinkCreateUpdateSerializer(CustomModelSerializer):
             raise serializers.ValidationError({
                 "iam_target_system_id": "内部票据接入必须填写 internal:<目标系统标识>",
             })
+        if access_mode == "internal":
+            internal_target = target_id[len("internal:"):].strip()
+            if not INTERNAL_TARGET_RE.fullmatch(internal_target):
+                raise serializers.ValidationError({
+                    "iam_target_system_id": "内部目标标识格式不合法",
+                })
         if release_state == "sso" and access_mode == "iam" and not target_id:
             raise serializers.ValidationError({
                 "iam_target_system_id": "竹云免密发布前必须填写目标系统 appId",
@@ -56,6 +89,10 @@ class SsoAppLinkCreateUpdateSerializer(CustomModelSerializer):
         if release_state == "sso" and access_mode == "internal" and not target_id:
             raise serializers.ValidationError({
                 "iam_target_system_id": "内部票据发布前必须填写目标系统标识",
+            })
+        if release_state == "sso" and access_mode not in {"iam", "internal"}:
+            raise serializers.ValidationError({
+                "release_state": "只有 IAM 或内部票据接入方式可以发布为可免密",
             })
         if release_state == "sso" and verification_status != "verified":
             raise serializers.ValidationError({

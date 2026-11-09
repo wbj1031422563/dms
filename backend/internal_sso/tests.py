@@ -14,6 +14,7 @@ from dvadmin.system.auth_audit import record_auth_audit
 from dvadmin.system.models import AuthAuditLog
 
 from .client import InternalSsoClient
+from .launch_context import normalize_launch_context
 from .protocol import sign_target_bound
 from .services import exchange_with_target, introspect, issue_ticket, sign
 
@@ -208,3 +209,26 @@ class InternalSsoServiceTests(TestCase):
 
         self.assertFalse(ok)
         self.assertIn("工号或账号", error)
+
+    def test_launch_context_is_non_sensitive_and_target_bound(self):
+        context = normalize_launch_context(
+            "sys_x",
+            {
+                "source": "dms-portal",
+                "target": "sys_x",
+                "scene": "todo-detail",
+                "return_url": "/home?tab=todo",
+                "correlation_id": "req-20261109-001",
+                "ticket": "must-not-pass",
+            },
+        )
+
+        self.assertEqual(context["target"], "sys_x")
+        self.assertEqual(context["scene"], "todo-detail")
+        self.assertNotIn("ticket", context)
+
+    def test_launch_context_rejects_external_return_url_or_wrong_target(self):
+        with self.assertRaises(ValueError):
+            normalize_launch_context("sys_x", {"return_url": "https://evil.example"})
+        with self.assertRaises(ValueError):
+            normalize_launch_context("sys_x", {"target": "sys_y"})
