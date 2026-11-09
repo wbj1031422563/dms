@@ -33,7 +33,7 @@ SSO 管理中心不是一个新的登录页面，而是统一管理“身份来�
 
 当前实现复用 `sso_apps`、`AuthAuditLog` 和 `internal_sso`，不新增权限体系。
 
-认证适配层底座已在 `backend/unified_auth/` 落地：Provider 契约、注册表、统一结果、认证编排器、`LocalProvider` 和可注入 mock 的 `IamRestProvider` 已具备单元测试，但暂不替换现有登录 URL。这样在真实子系统未准备好 ticket 时，仍可以先完成 IAM/OA/Local 的契约收敛和错误码治理，同时保持现网登录行为不变。
+认证适配层底座已在 `backend/unified_auth/` 落地：Provider 契约、注册表、统一结果、认证编排器、`LocalProvider`、`IamRestProvider` 和 `OaBrokerProvider` 已具备单元测试，但暂不替换现有登录 URL。这样在真实子系统未准备好 ticket 时，仍可以先完成 IAM/OA/Local 的契约收敛和错误码治理，同时保持现网登录行为不变。
 
 ### 新系统作为子系统接入的边界
 

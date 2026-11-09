@@ -8,6 +8,7 @@ from .errors import AUTH_BAD_CREDENTIALS, AUTH_PROVIDER_DISABLED, AUTH_PROVIDER_
 from .providers.base import AuthContext, AuthResult, Identity
 from .providers.iam import IamRestProvider
 from .providers.local import LocalProvider
+from .providers.oa import OaBrokerProvider
 from .registry import ProviderRegistry
 from dvadmin.system.models import Users
 
@@ -251,3 +252,67 @@ class IamRestProviderTests(SimpleTestCase):
         self.assertTrue(entry["ok"])
         self.assertIn("iam-ticket-3", str(entry["url"]))
         self.assertTrue(logout["ok"])
+
+
+class OaBrokerProviderTests(SimpleTestCase):
+    def test_ticket_exchange_normalizes_work_no_and_user_fields(self):
+        calls = []
+
+        def exchange(ticket):
+            calls.append(ticket)
+            return {
+                "userName": "oa-user",
+                "realName": "OA 用户",
+                "workNo": "600003",
+                "avatar": "https://oa.example/avatar.png",
+            }
+
+        provider = OaBrokerProvider(exchange)
+        result = provider.authenticate(
+            {"ticket": "oa-ticket-1"}, AuthContext(correlation_id="oa-1")
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(result.identity.subject, "600003")
+        self.assertEqual(result.identity.username, "oa-user")
+        self.assertEqual(result.identity.display_name, "OA 用户")
+        self.assertEqual(result.metadata["oa_work_no"], "600003")
+        self.assertEqual(calls, ["oa-ticket-1"])
+
+    def test_work_no_can_be_used_when_oa_does_not_return_login_name(self):
+        provider = OaBrokerProvider(lambda ticket: {"workNo": "600004", "realName": "工号用户"})
+        result = provider.exchange_ticket("oa-ticket-2", AuthContext())
+        self.assertTrue(result.ok)
+        self.assertEqual(result.identity.username, "600004")
+
+    def test_invalid_ticket_and_missing_identity_are_rejected(self):
+        called = []
+
+        def exchange(ticket):
+            called.append(ticket)
+            return {}
+
+        provider = OaBrokerProvider(exchange)
+        missing = provider.authenticate({}, AuthContext())
+        invalid = provider.exchange_ticket("bad\n-ticket", AuthContext())
+        identity_missing = provider.exchange_ticket("oa-ticket-3", AuthContext())
+        self.assertEqual(missing.error_code, "AUTH_PARAM_MISSING")
+        self.assertEqual(invalid.error_code, "AUTH_TICKET_INVALID")
+        self.assertEqual(identity_missing.error_code, "AUTH_IDENTITY_MISSING")
+        self.assertEqual(called, ["oa-ticket-3"])
+
+    def test_upstream_errors_are_classified_without_raw_leak(self):
+        unavailable = OaBrokerProvider(
+            lambda ticket: (_ for _ in ()).throw(RuntimeError("getAccessToken 请求失败：secret"))
+        ).exchange_ticket("oa-ticket-4", AuthContext())
+        invalid = OaBrokerProvider(
+            lambda ticket: (_ for _ in ()).throw(RuntimeError("getTicketInfo 返回 401"))
+        ).exchange_ticket("oa-ticket-5", AuthContext())
+        self.assertEqual(unavailable.error_code, "AUTH_PROVIDER_UNAVAILABLE")
+        self.assertEqual(invalid.error_code, "AUTH_TICKET_INVALID")
+        self.assertNotIn("secret", str(unavailable.public_dict()))
+
+    def test_oa_logout_is_explicitly_local_only(self):
+        result = OaBrokerProvider(lambda ticket: {}).logout(AuthContext())
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["local_only"])
+        self.assertFalse(result["global_logout_supported"])
