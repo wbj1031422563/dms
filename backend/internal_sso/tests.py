@@ -14,6 +14,7 @@ from dvadmin.system.auth_audit import record_auth_audit
 from dvadmin.system.models import AuthAuditLog
 
 from .client import InternalSsoClient
+from .contract import build_contract_document
 from .launch_context import normalize_launch_context
 from .protocol import sign_target_bound
 from .services import exchange_with_target, introspect, issue_ticket, sign
@@ -232,3 +233,25 @@ class InternalSsoServiceTests(TestCase):
             normalize_launch_context("sys_x", {"return_url": "https://evil.example"})
         with self.assertRaises(ValueError):
             normalize_launch_context("sys_x", {"target": "sys_y"})
+
+    def test_cross_language_contract_fixture_is_stable(self):
+        document = build_contract_document()
+        fixture = document["fixture"]
+
+        self.assertEqual(document["contract_version"], "internal-sso-v1")
+        self.assertEqual(document["signature"]["message"], "target|ticket|ts")
+        self.assertEqual(fixture["expected_payload"]["target"], "sys_x")
+        self.assertEqual(
+            fixture["expected_payload"]["sig"],
+            "c336c5924f2519e433a4c7661cd0bda3aff1eded1b7d030aaedc308b0b8b87f7",
+        )
+        self.assertNotIn("INTERNAL_SSO_TARGETS", str(document))
+
+    def test_contract_command_outputs_machine_readable_fixture(self):
+        output = StringIO()
+
+        call_command("export_internal_sso_contract", stdout=output)
+
+        document = json.loads(output.getvalue())
+        self.assertEqual(document["contract_version"], "internal-sso-v1")
+        self.assertTrue(document["lifetime"]["single_use"])
