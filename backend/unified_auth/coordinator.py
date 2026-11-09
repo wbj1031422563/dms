@@ -102,6 +102,7 @@ class AuthCoordinator:
         except Exception as exc:  # pragma: no cover - defensive boundary
             logger.exception("认证 Provider 注销失败: provider=%s", provider.name)
             return {"ok": False, "error_code": AUTH_INTERNAL_ERROR}
+        result.pop("raw_error", None)
         result.setdefault("ok", True)
         result["provider"] = provider.name
         result["correlation_id"] = context.correlation_id

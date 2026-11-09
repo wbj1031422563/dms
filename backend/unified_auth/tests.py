@@ -6,6 +6,7 @@ from django.test import TestCase
 from .coordinator import AuthCoordinator
 from .errors import AUTH_BAD_CREDENTIALS, AUTH_PROVIDER_DISABLED, AUTH_PROVIDER_NOT_FOUND
 from .providers.base import AuthContext, AuthResult, Identity
+from .providers.iam import IamRestProvider
 from .providers.local import LocalProvider
 from .registry import ProviderRegistry
 from dvadmin.system.models import Users
@@ -147,3 +148,106 @@ class LocalProviderTests(TestCase):
         self.assertEqual(missing.error_code, "AUTH_PARAM_MISSING")
         self.assertEqual(bad.error_code, AUTH_BAD_CREDENTIALS)
         self.assertEqual(disabled.error_code, "AUTH_USER_DISABLED")
+
+
+class FakeIamService:
+    def __init__(self, mode="success"):
+        self.mode = mode
+
+    def full_authenticate(self, username, password, remote_ip):
+        if self.mode == "network":
+            raise RuntimeError("connection refused: fake IAM")
+        if self.mode == "bad":
+            return False, {"message": {"content": "001", "name": "bad credentials"}}
+        return True, {
+            "tokenId": "iam-ticket-1",
+            "attributes": {
+                "loginName": username,
+                "employeeNumber": "600001",
+                "displayName": "IAM 用户",
+                "mail": "iam@example.com",
+                "mobile": "13800000002",
+                "bm": "DMS",
+                "spRoleList": [{"key": "user"}, {"name": "auditor"}],
+            },
+        }
+
+    def get_idp_token(self, remote_ip):
+        return True, {"data": {"isValid": True, "tokenId": "iam-ticket-2"}}
+
+    def is_token_valid(self, token_id, remote_ip):
+        return token_id == "iam-ticket-2", {}
+
+    def get_user_attributes(self, token_id, remote_ip):
+        return True, {
+            "data": {
+                "attributes": {
+                    "loginName": "silent-user",
+                    "displayName": "免密用户",
+                    "employeeNumber": "600002",
+                }
+            }
+        }
+
+    def get_set_cookie_url(self, token_id, remote_ip):
+        return f"https://iam.example/set-cookie?token={token_id}"
+
+    def get_logout_url(self, redirect_url, redirect_to_login=True):
+        return f"https://iam.example/logout?redirect={redirect_url}"
+
+
+class IamRestProviderTests(SimpleTestCase):
+    def test_authenticate_normalizes_identity_and_keeps_token_private(self):
+        provider = IamRestProvider(FakeIamService())
+        result = provider.authenticate(
+            {"username": "iam-user", "password": "secret"},
+            AuthContext(client_ip="10.0.0.1", correlation_id="iam-1"),
+        )
+        self.assertTrue(result.ok)
+        self.assertEqual(result.identity.subject, "600001")
+        self.assertEqual(result.identity.roles, ("user", "auditor"))
+        self.assertEqual(result.metadata["iam_token_id"], "iam-ticket-1")
+        self.assertNotIn("iam-ticket-1", str(result.public_dict()))
+
+    def test_silent_login_validates_and_exchanges_token(self):
+        provider = IamRestProvider(FakeIamService())
+        result = provider.silent_login(AuthContext(client_ip="10.0.0.1"))
+        self.assertTrue(result.ok)
+        self.assertEqual(result.identity.username, "silent-user")
+        self.assertEqual(result.metadata["iam_token_id"], "iam-ticket-2")
+
+    def test_silent_login_rejects_invalid_idp_state(self):
+        class InvalidStateService(FakeIamService):
+            def get_idp_token(self, remote_ip):
+                return True, {"data": {"isValid": False, "tokenId": "stale"}}
+
+        result = IamRestProvider(InvalidStateService()).silent_login(
+            AuthContext(client_ip="10.0.0.1")
+        )
+        self.assertEqual(result.error_code, "AUTH_TICKET_INVALID")
+
+    def test_errors_are_stable_and_raw_details_do_not_leak(self):
+        bad = IamRestProvider(FakeIamService("bad")).authenticate(
+            {"username": "iam-user", "password": "bad"},
+            AuthContext(client_ip="10.0.0.1"),
+        )
+        network = IamRestProvider(FakeIamService("network")).authenticate(
+            {"username": "iam-user", "password": "secret"},
+            AuthContext(client_ip="10.0.0.1"),
+        )
+        self.assertEqual(bad.error_code, AUTH_BAD_CREDENTIALS)
+        self.assertEqual(network.error_code, "AUTH_PROVIDER_UNAVAILABLE")
+        self.assertNotIn("connection refused", str(network.public_dict()))
+
+    def test_entry_and_logout_are_provider_owned(self):
+        provider = IamRestProvider(FakeIamService())
+        context = AuthContext(
+            client_ip="10.0.0.1",
+            correlation_id="iam-2",
+            metadata={"redirect_url": "https://dms.example/login/"},
+        )
+        entry = provider.sso_entry("iam-ticket-3", context)
+        logout = provider.logout(context)
+        self.assertTrue(entry["ok"])
+        self.assertIn("iam-ticket-3", str(entry["url"]))
+        self.assertTrue(logout["ok"])
