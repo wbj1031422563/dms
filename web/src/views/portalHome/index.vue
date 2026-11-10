@@ -6,7 +6,7 @@
 				<span class="portal-engine__bar-title">{{ page.name }}</span>
 				<div class="portal-engine__bar-actions">
 					<template v-if="!editMode && !previewMode">
-						<el-button size="small" :icon="EditPen" @click="enterEdit">自定义</el-button>
+						<el-button size="small" :icon="EditPen" data-guide="portal-personalize" @click="enterEdit">自定义</el-button>
 					</template>
 				<template v-else-if="editMode">
 					<span class="portal-engine__bar-tip">拖拽卡片调整位置，保存只影响你自己的首页</span>

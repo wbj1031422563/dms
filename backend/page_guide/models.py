@@ -37,7 +37,7 @@ class PageGuideStep(SoftDeleteCoreModel):
     order = models.IntegerField(default=1, verbose_name="步骤顺序", help_text="步骤顺序")
     route = models.CharField(
         max_length=256, blank=True, default="", verbose_name="步骤路由",
-        help_text="该步骤所在的页面路由（如 /home、/wea-demo）；留空继承引导的路由。跨页面引导：每步写自己的路由",
+        help_text="该步骤所在的页面路由；留空继承上一步页面，首步使用引导入口页",
     )
     target = models.CharField(
         max_length=256, verbose_name="目标元素选择器",
@@ -62,7 +62,7 @@ class PageGuideStep(SoftDeleteCoreModel):
 
 
 class PageGuideUserRecord(SoftDeleteCoreModel):
-    """用户完成记录：每条引导对每个用户只打扰一次；删除记录 = 重新推送。"""
+    """用户播放记录：区分完成/关闭/跳过，按配置版本去重；删除记录可重新推送。"""
 
     tour = models.ForeignKey(
         PageGuideTour, on_delete=models.CASCADE, verbose_name="引导", help_text="引导",
@@ -72,6 +72,8 @@ class PageGuideUserRecord(SoftDeleteCoreModel):
         verbose_name="用户", help_text="用户",
     )
     done_at = models.DateTimeField(auto_now_add=True, verbose_name="完成时间", help_text="完成时间")
+    outcome = models.CharField(max_length=16, default="completed", choices=[("completed", "完整完成"), ("dismissed", "主动关闭"), ("skipped", "跳过步骤")], verbose_name="播放结果")
+    revision = models.CharField(max_length=64, blank=True, default="", verbose_name="引导版本")
 
     class Meta:
         db_table = table_prefix + "page_guide_user_record"

@@ -79,6 +79,8 @@ async def context_for(browser, fixtures):
     await context.add_cookies([{'name': 'token', 'value': 'qa-token', 'url': BASE}])
     await context.add_init_script("sessionStorage.setItem('userInfo', JSON.stringify({id:1,name:'页面测试用户',roles:['admin'],is_superuser:true}));sessionStorage.setItem('BtnPermission', " + json.dumps(json.dumps({'data': fixtures.permissions})) + ');')
     await context.route('**/api/**', fixtures.handle)
+    # 本地 mock 验证不依赖外部统计脚本，避免离线/慢网阻塞 networkidle。
+    await context.route('https://hm.baidu.com/**', lambda route: route.fulfill(status=200, body=''))
     return context
 
 

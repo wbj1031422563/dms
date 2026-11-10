@@ -1,8 +1,5 @@
 <template>
 	<component :is="layouts[themeConfig.layout]" />
-	<!-- 页面引导全局播放器：路由变化时自动拉取当前页的引导并弹 el-tour -->
-	<!-- eslint-disable-next-line vue/no-multiple-template-root -->
-	<PageGuidePlayer />
 </template>
 
 <script setup lang="ts" name="layout">
@@ -13,7 +10,6 @@ import { Local } from '/@/utils/storage';
 import mittBus from '/@/utils/mitt';
 
 // 引入组件
-import PageGuidePlayer from '/@/components/pageGuide/PageGuidePlayer.vue';
 
 const layouts: any = {
 	defaults: defineAsyncComponent(() => import('/@/layout/main/defaults.vue')),

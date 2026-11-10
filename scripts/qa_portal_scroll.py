@@ -14,7 +14,9 @@ def api_payload(data):
 def mock_response(route):
     url = route.request.url
     path = url.split("/api/", 1)[-1].split("?", 1)[0] if "/api/" in url else ""
-    if path == "system/user/user_info/":
+    if path == "page_guide/tours/active/":
+        data = None
+    elif path == "system/user/user_info/":
         data = {"id": 1, "name": "qa-admin", "roles": ["admin"], "is_superuser": True}
     elif path == "portal/home/":
         data = {

@@ -1,6 +1,6 @@
 /**
  * 页面引导点选模式：点击元素 → 自动生成唯一 CSS 选择器。
- * 优先级：id > 唯一 class 链 > 结构路径（nth-of-type 兜底）。
+ * 优先级：data-guide > 稳定 id > 唯一 class 链 > 结构路径（nth-of-type 兜底）。
  */
 
 const isUnique = (sel: string): boolean => {
@@ -12,8 +12,13 @@ const isUnique = (sel: string): boolean => {
 };
 
 export function buildSelector(el: Element): string {
+	const hook = el.getAttribute('data-guide');
+	if (hook) {
+		const sel = `[data-guide="${CSS.escape(hook)}"]`;
+		if (isUnique(sel)) return sel;
+	}
 	// ① id 最稳
-	if (el.id) {
+	if (el.id && !el.id.startsWith('el-id-')) {
 		const sel = `#${CSS.escape(el.id)}`;
 		if (isUnique(sel)) return sel;
 	}

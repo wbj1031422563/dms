@@ -77,6 +77,8 @@ def mock_response(route):
             {"id": 11, "page": 1, "title": "常用系统", "widget_type": 1, "widget_type_name": "应用快捷入口", "slot": "left", "sort": 1, "scope_type": 3, "status": 1, "config": {}},
             {"id": 12, "page": 1, "title": "最新通知", "widget_type": 2, "widget_type_name": "通知列表", "slot": "center", "sort": 1, "scope_type": 3, "status": 1, "config": {}},
         ]
+    elif path == "page_guide/tours/active/":
+        data = None
     elif path.startswith("portal/"):
         data = {}
     elif path.startswith("system/"):

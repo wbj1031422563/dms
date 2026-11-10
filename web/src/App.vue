@@ -3,6 +3,7 @@
 		<!-- v-show="themeConfig.lockScreenTime > 1" -->
 		<router-view v-show="themeConfig.lockScreenTime > 1" />
 		<UrgentNoticeHost v-show="themeConfig.lockScreenTime > 1" />
+		<PageGuidePlayer v-if="!themeConfig.isLockScreen && themeConfig.lockScreenTime > 1" />
 		<LockScreen v-if="themeConfig.isLockScreen" />
 		<Setings ref="setingsRef" v-show="themeConfig.lockScreenTime > 1" />
 		<CloseFull v-if="!themeConfig.isLockScreen" />
@@ -31,6 +32,7 @@ const Upgrade = defineAsyncComponent(() => import('/@/layout/upgrade/index.vue')
 import { ElMessageBox, ElNotification, NotificationHandle } from 'element-plus';
 import { useCore } from '/@/utils/cores';
 import UrgentNoticeHost from '/@/views/inform_notic/components/UrgentNoticeHost.vue';
+import PageGuidePlayer from '/@/components/pageGuide/PageGuidePlayer.vue';
 import { messageCenterStore } from '/@/stores/messageCenter';
 import { useNoticeUrgentStore } from '/@/stores/noticeUrgent';
 // 定义变量内容

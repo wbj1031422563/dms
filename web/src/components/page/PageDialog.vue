@@ -36,4 +36,9 @@ defineEmits<{ (e: 'update:modelValue', value: boolean): void }>();
 		overflow: auto;
 	}
 }
+.el-dialog.dms-page-dialog.is-fullscreen {
+	max-width: 100vw;
+	max-height: 100dvh;
+	margin: 0;
+}
 </style>

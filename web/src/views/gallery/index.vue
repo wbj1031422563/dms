@@ -5,7 +5,7 @@
     </template>
 
     <!-- 筛选区：相册 + 结构化 + 搜索 合一 -->
-    <PageSection class="gallery-filters" label="图库筛选">
+    <PageSection class="gallery-filters" label="图库筛选" data-guide="gallery-filters">
       <PageToolbar class="filters-row filters-view" label="图库视图与下载">
         <div class="view-left">
           <el-checkbox v-model="showAllImages" @change="handleViewToggle">显示全部图片</el-checkbox>

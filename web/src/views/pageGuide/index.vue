@@ -1,359 +1,503 @@
 <template>
-	<div class="page-guide-admin">
-		<div class="pg-header">
-			<h3>页面引导管理</h3>
-			<el-button type="primary" @click="openEdit(null)">+ 新建引导</el-button>
-		</div>
-
-		<el-table :data="tours" border v-loading="loading" style="width: 100%">
-			<el-table-column prop="name" label="名称" min-width="140" />
-			<el-table-column prop="code" label="唯一标识" min-width="120" />
-			<el-table-column prop="route" label="生效路由" width="120" />
-			<el-table-column label="步骤数" width="80">
-				<template #default="{ row }">{{ row.steps?.length ?? row.steps_count ?? 0 }}</template>
-			</el-table-column>
-			<el-table-column label="发布推送" width="110">
-				<template #default="{ row }">
-					<el-switch :model-value="row.is_enabled" @change="(v) => togglePublish(row, v)" />
-				</template>
-			</el-table-column>
-			<el-table-column label="操作" width="320" fixed="right">
-				<template #default="{ row }">
-					<el-button size="small" @click="openEdit(row)">编辑</el-button>
-					<el-button size="small" type="primary" @click="openSteps(row)">步骤</el-button>
-					<el-button size="small" @click="previewTour(row)">预览</el-button>
-					<el-button size="small" type="warning" @click="resetTour(row)">重新推送</el-button>
-					<el-button size="small" type="danger" @click="removeTour(row)">删除</el-button>
-				</template>
-			</el-table-column>
-		</el-table>
-
-		<!-- 新建/编辑引导 -->
-		<el-dialog v-model="editVisible" :title="editForm.id ? '编辑引导' : '新建引导'" width="480px">
-			<el-form label-width="90px">
-				<el-form-item label="名称"><el-input v-model="editForm.name" placeholder="如：首页新手引导" /></el-form-item>
-				<el-form-item label="唯一标识"><el-input v-model="editForm.code" placeholder="如 home_guide" /></el-form-item>
-				<el-form-item label="生效路由">
-					<el-input v-model="editForm.route" placeholder="前端路由前缀，如 /home、/wea-demo；* = 全局" />
-				</el-form-item>
-				<el-form-item label="排序"><el-input-number v-model="editForm.sort" :min="1" /></el-form-item>
-				<el-form-item label="发布推送">
-					<el-switch v-model="editForm.is_enabled" />
-					<span class="pg-tip">开启后，未完成的用户进入对应页面即自动弹出</span>
-				</el-form-item>
-			</el-form>
-			<template #footer>
-				<el-button @click="editVisible = false">取消</el-button>
-				<el-button type="primary" @click="saveTour">保存</el-button>
-			</template>
-		</el-dialog>
-
-		<!-- 步骤编辑 -->
-		<el-dialog v-model="stepsVisible" :title="`步骤编辑：${currentTour?.name || ''}`" width="760px">
-			<div v-for="(s, i) in stepForm" :key="i" class="pg-step-item">
-				<div class="pg-step-row">
-					<div class="pg-step-order">{{ i + 1 }}</div>
-					<el-input v-model="s.target" placeholder="CSS 选择器，如 #wea-header" style="width: 200px" />
-					<el-input v-model="s.title" placeholder="标题" style="width: 140px" />
-					<el-input v-model="s.description" placeholder="说明文字" style="flex: 1" />
-					<el-button-group>
-						<el-button size="small" :disabled="i === 0" @click="moveStep(i, -1)">↑</el-button>
-						<el-button size="small" :disabled="i === stepForm.length - 1" @click="moveStep(i, 1)">↓</el-button>
-					</el-button-group>
-					<el-button size="small" type="danger" @click="stepForm.splice(i, 1)">删</el-button>
-				</div>
-				<div class="pg-step-meta">
-					<el-tag size="small" :type="s.route ? 'success' : 'info'">{{ s.route || '继承引导路由' }}</el-tag>
-					<el-tag v-if="s.anchor_text" size="small" type="warning">文本锚点：{{ s.anchor_text }}</el-tag>
-					<el-tag v-if="s.anchor_src" size="small" type="warning">图片锚点：{{ s.anchor_src }}</el-tag>
-				</div>
+	<PageShell title="页面引导管理" description="先保存草稿与步骤，再在目标页面预览，确认后发布。已发布引导需先下线才能编辑。">
+		<template #actions
+			><el-button :loading="loading" @click="load">刷新</el-button
+			><el-button v-if="caps.create" type="primary" data-guide="page-guide-create" @click="openEdit()">新建引导</el-button></template
+		>
+		<PageSection label="引导列表" data-guide="page-guide-list">
+			<PageToolbar label="引导筛选">
+				<el-input v-model="keyword" clearable placeholder="搜索名称、标识或路由" class="pg-search" @keyup.enter="search" />
+				<el-select v-model="status" clearable placeholder="全部发布状态" class="pg-status" @change="search"
+					><el-option label="已发布" value="yes" /><el-option label="草稿" value="no"
+				/></el-select>
+				<el-button type="primary" @click="search">查询</el-button><el-button @click="resetSearch">重置</el-button>
+				<template #actions
+					><span class="pg-tip">共 {{ total }} 条</span></template
+				>
+			</PageToolbar>
+			<PageState v-if="failed" kind="error" title="引导列表加载失败" action-label="重新加载" @action="load" />
+			<el-table v-else v-loading="loading" :data="tours" border class="pg-table">
+				<template #empty><PageState title="暂无匹配的引导" action-label="清空筛选" @action="resetSearch" /></template>
+				<el-table-column prop="name" label="名称" min-width="150" show-overflow-tooltip />
+				<el-table-column prop="code" label="标识" min-width="140" show-overflow-tooltip />
+				<el-table-column prop="route" label="生效路由" min-width="150" show-overflow-tooltip />
+				<el-table-column label="步骤" width="75"
+					><template #default="{ row }">{{ row.steps_count }}</template></el-table-column
+				>
+				<el-table-column label="配置状态" min-width="150"
+					><template #default="{ row }"
+						><el-tag :type="row.configuration_errors?.length ? 'warning' : 'success'">{{
+							row.configuration_errors?.length ? row.configuration_errors[0] : '待预览确认目标'
+						}}</el-tag></template
+					></el-table-column
+				>
+				<el-table-column label="发布" width="90"
+					><template #default="{ row }"
+						><el-switch
+							:model-value="row.is_enabled"
+							:disabled="!caps.edit || savingId === row.id"
+							@change="(value) => toggle(row, !!value)" /></template
+				></el-table-column>
+				<el-table-column label="操作" width="268" :fixed="compact ? false : 'right'">
+					<template #default="{ row }"
+						><div class="pg-actions">
+							<el-button size="small" :disabled="!caps.edit || row.is_enabled" @click="openEdit(row)">编辑</el-button>
+							<el-button size="small" type="primary" :disabled="!caps.steps && !caps.preview" @click="openSteps(row)">步骤</el-button>
+							<el-button size="small" :disabled="!caps.preview || !row.steps_count" @click="preview(row)">预览</el-button>
+							<el-button size="small" type="warning" :disabled="!caps.reset" @click="reset(row)">重新推送</el-button>
+							<el-button size="small" type="danger" :disabled="!caps.delete" @click="remove(row)">删除</el-button>
+						</div></template
+					>
+				</el-table-column>
+			</el-table>
+			<div class="pg-pager">
+				<el-pagination v-model:current-page="page" :page-size="20" :total="total" layout="total, prev, pager, next" @current-change="load" />
 			</div>
-			<div class="pg-step-toolbar">
-				<el-button @click="stepForm.push({ target: '', title: '', description: '', route: pickRoute, anchor_text: '', anchor_src: '' })">+ 添加步骤</el-button>
-				<span class="pg-tip">点选路由：</span>
-				<el-input v-model="pickRoute" placeholder="如 /home" style="width: 180px" />
-				<el-button type="primary" @click="openPicker">进入点选模式</el-button>
-			</div>
-			<template #footer>
-				<el-button @click="stepsVisible = false">取消</el-button>
-				<el-button type="primary" @click="saveSteps">保存步骤</el-button>
-			</template>
-		</el-dialog>
-
-		<!-- 点选模式：iframe 打开目标页面，点击自动生成选择器 -->
-		<el-dialog v-model="pickerVisible" title="点选模式：在页面中按引导顺序点击区域，完成后点浮条上的「完成」" fullscreen>
-			<iframe v-if="pickerUrl" :src="pickerUrl" class="pg-picker-frame" />
-			<template #footer>
-				<el-button @click="pickerVisible = false">关闭</el-button>
-			</template>
-		</el-dialog>
-
-	</div>
+		</PageSection>
+		<PageDialog v-model="editVisible" :title="editing ? '编辑引导草稿' : '新建引导草稿'" width="560px" destroy-on-close>
+			<SchemaForm ref="formRef" v-model="form" :schema="tourSchema" />
+			<template #footer
+				><el-button @click="editVisible = false">取消</el-button
+				><el-button type="primary" :loading="saving" @click="saveTour">保存草稿</el-button></template
+			>
+		</PageDialog>
+		<PageDialog v-model="stepsVisible" :title="`步骤编辑：${current?.name || ''}`" width="900px" destroy-on-close :before-close="closeSteps">
+			<el-alert v-if="readOnly" title="当前为只读查看。编辑已发布引导前请先下线。" type="warning" :closable="false" />
+			<p class="pg-tip">选择器在此仅检查语法；请保存后在目标页面预览，检查实际可见性与唯一性。</p>
+			<PageState v-if="!stepForm.length" title="还没有引导步骤" />
+			<article v-for="(step, i) in stepForm" :key="i" class="pg-step-item">
+				<header class="pg-step-header">
+					<strong>第 {{ i + 1 }} 步</strong>
+					<div class="pg-actions">
+						<el-button size="small" :disabled="readOnly || i === 0" :aria-label="`上移第${i + 1}步`" @click="move(i, -1)">上移</el-button>
+						<el-button size="small" :disabled="readOnly || i === stepForm.length - 1" :aria-label="`下移第${i + 1}步`" @click="move(i, 1)"
+							>下移</el-button
+						>
+						<el-button size="small" type="danger" :disabled="readOnly" @click="stepForm.splice(i, 1)">删除步骤</el-button>
+					</div>
+				</header>
+				<el-form label-position="top" :disabled="readOnly"
+					><div class="pg-step-grid">
+						<el-form-item label="目标选择器"
+							><el-input v-model="step.target" maxlength="256" placeholder="如 [data-guide=page-guide-create]"
+						/></el-form-item>
+						<el-form-item label="步骤路由"
+							><el-input v-model="step.route" maxlength="256" placeholder="留空继承上一步页面，首步使用入口页"
+						/></el-form-item>
+						<el-form-item label="标题"><el-input v-model="step.title" maxlength="64" placeholder="步骤标题" /></el-form-item>
+						<el-form-item label="说明"
+							><el-input v-model="step.description" type="textarea" :rows="2" maxlength="2000" placeholder="告诉用户下一步如何操作"
+						/></el-form-item></div
+				></el-form>
+				<div class="pg-actions">
+					<el-tag v-if="step.anchor_text" type="info">文本锚点：{{ step.anchor_text }}</el-tag
+					><el-tag v-if="step.anchor_src" type="info">图片锚点：{{ step.anchor_src }}</el-tag>
+				</div>
+			</article>
+			<el-alert v-if="stepErrors.length" :title="stepErrors[0]" type="error" :closable="false" />
+			<PageToolbar label="步骤操作"
+				><el-button :disabled="readOnly || stepForm.length >= MAX_GUIDE_STEPS" @click="stepForm.push(newGuideStep())">添加步骤</el-button
+				><span class="pg-tip">{{ stepForm.length }} / 40 步</span>
+				<el-input v-model="pickRoute" class="pg-search" placeholder="点选页面，如 /home" /><el-button
+					type="primary"
+					:disabled="readOnly"
+					@click="openPicker"
+					>进入点选模式</el-button
+				>
+			</PageToolbar>
+			<template #footer
+				><el-button @click="closeSteps()">关闭</el-button
+				><el-button :disabled="!current?.steps_count || !caps.preview" @click="current && preview(current)">预览已保存步骤</el-button
+				><el-button type="primary" :disabled="readOnly || !!stepErrors.length" :loading="savingSteps" @click="saveSteps"
+					>保存步骤</el-button
+				></template
+			>
+		</PageDialog>
+		<PageDialog v-model="pickerVisible" title="点选引导区域" fullscreen destroy-on-close @closed="clearPick">
+			<iframe v-if="pickerUrl" ref="pickerFrame" :src="pickerUrl" class="pg-frame" title="引导区域点选页面" />
+			<template #footer><el-button @click="pickerVisible = false">关闭点选</el-button></template>
+		</PageDialog>
+		<PageDialog v-model="previewVisible" title="已保存引导的真实页面预览" fullscreen destroy-on-close>
+			<p class="pg-tip">预览不记录用户完成状态；切换页面后仍保持预览模式。</p>
+			<el-alert v-if="previewDiagnostics.length" :title="previewDiagnostics.join('；')" type="info" :closable="false" />
+			<iframe v-if="previewUrl" ref="previewFrame" :src="previewUrl" class="pg-frame" title="引导预览页面" />
+			<template #footer><el-button @click="previewVisible = false">关闭预览</el-button></template>
+		</PageDialog>
+	</PageShell>
 </template>
 
 <script setup lang="ts" name="pageGuideAdmin">
-import { onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { request } from '/@/utils/service';
+import {
+	listGuides,
+	guideCapabilities,
+	saveGuide,
+	saveGuideSteps,
+	resetGuide,
+	deleteGuide,
+	type GuideStep,
+	type GuideTour,
+	type GuideCapabilities,
+} from '/@/api/pageGuides';
+import PageShell from '/@/components/page/PageShell.vue';
+import PageSection from '/@/components/page/PageSection.vue';
+import PageToolbar from '/@/components/page/PageToolbar.vue';
+import PageState from '/@/components/page/PageState.vue';
+import PageDialog from '/@/components/page/PageDialog.vue';
+import SchemaForm from '/@/components/lowcode/SchemaForm.vue';
+import { useCompactPage } from '/@/components/page/useCompactPage';
+import { guideRouteError, guideStepErrors, guideSessionId, MAX_GUIDE_STEPS, newGuideStep } from '/@/utils/pageGuide';
 
-/**
- * 页面引导管理页：配置引导流程（步骤 = 元素选择器 + 文案），
- * 发布即推送；「重新推送」清空完成记录；「预览」在当前页渲染 el-tour。
- */
-const loading = ref(false);
-const tours = ref<any[]>([]);
-const editVisible = ref(false);
-const stepsVisible = ref(false);
-const currentTour = ref<any>(null);
-const editForm = reactive<any>({ id: null, name: '', code: '', route: '*', sort: 1, is_enabled: false });
-const stepForm = ref<any[]>([]);
-
-const fetchList = async () => {
+const compact = useCompactPage();
+const tours = ref<GuideTour[]>([]),
+	total = ref(0),
+	page = ref(1),
+	keyword = ref(''),
+	status = ref('');
+const caps = ref<GuideCapabilities>({ create: false, edit: false, steps: false, reset: false, delete: false, preview: false });
+const loading = ref(false),
+	failed = ref(false),
+	saving = ref(false),
+	savingId = ref<number>(),
+	savingSteps = ref(false);
+let requestId = 0;
+async function load() {
+	const id = ++requestId;
 	loading.value = true;
+	failed.value = false;
 	try {
-		const res: any = await request({ url: '/api/page_guide/tours/', method: 'get', params: { limit: 1000 } });
-		const data = res?.data;
-		tours.value = Array.isArray(data) ? data : (data?.data || data?.results || []);
-	} catch (err: any) {
-		ElMessage.error(err.msg || '加载失败');
-	} finally {
-		loading.value = false;
-	}
-};
-
-const openEdit = (row: any) => {
-	Object.assign(editForm, {
-		id: row?.id ?? null, name: row?.name ?? '', code: row?.code ?? '',
-		route: row?.route ?? '*', sort: row?.sort ?? 1, is_enabled: row?.is_enabled ?? false,
-	});
-	editVisible.value = true;
-};
-
-const saveTour = async () => {
-	if (!editForm.name || !editForm.code) return ElMessage.warning('名称和唯一标识必填');
-	try {
-		const url = editForm.id ? `/api/page_guide/tours/${editForm.id}/` : '/api/page_guide/tours/';
-		await request({
-			url,
-			method: editForm.id ? 'put' : 'post',
-			data: {
-				name: editForm.name, code: editForm.code, route: editForm.route,
-				sort: editForm.sort, is_enabled: editForm.is_enabled,
-			},
-		});
-		ElMessage.success('已保存');
-		editVisible.value = false;
-		fetchList();
-	} catch (err: any) {
-		ElMessage.error(err.msg || '保存失败');
-	}
-};
-
-const togglePublish = async (row: any, v: boolean) => {
-	try {
-		await request({ url: `/api/page_guide/tours/${row.id}/`, method: 'put', data: { is_enabled: v } });
-		row.is_enabled = v;
-		ElMessage.success(v ? '已发布推送' : '已下线');
-	} catch (err: any) {
-		ElMessage.error(err.msg || '操作失败');
-	}
-};
-
-const openSteps = (row: any) => {
-	currentTour.value = row;
-	stepForm.value = (row.steps || []).map((s: any) => ({
-		target: s.target, title: s.title, description: s.description,
-		route: s.route || '', anchor_text: s.anchor_text || '', anchor_src: s.anchor_src || '',
-	}));
-	pickRoute.value = row.route && row.route !== '*' ? row.route : '/';
-	stepsVisible.value = true;
-};
-
-const moveStep = (i: number, delta: number) => {
-	const [item] = stepForm.value.splice(i, 1);
-	stepForm.value.splice(i + delta, 0, item);
-};
-
-const saveSteps = async () => {
-	try {
-		await request({
-			url: `/api/page_guide/tours/${currentTour.value.id}/save_steps/`,
-			method: 'post',
-			data: { steps: stepForm.value },
-		});
-		ElMessage.success('步骤已保存');
-		stepsVisible.value = false;
-		fetchList();
-	} catch (err: any) {
-		ElMessage.error(err.msg || '保存失败');
-	}
-};
-
-const previewTour = (row: any) => {
-	if (!row.steps?.length) return ElMessage.warning('该引导还没有步骤');
-	// 预览在真实目标页面进行（新标签页 + ?guidePreview=<id>），管理页不再本地模拟
-	const r = row.route && row.route !== '*' ? row.route : '/';
-	window.open(`${location.origin}/#${r}?guidePreview=${row.id}`, '_blank');
-};
-
-const resetTour = async (row: any) => {
-	await ElMessageBox.confirm(`将清空「${row.name}」的全部完成记录，所有用户将再次看到该引导。继续？`, '重新推送', { type: 'warning' });
-	try {
-		await request({ url: `/api/page_guide/tours/${row.id}/reset/`, method: 'post' });
-		ElMessage.success('已重新推送');
-	} catch (err: any) {
-		ElMessage.error(err.msg || '操作失败');
-	}
-};
-
-const removeTour = async (row: any) => {
-	await ElMessageBox.confirm(`确认删除「${row.name}」？步骤与完成记录将一并删除。`, '删除', { type: 'warning' });
-	try {
-		await request({ url: `/api/page_guide/tours/${row.id}/`, method: 'delete' });
-		ElMessage.success('已删除');
-		fetchList();
-	} catch (err: any) {
-		ElMessage.error(err.msg || '删除失败');
-	}
-};
-
-// ── 点选模式（iframe 打开目标页面点选，自动生成选择器）──────────
-const pickerVisible = ref(false);
-const pickerUrl = ref('');
-const pickRoute = ref('/');
-
-const openPicker = () => {
-	const r = pickRoute.value.trim() || '/';
-	pickerUrl.value = `${location.origin}/#${r}?guidePick=1`;
-	pickerVisible.value = true;
-};
-
-const applyPicked = (result: any[]) => {
-	// 合并：已存在同选择器的步骤保留原文案，新点选的追加为空文案（锚点+路由随行携带）
-	const existing = new Map(stepForm.value.map((s: any) => [s.target, s]));
-	stepForm.value = result.map((item) => {
-		const p = typeof item === 'string' ? { target: item, anchor_text: '', anchor_src: '', route: pickRoute.value } : item;
-		return (
-			existing.get(p.target) || {
-				target: p.target,
-				anchor_text: p.anchor_text || '',
-				anchor_src: p.anchor_src || '',
-				route: p.route || pickRoute.value,
-				title: '',
-				description: '',
-			}
-		);
-	});
-};
-
-const onPickMessage = (ev: MessageEvent) => {
-	if (ev.origin !== location.origin || ev.data?.type !== 'page-guide-picked') return;
-	// 消费掉 sessionStorage 里的同一份结果，避免轮询重复处理
-	sessionStorage.removeItem('pageGuidePickResult');
-	pickerVisible.value = false;
-	if (ev.data.steps === null) {
-		ElMessage.info('已取消点选');
-		return;
-	}
-	applyPicked(ev.data.steps || []);
-	ElMessage.success(`已点选 ${(ev.data.steps || []).length} 个步骤，请补充文案后保存`);
-};
-
-const processCachedPick = (cached: string) => {
-	if (cached === 'null') {
-		ElMessage.info('已取消点选');
-		return;
-	}
-	try {
-		const arr = JSON.parse(cached);
-		applyPicked(Array.isArray(arr) ? arr : []);
-		ElMessage.success(`已点选 ${Array.isArray(arr) ? arr.length : 0} 个步骤，请补充文案后保存`);
+		const [result, permissions] = await Promise.all([
+			listGuides({ page: page.value, limit: 20, search: keyword.value.trim(), is_enabled: status.value ? status.value === 'yes' : undefined }),
+			guideCapabilities(),
+		]);
+		if (id !== requestId) return;
+		tours.value = Array.isArray(result.data) ? result.data : [];
+		total.value = result.total ?? tours.value.length;
+		caps.value = permissions.data;
 	} catch {
-		ElMessage.warning('点选结果解析失败');
+		if (id === requestId) failed.value = true;
+	} finally {
+		if (id === requestId) loading.value = false;
 	}
+}
+function search() {
+	page.value = 1;
+	void load();
+}
+function resetSearch() {
+	keyword.value = '';
+	status.value = '';
+	search();
+}
+const editVisible = ref(false),
+	editing = ref<GuideTour>();
+const form = ref<Record<string, any>>({}),
+	formRef = ref<InstanceType<typeof SchemaForm>>();
+const tourSchema = {
+	name: { type: 'string', label: '名称', required: true, placeholder: '如：首页新手引导' },
+	code: { type: 'string', label: '唯一标识', required: true, placeholder: '如 home_guide' },
+	route: { type: 'string', label: '生效路由', default: '*', required: true, note: '站内 path 前缀；* 表示全局。/home 不匹配 /home-other。' },
+	sort: { type: 'int', label: '排序', default: 1, min: 1, max: 9999 },
 };
-
-// 兜底轮询：postMessage 万一被阻断，iframe 内也总会写 sessionStorage
-const pickPoll = ref<any>(null);
-watch(pickerVisible, (on) => {
-	if (on) {
-		pickPoll.value = setInterval(() => {
-			const cached = sessionStorage.getItem('pageGuidePickResult');
-			if (!cached) return;
-			sessionStorage.removeItem('pageGuidePickResult');
-			clearInterval(pickPoll.value);
-			pickPoll.value = null;
-			pickerVisible.value = false;
-			processCachedPick(cached);
-		}, 500);
-	} else if (pickPoll.value) {
-		clearInterval(pickPoll.value);
-		pickPoll.value = null;
+function openEdit(row?: GuideTour) {
+	editing.value = row;
+	form.value = row ? { name: row.name, code: row.code, route: row.route, sort: row.sort } : {};
+	editVisible.value = true;
+}
+async function saveTour() {
+	if (!formRef.value?.sync()) return;
+	if (String(form.value.name).length > 64 || String(form.value.code).length > 64) {
+		ElMessage.warning('名称和标识最多 64 字');
+		return;
 	}
-});
+	const invalid = guideRouteError(String(form.value.route), false, true);
+	if (invalid) {
+		ElMessage.warning(invalid);
+		return;
+	}
+	saving.value = true;
+	try {
+		await saveGuide(editing.value?.id, { ...form.value, ...(editing.value ? { base_revision: editing.value.revision } : { is_enabled: false }) });
+		editVisible.value = false;
+		ElMessage.success('草稿已保存');
+		await load();
+	} catch {
+		ElMessage.warning('保存失败；如配置已更新，请刷新列表后重新编辑');
+	} finally {
+		saving.value = false;
+	}
+}
+async function toggle(row: GuideTour, enabled: boolean) {
+	if (enabled && row.configuration_errors?.length) {
+		ElMessage.warning(row.configuration_errors[0]);
+		return;
+	}
+	if (enabled) {
+		try {
+			await ElMessageBox.confirm(`发布「${row.name}」前，请确认已在目标页面预览并检查 ${row.steps_count} 个步骤。`, '发布引导');
+		} catch {
+			return;
+		}
+	}
+	savingId.value = row.id;
+	try {
+		await saveGuide(row.id, { is_enabled: enabled, base_revision: row.revision });
+		await load();
+		ElMessage.success(enabled ? '引导已发布' : '已下线，可编辑草稿');
+	} catch {
+		ElMessage.warning('操作未成功，请刷新配置后重试');
+	} finally {
+		savingId.value = undefined;
+	}
+}
+const stepsVisible = ref(false),
+	current = ref<GuideTour>(),
+	stepForm = ref<GuideStep[]>([]),
+	savedSteps = ref('');
+const readOnly = computed(() => !!current.value?.is_enabled || !caps.value.steps);
+const stepErrors = computed(() => guideStepErrors(stepForm.value));
+function openSteps(row: GuideTour) {
+	current.value = row;
+	stepForm.value = JSON.parse(JSON.stringify(row.steps || []));
+	savedSteps.value = JSON.stringify(stepForm.value);
+	pickRoute.value = row.route !== '*' ? row.route : '/home';
+	stepsVisible.value = true;
+}
+function move(index: number, delta: number) {
+	const [step] = stepForm.value.splice(index, 1);
+	stepForm.value.splice(index + delta, 0, step);
+}
+async function closeSteps(done?: () => void) {
+	if (JSON.stringify(stepForm.value) !== savedSteps.value) {
+		try {
+			await ElMessageBox.confirm('尚有未保存的步骤，关闭后将丢弃这些修改。', '关闭步骤编辑');
+		} catch {
+			return;
+		}
+	}
+	if (done) done();
+	else stepsVisible.value = false;
+}
+async function saveSteps() {
+	if (!current.value || readOnly.value || stepErrors.value.length) return;
+	savingSteps.value = true;
+	try {
+		const result = await saveGuideSteps(current.value, stepForm.value);
+		current.value = result.data;
+		stepForm.value = JSON.parse(JSON.stringify(result.data.steps));
+		savedSteps.value = JSON.stringify(stepForm.value);
+		ElMessage.success('步骤已保存，可预览确认目标');
+		await load();
+	} catch {
+		ElMessage.warning('保存失败，原步骤已保留；如有版本冲突，请刷新后重新编辑');
+	} finally {
+		savingSteps.value = false;
+	}
+}
+async function reset(row: GuideTour) {
+	try {
+		await ElMessageBox.confirm(`清空「${row.name}」的播放记录，用户将再次收到引导。`, '重新推送');
+		await resetGuide(row.id);
+		ElMessage.success('已重新推送');
+	} catch {
+		/* 取消或接口失败由请求层提示 */
+	}
+}
+async function remove(row: GuideTour) {
+	try {
+		await ElMessageBox.confirm(`删除「${row.name}」？`, '删除引导');
+		await deleteGuide(row.id);
+		await load();
+	} catch {
+		/* 请求层统一提示 */
+	}
+}
 
+const pickerVisible = ref(false),
+	previewVisible = ref(false),
+	pickerUrl = ref(''),
+	previewUrl = ref(''),
+	pickRoute = ref('/home');
+const pickerFrame = ref<HTMLIFrameElement>(),
+	previewFrame = ref<HTMLIFrameElement>();
+const previewDiagnostics = ref<string[]>([]);
+let pickSession = '',
+	previewSession = '',
+	poll: ReturnType<typeof setInterval> | undefined;
+function makeUrl(path: string, query: Record<string, string>) {
+	return location.origin + '/#' + path + '?' + new URLSearchParams(query).toString();
+}
+function openPicker() {
+	const path = pickRoute.value.trim();
+	const error = guideRouteError(path);
+	if (error) {
+		ElMessage.warning(error);
+		return;
+	}
+	clearPick();
+	pickSession = guideSessionId();
+	sessionStorage.removeItem('pageGuidePick:' + pickSession);
+	pickerUrl.value = makeUrl(path, { guidePick: '1', guideSession: pickSession });
+	pickerVisible.value = true;
+	poll = setInterval(() => {
+		const value = sessionStorage.getItem('pageGuidePick:' + pickSession);
+		if (value) {
+			try {
+				applyPick(JSON.parse(value));
+			} catch {
+				ElMessage.warning('点选结果无效，请重新点选');
+			}
+		}
+	}, 500);
+}
+function clearPick() {
+	clearInterval(poll);
+	if (pickSession) sessionStorage.removeItem('pageGuidePick:' + pickSession);
+}
+function applyPick(data: { session?: string; steps?: GuideStep[] | null }) {
+	if (!pickerVisible.value || data.session !== pickSession || readOnly.value) return;
+	if (data.steps === null) {
+		pickerVisible.value = false;
+		clearPick();
+		return;
+	}
+	if (
+		!Array.isArray(data.steps) ||
+		data.steps.length > 40 ||
+		data.steps.some(
+			(step) =>
+				!step ||
+				typeof step.target !== 'string' ||
+				typeof step.route !== 'string' ||
+				['title', 'description', 'anchor_text', 'anchor_src'].some(
+					(key) => (step as unknown as Record<string, unknown>)[key] !== undefined && typeof (step as unknown as Record<string, unknown>)[key] !== 'string'
+				)
+		)
+	)
+		return;
+	const incoming = data.steps.map((step) => ({ ...newGuideStep(), ...step }));
+	if (guideStepErrors(incoming).length) {
+		ElMessage.warning('点选结果包含无效步骤');
+		return;
+	}
+	const keys = new Set(stepForm.value.map((step) => step.route + '|' + step.target));
+	for (const step of incoming)
+		if (!keys.has(step.route + '|' + step.target) && stepForm.value.length < 40) {
+			stepForm.value.push(step);
+			keys.add(step.route + '|' + step.target);
+		}
+	pickerVisible.value = false;
+	clearPick();
+	ElMessage.success('已合并点选区域，原步骤与文案保留');
+}
+function preview(row: GuideTour) {
+	const firstRoute = row.steps[0]?.route || (row.route !== '*' ? row.route : '/home');
+	if (guideRouteError(firstRoute)) {
+		ElMessage.warning('目标路由不合法');
+		return;
+	}
+	previewSession = guideSessionId();
+	previewDiagnostics.value = [];
+	previewUrl.value = makeUrl(firstRoute, { guidePreview: String(row.id), guideSession: previewSession });
+	previewVisible.value = true;
+}
+function onMessage(event: MessageEvent) {
+	if (event.origin !== location.origin) return;
+	if (pickerVisible.value && event.source === pickerFrame.value?.contentWindow && event.data?.type === 'page-guide-picked') applyPick(event.data);
+	if (
+		previewVisible.value &&
+		event.source === previewFrame.value?.contentWindow &&
+		event.data?.type === 'page-guide-diagnostics' &&
+		event.data.session === previewSession &&
+		Array.isArray(event.data.findings)
+	) {
+		previewDiagnostics.value = event.data.findings
+			.slice(0, 40)
+			.filter((item: { index?: number; status?: string } | null) => item && typeof item.index === 'number' && typeof item.status === 'string')
+			.map((item: { index: number; status: string }) => `第 ${item.index} 步：${item.status.slice(0, 100)}`);
+	}
+}
+watch(pickerVisible, (value) => {
+	if (!value) clearPick();
+});
 onMounted(() => {
-	window.addEventListener('message', onPickMessage);
-	// 新标签页点选场景的兜底回读
-	const cached = sessionStorage.getItem('pageGuidePickResult');
-	if (cached) {
-		sessionStorage.removeItem('pageGuidePickResult');
-		processCachedPick(cached);
-	}
-	fetchList();
+	window.addEventListener('message', onMessage);
+	void load();
 });
-onUnmounted(() => window.removeEventListener('message', onPickMessage));
+onBeforeUnmount(() => {
+	requestId++;
+	clearPick();
+	window.removeEventListener('message', onMessage);
+});
 </script>
 
 <style scoped lang="scss">
-.page-guide-admin {
-	padding: 20px;
-	.pg-header {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		margin-bottom: 16px;
-		h3 {
-			margin: 0;
-			font-size: 18px;
-		}
+.pg-search {
+	width: var(--dms-page-control-wide);
+	max-width: 100%;
+}
+.pg-status {
+	width: var(--dms-page-control-width);
+}
+.pg-tip {
+	color: var(--dms-text-secondary);
+	font-size: var(--dms-font-sm);
+	overflow-wrap: anywhere;
+}
+.pg-table {
+	margin-top: var(--dms-space-4);
+	width: 100%;
+}
+.pg-actions,
+.pg-step-header {
+	display: flex;
+	align-items: center;
+	gap: var(--dms-space-2);
+	flex-wrap: wrap;
+}
+.pg-actions :deep(.el-button + .el-button) {
+	margin-left: 0;
+}
+.pg-step-header {
+	justify-content: space-between;
+	margin-bottom: var(--dms-space-3);
+}
+.pg-step-item {
+	padding: var(--dms-space-4);
+	margin-bottom: var(--dms-space-3);
+	background: var(--dms-page-bg);
+	border-radius: var(--dms-radius-md);
+}
+.pg-step-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--dms-space-3);
+}
+.pg-step-grid :deep(.el-form-item) {
+	min-width: 0;
+	margin-bottom: var(--dms-space-2);
+}
+.pg-pager {
+	display: flex;
+	justify-content: flex-end;
+	overflow: auto;
+	margin-top: var(--dms-space-4);
+}
+.pg-frame {
+	width: 100%;
+	height: calc(100dvh - 16rem);
+	min-height: 40vh;
+	border: 0;
+	background: var(--dms-page-bg);
+}
+@media (max-width: 600px) {
+	.pg-step-grid {
+		grid-template-columns: 1fr;
 	}
-	.pg-tip {
-		margin-left: 10px;
-		font-size: 12px;
-		color: #909399;
-	}
-	.pg-step-item {
-		margin-bottom: 10px;
-	}
-	.pg-step-row {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		.pg-step-order {
-			width: 24px;
-			text-align: center;
-			font-size: 13px;
-			color: #909399;
-		}
-	}
-	.pg-step-meta {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		flex-wrap: wrap;
-		margin: 4px 0 0 32px;
-	}
-	.pg-step-toolbar {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		margin-top: 12px;
-	}
-	.pg-picker-frame {
+	.pg-search,
+	.pg-status {
 		width: 100%;
-		height: calc(100vh - 200px);
-		border: 0;
 	}
 }
 </style>

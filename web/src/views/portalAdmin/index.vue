@@ -9,7 +9,7 @@
 			<el-button :disabled="!homePage?.id" @click="openRevisions">历史版本</el-button>
 			<el-button :disabled="!homePage?.id" @click="openReleases">发布历史</el-button>
 			<el-button type="success" :loading="publishing" :disabled="!homePage?.id" @click="publishDraft">发布草稿</el-button>
-			<el-button type="primary" :icon="View" @click="goPreview">预览草稿</el-button>
+			<el-button type="primary" :icon="View" data-guide="portal-preview-draft" @click="goPreview">预览草稿</el-button>
 		</template>
 
 		<PageState

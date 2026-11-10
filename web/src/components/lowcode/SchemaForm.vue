@@ -1,10 +1,12 @@
 <template>
-	<el-form label-width="96px" class="lowcode-schema-form">
+	<el-form label-width="96px" class="lowcode-schema-form" :disabled="disabled">
 		<template v-for="field in entries" :key="field.name">
 			<el-form-item
 				v-if="isVisible(field)"
 				:label="fieldLabel(field)"
 				:required="Boolean(field.schema.required)"
+				:error="fieldErrors[field.name]"
+				:data-schema-field="field.name"
 			>
 				<el-select
 					v-if="field.schema.type === 'enum'"
@@ -54,7 +56,7 @@
 					placeholder="请输入 JSON 数组，例如 [1, 2]"
 					@focus="arrayFocused[field.name] = true"
 					@blur="syncArrayField(field.name)"
-					@update:model-value="(value) => (arrayDraft[field.name] = value)"
+					@update:model-value="(value) => { arrayDraft[field.name] = value; arrayDirty[field.name] = true; }"
 				/>
 				<el-input
 					v-else-if="field.schema.type === 'textarea' || field.schema.type === 'json'"
@@ -88,8 +90,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
+import { normalizeSchemaValues, schemaFieldVisible } from '/@/utils/schemaValues';
 
 type SchemaField = Record<string, any>;
 
@@ -98,6 +101,7 @@ const props = withDefaults(
 		modelValue: Record<string, any>;
 		schema?: Record<string, SchemaField>;
 		fieldLabels?: Record<string, string>;
+		disabled?: boolean;
 	}>(),
 	{
 		schema: () => ({}),
@@ -111,6 +115,9 @@ const emit = defineEmits<{
 
 const arrayDraft = reactive<Record<string, string>>({});
 const arrayFocused = reactive<Record<string, boolean>>({});
+const arraySeen = reactive<Record<string, string>>({});
+const arrayDirty = reactive<Record<string, boolean>>({});
+const fieldErrors = ref<Record<string, string>>({});
 const entries = computed(() =>
 	Object.entries(props.schema || {}).map(([name, schema]) => ({
 		name,
@@ -125,8 +132,13 @@ function cloneValue(value: any) {
 function syncDrafts() {
 	for (const field of entries.value) {
 		if (field.schema.type !== 'array' || Array.isArray(field.schema.items) || arrayFocused[field.name]) continue;
-		const value = props.modelValue?.[field.name];
-		arrayDraft[field.name] = JSON.stringify(Array.isArray(value) ? value : []);
+		const value = props.modelValue?.[field.name] === undefined ? field.schema.default : props.modelValue[field.name];
+		const snapshot = JSON.stringify(value) ?? '__unset__';
+		if (!(field.name in arrayDraft) || arraySeen[field.name] !== snapshot) {
+			arrayDraft[field.name] = JSON.stringify(Array.isArray(value) ? value : []);
+			arrayDirty[field.name] = false;
+		}
+		arraySeen[field.name] = snapshot;
 	}
 }
 
@@ -138,14 +150,15 @@ function fieldLabel(field: { name: string; schema: SchemaField }) {
 }
 
 function fieldValue(field: { name: string; schema: SchemaField }) {
-	const value = props.modelValue?.[field.name];
+	const value = props.modelValue?.[field.name] === undefined ? cloneValue(field.schema.default) : props.modelValue[field.name];
 	if (field.schema.type === 'json' && value && typeof value === 'object') {
 		return JSON.stringify(value, null, 2);
 	}
-	return value === undefined ? cloneValue(field.schema.default) ?? '' : value;
+	return value === undefined ? '' : value;
 }
 
 function updateField(name: string, value: any) {
+	delete fieldErrors.value[name];
 	emit('update:modelValue', { ...(props.modelValue || {}), [name]: value });
 }
 
@@ -169,57 +182,49 @@ function fieldMax(field: { name: string; schema: SchemaField }) {
 	return Number.isInteger(field.schema.max) ? field.schema.max : field.name === 'interval' ? 60000 : 50;
 }
 
-function isVisible(field: { schema: SchemaField }) {
-	const condition = field.schema.visibleWhen;
-	if (!condition || typeof condition !== 'object') return true;
-	const current = props.modelValue?.[condition.field];
-	if (Array.isArray(condition.in)) return condition.in.includes(current);
-	if (Object.prototype.hasOwnProperty.call(condition, 'equals')) return current === condition.equals;
-	return true;
+function isVisible(field: { name: string; schema: SchemaField }) {
+	return schemaFieldVisible(props.schema, props.modelValue, field.name);
 }
 
 function syncArrayField(name: string) {
 	arrayFocused[name] = false;
+	if (!arrayDirty[name] && props.modelValue[name] === undefined && props.schema[name]?.default === undefined) return;
 	try {
 		const parsed = JSON.parse(arrayDraft[name] || '[]');
 		if (!Array.isArray(parsed)) throw new Error('not-array');
 		updateField(name, parsed);
 	} catch {
+		fieldErrors.value[name] = '请输入合法的 JSON 数组';
 		ElMessage.warning(`${fieldLabel({ name, schema: props.schema?.[name] || {} })}必须是合法的 JSON 数组`);
 	}
 }
 
-/** 保存前由调用方调用，统一同步数组并做 required 校验。 */
+/** 保存前由调用方调用；全部校验通过后才写回规范化值。 */
 function sync() {
 	const next = { ...(props.modelValue || {}) };
+	fieldErrors.value = {};
 	for (const field of entries.value) {
-		if (!isVisible(field)) continue;
-		if (field.schema.required && (next[field.name] === undefined || next[field.name] === null || next[field.name] === '')) {
-			ElMessage.warning(`${fieldLabel(field)}不能为空`);
-			return false;
-		}
 		if (field.schema.type === 'array' && !Array.isArray(field.schema.items)) {
+			if (!arrayDirty[field.name] && next[field.name] === undefined && field.schema.default === undefined) continue;
 			try {
 				const parsed = JSON.parse(arrayDraft[field.name] || '[]');
 				if (!Array.isArray(parsed)) throw new Error('not-array');
 				next[field.name] = parsed;
 			} catch {
+				fieldErrors.value[field.name] = '请输入合法的 JSON 数组';
 				ElMessage.warning(`${fieldLabel(field)}必须是合法的 JSON 数组`);
 				return false;
 			}
 		}
-		if (field.schema.type === 'json' && typeof next[field.name] === 'string' && next[field.name].trim()) {
-			try {
-				const parsed = JSON.parse(next[field.name]);
-				if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not-object');
-				next[field.name] = parsed;
-			} catch {
-				ElMessage.warning(`${fieldLabel(field)}必须是合法的 JSON 对象`);
-				return false;
-			}
-		}
 	}
-	emit('update:modelValue', next);
+	const result = normalizeSchemaValues(props.schema, next);
+	fieldErrors.value = result.errors;
+	const first = Object.keys(result.errors)[0];
+	if (first) {
+		ElMessage.warning(`${fieldLabel({ name: first, schema: props.schema[first] })}：${result.errors[first]}`);
+		return false;
+	}
+	emit('update:modelValue', result.values);
 	return true;
 }
 
