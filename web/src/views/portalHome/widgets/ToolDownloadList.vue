@@ -1,7 +1,7 @@
 <template>
 	<div class="tool-sw-widget">
 		<div class="tool-sw-home-pane tool-sw-home-pane--card" v-loading="loading">
-			<el-scrollbar class="tool-sw-home-scroll">
+			<PortalWidgetScroll class="tool-sw-home-scroll" aria-label="工具软件下载列表">
 				<ul v-if="rows.length" class="tool-sw-home-list">
 					<li v-for="(row, idx) in rows" :key="'ts-' + (row.id ?? idx)" class="tool-sw-home-item">
 						<div class="tool-sw-home-main">
@@ -27,7 +27,7 @@
 					<el-icon class="tool-sw-home-empty-icon"><Download /></el-icon>
 					<el-text type="info" size="small">暂无可下载的工具软件</el-text>
 				</div>
-			</el-scrollbar>
+			</PortalWidgetScroll>
 		</div>
 	</div>
 </template>
@@ -45,6 +45,7 @@ import { ElMessage } from 'element-plus';
 import { Download, Files } from '@element-plus/icons-vue';
 import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/tool_software/api';
 import type { PortalWidgetProps } from '/@/types/portalWidget';
+import PortalWidgetScroll from './PortalWidgetScroll.vue';
 
 const props = defineProps<PortalWidgetProps>();
 

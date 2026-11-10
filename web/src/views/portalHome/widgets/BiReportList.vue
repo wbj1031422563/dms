@@ -1,6 +1,6 @@
 <template>
 	<div class="bi-report-widget">
-		<el-scrollbar class="bi-report-widget__scroll" v-loading="loading">
+		<PortalWidgetScroll class="bi-report-widget__scroll" aria-label="BI 报表列表" v-loading="loading">
 			<ul v-if="rows.length" class="sso-app-grid" aria-label="BI 报表">
 				<li v-for="(row, idx) in rows" :key="'bi-' + (row.id ?? idx)">
 					<a class="sso-app-tile" href="#" :title="row.name" @click.prevent="openItem(row)">
@@ -15,7 +15,7 @@
 			<div v-else-if="!loading" class="home-tile-empty">
 				<el-text type="info" size="small">暂无已授权的报表</el-text>
 			</div>
-		</el-scrollbar>
+		</PortalWidgetScroll>
 	</div>
 </template>
 
@@ -34,6 +34,7 @@ import { GetAuthorizedList as getBiReportAuthorizedList } from '/@/views/bi_repo
 import { openBiReportEmbedInNewTab } from '/@/views/bi_report/routes';
 import { getMediaURL } from '/@/utils/baseUrl';
 import type { PortalWidgetProps } from '/@/types/portalWidget';
+import PortalWidgetScroll from './PortalWidgetScroll.vue';
 
 defineProps<PortalWidgetProps>();
 

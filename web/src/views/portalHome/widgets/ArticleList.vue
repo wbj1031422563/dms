@@ -1,13 +1,15 @@
 <template>
 	<div v-loading="loading" class="article-list">
-		<template v-if="rows.length">
-			<div v-for="(row, idx) in rows" :key="row.id || idx" class="article-list__item" @click="onOpen(row)">
-				<span class="article-list__dot" />
-				<span class="article-list__title" :title="rowTitle(row)">{{ rowTitle(row) }}</span>
-				<span class="article-list__date">{{ rowDate(row) }}</span>
-			</div>
-		</template>
-		<el-empty v-else-if="!loading" description="暂无内容" :image-size="48" />
+		<PortalWidgetScroll class="article-list__scroll" aria-label="文章列表">
+			<template v-if="rows.length">
+				<div v-for="(row, idx) in rows" :key="row.id || idx" class="article-list__item" @click="onOpen(row)">
+					<span class="article-list__dot" />
+					<span class="article-list__title" :title="rowTitle(row)">{{ rowTitle(row) }}</span>
+					<span class="article-list__date">{{ rowDate(row) }}</span>
+				</div>
+			</template>
+			<el-empty v-else-if="!loading" description="暂无内容" :image-size="48" />
+		</PortalWidgetScroll>
 	</div>
 </template>
 
@@ -25,6 +27,7 @@ import { NOTICE_INBOX_DETAIL_NAME } from '/@/views/inform_notic/routes';
 import { BULLETIN_PUBLIC_DETAIL_NAME } from '/@/views/inform_bulletin/routes';
 import { DAILY_TIPS_CENTER_DETAIL_NAME } from '/@/views/daily_tips/routes';
 import type { PortalWidgetProps } from '/@/types/portalWidget';
+import PortalWidgetScroll from './PortalWidgetScroll.vue';
 
 const props = defineProps<PortalWidgetProps>();
 
@@ -101,6 +104,9 @@ defineExpose({ reload: load });
 	padding: var(--dms-space-2) 0;
 	cursor: pointer;
 	border-bottom: 1px dashed var(--dms-line-lighter);
+}
+.article-list__scroll {
+	max-height: 300px;
 }
 .article-list__item:last-child {
 	border-bottom: none;

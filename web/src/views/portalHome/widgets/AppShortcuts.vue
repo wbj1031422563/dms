@@ -2,22 +2,24 @@
 	<div v-loading="loading" class="app-shortcuts">
 		<!-- 浏览态：图标格（手机桌面式） -->
 		<template v-if="!editing">
-			<div v-if="chosenApps.length" class="app-shortcuts__grid">
-				<div v-for="app in chosenApps" :key="app.id" :class="['app-shortcuts__item', { 'is-disabled': isPortalAppUnavailable(app) }]" @click="onOpen(app)">
-					<div class="app-shortcuts__icon" :style="{ background: app.color || 'var(--dms-color-primary)' }">
-						<img v-if="app.icon_image" :src="app.icon_image" class="app-shortcuts__icon-img" alt="" />
-						<span v-else>{{ (app.name || '?').slice(0, 1) }}</span>
+			<PortalWidgetScroll v-if="chosenApps.length" class="app-shortcuts__scroll" aria-label="我的应用">
+				<div class="app-shortcuts__grid">
+					<div v-for="app in chosenApps" :key="app.id" :class="['app-shortcuts__item', { 'is-disabled': isPortalAppUnavailable(app) }]" @click="onOpen(app)">
+						<div class="app-shortcuts__icon" :style="{ background: app.color || 'var(--dms-color-primary)' }">
+							<img v-if="app.icon_image" :src="app.icon_image" class="app-shortcuts__icon-img" alt="" />
+							<span v-else>{{ (app.name || '?').slice(0, 1) }}</span>
+						</div>
+						<span class="app-shortcuts__name" :title="app.name">{{ app.name }}</span>
 					</div>
-					<span class="app-shortcuts__name" :title="app.name">{{ app.name }}</span>
-				</div>
-				<!-- 尾部管理入口（铅笔） -->
-				<div v-if="isUserWidget" class="app-shortcuts__item app-shortcuts__item--ghost" title="管理我的应用" @click="startEdit">
-					<div class="app-shortcuts__icon app-shortcuts__icon--ghost">
-						<el-icon><Setting /></el-icon>
+					<!-- 尾部管理入口（铅笔） -->
+					<div v-if="isUserWidget" class="app-shortcuts__item app-shortcuts__item--ghost" title="管理我的应用" @click="startEdit">
+						<div class="app-shortcuts__icon app-shortcuts__icon--ghost">
+							<el-icon><Setting /></el-icon>
+						</div>
+						<span class="app-shortcuts__name">管理</span>
 					</div>
-					<span class="app-shortcuts__name">管理</span>
 				</div>
-			</div>
+			</PortalWidgetScroll>
 			<div v-else class="app-shortcuts__empty">
 				<p class="app-shortcuts__empty-tip">还没有添加入口</p>
 				<el-button v-if="isUserWidget" size="small" type="primary" plain :icon="Plus" @click="startEdit">添加应用</el-button>
@@ -27,22 +29,24 @@
 
 		<!-- 编辑态：拖动排序 / 点×移除 / 点+添加 -->
 		<template v-else>
-			<VueDraggable v-model="editList" :animation="160" class="app-shortcuts__grid" ghost-class="app-shortcuts__ghost">
-				<div v-for="app in editList" :key="app.id" class="app-shortcuts__item app-shortcuts__item--edit">
-					<div class="app-shortcuts__icon" :style="{ background: app.color || 'var(--dms-color-primary)' }">
-						<img v-if="app.icon_image" :src="app.icon_image" class="app-shortcuts__icon-img" alt="" />
-						<span v-else>{{ (app.name || '?').slice(0, 1) }}</span>
+			<PortalWidgetScroll class="app-shortcuts__scroll" aria-label="编辑我的应用">
+				<VueDraggable v-model="editList" :animation="160" class="app-shortcuts__grid" ghost-class="app-shortcuts__ghost">
+					<div v-for="app in editList" :key="app.id" class="app-shortcuts__item app-shortcuts__item--edit">
+						<div class="app-shortcuts__icon" :style="{ background: app.color || 'var(--dms-color-primary)' }">
+							<img v-if="app.icon_image" :src="app.icon_image" class="app-shortcuts__icon-img" alt="" />
+							<span v-else>{{ (app.name || '?').slice(0, 1) }}</span>
+						</div>
+						<span class="app-shortcuts__name" :title="app.name">{{ app.name }}</span>
+						<el-icon class="app-shortcuts__remove" @click.stop="removeApp(app)"><Close /></el-icon>
 					</div>
-					<span class="app-shortcuts__name" :title="app.name">{{ app.name }}</span>
-					<el-icon class="app-shortcuts__remove" @click.stop="removeApp(app)"><Close /></el-icon>
-				</div>
-				<div key="__add__" class="app-shortcuts__item app-shortcuts__item--ghost" @click="pickerVisible = true">
-					<div class="app-shortcuts__icon app-shortcuts__icon--ghost">
-						<el-icon><Plus /></el-icon>
+					<div key="__add__" class="app-shortcuts__item app-shortcuts__item--ghost" @click="pickerVisible = true">
+						<div class="app-shortcuts__icon app-shortcuts__icon--ghost">
+							<el-icon><Plus /></el-icon>
+						</div>
+						<span class="app-shortcuts__name">添加</span>
 					</div>
-					<span class="app-shortcuts__name">添加</span>
-				</div>
-			</VueDraggable>
+				</VueDraggable>
+			</PortalWidgetScroll>
 			<div class="app-shortcuts__edit-bar">
 				<span class="app-shortcuts__edit-tip">拖动排序，点 × 移除</span>
 				<el-button size="small" type="primary" :loading="saving" @click="saveEdit">完成</el-button>
@@ -83,6 +87,7 @@ import { request } from '/@/utils/service';
 import { getSsoAppLinksPublic } from '/@/views/sso_apps/api';
 import type { PortalWidgetProps } from '/@/types/portalWidget';
 import { isPortalAppUnavailable, launchPortalApp } from './appLaunch';
+import PortalWidgetScroll from './PortalWidgetScroll.vue';
 
 const props = defineProps<PortalWidgetProps>();
 
@@ -172,6 +177,9 @@ defineExpose({ reload: load });
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
 	gap: var(--dms-space-3);
+}
+.app-shortcuts__scroll {
+	max-height: 320px;
 }
 .app-shortcuts__item {
 	position: relative;

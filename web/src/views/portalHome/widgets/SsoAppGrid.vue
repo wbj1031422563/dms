@@ -1,20 +1,22 @@
 <template>
-	<div v-loading="loading" class="sso-app-grid">
-		<template v-if="apps.length">
-			<div
-				v-for="app in apps"
-				:key="app.id"
-				:class="['sso-app-grid__item', { 'is-disabled': isPortalAppUnavailable(app) }]"
-				@click="onOpen(app)"
-			>
-				<div class="sso-app-grid__icon" :style="{ background: app.color || 'var(--dms-color-primary)' }">
-					<img v-if="app.icon_image" :src="app.icon_image" class="sso-app-grid__icon-img" alt="" />
-					<span v-else>{{ (app.name || '?').slice(0, 1) }}</span>
+	<div v-loading="loading" class="sso-app-grid-widget">
+		<PortalWidgetScroll class="sso-app-grid__scroll" aria-label="单点登录应用列表">
+			<div v-if="apps.length" class="sso-app-grid">
+				<div
+					v-for="app in apps"
+					:key="app.id"
+					:class="['sso-app-grid__item', { 'is-disabled': isPortalAppUnavailable(app) }]"
+					@click="onOpen(app)"
+				>
+					<div class="sso-app-grid__icon" :style="{ background: app.color || 'var(--dms-color-primary)' }">
+						<img v-if="app.icon_image" :src="app.icon_image" class="sso-app-grid__icon-img" alt="" />
+						<span v-else>{{ (app.name || '?').slice(0, 1) }}</span>
+					</div>
+					<span class="sso-app-grid__name" :title="app.name">{{ app.name }}</span>
 				</div>
-				<span class="sso-app-grid__name" :title="app.name">{{ app.name }}</span>
 			</div>
-		</template>
-		<el-empty v-else-if="!loading" description="暂无应用" :image-size="48" />
+			<el-empty v-else-if="!loading" description="暂无应用" :image-size="48" />
+		</PortalWidgetScroll>
 	</div>
 </template>
 
@@ -25,6 +27,7 @@ import { useRouter } from 'vue-router';
 import { getSsoAppLinksPublic } from '/@/views/sso_apps/api';
 import type { PortalWidgetProps } from '/@/types/portalWidget';
 import { isPortalAppUnavailable, launchPortalApp } from './appLaunch';
+import PortalWidgetScroll from './PortalWidgetScroll.vue';
 
 defineProps<PortalWidgetProps>();
 
@@ -58,6 +61,12 @@ defineExpose({ reload: load });
 	display: grid;
 	grid-template-columns: repeat(auto-fill, minmax(var(--dms-widget-tile-min-width), 1fr));
 	gap: var(--dms-space-3);
+}
+.sso-app-grid-widget {
+	min-width: 0;
+}
+.sso-app-grid__scroll {
+	max-height: 320px;
 }
 .sso-app-grid__item {
 	display: flex;
