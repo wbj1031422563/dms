@@ -33,12 +33,20 @@ logger = logging.getLogger(__name__)
 LOGIN_TYPE_INTERNAL_SSO = 5
 
 
+def _request_text(request, key):
+    """读取协议文本字段；非字符串输入按缺失处理，避免 malformed JSON 触发 500。"""
+    value = request.data.get(key)
+    return value.strip() if isinstance(value, str) else ""
+
+
 def _internal_error_code(message):
     message = str(message or "")
     if "目标系统不匹配" in message:
         return AUTH_ERROR_CODES["target_mismatch"]
     if "签名" in message:
         return AUTH_ERROR_CODES["signature_invalid"]
+    if "票据" in message:
+        return AUTH_ERROR_CODES["ticket_invalid"]
     if "时间" in message or "过期" in message:
         return AUTH_ERROR_CODES["timestamp_invalid"]
     return AUTH_ERROR_CODES["ticket_invalid"]
@@ -70,7 +78,7 @@ class IssueTicketView(APIView):
     renderer_classes = [JSONRenderer]
 
     def post(self, request):
-        target = (request.data.get("target") or "").strip()
+        target = _request_text(request, "target")
         if not target:
             record_auth_audit(request, provider="internal", action="issue_ticket", result="failure",
                               error_code=AUTH_ERROR_CODES["missing_target"])
@@ -172,9 +180,9 @@ class IntrospectView(APIView):
     renderer_classes = [JSONRenderer]
 
     def post(self, request):
-        ticket = (request.data.get("ticket") or "").strip()
-        target = (request.data.get("target") or "").strip()
-        sig = (request.data.get("sig") or "").strip()
+        ticket = _request_text(request, "ticket")
+        target = _request_text(request, "target")
+        sig = _request_text(request, "sig")
         try:
             ts = int(str(request.data.get("ts") or ""))
         except (TypeError, ValueError):
@@ -207,8 +215,8 @@ class SsoTicketExchangeView(APIView):
     renderer_classes = [JSONRenderer]
 
     def post(self, request):
-        ticket = (request.data.get("ticket") or "").strip()
-        target = (request.data.get("target") or "").strip()
+        ticket = _request_text(request, "ticket")
+        target = _request_text(request, "target")
         if not ticket:
             error_code = AUTH_ERROR_CODES["ticket_missing"]
             record_auth_audit(request, provider="internal", action="exchange", result="failure",

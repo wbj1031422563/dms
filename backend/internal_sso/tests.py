@@ -19,7 +19,7 @@ from .client import InternalSsoClient
 from .contract import build_contract_document
 from .launch_context import normalize_launch_context
 from .protocol import sign_target_bound
-from .services import exchange_with_target, introspect, issue_ticket, sign
+from .services import exchange_with_target, introspect, issue_ticket, sign, verify_signature
 from sso_apps.models import SsoAppLink
 
 
@@ -92,6 +92,15 @@ class InternalSsoServiceTests(TestCase):
 
         self.assertFalse(ok)
         self.assertIn("签名", error)
+
+    def test_timestamp_outside_skew_and_malformed_timestamp_are_rejected(self):
+        ticket = issue_ticket(self.user, "sys_x")
+        now = int(time.time())
+        signature = sign(ticket, now - 301, "sys_x")
+
+        self.assertFalse(verify_signature(ticket, now - 301, signature, "sys_x"))
+        self.assertFalse(verify_signature(ticket, now + 301, sign(ticket, now + 301, "sys_x"), "sys_x"))
+        self.assertFalse(verify_signature(ticket, "not-a-timestamp", signature, "sys_x"))
 
     @patch("internal_sso.client.requests.post")
     def test_exchange_contract_sends_target_bound_signature(self, post):
@@ -339,3 +348,48 @@ class InternalSsoLaunchApiTests(TestCase):
         self.assertEqual(allowed.status_code, 200)
         self.assertEqual(allowed.data["code"], 2000)
         self.assertIn("ticket=", allowed.data["data"]["url"])
+
+
+class InternalSsoMalformedInputTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = get_user_model()(
+            username="internal-malformed-input-user",
+            name="内部输入测试用户",
+            is_superuser=True,
+            is_staff=True,
+            is_active=True,
+        )
+        self.user.set_password("test-password")
+        self.user.save()
+        self.client.force_authenticate(self.user)
+
+    def test_issue_ticket_rejects_non_string_target_without_server_error(self):
+        response = self.client.post(
+            "/api/internal-sso/issue-ticket/",
+            {"target": {"unexpected": "object"}},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["error_code"], "AUTH_INTERNAL_TARGET_REQUIRED")
+
+    def test_introspect_rejects_non_string_protocol_fields_without_server_error(self):
+        response = self.client.post(
+            "/api/internal-sso/introspect/",
+            {"ticket": ["ticket"], "target": {"name": "sys_x"}, "sig": 123, "ts": int(time.time())},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.data["error_code"], "AUTH_TICKET_INVALID")
+
+    def test_ticket_exchange_rejects_non_string_ticket_without_server_error(self):
+        response = self.client.post(
+            "/api/internal-sso/sso-ticket-exchange/",
+            {"ticket": ["ticket"], "target": "sys_x"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["error_code"], "AUTH_TICKET_REQUIRED")

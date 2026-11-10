@@ -123,12 +123,16 @@ def sign(ticket: str, ts: int, target: str = "") -> str:
 def verify_signature(ticket: str, ts: int, sig: str, target: str = "") -> bool:
     """验签：目标系统绑定的 HMAC + 时间戳偏差 ≤ 5 分钟。"""
     try:
-        expected = sign(ticket, ts, target)
+        timestamp = int(ts)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    try:
+        expected = sign(ticket, timestamp, target)
     except RuntimeError:
         return False
     if not sig or not hmac.compare_digest(expected, sig.lower()):
         return False
-    return abs(int(time.time()) - int(ts)) <= SIG_SKEW_SECONDS
+    return abs(int(time.time()) - timestamp) <= SIG_SKEW_SECONDS
 
 
 def introspect(ticket: str, ts: int, sig: str, target: str = ""):
