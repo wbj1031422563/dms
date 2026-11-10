@@ -63,6 +63,7 @@ pnpm run lint -- --report ../qa-artifacts/frontend-quality/full.json
 | 公共平台范围 | 38 文件，0 错误 / 0 告警 |
 | 本批增量 | 38 文件，0 错误 / 0 告警；工具配置变更触发公共范围检查 |
 | 独立目录冻结安装 | 从本机离线 store 新建 node_modules，安装/检查/构建通过 |
+| GitHub Linux CI | `ba7d112` 对应运行已成功：冻结安装、9 项回归、公共/增量门禁及 4GB 上限构建通过，见下方运行证据 |
 | 页面回归 | 引导、公共表单、文章卡片 mock 回归通过；包含全部 32 个 C0 控制字符拒绝，运行时错误 0 |
 | 全量扫描 | 494 文件，146 错误 / 312 告警，命令按预期返回失败 |
 
@@ -84,6 +85,8 @@ Actions 配置方式参考 [checkout](https://github.com/actions/checkout)、[se
 首次远端运行在 checkout 后立即清理凭据时失败，原因是 4 个既有 Skills gitlink 缺少 `.gitmodules` 映射。CI 沿用 checkout 默认的 job 期只读凭据、不拉取子模块，结束后执行 post 清理；该兼容配置不修改本地 Skills 或正式仓库 gitlink。元数据来源确认与修复继续登记 EN-01，不能为通过 CI 猜测子模块 URL。
 
 后续远端安装、检查器与 lint 均通过，但构建在约 2GB 默认 Node 堆限制处退出。构建步骤单独设置 `NODE_OPTIONS=--max-old-space-size=4096`，与本地约 4GB 的验证容量对齐；不更改业务运行环境。后续按 OP-04 继续测量构建峰值、包体与拆分收益。
+
+2026-11-10 已观察 [GitHub Linux 成功运行 #42822392881](https://github.com/wbj1031422563/dms/actions/runs/42822392881)，对应 `ba7d112`。本地同样 4096MB 上限构建通过。该结论仅覆盖本节前端 job，未增加生产或 IAM/OA 链路验收结论。
 
 ## 5. 后续顺序
 
