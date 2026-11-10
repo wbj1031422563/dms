@@ -83,6 +83,8 @@ Actions 配置方式参考 [checkout](https://github.com/actions/checkout)、[se
 
 首次远端运行在 checkout 后立即清理凭据时失败，原因是 4 个既有 Skills gitlink 缺少 `.gitmodules` 映射。CI 沿用 checkout 默认的 job 期只读凭据、不拉取子模块，结束后执行 post 清理；该兼容配置不修改本地 Skills 或正式仓库 gitlink。元数据来源确认与修复继续登记 EN-01，不能为通过 CI 猜测子模块 URL。
 
+后续远端安装、检查器与 lint 均通过，但构建在约 2GB 默认 Node 堆限制处退出。构建步骤单独设置 `NODE_OPTIONS=--max-old-space-size=4096`，与本地约 4GB 的验证容量对齐；不更改业务运行环境。后续按 OP-04 继续测量构建峰值、包体与拆分收益。
+
 ## 5. 后续顺序
 
 1. 每次前端修改维持公共范围与增量门禁通过，存量文件触达后逐步修复。
