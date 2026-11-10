@@ -23,7 +23,7 @@ export function dailyTipsCategoryDelete(id: number | string) {
 	return request({ url: categoryPrefix + id + '/', method: 'delete', data: { id } });
 }
 
-export function dailyTipsHome(params?: { limit?: number }) {
+export function dailyTipsHome(params?: { limit?: number; page?: number }) {
 	return request({
 		url: prefix + 'home/',
 		method: 'get',

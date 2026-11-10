@@ -28,6 +28,7 @@ export interface PortalCardProps {
 	title?: string;
 	chrome?: PortalWidgetChrome;
 	placeholder?: boolean;
+	refreshing?: boolean;
 }
 
 /** 应用目录在门户端的最小启动契约。 */

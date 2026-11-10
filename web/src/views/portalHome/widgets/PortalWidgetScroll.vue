@@ -43,6 +43,8 @@ function refreshOverflow() {
 	hasOverflow.value = wrap.scrollHeight > wrap.clientHeight + 1;
 }
 
+defineExpose({ scrollToTop: () => { const wrap = getWrapElement(); if (wrap) wrap.scrollTop = 0; } });
+
 onMounted(() => {
 	void nextTick(() => {
 		refreshOverflow();

@@ -48,7 +48,7 @@
 					v-for="slotDef in slots"
 					:key="slotDef.flag"
 					class="portal-engine__column"
-					:style="{ width: slotDef.size || 'auto', flex: slotDef.size ? 'none' : '1' }"
+					:style="{ width: slotDef.size || 'auto', flex: slotDef.size ? '0 1 auto' : '1 1 0' }"
 				>
 					<PortalCard
 						v-for="w in widgetsBySlot(slotDef.flag)"
@@ -56,12 +56,14 @@
 						:title="w.title"
 						:chrome="w.chrome"
 						:placeholder="w.placeholder"
+						:refreshing="refreshingWidgets.has(String(w.id))"
 						class="portal-engine__card"
 						@refresh="onRefresh(w)"
 						@more="onMore(w)"
 					>
 					<WidgetHost
 						v-if="!w.placeholder"
+						:ref="el => setWidgetHost(w.id, el)"
 						:component="resolveWidget(w.type)"
 						:type="w.type"
 						:widget-id="w.id"
@@ -83,7 +85,7 @@
 					v-for="col in editCols"
 					:key="col.flag"
 					class="portal-engine__column portal-engine__column--edit"
-					:style="{ width: col.size || 'auto', flex: col.size ? 'none' : '1' }"
+					:style="{ width: col.size || 'auto', flex: col.size ? '0 1 auto' : '1 1 0' }"
 				>
 					<VueDraggable
 						v-model="col.items"
@@ -179,6 +181,14 @@ const marketKeyword = ref('');
 const addingCode = ref('');
 const previewMode = ref(false);
 const fallbackEnabled = ref(true);
+type WidgetHostHandle = { reload: () => Promise<void> };
+const widgetHosts = new Map<string, WidgetHostHandle>();
+const refreshingWidgets = ref(new Set<string>());
+
+function setWidgetHost(id: string | number, value: unknown) {
+	if (value && typeof (value as WidgetHostHandle).reload === 'function') widgetHosts.set(String(id), value as WidgetHostHandle);
+	else widgetHosts.delete(String(id));
+}
 
 const slots = computed(() => page.value?.layoutConfig?.slots || []);
 const filteredMarketList = computed(() => {
@@ -394,8 +404,18 @@ async function removeUserWidget(col: any, w: any) {
 	ElMessage.success('已移除');
 }
 
-function onRefresh(_w: any) {
-	load();
+async function onRefresh(w: { id: string | number }) {
+	const key = String(w.id);
+	const host = widgetHosts.get(key);
+	if (!host || refreshingWidgets.value.has(key)) return;
+	refreshingWidgets.value.add(key);
+	try {
+		await host.reload();
+	} catch {
+		ElMessage.warning('当前卡片刷新失败，请重试');
+	} finally {
+		refreshingWidgets.value.delete(key);
+	}
 }
 
 function onWidgetError(payload: { widgetId: string | number; widgetType: string; message: string }) {

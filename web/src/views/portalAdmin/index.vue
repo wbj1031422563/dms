@@ -46,7 +46,7 @@
 								v-for="col in editCols"
 								:key="col.flag"
 								class="portal-admin__column"
-								:style="{ width: col.size || 'auto', flex: col.size ? 'none' : '1' }"
+								:style="{ width: col.size || 'auto', flex: col.size ? '0 1 auto' : '1 1 0' }"
 							>
 								<div class="portal-admin__column-title">{{ slotLabel(col.flag) }}</div>
 								<VueDraggable
@@ -660,6 +660,7 @@ const schemaFormRef = ref<any>(null);
 const FIELD_LABELS: Record<string, string> = {
 	dataSource: '数据源',
 	count: '条数',
+	maxHeight: '列表最大高度（像素）',
 	compact: '紧凑模式',
 	showGroups: '显示分组',
 	showVersion: '显示版本',

@@ -39,6 +39,7 @@ from dvadmin.utils.json_response import DetailResponse, ErrorResponse, SuccessRe
 from dvadmin.utils.minio_storage import minio_upload, minio_build_url
 
 from dvadmin.utils.pagination import CustomPagination
+from dvadmin.utils.home_pagination import HomePageNumberPagination
 
 from dvadmin.utils.editor_upload import check_editor_upload_size
 
@@ -280,11 +281,22 @@ class BulletinPublicViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
 
             .filter(show_on_home=True)
 
-            .order_by("-weight", "-publish_at", "-id")[:limit]
+            .order_by("-weight", "-publish_at", "-id")
 
         )
 
-        ser = BulletinPublicListSerializer(qs, many=True, request=request)
+        pagination = None
+        if "page" in request.query_params:
+            pagination = HomePageNumberPagination()
+            pagination.page_size = limit
+            items = pagination.paginate_queryset(qs, request, view=self)
+        else:
+            items = qs[:limit]
+
+        ser = BulletinPublicListSerializer(items, many=True, request=request)
+
+        if pagination is not None:
+            return pagination.get_paginated_response(ser.data)
 
         return DetailResponse(data=ser.data, msg="获取成功")
 

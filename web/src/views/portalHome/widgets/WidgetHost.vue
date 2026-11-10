@@ -10,6 +10,7 @@
 		</div>
 		<Suspense v-else>
 			<component
+				ref="widgetRef"
 				:is="component"
 				:key="renderKey"
 				:type="type"
@@ -33,7 +34,7 @@
  * 动态组件可能来自异步 chunk 或独立数据源，失败时只替换当前卡片内容，
  * 不让异常冒泡到门户根组件；重试会重新创建组件实例。
  */
-import { nextTick, onErrorCaptured, ref, watch, type Component, type VNode } from 'vue';
+import { nextTick, onErrorCaptured, ref, shallowRef, watch, type Component, type VNode } from 'vue';
 import { WarningFilled } from '@element-plus/icons-vue';
 import { reportPortalTelemetry } from '/@/utils/portalTelemetry';
 
@@ -55,6 +56,8 @@ const emit = defineEmits<{
 }>();
 
 const failed = ref(false);
+const widgetRef = shallowRef<{ reload?: () => unknown } | null>(null);
+const refreshing = ref(false);
 const renderKey = ref(0);
 const retryCount = ref(0);
 const loadStartedAt = ref(performance.now());
@@ -135,6 +138,26 @@ function retry() {
 	renderKey.value += 1;
 	resetLoadMeasurement();
 }
+
+async function reload() {
+	if (refreshing.value) return;
+	refreshing.value = true;
+	try {
+		if (failed.value) {
+			retry();
+		} else if (typeof widgetRef.value?.reload === 'function') {
+			await widgetRef.value.reload();
+		} else {
+			// 无数据刷新契约的组件仅重建自身，不触碰其它卡片或门户布局。
+			renderKey.value += 1;
+			resetLoadMeasurement();
+		}
+		await nextTick();
+	} finally {
+		refreshing.value = false;
+	}
+}
+defineExpose({ reload });
 </script>
 
 <style scoped>

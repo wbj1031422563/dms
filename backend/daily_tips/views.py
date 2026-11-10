@@ -59,6 +59,7 @@ from daily_tips.serializers import (
 )
 
 from daily_tips.validators import local_today
+from dvadmin.utils.home_pagination import HomePageNumberPagination
 
 from daily_tips.services import (
 
@@ -463,7 +464,14 @@ class DailyTipViewSet(SoftDeleteViewSet):
 
         qs = published_visible_qs(request.user).filter(show_on_home=True)
 
-        tips = list(public_list_ordering(qs)[:limit])
+        ordered = public_list_ordering(qs)
+        pagination = None
+        if "page" in request.query_params:
+            pagination = HomePageNumberPagination()
+            pagination.page_size = limit
+            tips = pagination.paginate_queryset(ordered, request, view=self)
+        else:
+            tips = list(ordered[:limit])
 
         for t in tips:
 
@@ -472,6 +480,9 @@ class DailyTipViewSet(SoftDeleteViewSet):
                 t.summary = t.summary[:50] + "…"
 
         ser = DailyTipHomeSerializer(tips, many=True, request=request)
+
+        if pagination is not None:
+            return pagination.get_paginated_response(ser.data)
 
         return DetailResponse(data=ser.data, msg="获取成功")
 

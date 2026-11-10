@@ -11,6 +11,7 @@
 from django.core.management.base import BaseCommand
 
 from portal.models import PortalPage, PortalWidgetInstance, PortalWidgetType
+from portal.widget_definitions import ARTICLE_LIST_SCHEMA
 
 # 默认外壳（02 附录 A 字段子集；实例 chrome 为空时生效）
 DEFAULT_CHROME = {
@@ -33,8 +34,7 @@ WIDGET_TYPES = [
      {"count": {"type": "int", "default": 6, "userEditable": False}, "moreHref": {"type": "string", "userEditable": False}},
      "left", True, 3),
     ("article-list", "文章列表（资讯/公告/贴士通吃）", "info",
-     {"dataSource": {"type": "enum", "items": ["inform_notic", "inform_bulletin", "daily_tips"], "userEditable": True},
-      "count": {"type": "int", "default": 8, "userEditable": True}, "compact": {"type": "bool", "default": True, "userEditable": True}},
+     ARTICLE_LIST_SCHEMA,
      "center", True, 4),
     ("party-carousel", "党建封面轮播", "media",
      {"interval": {"type": "int", "default": 4000, "userEditable": False}, "coverRatio": {"type": "string", "default": "16:9", "userEditable": False}},

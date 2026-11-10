@@ -3,11 +3,11 @@
 		<div v-if="showHeader" class="portal-card__header">
 			<span class="portal-card__title">{{ title }}</span>
 			<span class="portal-card__toolbar">
-				<el-tooltip v-if="toolbar.refresh" content="刷新" placement="top">
-					<el-icon class="portal-card__tool" @click="$emit('refresh')"><Refresh /></el-icon>
+				<el-tooltip v-if="toolbar.refresh && !placeholder" content="刷新" placement="top" :trigger-keys="[]">
+					<button type="button" class="portal-card__tool" :aria-label="`刷新${title}`" :disabled="refreshing" @click.stop="$emit('refresh')"><el-icon :class="{ 'is-loading': refreshing }"><Refresh /></el-icon></button>
 				</el-tooltip>
-				<el-tooltip v-if="toolbar.more" content="更多" placement="top">
-					<el-icon class="portal-card__tool" @click="$emit('more')"><ArrowRight /></el-icon>
+				<el-tooltip v-if="toolbar.more" content="更多" placement="top" :trigger-keys="[]">
+					<button type="button" class="portal-card__tool" :aria-label="`查看${title}更多内容`" @click.stop="$emit('more')"><el-icon><ArrowRight /></el-icon></button>
 				</el-tooltip>
 			</span>
 		</div>
@@ -36,6 +36,7 @@ const props = withDefaults(defineProps<PortalCardProps>(), {
 	title: '',
 	chrome: () => ({}),
 	placeholder: false,
+	refreshing: false,
 });
 defineEmits<{
 	(event: 'refresh'): void;
@@ -76,6 +77,8 @@ const cardStyle = computed(() => {
 	flex-shrink: 0;
 }
 .portal-card__title {
+	min-width: 0;
+	flex: 1;
 	font-size: var(--dms-font-lg);
 	font-weight: var(--dms-card-header-weight);
 	color: var(--dms-text-primary);
@@ -84,15 +87,24 @@ const cardStyle = computed(() => {
 	white-space: nowrap;
 }
 .portal-card__toolbar {
+	flex-shrink: 0;
 	display: flex;
 	align-items: center;
 	gap: var(--dms-space-2);
 }
 .portal-card__tool {
+	display: inline-flex;
+	align-items: center;
+	padding: var(--dms-space-1);
+	border: none;
+	border-radius: var(--dms-radius-sm);
+	background: none;
 	font-size: var(--dms-font-md);
 	color: var(--dms-text-secondary);
 	cursor: pointer;
 }
+.portal-card__tool:disabled { cursor: wait; color: var(--dms-text-placeholder); }
+.portal-card__tool:focus-visible { outline: 2px solid var(--dms-color-primary); }
 .portal-card__tool:hover {
 	color: var(--dms-color-primary);
 }

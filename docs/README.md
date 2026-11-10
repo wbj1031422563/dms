@@ -36,6 +36,7 @@
 | 服务器部署_20260818_定向推送与首页优化.md | 2026-08-18 部署记录 |
 | CentOS7-Docker部署指南.md / CentOS7离线Docker部署指南.md / CentOS离线部署指南.md / Centos内网离线部署指南.md | 各环境 Docker/离线部署指南 |
 | 智能门户操作手册.md（_v2.docx） | 面向用户的智能门户操作手册 |
+| [门户文章卡片与增量配置升级](../web/src/views/portalHome/widgets/README.md) | PT-01/02 首版：单卡刷新、通知三类、加载更多、可选分页兼容与配置升级命令 |
 | IAM接口Postman测试指南.md | IAM 接口 Postman 明文/SM4 测试指南 |
 
 ## 记录（事实/复盘/实测）

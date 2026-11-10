@@ -158,7 +158,7 @@ export function bulletinCategoryBatchDelete(keys: (string | number)[]) {
 
 // ---------- 全员可读（需登录） ----------
 
-export function bulletinPublicHome(params?: { limit?: number }) {
+export function bulletinPublicHome(params?: { limit?: number; page?: number }) {
 	return request({
 		url: publicPrefix + 'home/',
 		method: 'get',
