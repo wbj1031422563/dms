@@ -276,6 +276,7 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
             checks={"manual": {"label": "人工验收", "passed": result == "passed", "detail": summary}},
         )
         promoted = False
+        release_downgraded = False
         if level == "l2" and result == "passed":
             if record.environment == "production":
                 link.verification_status = "verified"
@@ -286,15 +287,27 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
             elif link.verification_status in {"unverified", "expired"}:
                 link.verification_status = "testing"
                 link.save(update_fields=["verification_status", "update_datetime"])
+        elif level == "l2" and result == "failed" and record.environment == "production":
+            link.verification_status = "expired"
+            update_fields = ["verification_status", "update_datetime"]
+            if link.release_state == "sso":
+                link.release_state = "link"
+                update_fields.append("release_state")
+                release_downgraded = True
+            link.save(update_fields=update_fields)
         return DetailResponse(
             data={
                 "record": SsoVerificationRecordSerializer(record).data,
                 "verification_status": link.verification_status,
+                "release_state": link.release_state,
                 "promoted": promoted,
+                "release_downgraded": release_downgraded,
             },
             msg=(
                 "生产环境真实用户验收通过，应用已具备发布条件"
                 if promoted
+                else "生产环境 L2 验收失败，验证状态已失效并切回仅链接"
+                if release_downgraded
                 else "测试环境验收通过，仍需生产环境 L2 才能发布免密"
                 if level == "l2" and result == "passed" and record.environment == "test"
                 else "已登记验证结果"
@@ -342,10 +355,20 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
             environment="production",
         )
         link.verification_status = "expired"
-        link.save(update_fields=["verification_status", "update_datetime"])
+        update_fields = ["verification_status", "update_datetime"]
+        release_downgraded = link.release_state == "sso"
+        if release_downgraded:
+            link.release_state = "link"
+            update_fields.append("release_state")
+        link.save(update_fields=update_fields)
         return DetailResponse(
-            data={"id": link.id, "verification_status": link.verification_status},
-            msg="已撤销验证状态",
+            data={
+                "id": link.id,
+                "verification_status": link.verification_status,
+                "release_state": link.release_state,
+                "release_downgraded": release_downgraded,
+            },
+            msg="已撤销验证状态并切回仅链接" if release_downgraded else "已撤销验证状态",
         )
 
     @action(detail=True, methods=["post"], url_path="check-health")

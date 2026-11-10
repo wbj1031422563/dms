@@ -80,8 +80,8 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
             type: 'text',
             show: compute((ctx: any) => auth('ssoAppLink:Update') && ctx.row?.verification_status === 'verified') as any,
             click: async ({ row }: any) => {
-              await api.InvalidateVerification(row.id);
-              ElMessage.success('已撤销验证状态');
+              const res: any = await api.InvalidateVerification(row.id);
+              ElMessage.warning(res?.msg || '已撤销验证状态');
               crudExpose.doRefresh();
             },
           },

@@ -285,6 +285,59 @@ class SsoHealthCheckApiTests(TestCase):
         self.assertEqual(response.data["data"]["promoted"], False)
         self.assertEqual(link.verification_status, "testing")
 
+    def test_production_l2_failure_expires_and_downgrades_sso_release(self):
+        link = SsoAppLink.objects.create(
+            name="生产验收失败系统",
+            system_code="production-failed",
+            url="https://system.example/",
+            access_mode="internal",
+            iam_target_system_id="internal:production-failed",
+            release_state="sso",
+            verification_status="verified",
+        )
+
+        response = self.client.post(
+            f"/api/sso_app_links/{link.id}/record-verification/",
+            {
+                "level": "l2",
+                "result": "failed",
+                "environment": "production",
+                "summary": "生产测试账号无法完成目标系统换票",
+            },
+            format="json",
+            HTTP_USER_AGENT="sso-tests",
+        )
+
+        link.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(link.verification_status, "expired")
+        self.assertEqual(link.release_state, "link")
+        self.assertTrue(response.data["data"]["release_downgraded"])
+
+    def test_invalidate_verification_downgrades_sso_release(self):
+        link = SsoAppLink.objects.create(
+            name="主动撤销系统",
+            system_code="invalidate-release",
+            url="https://system.example/",
+            access_mode="internal",
+            iam_target_system_id="internal:invalidate-release",
+            release_state="sso",
+            verification_status="verified",
+        )
+
+        response = self.client.post(
+            f"/api/sso_app_links/{link.id}/invalidate-verification/",
+            {},
+            format="json",
+            HTTP_USER_AGENT="sso-tests",
+        )
+
+        link.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(link.verification_status, "expired")
+        self.assertEqual(link.release_state, "link")
+        self.assertTrue(response.data["data"]["release_downgraded"])
+
     def test_verification_records_can_filter_by_environment(self):
         link = SsoAppLink.objects.create(
             name="环境筛选系统",
