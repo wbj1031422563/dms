@@ -41,7 +41,7 @@ async function load() {
 		const res: any = await getSsoAppLinksPublic();
 		const d = res?.data ?? res;
 		apps.value = Array.isArray(d) ? d : d?.records || [];
-	} catch (e) {
+	} catch {
 		apps.value = [];
 	} finally {
 		loading.value = false;

@@ -32,7 +32,7 @@
 | 4 | README.md badge 过时（python>=3.7、node>=12，实际 py3.10/node16+） | 更新为实际版本 | 无 |
 | 5 | `backend/duty_schedule/` 空壳 app（git 无跟踪文件，前端有页面） | 确认无后端需求则删目录；有则补齐 | 低 |
 | 6 | `iam_integration_old_version/` 整套遗留 | 归档出仓库（统一认证路线 P0-6） | 低 |
-| 7 | `web/` 同时存在 package-lock.json 与 pnpm-lock.yaml | 以 npm 为准（.gitignore 已忽略 package-lock 需复核），删除 pnpm-lock.yaml | 低 |
+| 7 | 历史存在 npm/pnpm 锁并行建议 | 2026-11-10 已按在用工程收敛：本地/CI 以 pnpm-lock.yaml + pnpm 10.12.4 为准；旧 Node16/Yarn 镜像后续升级，见前端质量指南 | 低 |
 | 8 | `.gitattributes` 把前端文件统计成 Python | 保留但加注释说明（如需 GitHub 统计准确性则移除） | 无 |
 | 9 | `scripts/脚本/` 中文目录名 + biaoge 物料表合并工具（一次性任务产物） | 工具归档进 `scripts/data-tools/`，产物 csv 归档或删 | 无 |
 | 10 | `temp_daily_tips_models.py` 等已 gitignore 的临时文件残留 | 删除工作区副本 | 无 |

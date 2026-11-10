@@ -102,4 +102,4 @@ python scripts/qa_page_lists.py
 
 FE-02 仍按首版开发中登记：列配置持久化、跨模块批量协议、所有业务页接入与业务/生产验收尚未完成；不计为完整低代码列表引擎。
 
-项目当前 `pnpm run lint-fix` 受 ESLint 9 与 `.eslintrc.js` / TypeScript ESLint 5 不兼容影响；兼容模式也会触发 `context.getScope` 错误。此项列入 EN-02，不通过关闭规则或改写所有存量页面掩盖。
+原 ESLint 9/旧配置与 TypeScript ESLint 5 不兼容问题已在 EN-02 首批修复。公共范围与增量门禁已通过；全量历史问题和完整类型检查仍待后续，命令/版本/CI 与验证边界见 [前端质量指南](../../../../docs/前端质量检查与CI指南.md)。

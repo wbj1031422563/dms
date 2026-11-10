@@ -9,7 +9,12 @@ export function guideSessionId() {
 }
 export function guideRouteError(value: string, inherit = false, wildcard = false) {
 	if ((inherit && !value) || (wildcard && value === '*')) return '';
-	return !value.startsWith('/') || value.startsWith('//') || /[?#\\\s%\x00-\x1f]/.test(value) || value.split('/').some((s) => s === '.' || s === '..')
+	const hasControlCharacter = Array.from(value).some((char) => char.charCodeAt(0) < 32);
+	return !value.startsWith('/') ||
+		value.startsWith('//') ||
+		/[?#\\\s%]/.test(value) ||
+		hasControlCharacter ||
+		value.split('/').some((s) => s === '.' || s === '..')
 		? '请填写站内路由 path，不含参数或锚点'
 		: '';
 }

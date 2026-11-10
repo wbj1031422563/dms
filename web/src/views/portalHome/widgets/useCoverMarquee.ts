@@ -30,7 +30,6 @@ export function useCoverMarquee(config: CoverMarqueeConfig) {
 	let dwellTimer: ReturnType<typeof setTimeout> | null = null;
 	let transitionCleanup: (() => void) | null = null;
 	let resizeObserver: ResizeObserver | null = null;
-	let isAnimating = false;
 	let pageHidden = false;
 	const onVisibilityChange = () => {
 		pageHidden = document.hidden;
@@ -106,7 +105,6 @@ export function useCoverMarquee(config: CoverMarqueeConfig) {
 		const track = trackRef.value;
 		if (!track) return;
 
-		isAnimating = true;
 		clearTransition();
 
 		let settled = false;
@@ -127,12 +125,10 @@ export function useCoverMarquee(config: CoverMarqueeConfig) {
 				requestAnimationFrame(() => {
 					requestAnimationFrame(() => {
 						noTransition.value = false;
-						isAnimating = false;
 						scheduleDwell();
 					});
 				});
 			} else {
-				isAnimating = false;
 				scheduleDwell();
 			}
 		};

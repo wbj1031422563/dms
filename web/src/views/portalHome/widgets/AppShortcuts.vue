@@ -120,7 +120,7 @@ async function load() {
 		const res: any = await getSsoAppLinksPublic();
 		const d = res?.data ?? res;
 		permitted.value = Array.isArray(d) ? d : d?.records || [];
-	} catch (e) {
+	} catch {
 		permitted.value = [];
 	} finally {
 		loading.value = false;
@@ -156,7 +156,7 @@ async function saveEdit() {
 		editing.value = false;
 		// config 是父级传入的，通知引擎整体刷新最稳妥
 		emit('saved');
-	} catch (e) {
+	} catch {
 		ElMessage.error('保存失败，请重试');
 	} finally {
 		saving.value = false;

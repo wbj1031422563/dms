@@ -96,6 +96,12 @@ async def main():
         f = GuideFixtures()
         context, page, errors = await open_page(browser, f)
         await expect(page.get_by_role('heading', name='页面引导管理', exact=True)).to_be_visible()
+        # 路由控制字符校验改写后，全部 C0 字符仍须被拒绝。
+        assert await page.evaluate("""async () => {
+            const {guideRouteError} = await import('/src/utils/pageGuide.ts');
+            return Array.from({length:32}, (_, code) => guideRouteError('/home' + String.fromCharCode(code))).every(Boolean)
+                && !guideRouteError('/home') && !!guideRouteError('//outside') && !!guideRouteError('/home?token=1');
+        }""")
         if '--inspect' in sys.argv:
             print(await page.get_by_role('button').all_text_contents())
             await page.screenshot(path=str(OUT / 'inspect.png'), full_page=True)
