@@ -12,11 +12,13 @@ $pythonCommand = $env:DMS_PYTHON
 if (-not $pythonCommand) { $pythonCommand = "python" }
 $steps = [System.Collections.Generic.List[object]]::new()
 $failed = $false
+$environmentIssue = $false
 
 function Invoke-VerificationStep {
     param(
         [Parameter(Mandatory = $true)][string]$Name,
-        [Parameter(Mandatory = $true)][string[]]$Arguments
+        [Parameter(Mandatory = $true)][string[]]$Arguments,
+        [switch]$EnvironmentAllowed
     )
 
     $startedAt = Get-Date
@@ -30,8 +32,11 @@ function Invoke-VerificationStep {
         $ErrorActionPreference = $previousErrorAction
         Pop-Location
     }
-    $stepStatus = "failed"
-    if ($exitCode -eq 0) { $stepStatus = "passed" }
+    $stepStatus = "passed"
+    if ($exitCode -ne 0) {
+        $stepStatus = "failed"
+        if ($EnvironmentAllowed) { $stepStatus = "environment" }
+    }
     $stepOutput = (($output -join "") -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 5) -join " | "
     $steps.Add([pscustomobject]@{
         name = $Name
@@ -40,12 +45,29 @@ function Invoke-VerificationStep {
         elapsed_ms = [int](((Get-Date) - $startedAt).TotalMilliseconds)
         output_tail = $stepOutput
     })
-    if ($exitCode -ne 0) { $script:failed = $true }
+    if ($exitCode -ne 0) {
+        if ($EnvironmentAllowed) { $script:environmentIssue = $true }
+        else { $script:failed = $true }
+    }
     return $output -join ""
 }
 
 Invoke-VerificationStep -Name "django_check" -Arguments @("manage.py", "check") | Out-Null
 Invoke-VerificationStep -Name "internal_sso_tests" -Arguments @("manage.py", "test", "internal_sso", "--keepdb", "--verbosity", "1") | Out-Null
+$runtimeArguments = @("manage.py", "check_local_runtime", "--json")
+if ($StrictTargets) {
+    $runtimeArguments += "--strict"
+    $runtimeArguments += "--require-internal-sso"
+}
+$runtimeText = Invoke-VerificationStep -Name "local_runtime" -Arguments $runtimeArguments -EnvironmentAllowed
+try {
+    $runtime = $runtimeText | ConvertFrom-Json
+    if ($runtime.status -eq "warning" -or $runtime.status -eq "error") {
+        $environmentIssue = $true
+    }
+} catch {
+    $environmentIssue = $true
+}
 
 $contractText = Invoke-VerificationStep -Name "contract_export" -Arguments @("manage.py", "export_internal_sso_contract")
 try {
@@ -83,9 +105,14 @@ if ($StrictTargets) { $targetArguments += "--strict" }
 Invoke-VerificationStep -Name "target_registry" -Arguments $targetArguments | Out-Null
 
 $reportStatus = "passed"
+if ($environmentIssue) { $reportStatus = "environment" }
 if ($failed) { $reportStatus = "failed" }
+$reportExitCode = 0
+if ($environmentIssue) { $reportExitCode = 2 }
+if ($failed) { $reportExitCode = 1 }
 $report = [pscustomobject]@{
     status = $reportStatus
+    exit_code = $reportExitCode
     strict_targets = [bool]$StrictTargets
     external_network_probe = $false
     steps = @($steps)
@@ -102,3 +129,4 @@ if ($Json) {
 }
 
 if ($failed) { exit 1 }
+if ($environmentIssue) { exit 2 }
