@@ -30,6 +30,30 @@
       </template>
     </el-alert>
 
+    <el-card shadow="never" class="sso-summary__provider-card">
+      <template #header>
+        <div class="sso-summary__card-header">
+          <span>认证能力状态</span>
+          <el-tag type="info" size="small">低敏配置清单</el-tag>
+        </div>
+      </template>
+      <div class="sso-summary__provider-note">
+        这里仅表示 DMS 本地已登记的能力和配置状态，不代表 IAM/OA 已真实可达；真实免密链路仍需通过 L2 验收。
+      </div>
+      <div class="sso-summary__providers">
+        <div v-for="provider in authProviders" :key="provider.name" class="sso-summary__provider">
+          <div class="sso-summary__provider-main">
+            <span class="sso-summary__provider-label">{{ provider.label || provider.name }}</span>
+            <el-tag :type="providerTagType(provider.state)" size="small">{{ providerStateLabel(provider.state) }}</el-tag>
+          </div>
+          <div class="sso-summary__provider-meta">
+            {{ provider.capabilities?.slice(0, 3).join('、') || '暂无能力说明' }}
+          </div>
+        </div>
+        <el-empty v-if="!authProviders.length" description="暂无认证能力清单" :image-size="48" />
+      </div>
+    </el-card>
+
     <div class="sso-summary__metrics">
       <el-card v-for="metric in metrics" :key="metric.label" shadow="hover" class="sso-summary__metric">
         <div class="sso-summary__metric-label">{{ metric.label }}</div>
@@ -99,7 +123,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { GetManagementSummary } from './api';
+import { GetAuthConfig, GetManagementSummary } from './api';
 
 const loading = ref(false);
 const summary = ref<any>({
@@ -107,6 +131,7 @@ const summary = ref<any>({
   channels: [], verification: [], health: [], attention: [],
   audit_24h: { total: 0, success: 0, failure: 0, providers: [] }, recent_audits: [],
 });
+const authProviders = ref<any[]>([]);
 
 const overview = computed(() => summary.value.overview);
 const channels = computed(() => summary.value.channels || []);
@@ -138,6 +163,14 @@ function healthStatus(code: string) {
   return code === 'healthy' ? 'success' : code === 'unhealthy' ? 'exception' : undefined;
 }
 
+function providerStateLabel(state: string) {
+  return state === 'ready' ? '已就绪' : state === 'provider_ready' ? '配置就绪' : state === 'configuration_required' ? '待配置' : state === 'disabled' ? '已停用' : '待确认';
+}
+
+function providerTagType(state: string) {
+  return state === 'ready' || state === 'provider_ready' ? 'success' : state === 'disabled' ? 'info' : 'warning';
+}
+
 function formatDate(value: string) {
   if (!value) return '-';
   const date = new Date(value);
@@ -147,8 +180,12 @@ function formatDate(value: string) {
 async function reload() {
   loading.value = true;
   try {
-    const response: any = await GetManagementSummary();
+    const [response, authResponse]: any[] = await Promise.all([
+      GetManagementSummary(),
+      GetAuthConfig().catch(() => null),
+    ]);
     if (response.code === 2000) summary.value = response.data || summary.value;
+    if (authResponse?.code === 2000) authProviders.value = authResponse.data?.providers || [];
   } catch (error: any) {
     ElMessage.error(error?.msg || 'SSO 管理中心概览加载失败');
   } finally {
@@ -165,6 +202,13 @@ onMounted(reload);
 .sso-summary__toolbar, .sso-summary__card-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .sso-summary__toolbar { margin-bottom: 16px; h3 { margin: 0 0 6px; font-size: 20px; color: var(--el-text-color-primary); } p { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; } }
 .sso-summary__alert { margin-bottom: 16px; }
+.sso-summary__provider-card { margin-bottom: 16px; }
+.sso-summary__provider-note { margin-bottom: 12px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
+.sso-summary__providers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.sso-summary__provider { min-width: 0; padding: 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 6px; background: var(--el-fill-color-lighter); }
+.sso-summary__provider-main { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sso-summary__provider-label { min-width: 0; overflow: hidden; color: var(--el-text-color-primary); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.sso-summary__provider-meta { margin-top: 8px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; word-break: break-word; }
 .sso-summary__metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .sso-summary__metric-label { color: var(--el-text-color-secondary); font-size: 13px; }
 .sso-summary__metric-value { margin: 10px 0 4px; font-size: 28px; font-weight: 700; color: var(--el-color-primary); }
@@ -173,6 +217,7 @@ onMounted(reload);
 .sso-summary__bar-row { display: grid; grid-template-columns: 92px 1fr 32px; align-items: center; gap: 10px; margin: 13px 0; color: var(--el-text-color-regular); font-size: 13px; }
 .sso-summary__bar-row strong { text-align: right; color: var(--el-text-color-primary); }
 .sso-summary__audit-card { grid-column: 1 / -1; }
+@media (max-width: 1100px) { .sso-summary__providers { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 900px) { .sso-summary__metrics, .sso-summary__grid { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 620px) { .sso-summary__metrics, .sso-summary__grid { grid-template-columns: 1fr; } .sso-summary__audit-card { grid-column: auto; } }
+@media (max-width: 620px) { .sso-summary__providers, .sso-summary__metrics, .sso-summary__grid { grid-template-columns: 1fr; } .sso-summary__audit-card { grid-column: auto; } }
 </style>

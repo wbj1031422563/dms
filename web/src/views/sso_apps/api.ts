@@ -63,6 +63,11 @@ export function GetManagementSummary() {
   return request({ url: `${BASE}/management-summary/`, method: 'get' });
 }
 
+/** 读取统一认证能力清单；只返回低敏配置状态，不触发 IAM/OA 网络探测 */
+export function GetAuthConfig() {
+  return request({ url: '/api/auth/config/', method: 'get' });
+}
+
 /** 获取 SSO 接入验证历史；只返回低敏检查项和结果摘要 */
 export function GetVerificationRecords(appId?: number | '', environment?: 'test' | 'production' | '') {
   const params: Record<string, any> = { limit: 200 };
