@@ -1,215 +1,272 @@
 <template>
-	<div class="portal-admin">
-		<div class="portal-admin__header">
-			<div>
-				<h3>门户管理中心</h3>
-				<p class="portal-admin__hint">当前编辑的是门户草稿，普通用户继续看到已发布版本；发布后才会切换正式首页。员工自己的拖拽仍存在个人层，互不影响。</p>
-			</div>
-			<div class="portal-admin__header-actions">
-				<el-button :icon="Refresh" @click="reload">刷新</el-button>
-				<el-button :disabled="!homePage?.id" @click="openRevisions">历史版本</el-button>
-				<el-button :disabled="!homePage?.id" @click="openReleases">发布历史</el-button>
-				<el-button type="success" :loading="publishing" :disabled="!homePage?.id" @click="publishDraft">发布草稿</el-button>
-				<el-button type="primary" :icon="View" @click="goPreview">预览草稿</el-button>
-			</div>
-		</div>
+	<PageShell
+		class="portal-admin"
+		title="门户管理中心"
+		description="当前编辑的是门户草稿，普通用户继续看到已发布版本；发布后才会切换正式首页。员工自己的拖拽仍存在个人层，互不影响。"
+	>
+		<template #actions>
+			<el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
+			<el-button :disabled="!homePage?.id" @click="openRevisions">历史版本</el-button>
+			<el-button :disabled="!homePage?.id" @click="openReleases">发布历史</el-button>
+			<el-button type="success" :loading="publishing" :disabled="!homePage?.id" @click="publishDraft">发布草稿</el-button>
+			<el-button type="primary" :icon="View" @click="goPreview">预览草稿</el-button>
+		</template>
 
-		<div class="portal-admin__overview">
-			<el-card v-for="item in overviewMetrics" :key="item.label" shadow="never" class="portal-admin__overview-card">
-				<div class="portal-admin__overview-label">{{ item.label }}</div>
-				<div class="portal-admin__overview-value">{{ item.value }}</div>
-				<div class="portal-admin__overview-note">{{ item.note }}</div>
-			</el-card>
-		</div>
+		<PageState
+			v-if="loadError"
+			kind="error"
+			title="门户配置加载失败"
+			description="请检查网络后重试，本次未加载成功的配置不可编辑。"
+			action-label="重新加载"
+			@action="reload"
+		/>
+		<PageState v-else-if="loading && !homePage" kind="loading" title="正在加载门户配置" />
+		<template v-else>
+			<div class="portal-admin__overview">
+				<el-card v-for="item in overviewMetrics" :key="item.label" shadow="never" class="portal-admin__overview-card">
+					<div class="portal-admin__overview-label">{{ item.label }}</div>
+					<div class="portal-admin__overview-value">{{ item.value }}</div>
+					<div class="portal-admin__overview-note">{{ item.note }}</div>
+				</el-card>
+			</div>
 
-		<el-tabs v-model="tab" @tab-change="handleTabChange">
-			<el-tab-pane label="首页排版" name="layout">
-				<div class="portal-admin__toolbar">
-					<span class="portal-admin__page-name">{{ homePage?.name || 'home' }}</span>
-					<el-tag size="small" type="warning">草稿</el-tag>
-					<el-tag size="small">{{ layoutModeLabel }}</el-tag>
-					<span class="portal-admin__published-version">正式版本：{{ publishedVersion || '尚未发布' }}</span>
-					<el-button size="small" type="success" plain :icon="Plus" @click="openAdd">添加卡片</el-button>
-					<el-button size="small" type="primary" :loading="saving" @click="saveLayout">保存排版</el-button>
-				</div>
-				<div v-loading="loading" class="portal-admin__columns">
-					<div
-						v-for="col in editCols"
-						:key="col.flag"
-						class="portal-admin__column"
-						:style="{ width: col.size || 'auto', flex: col.size ? 'none' : '1' }"
-					>
-						<div class="portal-admin__column-title">{{ slotLabel(col.flag) }}</div>
-						<VueDraggable
-							v-model="col.items"
-							:animation="160"
-							group="portal-admin-widgets"
-							ghost-class="portal-ghost"
-							chosen-class="portal-chosen"
-							class="portal-admin__drag-body"
+			<PageSection label="门户配置">
+				<el-tabs v-model="tab" @tab-change="handleTabChange">
+					<el-tab-pane label="首页排版" name="layout">
+						<div class="portal-admin__toolbar">
+							<span class="portal-admin__page-name">{{ homePage?.name || 'home' }}</span>
+							<el-tag size="small" type="warning">草稿</el-tag>
+							<el-tag size="small">{{ layoutModeLabel }}</el-tag>
+							<span class="portal-admin__published-version">正式版本：{{ publishedVersion || '尚未发布' }}</span>
+							<el-button size="small" type="success" plain :icon="Plus" @click="openAdd">添加卡片</el-button>
+							<el-button size="small" type="primary" :loading="saving" @click="saveLayout">保存排版</el-button>
+						</div>
+						<div v-loading="loading" class="portal-admin__columns">
+							<div
+								v-for="col in editCols"
+								:key="col.flag"
+								class="portal-admin__column"
+								:style="{ width: col.size || 'auto', flex: col.size ? 'none' : '1' }"
+							>
+								<div class="portal-admin__column-title">{{ slotLabel(col.flag) }}</div>
+								<VueDraggable
+									v-model="col.items"
+									:animation="160"
+									group="portal-admin-widgets"
+									ghost-class="portal-ghost"
+									chosen-class="portal-chosen"
+									class="portal-admin__drag-body"
+								>
+									<div v-for="w in col.items" :key="w.id" class="portal-admin__drag-item">
+										<el-icon class="portal-admin__drag-handle"><Rank /></el-icon>
+										<div class="portal-admin__drag-info">
+											<div class="portal-admin__drag-name">{{ w.title }}</div>
+											<div class="portal-admin__drag-meta">{{ typeName(w.widget_type) }}</div>
+										</div>
+										<el-tag v-if="w.status === 2" size="small" type="info">占位</el-tag>
+										<el-tag v-else-if="w.status === 0" size="small" type="warning">下架</el-tag>
+										<el-button link type="primary" @click.stop="openEdit(w)">配置</el-button>
+									</div>
+								</VueDraggable>
+								<div v-if="!col.items.length" class="portal-admin__empty">拖到这里</div>
+							</div>
+						</div>
+					</el-tab-pane>
+
+					<el-tab-pane label="灰度与回退" name="rollout">
+						<el-alert
+							title="策略独立于草稿发布：关闭引擎或不满足灰度条件时，普通用户自动进入旧版首页；管理员草稿预览仍可正常使用。"
+							type="warning"
+							:closable="false"
+							show-icon
+							class="portal-admin__rollout-tip"
+						/>
+						<el-form v-loading="rolloutLoading" label-width="128px" class="portal-admin__rollout-form">
+							<el-form-item label="门户引擎开关">
+								<el-switch v-model="rollout.enabled" active-text="启用" inactive-text="关闭" />
+							</el-form-item>
+							<el-form-item label="环境白名单">
+								<el-input v-model="rollout.environmentsText" placeholder="留空=全部环境；多个环境用逗号分隔，如 local,test" />
+							</el-form-item>
+							<el-form-item label="部门 ID 白名单">
+								<el-input v-model="rollout.departmentIdsText" placeholder="留空=全部部门；多个部门 ID 用逗号分隔" />
+							</el-form-item>
+							<el-form-item label="失败自动回退">
+								<el-switch v-model="rollout.fallback_enabled" active-text="允许回旧首页" inactive-text="仅提示" />
+							</el-form-item>
+							<el-form-item label="失败阈值">
+								<el-input-number v-model="rollout.failure_threshold" :min="1" :max="10" />
+								<span class="portal-admin__hint portal-admin__rollout-inline-hint">用于后续监控平台告警；当前接口异常会立即保留旧首页兜底。</span>
+							</el-form-item>
+							<el-form-item label="当前判定">
+								<el-tag :type="rollout.decision?.use_engine ? 'success' : 'warning'">
+									{{ rollout.decision?.use_engine ? '当前环境/用户进入引擎' : '当前环境/用户使用旧首页' }}
+								</el-tag>
+								<span class="portal-admin__hint portal-admin__rollout-inline-hint"
+									>环境：{{ rollout.environment || 'local' }}；原因：{{ rollout.decision?.reason || '未加载' }}</span
+								>
+							</el-form-item>
+							<el-form-item>
+								<el-button type="primary" :loading="rolloutSaving" @click="saveRollout">保存灰度与回退策略</el-button>
+							</el-form-item>
+						</el-form>
+					</el-tab-pane>
+
+					<el-tab-pane label="卡片实例" name="instances">
+						<PageToolbar class="portal-admin__section-toolbar" label="卡片实例筛选">
+							<div class="portal-admin__filters">
+								<el-input
+									v-model="instanceFilters.keyword"
+									clearable
+									class="portal-admin__filter-control portal-admin__filter-control--keyword"
+									placeholder="搜索卡片标题或类型"
+								/>
+								<el-select v-model="instanceFilters.status" clearable class="portal-admin__filter-control" placeholder="全部状态">
+									<el-option :value="1" label="启用" />
+									<el-option :value="2" label="占位" />
+									<el-option :value="0" label="下架" />
+								</el-select>
+								<el-button @click="resetInstanceFilters">重置</el-button>
+							</div>
+							<template #actions
+								><span class="portal-admin__section-count">显示 {{ filteredInstances.length }} / {{ instances.length }} 个实例</span></template
+							>
+						</PageToolbar>
+						<el-table class="portal-admin__table" :data="filteredInstances" border v-loading="loading" empty-text="暂无卡片实例" style="width: 100%">
+							<template #empty>
+								<PageState
+									:title="instances.length ? '没有匹配的卡片实例' : '暂无卡片实例'"
+									:action-label="instances.length ? '清空筛选' : '添加卡片'"
+									@action="instances.length ? resetInstanceFilters() : openAdd()"
+								/>
+							</template>
+							<el-table-column prop="title" label="标题" min-width="160" show-overflow-tooltip />
+							<el-table-column label="类型" min-width="150" show-overflow-tooltip>
+								<template #default="{ row }">{{ row.widget_type_name || typeName(row.widget_type) }}</template>
+							</el-table-column>
+							<el-table-column label="栏位" width="90">
+								<template #default="{ row }">{{ slotLabel(row.slot) }}</template>
+							</el-table-column>
+							<el-table-column prop="sort" label="排序" width="70" />
+							<el-table-column label="可见范围" width="100">
+								<template #default="{ row }">{{ scopeLabel(row.scope_type) }}</template>
+							</el-table-column>
+							<el-table-column label="状态" width="90">
+								<template #default="{ row }">{{ statusLabel(row.status) }}</template>
+							</el-table-column>
+							<el-table-column label="操作" width="154" fixed="right">
+								<template #default="{ row }">
+									<div class="portal-admin__row-actions">
+										<el-button size="small" @click="openEdit(row)">配置</el-button>
+										<el-button size="small" type="danger" @click="removeInstance(row)">删除</el-button>
+									</div>
+								</template>
+							</el-table-column>
+						</el-table>
+					</el-tab-pane>
+
+					<el-tab-pane label="组件库" name="types">
+						<p class="portal-admin__hint">
+							上架后才能往首页加实例。允许用户添加 = 出现在个人「添加组件」市场。组件 Schema 可在这里配置，实例表单会按 Schema 自动生成。
+						</p>
+						<PageToolbar class="portal-admin__section-toolbar" label="组件库筛选">
+							<div class="portal-admin__filters">
+								<el-input
+									v-model="typeFilters.keyword"
+									clearable
+									class="portal-admin__filter-control portal-admin__filter-control--keyword"
+									placeholder="搜索组件名称、标识或说明"
+								/>
+								<el-select v-model="typeFilters.category" clearable class="portal-admin__filter-control" placeholder="全部分类">
+									<el-option v-for="item in categoryOptions" :key="item.value" :value="item.value" :label="item.label" />
+								</el-select>
+								<el-select v-model="typeFilters.status" clearable class="portal-admin__filter-control" placeholder="全部上架状态">
+									<el-option :value="1" label="已上架" />
+									<el-option :value="0" label="已下架" />
+								</el-select>
+								<el-select v-model="typeFilters.userAdd" clearable class="portal-admin__filter-control" placeholder="个人市场">
+									<el-option value="yes" label="允许用户添加" />
+									<el-option value="no" label="仅管理员使用" />
+								</el-select>
+								<el-button @click="resetTypeFilters">重置</el-button>
+							</div>
+							<template #actions
+								><span class="portal-admin__section-count">显示 {{ filteredTypes.length }} / {{ types.length }} 个组件类型</span></template
+							>
+						</PageToolbar>
+						<el-table
+							class="portal-admin__table portal-admin__table--types"
+							:data="filteredTypes"
+							border
+							v-loading="loading"
+							empty-text="暂无匹配的组件类型"
+							style="width: 100%"
 						>
-							<div v-for="w in col.items" :key="w.id" class="portal-admin__drag-item">
-								<el-icon class="portal-admin__drag-handle"><Rank /></el-icon>
-								<div class="portal-admin__drag-info">
-									<div class="portal-admin__drag-name">{{ w.title }}</div>
-									<div class="portal-admin__drag-meta">{{ typeName(w.widget_type) }}</div>
-								</div>
-								<el-tag v-if="w.status === 2" size="small" type="info">占位</el-tag>
-								<el-tag v-else-if="w.status === 0" size="small" type="warning">下架</el-tag>
-								<el-button link type="primary" @click.stop="openEdit(w)">配置</el-button>
-							</div>
-						</VueDraggable>
-						<div v-if="!col.items.length" class="portal-admin__empty">拖到这里</div>
-					</div>
-				</div>
-			</el-tab-pane>
+							<template #empty>
+								<PageState
+									:title="types.length ? '没有匹配的组件类型' : '暂无组件类型'"
+									:action-label="types.length ? '清空筛选' : '重新加载'"
+									@action="types.length ? resetTypeFilters() : reload()"
+								/>
+							</template>
+							<el-table-column prop="name" label="名称" min-width="150" show-overflow-tooltip />
+							<el-table-column prop="code" label="标识" min-width="160" show-overflow-tooltip />
+							<el-table-column label="分类" width="100">
+								<template #default="{ row }">{{ categoryLabel(row.category) }}</template>
+							</el-table-column>
+							<el-table-column prop="description" label="说明" min-width="220" show-overflow-tooltip />
+							<el-table-column label="上架" width="90">
+								<template #default="{ row }">
+									<el-switch :model-value="row.status === 1" @change="(v) => toggleType(row, 'status', v)" />
+								</template>
+							</el-table-column>
+							<el-table-column label="用户可加" width="100">
+								<template #default="{ row }">
+									<el-switch :model-value="!!row.allow_user_add" @change="(v) => toggleType(row, 'allow_user_add', v)" />
+								</template>
+							</el-table-column>
+							<el-table-column label="内置" width="70">
+								<template #default="{ row }">
+									<el-tag v-if="row.is_builtin" size="small">是</el-tag>
+									<span v-else class="portal-admin__muted">否</span>
+								</template>
+							</el-table-column>
+							<el-table-column label="操作" width="132" fixed="right">
+								<template #default="{ row }">
+									<div class="portal-admin__row-actions portal-admin__row-actions--single">
+										<el-button class="portal-admin__action-button" size="small" link type="primary" @click="openSchemaDesigner(row)"
+											>设计 Schema</el-button
+										>
+									</div>
+								</template>
+							</el-table-column>
+						</el-table>
+					</el-tab-pane>
 
-			<el-tab-pane label="灰度与回退" name="rollout">
-				<el-alert
-					title="策略独立于草稿发布：关闭引擎或不满足灰度条件时，普通用户自动进入旧版首页；管理员草稿预览仍可正常使用。"
-					type="warning"
-					:closable="false"
-					show-icon
-					class="portal-admin__rollout-tip"
-				/>
-				<el-form v-loading="rolloutLoading" label-width="128px" class="portal-admin__rollout-form">
-					<el-form-item label="门户引擎开关">
-						<el-switch v-model="rollout.enabled" active-text="启用" inactive-text="关闭" />
-					</el-form-item>
-					<el-form-item label="环境白名单">
-						<el-input v-model="rollout.environmentsText" placeholder="留空=全部环境；多个环境用逗号分隔，如 local,test" />
-					</el-form-item>
-					<el-form-item label="部门 ID 白名单">
-						<el-input v-model="rollout.departmentIdsText" placeholder="留空=全部部门；多个部门 ID 用逗号分隔" />
-					</el-form-item>
-					<el-form-item label="失败自动回退">
-						<el-switch v-model="rollout.fallback_enabled" active-text="允许回旧首页" inactive-text="仅提示" />
-					</el-form-item>
-					<el-form-item label="失败阈值">
-						<el-input-number v-model="rollout.failure_threshold" :min="1" :max="10" />
-						<span class="portal-admin__hint portal-admin__rollout-inline-hint">用于后续监控平台告警；当前接口异常会立即保留旧首页兜底。</span>
-					</el-form-item>
-					<el-form-item label="当前判定">
-						<el-tag :type="rollout.decision?.use_engine ? 'success' : 'warning'">
-							{{ rollout.decision?.use_engine ? '当前环境/用户进入引擎' : '当前环境/用户使用旧首页' }}
-						</el-tag>
-						<span class="portal-admin__hint portal-admin__rollout-inline-hint">环境：{{ rollout.environment || 'local' }}；原因：{{ rollout.decision?.reason || '未加载' }}</span>
-					</el-form-item>
-					<el-form-item>
-						<el-button type="primary" :loading="rolloutSaving" @click="saveRollout">保存灰度与回退策略</el-button>
-					</el-form-item>
-				</el-form>
-			</el-tab-pane>
+					<el-tab-pane label="操作审计" name="audit">
+						<p class="portal-admin__hint">记录管理员对门户排版、卡片实例和组件类型的变更；布局审计只保存位置摘要，不保存组件密钥或完整配置。</p>
+						<el-table class="portal-admin__table" :data="auditLogs" border v-loading="auditLoading" empty-text="暂无操作审计" style="width: 100%">
+							<el-table-column prop="create_datetime" label="时间" min-width="190" />
+							<el-table-column prop="creator_name" label="操作人" width="120" />
+							<el-table-column label="操作" width="120">
+								<template #default="{ row }">{{ auditActionLabel(row.action) }}</template>
+							</el-table-column>
+							<el-table-column prop="target_type" label="目标类型" width="140" />
+							<el-table-column prop="target_id" label="目标标识" width="120" />
+							<el-table-column prop="summary" label="摘要" min-width="240" show-overflow-tooltip />
+						</el-table>
+						<el-empty v-if="!auditLoading && !auditLogs.length" description="暂无操作审计" />
+					</el-tab-pane>
+				</el-tabs>
+			</PageSection>
+		</template>
 
-			<el-tab-pane label="卡片实例" name="instances">
-				<div class="portal-admin__section-toolbar">
-					<div class="portal-admin__filters">
-						<el-input v-model="instanceFilters.keyword" clearable class="portal-admin__filter-control portal-admin__filter-control--keyword" placeholder="搜索卡片标题或类型" />
-						<el-select v-model="instanceFilters.status" clearable class="portal-admin__filter-control" placeholder="全部状态">
-							<el-option :value="1" label="启用" />
-							<el-option :value="2" label="占位" />
-							<el-option :value="0" label="下架" />
-						</el-select>
-						<el-button @click="resetInstanceFilters">重置</el-button>
-					</div>
-					<span class="portal-admin__section-count">显示 {{ filteredInstances.length }} / {{ instances.length }} 个实例</span>
-				</div>
-				<el-table class="portal-admin__table" :data="filteredInstances" border v-loading="loading" empty-text="暂无卡片实例" style="width: 100%">
-					<el-table-column prop="title" label="标题" min-width="160" show-overflow-tooltip />
-					<el-table-column label="类型" min-width="150" show-overflow-tooltip>
-						<template #default="{ row }">{{ row.widget_type_name || typeName(row.widget_type) }}</template>
-					</el-table-column>
-					<el-table-column label="栏位" width="90">
-						<template #default="{ row }">{{ slotLabel(row.slot) }}</template>
-					</el-table-column>
-					<el-table-column prop="sort" label="排序" width="70" />
-					<el-table-column label="可见范围" width="100">
-						<template #default="{ row }">{{ scopeLabel(row.scope_type) }}</template>
-					</el-table-column>
-					<el-table-column label="状态" width="90">
-						<template #default="{ row }">{{ statusLabel(row.status) }}</template>
-					</el-table-column>
-					<el-table-column label="操作" width="154" fixed="right">
-						<template #default="{ row }">
-							<div class="portal-admin__row-actions">
-								<el-button size="small" @click="openEdit(row)">配置</el-button>
-								<el-button size="small" type="danger" @click="removeInstance(row)">删除</el-button>
-							</div>
-						</template>
-					</el-table-column>
-				</el-table>
-			</el-tab-pane>
-
-			<el-tab-pane label="组件库" name="types">
-				<p class="portal-admin__hint">上架后才能往首页加实例。允许用户添加 = 出现在个人「添加组件」市场。组件 Schema 可在这里配置，实例表单会按 Schema 自动生成。</p>
-				<div class="portal-admin__section-toolbar">
-					<div class="portal-admin__filters">
-						<el-input v-model="typeFilters.keyword" clearable class="portal-admin__filter-control portal-admin__filter-control--keyword" placeholder="搜索组件名称、标识或说明" />
-						<el-select v-model="typeFilters.category" clearable class="portal-admin__filter-control" placeholder="全部分类">
-							<el-option v-for="item in categoryOptions" :key="item.value" :value="item.value" :label="item.label" />
-						</el-select>
-						<el-select v-model="typeFilters.status" clearable class="portal-admin__filter-control" placeholder="全部上架状态">
-							<el-option :value="1" label="已上架" />
-							<el-option :value="0" label="已下架" />
-						</el-select>
-						<el-select v-model="typeFilters.userAdd" clearable class="portal-admin__filter-control" placeholder="个人市场">
-							<el-option value="yes" label="允许用户添加" />
-							<el-option value="no" label="仅管理员使用" />
-						</el-select>
-						<el-button @click="resetTypeFilters">重置</el-button>
-					</div>
-					<span class="portal-admin__section-count">显示 {{ filteredTypes.length }} / {{ types.length }} 个组件类型</span>
-				</div>
-				<el-table class="portal-admin__table portal-admin__table--types" :data="filteredTypes" border v-loading="loading" empty-text="暂无匹配的组件类型" style="width: 100%">
-					<el-table-column prop="name" label="名称" min-width="150" show-overflow-tooltip />
-					<el-table-column prop="code" label="标识" min-width="160" show-overflow-tooltip />
-					<el-table-column label="分类" width="100">
-						<template #default="{ row }">{{ categoryLabel(row.category) }}</template>
-					</el-table-column>
-					<el-table-column prop="description" label="说明" min-width="220" show-overflow-tooltip />
-					<el-table-column label="上架" width="90">
-						<template #default="{ row }">
-							<el-switch :model-value="row.status === 1" @change="(v) => toggleType(row, 'status', v)" />
-						</template>
-					</el-table-column>
-					<el-table-column label="用户可加" width="100">
-						<template #default="{ row }">
-							<el-switch :model-value="!!row.allow_user_add" @change="(v) => toggleType(row, 'allow_user_add', v)" />
-						</template>
-					</el-table-column>
-					<el-table-column label="内置" width="70">
-						<template #default="{ row }">
-							<el-tag v-if="row.is_builtin" size="small">是</el-tag>
-							<span v-else class="portal-admin__muted">否</span>
-						</template>
-					</el-table-column>
-					<el-table-column label="操作" width="132" fixed="right">
-						<template #default="{ row }">
-							<div class="portal-admin__row-actions portal-admin__row-actions--single">
-								<el-button class="portal-admin__action-button" size="small" link type="primary" @click="openSchemaDesigner(row)">设计 Schema</el-button>
-							</div>
-						</template>
-					</el-table-column>
-				</el-table>
-			</el-tab-pane>
-
-			<el-tab-pane label="操作审计" name="audit">
-				<p class="portal-admin__hint">记录管理员对门户排版、卡片实例和组件类型的变更；布局审计只保存位置摘要，不保存组件密钥或完整配置。</p>
-				<el-table class="portal-admin__table" :data="auditLogs" border v-loading="auditLoading" empty-text="暂无操作审计" style="width: 100%">
-					<el-table-column prop="create_datetime" label="时间" min-width="190" />
-					<el-table-column prop="creator_name" label="操作人" width="120" />
-					<el-table-column label="操作" width="120">
-						<template #default="{ row }">{{ auditActionLabel(row.action) }}</template>
-					</el-table-column>
-					<el-table-column prop="target_type" label="目标类型" width="140" />
-					<el-table-column prop="target_id" label="目标标识" width="120" />
-					<el-table-column prop="summary" label="摘要" min-width="240" show-overflow-tooltip />
-				</el-table>
-				<el-empty v-if="!auditLoading && !auditLogs.length" description="暂无操作审计" />
-			</el-tab-pane>
-		</el-tabs>
-
-		<el-dialog v-model="formVisible" class="portal-admin__dialog portal-admin__dialog--form" :title="form.id ? '配置卡片' : '添加卡片'" width="520px">
+		<PageDialog
+			v-model="formVisible"
+			class="portal-admin__dialog portal-admin__dialog--form"
+			:title="form.id ? '配置卡片' : '添加卡片'"
+			width="520px"
+		>
 			<el-form label-width="96px">
 				<el-form-item v-if="!form.id" label="组件类型">
 					<el-select v-model="form.widget_type" filterable placeholder="选择已上架类型" @change="onTypePicked">
@@ -245,9 +302,14 @@
 				<el-button @click="formVisible = false">取消</el-button>
 				<el-button type="primary" :loading="saving" @click="saveForm">保存</el-button>
 			</template>
-		</el-dialog>
+		</PageDialog>
 
-		<el-dialog v-model="schemaVisible" class="portal-admin__dialog portal-admin__dialog--schema" :title="`Schema 设计：${schemaTarget?.name || ''}`" width="920px">
+		<PageDialog
+			v-model="schemaVisible"
+			class="portal-admin__dialog portal-admin__dialog--schema"
+			:title="`Schema 设计：${schemaTarget?.name || ''}`"
+			width="920px"
+		>
 			<el-alert
 				title="这是受控低代码配置，不支持脚本、SQL 或未登记的数据适配器。保存后，组件实例和后续子系统表单会复用这份契约。"
 				type="info"
@@ -291,7 +353,10 @@
 					</el-col>
 					<el-col :xs="24" :sm="8" :md="5">
 						<el-form-item label="默认值" label-width="70px">
-							<el-input v-model="field.defaultText" :placeholder="field.type === 'string' || field.type === 'textarea' || field.type === 'url' ? '文本' : 'JSON 或数字'" />
+							<el-input
+								v-model="field.defaultText"
+								:placeholder="field.type === 'string' || field.type === 'textarea' || field.type === 'url' ? '文本' : 'JSON 或数字'"
+							/>
 						</el-form-item>
 					</el-col>
 					<el-col v-if="field.type === 'enum' || field.type === 'array'" :xs="24" :sm="16" :md="10">
@@ -359,9 +424,9 @@
 				<el-button @click="schemaVisible = false">取消</el-button>
 				<el-button type="primary" :loading="schemaSaving" @click="saveSchema">保存 Schema</el-button>
 			</template>
-		</el-dialog>
+		</PageDialog>
 
-		<el-dialog v-model="releaseVisible" class="portal-admin__dialog" title="正式发布历史" width="760px">
+		<PageDialog v-model="releaseVisible" class="portal-admin__dialog" title="正式发布历史" width="760px">
 			<el-alert
 				title="普通用户只会读取已发布版本；回滚会生成新的发布版本，并同步重置当前草稿。"
 				type="info"
@@ -383,9 +448,9 @@
 				</el-table-column>
 			</el-table>
 			<el-empty v-if="!releaseLoading && !releases.length" description="暂无正式发布版本" />
-		</el-dialog>
+		</PageDialog>
 
-		<el-dialog v-model="revisionVisible" class="portal-admin__dialog" title="首页布局历史版本" width="760px">
+		<PageDialog v-model="revisionVisible" class="portal-admin__dialog" title="首页布局历史版本" width="760px">
 			<el-alert
 				title="回滚只恢复页面布局和卡片位置，不会覆盖组件配置、可见范围和上下架状态。"
 				type="info"
@@ -404,8 +469,8 @@
 				</el-table-column>
 			</el-table>
 			<el-empty v-if="!revisionLoading && !revisions.length" description="暂无布局快照" />
-		</el-dialog>
-	</div>
+		</PageDialog>
+	</PageShell>
 </template>
 
 <script setup lang="ts" name="portalAdmin">
@@ -419,6 +484,11 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Rank, Refresh, View } from '@element-plus/icons-vue';
 import { VueDraggable } from 'vue-draggable-plus';
 import SchemaForm from '/@/components/lowcode/SchemaForm.vue';
+import PageShell from '/@/components/page/PageShell.vue';
+import PageSection from '/@/components/page/PageSection.vue';
+import PageToolbar from '/@/components/page/PageToolbar.vue';
+import PageState from '/@/components/page/PageState.vue';
+import PageDialog from '/@/components/page/PageDialog.vue';
 import {
 	batchLayout,
 	createWidgetInstance,
@@ -467,6 +537,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
 const router = useRouter();
 const tab = ref('layout');
 const loading = ref(false);
+const loadError = ref(false);
 const saving = ref(false);
 const publishing = ref(false);
 const homePage = ref<any>(null);
@@ -511,7 +582,9 @@ const overviewMetrics = computed(() => [
 	{ label: '当前版本', value: publishedVersion.value || '-', note: homePage.value?.layout_mode === 'grid' ? '栅格布局' : '槽位布局' },
 ]);
 const filteredInstances = computed(() => {
-	const keyword = String(instanceFilters.keyword || '').trim().toLowerCase();
+	const keyword = String(instanceFilters.keyword || '')
+		.trim()
+		.toLowerCase();
 	return instances.value.filter((item) => {
 		const type = String(item.widget_type_name || typeName(item.widget_type) || '').toLowerCase();
 		const textMatched = !keyword || `${item.title || ''} ${type}`.toLowerCase().includes(keyword);
@@ -519,7 +592,9 @@ const filteredInstances = computed(() => {
 	});
 });
 const filteredTypes = computed(() => {
-	const keyword = String(typeFilters.keyword || '').trim().toLowerCase();
+	const keyword = String(typeFilters.keyword || '')
+		.trim()
+		.toLowerCase();
 	return types.value.filter((item) => {
 		const textMatched = !keyword || `${item.name || ''} ${item.code || ''} ${item.description || ''}`.toLowerCase().includes(keyword);
 		const categoryMatched = !typeFilters.category || item.category === typeFilters.category;
@@ -683,8 +758,7 @@ function schemaDraftField(name = '', schema: Record<string, any> = {}) {
 		note: schema.note || schema.description || '',
 		defaultEnabled: hasDefault,
 		defaultText: hasDefault && textType ? String(defaultValue ?? '') : hasDefault ? JSON.stringify(defaultValue) : '',
-		itemsText:
-			Array.isArray(schema.items) ? JSON.stringify(schema.items) : typeof schema.items === 'string' ? schema.items : '',
+		itemsText: Array.isArray(schema.items) ? JSON.stringify(schema.items) : typeof schema.items === 'string' ? schema.items : '',
 		min: schema.min ?? '',
 		max: schema.max ?? '',
 		minItems: schema.minItems ?? '',
@@ -866,14 +940,14 @@ function rebuildCols() {
 }
 
 async function reload() {
+	if (loading.value) return;
 	loading.value = true;
+	loadError.value = false;
 	try {
 		const [draftRes, typeRes, homeRes] = await Promise.all([ensurePortalDraft('home'), listWidgetTypes(), getPortalHome()]);
 		const draft = draftRes?.data?.draft;
 		publishedVersion.value = draftRes?.data?.published_version || homeRes?.data?.page?.version || '';
-		homePage.value = draft
-			? { ...draft, version: draftRes?.data?.draft_version || '', published_version: publishedVersion.value }
-			: null;
+		homePage.value = draft ? { ...draft, version: draftRes?.data?.draft_version || '', published_version: publishedVersion.value } : null;
 		types.value = unwrapList(typeRes);
 		if (homePage.value?.id) {
 			const instRes = await listWidgetInstances();
@@ -883,6 +957,8 @@ async function reload() {
 		}
 		rebuildCols();
 	} catch (e: any) {
+		loadError.value = true;
+		homePage.value = null;
 		ElMessage.error(e?.msg || '加载门户配置失败');
 	} finally {
 		loading.value = false;
@@ -951,13 +1027,16 @@ async function saveForm() {
 	saving.value = true;
 	try {
 		if (form.id) {
-			await updateWidgetInstance(form.id, instancePayload(form._row, {
-				title: form.title,
-				slot: form.slot,
-				scope_type: form.scope_type,
-				status: form.status,
-				config: form.config || {},
-			}));
+			await updateWidgetInstance(
+				form.id,
+				instancePayload(form._row, {
+					title: form.title,
+					slot: form.slot,
+					scope_type: form.scope_type,
+					status: form.status,
+					config: form.config || {},
+				})
+			);
 		} else {
 			await createWidgetInstance({
 				page: homePage.value.id,
@@ -1048,11 +1127,11 @@ async function openReleases() {
 
 async function rollbackRelease(release: any) {
 	try {
-		await ElMessageBox.confirm(
-			`确定回滚到正式版本 v${release.version} 吗？当前正式版本和草稿都会生成新的回滚结果。`,
-			'确认回滚发布版本',
-			{ type: 'warning', confirmButtonText: '回滚', cancelButtonText: '取消' }
-		);
+		await ElMessageBox.confirm(`确定回滚到正式版本 v${release.version} 吗？当前正式版本和草稿都会生成新的回滚结果。`, '确认回滚发布版本', {
+			type: 'warning',
+			confirmButtonText: '回滚',
+			cancelButtonText: '取消',
+		});
 	} catch {
 		return;
 	}
@@ -1176,11 +1255,11 @@ function handleTabChange(name: string | number) {
 
 async function rollback(revision: any) {
 	try {
-		await ElMessageBox.confirm(
-			`确定回滚到 ${revision.created_at || '选定版本'} 吗？当前布局会自动生成一个回滚前快照。`,
-			'确认回滚',
-			{ type: 'warning', confirmButtonText: '回滚', cancelButtonText: '取消' }
-		);
+		await ElMessageBox.confirm(`确定回滚到 ${revision.created_at || '选定版本'} 吗？当前布局会自动生成一个回滚前快照。`, '确认回滚', {
+			type: 'warning',
+			confirmButtonText: '回滚',
+			cancelButtonText: '取消',
+		});
 	} catch {
 		return;
 	}
@@ -1208,37 +1287,10 @@ onMounted(reload);
 </script>
 
 <style scoped>
-.portal-admin {
-	padding: var(--dms-space-4);
-	background: var(--dms-page-bg);
-	min-height: 100%;
-	box-sizing: border-box;
-}
-.portal-admin__header {
-	display: flex;
-	align-items: flex-start;
-	justify-content: space-between;
-	gap: var(--dms-space-4);
-	margin-bottom: var(--dms-space-3);
-}
-.portal-admin__header h3 {
-	margin: 0;
-	font-size: var(--dms-font-xl);
-	color: var(--dms-text-primary);
-	white-space: nowrap;
-}
-.portal-admin__header-actions {
-	display: flex;
-	gap: var(--dms-space-2);
-	flex-shrink: 0;
-	flex-wrap: wrap;
-	justify-content: flex-end;
-}
 .portal-admin__overview {
 	display: grid;
 	grid-template-columns: repeat(4, minmax(0, 1fr));
 	gap: var(--dms-card-gap);
-	margin-bottom: var(--dms-space-4);
 }
 .portal-admin__overview-card {
 	min-width: 0;
@@ -1256,12 +1308,7 @@ onMounted(reload);
 	font-weight: 700;
 }
 .portal-admin__section-toolbar {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--dms-space-3);
 	margin-bottom: var(--dms-space-3);
-	flex-wrap: wrap;
 }
 .portal-admin__filters {
 	display: flex;
@@ -1272,11 +1319,11 @@ onMounted(reload);
 	flex-wrap: wrap;
 }
 .portal-admin__filter-control {
-	width: 156px;
+	width: var(--dms-page-control-width);
 	min-width: 0;
 }
 .portal-admin__filter-control--keyword {
-	width: 260px;
+	width: var(--dms-page-control-wide);
 }
 .portal-admin__hint {
 	margin: var(--dms-space-1) 0 0;
@@ -1504,13 +1551,6 @@ onMounted(reload);
 	.portal-admin__overview {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
-	.portal-admin__header {
-		flex-direction: column;
-	}
-	.portal-admin__header-actions {
-		width: 100%;
-		justify-content: flex-start;
-	}
 	.portal-admin__columns {
 		flex-wrap: wrap;
 	}
@@ -1520,18 +1560,6 @@ onMounted(reload);
 	}
 }
 @media (max-width: 600px) {
-	.portal-admin {
-		padding: var(--dms-space-3);
-	}
-	.portal-admin__header h3 {
-		white-space: normal;
-	}
-	.portal-admin__header-actions {
-		justify-content: flex-start;
-	}
-	.portal-admin__header-actions .el-button {
-		flex: 1 1 auto;
-	}
 	.portal-admin__overview {
 		grid-template-columns: 1fr 1fr;
 	}

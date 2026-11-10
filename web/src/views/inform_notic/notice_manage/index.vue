@@ -1,9 +1,11 @@
 <template>
-	<fs-page>
+	<PageShell title="通知管理" description="维护通知草稿、发布范围与阅读反馈。">
+		<PageSection label="通知筛选与列表">
 		<NoticeManageQueryPanel
 			:status-tab="statusTab"
 			:filters="filters"
 			:selected-count="selectedIds.length"
+			:loading="loading"
 			@update:status-tab="onStatusTabUpdate"
 			@update:filters="onFiltersUpdate"
 			@create="openCreate"
@@ -14,13 +16,15 @@
 			@reset="onResetSearch"
 		/>
 
-		<NoticeManageTable
+		<PageState v-if="listError" kind="error" title="通知列表加载失败" description="请检查网络后重新加载。" action-label="重新加载通知" @action="fetchList" />
+		<NoticeManageTable v-else
 			:loading="loading"
 			:rows="rows"
 			:page="page"
 			:limit="limit"
 			:total="total"
 			:status-label="statusLabel"
+			:has-filters="hasFilters"
 			@selection-change="onSel"
 			@row-click="onRowClick"
 			@edit="openEdit"
@@ -32,9 +36,12 @@
 			@delete="onDelete"
 			@update:page="onPageUpdate"
 			@update:limit="onLimitUpdate"
+			@reset="onResetSearch"
+			@refresh="fetchList"
 		/>
+		</PageSection>
 
-		<el-drawer
+		<PageDrawer
 			v-model="drawerVisible"
 			class="inform-notic-notice-drawer"
 			body-class="inform-notic-notice-drawer-body"
@@ -130,17 +137,17 @@
 					<el-button @click="drawerVisible = false">取消</el-button>
 				</el-form-item>
 			</el-form>
-		</el-drawer>
+		</PageDrawer>
 
-		<el-dialog v-model="statsVisible" title="阅读统计" width="420px" destroy-on-close>
+		<PageDialog v-model="statsVisible" title="阅读统计" width="420px" destroy-on-close>
 			<el-descriptions v-if="stats" :column="1" border>
 				<el-descriptions-item label="接收总人数">{{ stats.total }}</el-descriptions-item>
 				<el-descriptions-item label="已读">{{ stats.read }}</el-descriptions-item>
 				<el-descriptions-item label="未读">{{ stats.unread }}</el-descriptions-item>
 			</el-descriptions>
-		</el-dialog>
+		</PageDialog>
 
-		<el-dialog
+		<PageDialog
 			v-model="rePushVisible"
 			title="补推通知"
 			width="680px"
@@ -202,8 +209,8 @@
 				<el-button @click="rePushVisible = false">取消</el-button>
 				<el-button type="primary" :loading="rePushLoading" @click="submitRePush">确定补推</el-button>
 			</template>
-		</el-dialog>
-	</fs-page>
+		</PageDialog>
+	</PageShell>
 </template>
 
 <script lang="ts" setup name="noticeManage">
@@ -219,6 +226,11 @@ import '/@/views/inform_notic/styles/wang-editor-drawer.scss';
 import NoticeManageQueryPanel from './components/NoticeManageQueryPanel.vue';
 import NoticeManageTable from './components/NoticeManageTable.vue';
 import OrgUserPicker from '/@/components/OrgUserPicker/index.vue';
+import PageShell from '/@/components/page/PageShell.vue';
+import PageSection from '/@/components/page/PageSection.vue';
+import PageState from '/@/components/page/PageState.vue';
+import PageDialog from '/@/components/page/PageDialog.vue';
+import PageDrawer from '/@/components/page/PageDrawer.vue';
 
 /** 无实质正文（含仅空段落）视为空；含图片则不为空 */
 function isRichContentEmpty(html: string | null | undefined): boolean {
@@ -252,6 +264,8 @@ const route = useRoute();
 
 const statusTab = ref<'draft' | 'published' | 'revoked' | 'archived'>('draft');
 const loading = ref(false);
+const listError = ref(false);
+let listRequest = 0;
 const rows = ref<any[]>([]);
 const page = ref(1);
 const limit = ref(10);
@@ -262,6 +276,7 @@ const filters = reactive({
 	publishRange: [] as string[],
 	createRange: [] as string[],
 });
+const hasFilters = computed(() => !!filters.title.trim() || !!filters.publishRange.length || !!filters.createRange.length);
 
 type StatusTab = 'draft' | 'published' | 'revoked' | 'archived';
 type QueryFilters = typeof filters;
@@ -379,7 +394,10 @@ async function loadMetaOptions() {
 }
 
 async function fetchList() {
+	const requestId = ++listRequest;
 	loading.value = true;
+	listError.value = false;
+	selectedIds.value = [];
 	try {
 		const [publishStart, publishEnd] = filters.publishRange || [];
 		const [createStart, createEnd] = filters.createRange || [];
@@ -393,10 +411,18 @@ async function fetchList() {
 			create_datetime_start: createStart || undefined,
 			create_datetime_end: createEnd || undefined,
 		});
+		if (requestId !== listRequest) return;
+		selectedIds.value = [];
 		rows.value = res.data || [];
 		total.value = res.total ?? 0;
+	} catch {
+		if (requestId !== listRequest) return;
+		listError.value = true;
+		rows.value = [];
+		total.value = 0;
+		selectedIds.value = [];
 	} finally {
-		loading.value = false;
+		if (requestId === listRequest) loading.value = false;
 	}
 }
 

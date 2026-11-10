@@ -6,10 +6,11 @@
 </template>
 
 <script setup lang="ts" name="layoutTransverse">
-import { defineAsyncComponent, ref, watch, nextTick, onMounted } from 'vue';
+import { defineAsyncComponent, ref, watch, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '/@/stores/themeConfig';
+import { useLayoutScrollbars } from './useLayoutScrollbars';
 
 // 引入组件
 const LayoutHeader = defineAsyncComponent(() => import('/@/layout/component/header.vue'));
@@ -21,19 +22,7 @@ const storesThemeConfig = useThemeConfig();
 const { themeConfig } = storeToRefs(storesThemeConfig);
 const route = useRoute();
 
-// 重置滚动条高度，更新子级 scrollbar
-const updateScrollbar = () => {
-	layoutMainRef.value!.layoutMainScrollbarRef.update();
-};
-// 重置滚动条高度，由于组件是异步引入的
-const initScrollBarHeight = () => {
-	nextTick(() => {
-		setTimeout(() => {
-			updateScrollbar();
-			layoutMainRef.value!.layoutMainScrollbarRef.wrapRef.scrollTop = 0;
-		}, 500);
-	});
-};
+const { updateScrollbar, initScrollBarHeight } = useLayoutScrollbars(() => [layoutMainRef.value?.layoutMainScrollbarRef]);
 // 页面加载时
 onMounted(() => {
 	initScrollBarHeight();

@@ -16,6 +16,11 @@
 	// ---- 页面 ----
 	--dms-page-bg: #f3f5f9;            // 门户页底色（浅灰蓝，OA 门户风）
 	--dms-page-bg-deep: #e9edf4;       // 深一级页面底（分组区隔/嵌套区）
+	--dms-page-header-copy-width: 360px; // 页头说明区换行基准
+	--dms-page-control-width: 160px;   // 常规筛选控件
+	--dms-page-control-wide: 260px;    // 关键词筛选控件
+	--dms-page-control-range: 360px;   // 日期范围筛选控件
+	--dms-page-state-icon-size: 64px;  // 页面状态图标
 
 	// ---- 卡片（门户 Widget 外壳基准，对应 02 文档附录 A chrome 字段）----
 	--dms-card-bg: #ffffff;

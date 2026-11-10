@@ -1,20 +1,18 @@
 <template>
-  <div class="gallery-page">
-    <!-- 顶部标题区 -->
-    <header class="gallery-header">
-      <h1 class="gallery-title">产品图库</h1>
-      <p class="gallery-desc">默认按相册浏览；可切换为全部图片视图进行筛选与检索</p>
-    </header>
+  <PageShell class="gallery-page" title="产品图库" description="默认按相册浏览；可切换为全部图片视图进行筛选与检索">
+    <template #actions>
+      <el-button :loading="showAllImages ? loading : albumsLoading" @click="showAllImages ? loadImages() : loadAlbums()">刷新当前视图</el-button>
+    </template>
 
     <!-- 筛选区：相册 + 结构化 + 搜索 合一 -->
-    <section class="gallery-filters">
-      <div class="filters-row filters-view">
+    <PageSection class="gallery-filters" label="图库筛选">
+      <PageToolbar class="filters-row filters-view" label="图库视图与下载">
         <div class="view-left">
           <el-checkbox v-model="showAllImages" @change="handleViewToggle">显示全部图片</el-checkbox>
           <span class="view-tip" v-if="!showAllImages">当前：相册视图</span>
           <span class="view-tip" v-else>当前：图片视图</span>
         </div>
-        <div class="view-right" v-if="showAllImages">
+        <template v-if="showAllImages" #actions>
           <el-button v-if="selectedAlbum !== null" @click="backToAlbums">返回相册</el-button>
           <el-button
             v-if="selectedImageCount > 0"
@@ -31,8 +29,8 @@
           >
             下载当前相册
           </el-button>
-        </div>
-      </div>
+        </template>
+      </PageToolbar>
 
       <!-- 相册视图：相册筛选 + 搜索（前端预查找） -->
       <div v-if="!showAllImages" class="filters-row filters-album-search">
@@ -196,12 +194,16 @@
           </button>
         </div>
       </div>
-    </section>
+      <el-alert v-if="filterOptionsError" title="部分筛选选项加载失败，可重试加载" type="warning" :closable="false" show-icon>
+        <el-button link type="primary" @click="loadFilterOptions">重试筛选选项</el-button>
+      </el-alert>
+    </PageSection>
 
     <!-- 相册视图（默认） -->
     <section v-if="!showAllImages" class="gallery-list-container">
-      <el-skeleton v-if="albumsLoading" :rows="6" animated class="gallery-skeleton" />
-      <el-empty v-else-if="!filteredAlbums.length" description="暂无相册" class="gallery-empty" />
+      <PageState v-if="albumsLoading" kind="loading" title="正在加载相册" />
+      <PageState v-else-if="albumsError" kind="error" title="相册加载失败" description="请检查网络后重新加载。" action-label="重新加载相册" @action="loadAlbums" />
+      <PageState v-else-if="!filteredAlbums.length" :title="albums.length ? '没有匹配的相册' : '暂无相册'" :action-label="albums.length ? '清空相册筛选' : '刷新相册'" @action="albums.length ? resetAlbumFilters() : loadAlbums()" />
       <div v-else class="album-grid">
         <article
           v-for="album in filteredAlbums"
@@ -244,8 +246,9 @@
 
     <!-- 图片视图（全部图片/相册内图片） -->
     <section v-else class="gallery-list-container">
-      <el-skeleton v-if="loading" :rows="6" animated class="gallery-skeleton" />
-      <el-empty v-else-if="!images.length" description="暂无图片" class="gallery-empty" />
+      <PageState v-if="loading" kind="loading" title="正在加载图片" />
+      <PageState v-else-if="imagesError" kind="error" title="图片加载失败" description="请检查网络后重新加载。" action-label="重新加载图片" @action="loadImages" />
+      <PageState v-else-if="!images.length" title="暂无图片" :action-label="selectedAlbum !== null ? '返回相册' : '清空图片筛选'" @action="selectedAlbum !== null ? backToAlbums() : resetAndLoadImages()" />
       <div v-else class="gallery-grid">
         <article
           v-for="(img, index) in images"
@@ -302,16 +305,16 @@
       @close="showPreview = false"
     />
 
-    <el-dialog v-model="showVideoPreview" title="视频播放" width="800px" destroy-on-close>
+    <PageDialog v-model="showVideoPreview" title="视频播放" width="800px" destroy-on-close>
       <video
         v-if="videoPreviewUrl"
         :src="videoPreviewUrl"
         controls
         style="width: 100%; max-height: 450px; background: #000"
       />
-    </el-dialog>
+    </PageDialog>
 
-    <footer v-if="showAllImages && total > 0" class="gallery-footer">
+    <footer v-if="showAllImages && !imagesError && total > 0" class="gallery-footer">
       <el-pagination
         :current-page="currentPage"
         :page-size="pageSize"
@@ -322,7 +325,7 @@
         @current-change="handlePageChange"
       />
     </footer>
-  </div>
+  </PageShell>
 </template>
 
 <script lang="ts" setup>
@@ -332,9 +335,18 @@ import { Search } from '@element-plus/icons-vue';
 import * as api from './api';
 import JSZip from 'jszip';
 import { saveAs } from 'file-saver';
+import PageShell from '/@/components/page/PageShell.vue';
+import PageSection from '/@/components/page/PageSection.vue';
+import PageToolbar from '/@/components/page/PageToolbar.vue';
+import PageState from '/@/components/page/PageState.vue';
+import PageDialog from '/@/components/page/PageDialog.vue';
 
 const albums = ref<any[]>([]);
 const albumsLoading = ref(false);
+const albumsError = ref(false);
+const imagesError = ref(false);
+const filterOptionsError = ref(false);
+let imageRequest = 0;
 const images = ref<any[]>([]);
 const loading = ref(false);
 const total = ref(0);
@@ -469,10 +481,12 @@ function onImageError(e: Event) {
 
 async function loadAlbums() {
   albumsLoading.value = true;
+  albumsError.value = false;
   try {
     const res = await api.GetPublicAlbumList({ limit: 100 });
     albums.value = (res?.data ?? []) as any[];
   } catch (e) {
+    albumsError.value = true;
     console.error('加载相册失败', e);
   } finally {
     albumsLoading.value = false;
@@ -488,6 +502,7 @@ function normalizeList(res: any): any[] {
 }
 
 async function loadFilterOptions() {
+  filterOptionsError.value = false;
   try {
     const [entRes, mtRes, pfRes, thRes] = await Promise.all([
       api.GetEnterpriseList(),
@@ -500,12 +515,16 @@ async function loadFilterOptions() {
     platformList.value = normalizeList(pfRes);
     themeList.value = normalizeList(thRes);
   } catch (e) {
+    filterOptionsError.value = true;
     console.error('加载筛选选项失败', e);
   }
 }
 
 async function loadImages() {
+  const requestId = ++imageRequest;
   loading.value = true;
+  imagesError.value = false;
+  clearSelection();
   try {
     const res = await api.GetPublicImageList({
       page: currentPage.value,
@@ -524,14 +543,18 @@ async function loadImages() {
           ? selectedEnterpriseId.value
           : undefined
     });
+    if (requestId !== imageRequest) return;
     images.value = (res?.data ?? []) as any[];
     total.value = res?.total ?? 0;
     clearSelection();
   } catch (e) {
+    if (requestId !== imageRequest) return;
+    imagesError.value = true;
+    clearSelection();
     ElMessage.error('加载图片失败');
     console.error(e);
   } finally {
-    loading.value = false;
+    if (requestId === imageRequest) loading.value = false;
   }
 }
 
@@ -586,6 +609,16 @@ function handleSearch() {
 function handleAlbumFilterChange() {
   // 纯前端过滤：无需请求后端
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function resetAlbumFilters() {
+  albumSearchKeyword.value = '';
+  albumQuickFilter.value = '';
+}
+
+function resetAndLoadImages() {
+  resetImageFilters();
+  loadImages();
 }
 
 function handlePageChange(page: number) {
@@ -647,6 +680,9 @@ function handleViewToggle() {
 }
 
 function backToAlbums() {
+  imageRequest++;
+  loading.value = false;
+  imagesError.value = false;
   showAllImages.value = false;
   selectedAlbum.value = null;
   images.value = [];
@@ -798,53 +834,23 @@ watch(searchKeyword, () => {
 </script>
 
 <style scoped lang="scss">
-// 主题色：深青绿，偏工业/稳重
-$accent: #0d9488;
-$accent-hover: #0f766e;
-$text: #1e293b;
-$text-muted: #64748b;
-$bg: #f8fafc;
-$card-bg: #ffffff;
-$border: #e2e8f0;
-$radius: 12px;
-$radius-sm: 8px;
-$shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
-$shadow-hover: 0 12px 24px -8px rgba(0, 0, 0, 0.12);
-
-.gallery-page {
-  min-height: 100vh;
-  background: $bg;
-  padding: 24px 20px 40px;
-}
-
-.gallery-header {
-  text-align: center;
-  margin-bottom: 32px;
-  padding: 24px 16px;
-
-  .gallery-title {
-    font-size: 28px;
-    font-weight: 700;
-    color: $text;
-    letter-spacing: -0.02em;
-    margin: 0 0 8px 0;
-  }
-
-  .gallery-desc {
-    font-size: 14px;
-    color: $text-muted;
-    margin: 0;
-  }
-}
+// 触达的页面与卡片主题统一跟随平台 tokens。
+$accent: var(--dms-color-primary);
+$accent-hover: var(--el-color-primary-dark-2);
+$text: var(--dms-text-primary);
+$text-muted: var(--dms-text-secondary);
+$bg: var(--dms-page-bg);
+$card-bg: var(--dms-card-bg);
+$border: var(--dms-card-border);
+$radius: var(--dms-radius-lg);
+$radius-sm: var(--dms-radius-md);
+$shadow: var(--dms-shadow-card);
+$shadow-hover: var(--dms-shadow-card-hover);
 
 .gallery-filters {
   max-width: 1200px;
-  margin: 0 auto 28px;
-  background: $card-bg;
-  border-radius: $radius;
-  box-shadow: $shadow;
-  border: 1px solid $border;
-  padding: 20px 24px;
+  width: 100%;
+  margin: 0 auto;
 }
 
 .filters-row {
@@ -961,6 +967,7 @@ $shadow-hover: 0 12px 24px -8px rgba(0, 0, 0, 0.12);
 
 .gallery-list-container {
   max-width: 1280px;
+  width: 100%;
   margin: 0 auto;
   min-height: 360px;
 }
@@ -1264,16 +1271,8 @@ $shadow-hover: 0 12px 24px -8px rgba(0, 0, 0, 0.12);
 }
 
 @media (max-width: 768px) {
-  .gallery-page {
-    padding: 16px 12px 32px;
-  }
-
-  .gallery-header .gallery-title {
-    font-size: 22px;
-  }
-
   .gallery-filters {
-    padding: 16px;
+    padding: var(--dms-space-4);
   }
 
   .filters-row {

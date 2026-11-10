@@ -12,10 +12,12 @@
 </template>
 
 <script setup lang="ts" name="layoutColumns">
-import { defineAsyncComponent, watch, onMounted, nextTick, ref } from 'vue';
+import { defineAsyncComponent, watch, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '/@/stores/themeConfig';
+import { useLayoutScrollbars } from './useLayoutScrollbars';
+import type { ScrollbarInstance } from 'element-plus';
 
 // 引入组件
 const LayoutAside = defineAsyncComponent(() => import('/@/layout/component/aside.vue'));
@@ -24,29 +26,13 @@ const LayoutMain = defineAsyncComponent(() => import('/@/layout/component/main.v
 const ColumnsAside = defineAsyncComponent(() => import('/@/layout/component/columnsAside.vue'));
 
 // 定义变量内容
-const layoutScrollbarRef = ref<RefType>('');
+const layoutScrollbarRef = ref<ScrollbarInstance>();
 const layoutMainRef = ref<InstanceType<typeof LayoutMain>>();
 const route = useRoute();
 const storesThemeConfig = useThemeConfig();
 const { themeConfig } = storeToRefs(storesThemeConfig);
 
-// 重置滚动条高度
-const updateScrollbar = () => {
-	// 更新父级 scrollbar
-	layoutScrollbarRef.value.update();
-	// 更新子级 scrollbar
-	layoutMainRef.value!.layoutMainScrollbarRef.update();
-};
-// 重置滚动条高度，由于组件是异步引入的
-const initScrollBarHeight = () => {
-	nextTick(() => {
-		setTimeout(() => {
-			updateScrollbar();
-			layoutScrollbarRef.value.wrapRef.scrollTop = 0;
-			layoutMainRef.value!.layoutMainScrollbarRef.wrapRef.scrollTop = 0;
-		}, 500);
-	});
-};
+const { updateScrollbar, initScrollBarHeight } = useLayoutScrollbars(() => [layoutScrollbarRef.value, layoutMainRef.value?.layoutMainScrollbarRef]);
 // 页面加载时
 onMounted(() => {
 	initScrollBarHeight();

@@ -12,10 +12,11 @@
 </template>
 
 <script setup lang="ts" name="layoutClassic">
-import { defineAsyncComponent, computed, ref, watch, nextTick, onMounted } from 'vue';
+import { defineAsyncComponent, computed, ref, watch, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '/@/stores/themeConfig';
+import { useLayoutScrollbars } from './useLayoutScrollbars';
 
 // 引入组件
 const LayoutAside = defineAsyncComponent(() => import('/@/layout/component/aside.vue'));
@@ -33,20 +34,7 @@ const { themeConfig } = storeToRefs(storesThemeConfig);
 const isTagsview = computed(() => {
 	return themeConfig.value.isTagsview;
 });
-// 重置滚动条高度，更新子级 scrollbar
-const updateScrollbar = () => {
-	layoutMainRef.value?.layoutMainScrollbarRef.update();
-};
-// 重置滚动条高度，由于组件是异步引入的
-const initScrollBarHeight = () => {
-	nextTick(() => {
-		setTimeout(() => {
-			updateScrollbar();
-			// '!' not null 断言操作符，不执行运行时检查
-			layoutMainRef.value!.layoutMainScrollbarRef.wrapRef.scrollTop = 0;
-		}, 500);
-	});
-};
+const { updateScrollbar, initScrollBarHeight } = useLayoutScrollbars(() => [layoutMainRef.value?.layoutMainScrollbarRef]);
 // 页面加载时
 onMounted(() => {
 	initScrollBarHeight();

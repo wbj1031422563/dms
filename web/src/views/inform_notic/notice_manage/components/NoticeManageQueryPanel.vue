@@ -6,16 +6,12 @@
 		<el-tab-pane label="已归档" name="archived" />
 	</el-tabs>
 
-	<div class="toolbar">
+	<PageToolbar class="toolbar" label="通知批量操作">
 		<el-button type="primary" v-auth="'noticeManage:Create'" @click="$emit('create')">新建通知</el-button>
-		<el-button type="success" :disabled="!selectedCount" v-auth="'noticeManage:BatchPublish'" @click="$emit('batch-publish')">
-			批量发布
-		</el-button>
-		<el-button type="danger" :disabled="!selectedCount" v-auth="'noticeManage:BatchDelete'"  @click="$emit('batch-delete')">
-			批量删除
-		</el-button>
-		<el-button @click="$emit('refresh')">刷新</el-button>
-	</div>
+		<el-button type="success" :disabled="!selectedCount" v-auth="'noticeManage:BatchPublish'" @click="$emit('batch-publish')"> 批量发布 </el-button>
+		<el-button type="danger" :disabled="!selectedCount" v-auth="'noticeManage:BatchDelete'" @click="$emit('batch-delete')"> 批量删除 </el-button>
+		<el-button :loading="loading" @click="$emit('refresh')">刷新</el-button>
+	</PageToolbar>
 
 	<el-form :inline="true" :model="filters" class="query-form">
 		<el-form-item label="标题">
@@ -23,7 +19,7 @@
 				:model-value="filters.title"
 				clearable
 				placeholder="请输入标题关键词"
-				style="width: 220px"
+				class="query-field"
 				@update:model-value="onTitleChange"
 				@keyup.enter="$emit('search')"
 			/>
@@ -36,7 +32,7 @@
 				range-separator="至"
 				start-placeholder="开始时间"
 				end-placeholder="结束时间"
-				style="width: 360px"
+				class="query-range"
 				@update:model-value="onPublishRangeChange"
 			/>
 		</el-form-item>
@@ -48,7 +44,7 @@
 				range-separator="至"
 				start-placeholder="开始时间"
 				end-placeholder="结束时间"
-				style="width: 360px"
+				class="query-range"
 				@update:model-value="onCreateRangeChange"
 			/>
 		</el-form-item>
@@ -60,6 +56,7 @@
 </template>
 
 <script lang="ts" setup>
+import PageToolbar from '/@/components/page/PageToolbar.vue';
 type StatusTab = 'draft' | 'published' | 'revoked' | 'archived';
 
 type QueryFilters = {
@@ -72,6 +69,7 @@ const props = defineProps<{
 	statusTab: StatusTab;
 	filters: QueryFilters;
 	selectedCount: number;
+	loading?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -104,16 +102,45 @@ function onCreateRangeChange(value: string[] | null) {
 
 <style scoped lang="scss">
 .notice-tabs {
-	margin-bottom: 12px;
+	margin-bottom: var(--dms-space-3);
 }
 .toolbar {
-	margin-bottom: 12px;
-	display: flex;
-	gap: 8px;
-	justify-content: flex-start;
+	margin-bottom: var(--dms-space-3);
 }
 .query-form {
-	margin-bottom: 12px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--dms-space-3);
+	margin-bottom: var(--dms-space-4);
+	:deep(.el-form-item) {
+		margin: 0;
+		max-width: 100%;
+		min-width: 0;
+	}
+	:deep(.el-form-item__content) {
+		min-width: 0;
+	}
+	.query-field {
+		width: var(--dms-page-control-wide);
+		max-width: 100%;
+	}
+	.query-range {
+		width: var(--dms-page-control-range);
+		max-width: 100%;
+	}
+}
+@media (max-width: 768px) {
+	.query-form {
+		:deep(.el-form-item) {
+			width: 100%;
+		}
+		:deep(.el-form-item__content) {
+			flex: 1;
+		}
+		.query-field,
+		.query-range {
+			width: 100%;
+		}
+	}
 }
 </style>
-
