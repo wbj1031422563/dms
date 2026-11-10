@@ -72,7 +72,7 @@
       </el-table>
     </el-card>
 
-    <el-dialog v-model="detailVisible" title="验证检查项" width="680px">
+    <el-dialog v-model="detailVisible" title="验证检查项" width="680px" class="sso-verification__dialog">
       <template v-if="detailRecord">
         <el-descriptions :column="2" border size="small" class="sso-verification__detail">
           <el-descriptions-item label="系统">{{ detailRecord.app_name }}</el-descriptions-item>
@@ -91,7 +91,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="manualVisible" title="登记人工验收结果" width="620px">
+    <el-dialog v-model="manualVisible" title="登记人工验收结果" width="620px" class="sso-verification__dialog">
       <el-form label-width="110px">
         <el-form-item label="系统">
           <el-input :model-value="selectedAppLabel" disabled />
@@ -125,7 +125,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="packVisible" title="新系统接入契约" width="820px">
+    <el-dialog v-model="packVisible" title="新系统接入契约" width="820px" class="sso-verification__dialog">
       <template v-if="onboardingPack">
         <el-alert
           title="这是一份低敏接入包：只包含路由、协议路径、状态和布尔配置结果，不包含 ticket、token、secret。"
@@ -346,6 +346,8 @@ onMounted(loadAll);
 .sso-verification__records :deep(.el-table) { min-height: 320px; }
 .sso-verification__detail { margin-bottom: 16px; }
 .sso-verification__check-table { max-height: 360px; }
+:deep(.sso-verification__dialog.el-dialog) { max-width: calc(100vw - 24px); margin: 12px auto; }
+:deep(.sso-verification__dialog .el-dialog__body) { max-height: calc(100vh - 180px); overflow: auto; }
 @media (max-width: 1100px) { .sso-verification__toolbar { align-items: flex-start; flex-direction: column; } .sso-verification__actions { justify-content: flex-start; } }
 @media (max-width: 720px) { .sso-verification__metrics { grid-template-columns: 1fr 1fr; } .sso-verification__app-select { width: 100%; } }
 @media (max-width: 480px) { .sso-verification__metrics { grid-template-columns: 1fr; } .sso-verification__actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; } .sso-verification__env-select { width: 100%; } }
