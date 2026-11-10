@@ -1,6 +1,6 @@
 <template>
 	<div v-loading="loading" class="article-list">
-		<PortalWidgetScroll class="article-list__scroll" aria-label="文章列表">
+		<PortalWidgetScroll class="article-list__scroll" :max-height="240" aria-label="文章列表">
 			<template v-if="rows.length">
 				<div v-for="(row, idx) in rows" :key="row.id || idx" class="article-list__item" @click="onOpen(row)">
 					<span class="article-list__dot" />
@@ -104,9 +104,6 @@ defineExpose({ reload: load });
 	padding: var(--dms-space-2) 0;
 	cursor: pointer;
 	border-bottom: 1px dashed var(--dms-line-lighter);
-}
-.article-list__scroll {
-	max-height: 300px;
 }
 .article-list__item:last-child {
 	border-bottom: none;

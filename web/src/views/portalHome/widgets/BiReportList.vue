@@ -1,6 +1,6 @@
 <template>
 	<div class="bi-report-widget">
-		<PortalWidgetScroll class="bi-report-widget__scroll" aria-label="BI 报表列表" v-loading="loading">
+		<PortalWidgetScroll class="bi-report-widget__scroll" :max-height="300" aria-label="BI 报表列表" v-loading="loading">
 			<ul v-if="rows.length" class="sso-app-grid" aria-label="BI 报表">
 				<li v-for="(row, idx) in rows" :key="'bi-' + (row.id ?? idx)">
 					<a class="sso-app-tile" href="#" :title="row.name" @click.prevent="openItem(row)">
@@ -83,11 +83,6 @@ defineExpose({ reload: load });
 .bi-report-widget {
 	display: flex;
 	flex-direction: column;
-}
-
-/* 引擎适配：旧首页卡片固定行高内滚；引擎卡片内容高度，封顶 300px 保持版式 */
-.bi-report-widget__scroll {
-	max-height: 300px;
 }
 
 .bi-report-widget__scroll :deep(.el-scrollbar__wrap) {
