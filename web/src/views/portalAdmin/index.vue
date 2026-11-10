@@ -14,6 +14,14 @@
 			</div>
 		</div>
 
+		<div class="portal-admin__overview">
+			<el-card v-for="item in overviewMetrics" :key="item.label" shadow="never" class="portal-admin__overview-card">
+				<div class="portal-admin__overview-label">{{ item.label }}</div>
+				<div class="portal-admin__overview-value">{{ item.value }}</div>
+				<div class="portal-admin__overview-note">{{ item.note }}</div>
+			</el-card>
+		</div>
+
 		<el-tabs v-model="tab" @tab-change="handleTabChange">
 			<el-tab-pane label="首页排版" name="layout">
 				<div class="portal-admin__toolbar">
@@ -94,9 +102,21 @@
 			</el-tab-pane>
 
 			<el-tab-pane label="卡片实例" name="instances">
-				<el-table class="portal-admin__table" :data="instances" border v-loading="loading" style="width: 100%">
-					<el-table-column prop="title" label="标题" min-width="140" />
-					<el-table-column label="类型" min-width="140">
+				<div class="portal-admin__section-toolbar">
+					<div class="portal-admin__filters">
+						<el-input v-model="instanceFilters.keyword" clearable class="portal-admin__filter-control portal-admin__filter-control--keyword" placeholder="搜索卡片标题或类型" />
+						<el-select v-model="instanceFilters.status" clearable class="portal-admin__filter-control" placeholder="全部状态">
+							<el-option :value="1" label="启用" />
+							<el-option :value="2" label="占位" />
+							<el-option :value="0" label="下架" />
+						</el-select>
+						<el-button @click="resetInstanceFilters">重置</el-button>
+					</div>
+					<span class="portal-admin__section-count">显示 {{ filteredInstances.length }} / {{ instances.length }} 个实例</span>
+				</div>
+				<el-table class="portal-admin__table" :data="filteredInstances" border v-loading="loading" empty-text="暂无卡片实例" style="width: 100%">
+					<el-table-column prop="title" label="标题" min-width="160" show-overflow-tooltip />
+					<el-table-column label="类型" min-width="150" show-overflow-tooltip>
 						<template #default="{ row }">{{ row.widget_type_name || typeName(row.widget_type) }}</template>
 					</el-table-column>
 					<el-table-column label="栏位" width="90">
@@ -109,10 +129,12 @@
 					<el-table-column label="状态" width="90">
 						<template #default="{ row }">{{ statusLabel(row.status) }}</template>
 					</el-table-column>
-					<el-table-column label="操作" min-width="180" fixed="right">
+					<el-table-column label="操作" width="154" fixed="right">
 						<template #default="{ row }">
-							<el-button size="small" @click="openEdit(row)">配置</el-button>
-							<el-button size="small" type="danger" @click="removeInstance(row)">删除</el-button>
+							<div class="portal-admin__row-actions">
+								<el-button size="small" @click="openEdit(row)">配置</el-button>
+								<el-button size="small" type="danger" @click="removeInstance(row)">删除</el-button>
+							</div>
 						</template>
 					</el-table-column>
 				</el-table>
@@ -120,13 +142,31 @@
 
 			<el-tab-pane label="组件库" name="types">
 				<p class="portal-admin__hint">上架后才能往首页加实例。允许用户添加 = 出现在个人「添加组件」市场。组件 Schema 可在这里配置，实例表单会按 Schema 自动生成。</p>
-				<el-table class="portal-admin__table portal-admin__table--types" :data="types" border v-loading="loading" style="width: 100%">
-					<el-table-column prop="name" label="名称" min-width="140" />
-					<el-table-column prop="code" label="标识" min-width="140" />
+				<div class="portal-admin__section-toolbar">
+					<div class="portal-admin__filters">
+						<el-input v-model="typeFilters.keyword" clearable class="portal-admin__filter-control portal-admin__filter-control--keyword" placeholder="搜索组件名称、标识或说明" />
+						<el-select v-model="typeFilters.category" clearable class="portal-admin__filter-control" placeholder="全部分类">
+							<el-option v-for="item in categoryOptions" :key="item.value" :value="item.value" :label="item.label" />
+						</el-select>
+						<el-select v-model="typeFilters.status" clearable class="portal-admin__filter-control" placeholder="全部上架状态">
+							<el-option :value="1" label="已上架" />
+							<el-option :value="0" label="已下架" />
+						</el-select>
+						<el-select v-model="typeFilters.userAdd" clearable class="portal-admin__filter-control" placeholder="个人市场">
+							<el-option value="yes" label="允许用户添加" />
+							<el-option value="no" label="仅管理员使用" />
+						</el-select>
+						<el-button @click="resetTypeFilters">重置</el-button>
+					</div>
+					<span class="portal-admin__section-count">显示 {{ filteredTypes.length }} / {{ types.length }} 个组件类型</span>
+				</div>
+				<el-table class="portal-admin__table portal-admin__table--types" :data="filteredTypes" border v-loading="loading" empty-text="暂无匹配的组件类型" style="width: 100%">
+					<el-table-column prop="name" label="名称" min-width="150" show-overflow-tooltip />
+					<el-table-column prop="code" label="标识" min-width="160" show-overflow-tooltip />
 					<el-table-column label="分类" width="100">
 						<template #default="{ row }">{{ categoryLabel(row.category) }}</template>
 					</el-table-column>
-					<el-table-column prop="description" label="说明" min-width="180" show-overflow-tooltip />
+					<el-table-column prop="description" label="说明" min-width="220" show-overflow-tooltip />
 					<el-table-column label="上架" width="90">
 						<template #default="{ row }">
 							<el-switch :model-value="row.status === 1" @change="(v) => toggleType(row, 'status', v)" />
@@ -143,9 +183,11 @@
 							<span v-else class="portal-admin__muted">否</span>
 						</template>
 					</el-table-column>
-					<el-table-column label="操作" width="128" fixed="right">
+					<el-table-column label="操作" width="132" fixed="right">
 						<template #default="{ row }">
-							<el-button class="portal-admin__action-button" link type="primary" @click="openSchemaDesigner(row)">设计 Schema</el-button>
+							<div class="portal-admin__row-actions portal-admin__row-actions--single">
+								<el-button class="portal-admin__action-button" size="small" link type="primary" @click="openSchemaDesigner(row)">设计 Schema</el-button>
+							</div>
 						</template>
 					</el-table-column>
 				</el-table>
@@ -153,7 +195,7 @@
 
 			<el-tab-pane label="操作审计" name="audit">
 				<p class="portal-admin__hint">记录管理员对门户排版、卡片实例和组件类型的变更；布局审计只保存位置摘要，不保存组件密钥或完整配置。</p>
-				<el-table class="portal-admin__table" :data="auditLogs" border v-loading="auditLoading" style="width: 100%">
+				<el-table class="portal-admin__table" :data="auditLogs" border v-loading="auditLoading" empty-text="暂无操作审计" style="width: 100%">
 					<el-table-column prop="create_datetime" label="时间" min-width="190" />
 					<el-table-column prop="creator_name" label="操作人" width="120" />
 					<el-table-column label="操作" width="120">
@@ -453,10 +495,39 @@ const auditLogs = ref<any[]>([]);
 const rolloutLoading = ref(false);
 const rolloutSaving = ref(false);
 const rollout = reactive<any>(emptyRollout());
+const typeFilters = reactive<any>({ keyword: '', category: '', status: '', userAdd: '' });
+const instanceFilters = reactive<any>({ keyword: '', status: '' });
 
 const slots = computed(() => homePage.value?.layout_config?.slots || []);
 const layoutModeLabel = computed(() => (homePage.value?.layout_mode === 'grid' ? '栅格模式' : '槽位模式'));
 const shelvedTypes = computed(() => types.value.filter((t) => t.status === 1));
+const categoryOptions = computed(() => Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label })));
+const activeInstanceCount = computed(() => instances.value.filter((item) => item.status === 1).length);
+const userMarketTypeCount = computed(() => types.value.filter((item) => item.status === 1 && item.allow_user_add).length);
+const overviewMetrics = computed(() => [
+	{ label: '模板卡片', value: instances.value.length, note: `启用 ${activeInstanceCount.value}` },
+	{ label: '组件类型', value: types.value.length, note: `上架 ${shelvedTypes.value.length}` },
+	{ label: '个人市场', value: userMarketTypeCount.value, note: '允许用户自助添加' },
+	{ label: '当前版本', value: publishedVersion.value || '-', note: homePage.value?.layout_mode === 'grid' ? '栅格布局' : '槽位布局' },
+]);
+const filteredInstances = computed(() => {
+	const keyword = String(instanceFilters.keyword || '').trim().toLowerCase();
+	return instances.value.filter((item) => {
+		const type = String(item.widget_type_name || typeName(item.widget_type) || '').toLowerCase();
+		const textMatched = !keyword || `${item.title || ''} ${type}`.toLowerCase().includes(keyword);
+		return textMatched && (instanceFilters.status === '' || instanceFilters.status == null || item.status === instanceFilters.status);
+	});
+});
+const filteredTypes = computed(() => {
+	const keyword = String(typeFilters.keyword || '').trim().toLowerCase();
+	return types.value.filter((item) => {
+		const textMatched = !keyword || `${item.name || ''} ${item.code || ''} ${item.description || ''}`.toLowerCase().includes(keyword);
+		const categoryMatched = !typeFilters.category || item.category === typeFilters.category;
+		const statusMatched = typeFilters.status === '' || typeFilters.status == null || item.status === typeFilters.status;
+		const userAddMatched = !typeFilters.userAdd || (typeFilters.userAdd === 'yes' ? Boolean(item.allow_user_add) : !item.allow_user_add);
+		return textMatched && categoryMatched && statusMatched && userAddMatched;
+	});
+});
 const schemaFields = computed(() => {
 	const t = types.value.find((x) => x.id === form.widget_type);
 	return t?.config_schema || {};
@@ -567,6 +638,16 @@ function statusLabel(v: number) {
 }
 function categoryLabel(v: string) {
 	return CATEGORY_LABELS[v] || v;
+}
+function resetTypeFilters() {
+	typeFilters.keyword = '';
+	typeFilters.category = '';
+	typeFilters.status = '';
+	typeFilters.userAdd = '';
+}
+function resetInstanceFilters() {
+	instanceFilters.keyword = '';
+	instanceFilters.status = '';
 }
 function typeName(id: number) {
 	return types.value.find((t) => t.id === id)?.name || String(id || '');
@@ -1153,6 +1234,50 @@ onMounted(reload);
 	flex-wrap: wrap;
 	justify-content: flex-end;
 }
+.portal-admin__overview {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: var(--dms-card-gap);
+	margin-bottom: var(--dms-space-4);
+}
+.portal-admin__overview-card {
+	min-width: 0;
+}
+.portal-admin__overview-label,
+.portal-admin__overview-note,
+.portal-admin__section-count {
+	color: var(--dms-text-secondary);
+	font-size: var(--dms-font-xs);
+}
+.portal-admin__overview-value {
+	margin: var(--dms-space-2) 0;
+	color: var(--dms-color-primary);
+	font-size: 24px;
+	font-weight: 700;
+}
+.portal-admin__section-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--dms-space-3);
+	margin-bottom: var(--dms-space-3);
+	flex-wrap: wrap;
+}
+.portal-admin__filters {
+	display: flex;
+	align-items: center;
+	gap: var(--dms-space-2);
+	min-width: 0;
+	flex: 1 1 720px;
+	flex-wrap: wrap;
+}
+.portal-admin__filter-control {
+	width: 156px;
+	min-width: 0;
+}
+.portal-admin__filter-control--keyword {
+	width: 260px;
+}
 .portal-admin__hint {
 	margin: var(--dms-space-1) 0 0;
 	font-size: var(--dms-font-sm);
@@ -1177,8 +1302,20 @@ onMounted(reload);
 .portal-admin__table {
 	max-width: 100%;
 }
+.portal-admin__row-actions {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	min-width: 0;
+}
+.portal-admin__row-actions--single {
+	justify-content: flex-start;
+}
+.portal-admin__row-actions :deep(.el-button) {
+	margin-left: 0;
+}
 .portal-admin__action-button {
-	width: 100%;
 	min-width: 0;
 	padding-inline: 4px;
 	white-space: nowrap;
@@ -1326,6 +1463,16 @@ onMounted(reload);
 :deep(.portal-admin__dialog.el-dialog) {
 	max-width: calc(100vw - 24px);
 }
+:deep(.portal-admin__dialog .el-dialog__body) {
+	max-height: calc(100vh - 190px);
+	overflow: auto;
+	box-sizing: border-box;
+}
+.portal-admin__dialog :deep(.el-input),
+.portal-admin__dialog :deep(.el-select),
+.portal-admin__dialog :deep(.el-input-number) {
+	width: 100%;
+}
 .portal-admin__revision-tip {
 	margin-bottom: var(--dms-space-3);
 }
@@ -1354,6 +1501,9 @@ onMounted(reload);
 	border-color: var(--dms-color-primary);
 }
 @media (max-width: 1200px) {
+	.portal-admin__overview {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
 	.portal-admin__header {
 		flex-direction: column;
 	}
@@ -1381,6 +1531,16 @@ onMounted(reload);
 	}
 	.portal-admin__header-actions .el-button {
 		flex: 1 1 auto;
+	}
+	.portal-admin__overview {
+		grid-template-columns: 1fr 1fr;
+	}
+	.portal-admin__section-count {
+		width: 100%;
+	}
+	.portal-admin__filter-control,
+	.portal-admin__filter-control--keyword {
+		width: 100%;
 	}
 	.portal-admin__published-version {
 		flex-basis: 100%;

@@ -44,6 +44,7 @@ deploy_backups/
 # 临时文件
 /temp_daily_tips_models.py
 /temp_daily_tips_views.txt
+/qa-artifacts/
 
 # Office 临时锁文件
 ~$*

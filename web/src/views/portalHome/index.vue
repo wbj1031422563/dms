@@ -124,8 +124,9 @@
 
 		<!-- 组件市场：allow_user_add 的上架类型，添加即建个人组件 -->
 		<el-dialog v-model="marketVisible" class="portal-engine__market-dialog" title="添加组件" width="440px">
-			<div v-if="marketList.length" class="portal-engine__market">
-				<div v-for="t in marketList" :key="t.code" class="portal-engine__market-item">
+			<el-input v-model="marketKeyword" clearable placeholder="搜索组件名称、标识或说明" class="portal-engine__market-filter" />
+			<div v-if="filteredMarketList.length" class="portal-engine__market">
+				<div v-for="t in filteredMarketList" :key="t.code" class="portal-engine__market-item">
 					<div class="portal-engine__market-info">
 						<span class="portal-engine__market-name">{{ t.name }}</span>
 						<span class="portal-engine__market-desc">{{ t.description || '添加到首页后可拖动换位' }}</span>
@@ -133,7 +134,7 @@
 					<el-button size="small" type="primary" plain :loading="addingCode === t.code" @click="addFromMarket(t)">添加</el-button>
 				</div>
 			</div>
-			<el-empty v-else description="暂无可添加的组件" :image-size="56" />
+			<el-empty v-else :description="marketList.length ? '没有匹配的组件' : '暂无可添加的组件'" :image-size="56" />
 		</el-dialog>
 	</div>
 </template>
@@ -174,11 +175,17 @@ const editMode = ref(false);
 const editCols = ref<{ flag: string; size?: string; items: any[] }[]>([]);
 const marketVisible = ref(false);
 const marketList = ref<any[]>([]);
+const marketKeyword = ref('');
 const addingCode = ref('');
 const previewMode = ref(false);
 const fallbackEnabled = ref(true);
 
 const slots = computed(() => page.value?.layoutConfig?.slots || []);
+const filteredMarketList = computed(() => {
+	const keyword = String(marketKeyword.value || '').trim().toLowerCase();
+	if (!keyword) return marketList.value;
+	return marketList.value.filter((item) => `${item.name || ''} ${item.code || ''} ${item.description || ''}`.toLowerCase().includes(keyword));
+});
 
 function widgetsBySlot(flag: string) {
 	return widgets.value
@@ -341,6 +348,7 @@ async function onReset() {
 /** 组件市场：上架类型（allow_user_add）拉取 */
 async function openMarket() {
 	marketVisible.value = true;
+	marketKeyword.value = '';
 	try {
 		const res: any = await request({ url: '/api/portal/widget-types/market/', method: 'get' });
 		marketList.value = res?.data || [];
@@ -511,6 +519,9 @@ onMounted(load);
 	flex-direction: column;
 	gap: var(--dms-space-2);
 }
+.portal-engine__market-filter {
+	margin-bottom: var(--dms-space-3);
+}
 .portal-engine__market-item {
 	display: flex;
 	align-items: center;
@@ -519,6 +530,9 @@ onMounted(load);
 	padding: var(--dms-space-2) var(--dms-space-3);
 	border: 1px solid var(--dms-line-lighter);
 	border-radius: var(--dms-radius-md);
+}
+.portal-engine__market-item :deep(.el-button) {
+	flex: 0 0 auto;
 }
 .portal-engine__market-info {
 	display: flex;

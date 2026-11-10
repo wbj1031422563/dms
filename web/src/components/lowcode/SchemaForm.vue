@@ -231,10 +231,31 @@ defineExpose({ sync });
 	width: 100%;
 }
 
+.lowcode-schema-form :deep(.el-form-item__content) {
+	min-width: 0;
+}
+
 .lowcode-schema-form__note {
 	margin-top: 4px;
 	color: var(--el-text-color-secondary);
 	font-size: 12px;
 	line-height: 1.4;
+}
+
+@media (max-width: 600px) {
+	.lowcode-schema-form :deep(.el-form-item) {
+		display: block;
+		margin-bottom: 14px;
+	}
+	.lowcode-schema-form :deep(.el-form-item__label) {
+		display: block;
+		width: auto !important;
+		padding: 0;
+		line-height: 1.5;
+		text-align: left;
+	}
+	.lowcode-schema-form :deep(.el-form-item__content) {
+		margin-left: 0 !important;
+	}
 }
 </style>
