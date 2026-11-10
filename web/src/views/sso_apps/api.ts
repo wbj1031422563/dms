@@ -68,6 +68,11 @@ export function GetAuthConfig() {
   return request({ url: '/api/auth/config/', method: 'get' });
 }
 
+/** 获取 SSO 管理中心低敏运行状态，不返回连接串、密码、ticket 或异常详情 */
+export function GetRuntimeStatus() {
+  return request({ url: `${BASE}/runtime-status/`, method: 'get' });
+}
+
 /** 获取 SSO 接入验证历史；只返回低敏检查项和结果摘要 */
 export function GetVerificationRecords(appId?: number | '', environment?: 'test' | 'production' | '') {
   const params: Record<string, any> = { limit: 200 };

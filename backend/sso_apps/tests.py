@@ -2,13 +2,15 @@ from unittest.mock import Mock
 
 import requests
 from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from rest_framework.test import APIClient
 
 from dvadmin.system.models import AuthAuditLog
+from portal.models import PortalPage
 
 from .management_summary import build_sso_management_summary
 from .models import SsoAppLink, SsoVerificationRecord
+from .runtime_status import build_sso_runtime_status
 from .serializers import SsoAppLinkCreateUpdateSerializer
 from .health import normalize_health_url, probe_health_url
 
@@ -181,6 +183,63 @@ class SsoManagementSummaryTests(TestCase):
         self.assertNotIn("ip", summary["recent_audits"][0])
         self.assertNotIn("detail", summary["recent_audits"][0])
         self.assertNotIn("must-not-be-returned", str(summary))
+
+
+class SsoRuntimeStatusTests(TestCase):
+    @override_settings(
+        CACHES={
+            "default": {
+                "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                "LOCATION": "sso-runtime-status-tests",
+            }
+        },
+        INTERNAL_SSO_TARGETS={},
+    )
+    def test_runtime_status_is_low_sensitivity_and_waits_for_target(self):
+        PortalPage.objects.create(name="测试首页", code="home", status=1)
+        payload = build_sso_runtime_status()
+
+        self.assertEqual(payload["overall"], "waiting_target")
+        self.assertEqual(payload["checks"]["database"]["status"], "ok")
+        self.assertEqual(payload["checks"]["cache"]["status"], "ok")
+        self.assertEqual(payload["checks"]["migrations"]["status"], "ok")
+        self.assertEqual(payload["checks"]["portal"]["status"], "ok")
+        self.assertEqual(payload["checks"]["internal_sso"]["status"], "not_configured")
+        self.assertFalse(payload["sensitive_values_included"])
+        self.assertNotIn("REDIS_URL", str(payload))
+        self.assertNotIn("password", str(payload).lower())
+
+
+class SsoRuntimeStatusApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.user = get_user_model()(
+            username="sso-runtime-admin",
+            is_superuser=True,
+            is_staff=True,
+            is_active=True,
+        )
+        self.user.set_password("test-password")
+        self.user.save()
+        self.client.force_authenticate(self.user)
+        PortalPage.objects.create(name="测试首页", code="home", status=1)
+
+    @override_settings(
+        CACHES={
+            "default": {
+                "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                "LOCATION": "sso-runtime-api-tests",
+            }
+        },
+        INTERNAL_SSO_TARGETS={},
+    )
+    def test_runtime_status_endpoint_returns_low_sensitivity_payload(self):
+        response = self.client.get("/api/sso_app_links/runtime-status/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 2000)
+        self.assertEqual(response.data["data"]["overall"], "waiting_target")
+        self.assertFalse(response.data["data"]["sensitive_values_included"])
 
 
 class SsoHealthCheckApiTests(TestCase):

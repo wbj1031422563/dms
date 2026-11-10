@@ -19,6 +19,7 @@ from sso_apps.visibility import visible_sso_apps
 from sso_apps.health import probe_health_url
 from sso_apps.management_summary import build_sso_management_summary
 from sso_apps.onboarding import build_onboarding_pack
+from sso_apps.runtime_status import build_sso_runtime_status
 
 logger = logging.getLogger(__name__)
 from sso_apps.serializers import (
@@ -84,6 +85,11 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
     def management_summary(self, request):
         """SSO 管理中心概览；沿用应用目录的管理权限，不返回敏感审计字段。"""
         return DetailResponse(data=build_sso_management_summary())
+
+    @action(detail=False, methods=["get"], url_path="runtime-status")
+    def runtime_status(self, request):
+        """返回数据库、缓存、迁移、门户和内部 SSO 登记的低敏运行状态。"""
+        return DetailResponse(data=build_sso_runtime_status())
 
     @action(detail=True, methods=["get"], url_path="onboarding-pack")
     def onboarding_pack(self, request, pk=None):

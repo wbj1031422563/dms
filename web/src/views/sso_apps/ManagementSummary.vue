@@ -54,6 +54,29 @@
       </div>
     </el-card>
 
+    <el-card shadow="never" class="sso-summary__runtime-card">
+      <template #header>
+        <div class="sso-summary__card-header">
+          <span>运行环境状态</span>
+          <el-tag :type="runtimeTagType(runtimeStatus.overall)" size="small">{{ runtimeStateLabel(runtimeStatus.overall) }}</el-tag>
+        </div>
+      </template>
+      <div class="sso-summary__runtime-note">
+        仅展示 DMS 本地运行依赖和接入登记状态；不会主动探测 IAM/OA，也不会显示连接凭据。
+      </div>
+      <div class="sso-summary__runtime-checks">
+        <div v-for="check in runtimeChecks" :key="check.label" class="sso-summary__runtime-check">
+          <div class="sso-summary__runtime-check-main">
+            <span>{{ check.label }}</span>
+            <el-tag :type="runtimeTagType(check.status)" size="small">{{ runtimeCheckLabel(check.status) }}</el-tag>
+          </div>
+          <div class="sso-summary__runtime-check-meta">
+            {{ check.backend || check.vendor || (check.targets !== undefined ? `已登记 ${check.targets} 个` : check.pending_count !== undefined ? `待执行 ${check.pending_count} 项` : '') }}
+          </div>
+        </div>
+      </div>
+    </el-card>
+
     <div class="sso-summary__metrics">
       <el-card v-for="metric in metrics" :key="metric.label" shadow="hover" class="sso-summary__metric">
         <div class="sso-summary__metric-label">{{ metric.label }}</div>
@@ -123,7 +146,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { GetAuthConfig, GetManagementSummary } from './api';
+import { GetAuthConfig, GetManagementSummary, GetRuntimeStatus } from './api';
 
 const loading = ref(false);
 const summary = ref<any>({
@@ -132,6 +155,7 @@ const summary = ref<any>({
   audit_24h: { total: 0, success: 0, failure: 0, providers: [] }, recent_audits: [],
 });
 const authProviders = ref<any[]>([]);
+const runtimeStatus = ref<any>({ overall: 'unknown', checks: {} });
 
 const overview = computed(() => summary.value.overview);
 const channels = computed(() => summary.value.channels || []);
@@ -140,6 +164,7 @@ const health = computed(() => summary.value.health || []);
 const attention = computed(() => (summary.value.attention || []).filter((item: any) => item.count > 0));
 const audit24h = computed(() => summary.value.audit_24h || { total: 0, success: 0, failure: 0 });
 const recentAudits = computed(() => summary.value.recent_audits || []);
+const runtimeChecks = computed(() => Object.values(runtimeStatus.value.checks || {}) as any[]);
 const metrics = computed(() => [
   { label: '登记应用', value: overview.value.total, note: `已启用 ${overview.value.enabled}` },
   { label: '可免密发布', value: overview.value.ready_for_sso, note: '已验证且处于可免密状态' },
@@ -171,6 +196,18 @@ function providerTagType(state: string) {
   return state === 'ready' || state === 'provider_ready' ? 'success' : state === 'disabled' ? 'info' : 'warning';
 }
 
+function runtimeStateLabel(state: string) {
+  return state === 'ready' ? '运行正常' : state === 'waiting_target' ? '等待目标系统' : state === 'blocked' ? '存在阻塞' : '待检查';
+}
+
+function runtimeCheckLabel(state: string) {
+  return state === 'ok' ? '正常' : state === 'configured' ? '已配置' : state === 'not_configured' ? '待登记' : state === 'pending' ? '待迁移' : state === 'missing_seed' ? '待初始化' : '异常';
+}
+
+function runtimeTagType(state: string) {
+  return state === 'ok' || state === 'configured' || state === 'ready' ? 'success' : state === 'not_configured' || state === 'waiting_target' || state === 'pending' ? 'warning' : state === 'blocked' || state === 'error' ? 'danger' : 'info';
+}
+
 function formatDate(value: string) {
   if (!value) return '-';
   const date = new Date(value);
@@ -180,12 +217,14 @@ function formatDate(value: string) {
 async function reload() {
   loading.value = true;
   try {
-    const [response, authResponse]: any[] = await Promise.all([
+    const [response, authResponse, runtimeResponse]: any[] = await Promise.all([
       GetManagementSummary(),
       GetAuthConfig().catch(() => null),
+      GetRuntimeStatus().catch(() => null),
     ]);
     if (response.code === 2000) summary.value = response.data || summary.value;
     if (authResponse?.code === 2000) authProviders.value = authResponse.data?.providers || [];
+    if (runtimeResponse?.code === 2000) runtimeStatus.value = runtimeResponse.data || runtimeStatus.value;
   } catch (error: any) {
     ElMessage.error(error?.msg || 'SSO 管理中心概览加载失败');
   } finally {
@@ -209,6 +248,12 @@ onMounted(reload);
 .sso-summary__provider-main { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sso-summary__provider-label { min-width: 0; overflow: hidden; color: var(--el-text-color-primary); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .sso-summary__provider-meta { margin-top: 8px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; word-break: break-word; }
+.sso-summary__runtime-card { margin-bottom: 16px; }
+.sso-summary__runtime-note { margin-bottom: 12px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
+.sso-summary__runtime-checks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.sso-summary__runtime-check { min-width: 0; padding: 10px 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 6px; }
+.sso-summary__runtime-check-main { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--el-text-color-primary); font-size: 13px; }
+.sso-summary__runtime-check-meta { min-height: 18px; margin-top: 7px; color: var(--el-text-color-secondary); font-size: 12px; overflow-wrap: anywhere; }
 .sso-summary__metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .sso-summary__metric-label { color: var(--el-text-color-secondary); font-size: 13px; }
 .sso-summary__metric-value { margin: 10px 0 4px; font-size: 28px; font-weight: 700; color: var(--el-color-primary); }
@@ -217,7 +262,7 @@ onMounted(reload);
 .sso-summary__bar-row { display: grid; grid-template-columns: 92px 1fr 32px; align-items: center; gap: 10px; margin: 13px 0; color: var(--el-text-color-regular); font-size: 13px; }
 .sso-summary__bar-row strong { text-align: right; color: var(--el-text-color-primary); }
 .sso-summary__audit-card { grid-column: 1 / -1; }
-@media (max-width: 1100px) { .sso-summary__providers { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 1100px) { .sso-summary__providers { grid-template-columns: 1fr 1fr; } .sso-summary__runtime-checks { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .sso-summary__metrics, .sso-summary__grid { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 620px) { .sso-summary__providers, .sso-summary__metrics, .sso-summary__grid { grid-template-columns: 1fr; } .sso-summary__audit-card { grid-column: auto; } }
+@media (max-width: 620px) { .sso-summary__providers, .sso-summary__runtime-checks, .sso-summary__metrics, .sso-summary__grid { grid-template-columns: 1fr; } .sso-summary__audit-card { grid-column: auto; } }
 </style>
