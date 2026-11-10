@@ -23,7 +23,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-          persist-credentials: false
+          # 存量 Skills gitlink 缺少 .gitmodules；即时清理会使 checkout 失败。
+          # 沿用 checkout 默认的 job 期只读凭据，结束后由 post action 清理。
+          persist-credentials: true
+          submodules: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 24

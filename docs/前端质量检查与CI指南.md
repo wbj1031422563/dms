@@ -81,6 +81,8 @@ ESLint 当前执行语法和规则检查，不等于 `vue-tsc` 完整类型检�
 
 Actions 配置方式参考 [checkout](https://github.com/actions/checkout)、[setup-node](https://github.com/actions/setup-node)、[pnpm setup](https://github.com/pnpm/action-setup) 官方说明。本地通过是 Windows 证据，GitHub Linux job 是否通过以对应运行结果为准；分支保护的 required check 仍需仓库管理设置，本批不自动修改仓库权限策略。
 
+首次远端运行在 checkout 后立即清理凭据时失败，原因是 4 个既有 Skills gitlink 缺少 `.gitmodules` 映射。CI 沿用 checkout 默认的 job 期只读凭据、不拉取子模块，结束后执行 post 清理；该兼容配置不修改本地 Skills 或正式仓库 gitlink。元数据来源确认与修复继续登记 EN-01，不能为通过 CI 猜测子模块 URL。
+
 ## 5. 后续顺序
 
 1. 每次前端修改维持公共范围与增量门禁通过，存量文件触达后逐步修复。
