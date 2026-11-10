@@ -71,7 +71,7 @@
             <el-tag :type="runtimeTagType(check.status)" size="small">{{ runtimeCheckLabel(check.status) }}</el-tag>
           </div>
           <div class="sso-summary__runtime-check-meta">
-            {{ check.backend || check.vendor || (check.targets !== undefined ? `已登记 ${check.targets} 个` : check.pending_count !== undefined ? `待执行 ${check.pending_count} 项` : '') }}
+            {{ check.backend || check.vendor || (check.targets !== undefined ? `目标 ${check.targets} 个，应用 ${check.registered_apps ?? 0} 个` : check.pending_count !== undefined ? `待执行 ${check.pending_count} 项` : '') }}
           </div>
         </div>
       </div>
@@ -201,11 +201,11 @@ function runtimeStateLabel(state: string) {
 }
 
 function runtimeCheckLabel(state: string) {
-  return state === 'ok' ? '正常' : state === 'configured' ? '已配置' : state === 'not_configured' ? '待登记' : state === 'pending' ? '待迁移' : state === 'missing_seed' ? '待初始化' : '异常';
+  return state === 'ok' ? '正常' : state === 'configured' ? '已配置' : state === 'not_configured' ? '待登记' : state === 'mismatch' ? '登记不一致' : state === 'pending' ? '待迁移' : state === 'missing_seed' ? '待初始化' : '异常';
 }
 
 function runtimeTagType(state: string) {
-  return state === 'ok' || state === 'configured' || state === 'ready' ? 'success' : state === 'not_configured' || state === 'waiting_target' || state === 'pending' ? 'warning' : state === 'blocked' || state === 'error' ? 'danger' : 'info';
+  return state === 'ok' || state === 'configured' || state === 'ready' ? 'success' : state === 'not_configured' || state === 'waiting_target' || state === 'pending' ? 'warning' : state === 'mismatch' || state === 'blocked' || state === 'error' ? 'danger' : 'info';
 }
 
 function formatDate(value: string) {

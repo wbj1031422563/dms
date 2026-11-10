@@ -1,11 +1,15 @@
 """SSO 管理中心的低敏运行状态检查。"""
 
 import uuid
+import re
 
 from django.conf import settings
 from django.core.cache import cache
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
+
+
+INTERNAL_TARGET_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}$")
 
 
 def _cache_check():
@@ -61,12 +65,47 @@ def _portal_check():
 
 
 def _internal_sso_check():
-    targets = getattr(settings, "INTERNAL_SSO_TARGETS", {}) or {}
-    count = len(targets) if isinstance(targets, dict) else 0
+    from sso_apps.models import SsoAppLink
+
+    raw_targets = getattr(settings, "INTERNAL_SSO_TARGETS", {}) or {}
+    targets = {
+        str(target or "").strip()
+        for target in raw_targets
+    } if isinstance(raw_targets, dict) else set()
+    targets.discard("")
+    app_targets = set()
+    invalid_apps = 0
+    missing_apps = 0
+    matched_apps = 0
+    registered_apps = SsoAppLink.objects.filter(access_mode="internal").count()
+    for target_id in SsoAppLink.objects.filter(access_mode="internal").values_list(
+        "iam_target_system_id", flat=True
+    ):
+        target_id = str(target_id or "").strip()
+        target = target_id[len("internal:"):].strip() if target_id.startswith("internal:") else ""
+        if not target or not INTERNAL_TARGET_PATTERN.fullmatch(target):
+            invalid_apps += 1
+            continue
+        app_targets.add(target)
+        if target in targets:
+            matched_apps += 1
+        else:
+            missing_apps += 1
+    if not registered_apps:
+        status = "not_configured"
+    elif invalid_apps or missing_apps:
+        status = "mismatch"
+    else:
+        status = "configured"
     return {
         "label": "内部 SSO 目标",
-        "status": "configured" if count else "not_configured",
-        "targets": count,
+        "status": status,
+        "targets": len(targets),
+        "registered_apps": registered_apps,
+        "matched_apps": matched_apps,
+        "missing_apps": missing_apps,
+        "invalid_apps": invalid_apps,
+        "unused_targets": len(targets - app_targets),
     }
 
 
@@ -82,6 +121,8 @@ def build_sso_runtime_status() -> dict:
     hard_failures = {"error", "pending", "missing_seed"}
     if any(item["status"] in hard_failures for key, item in checks.items() if key != "internal_sso"):
         overall = "blocked"
+    elif checks["internal_sso"]["status"] == "mismatch":
+        overall = "blocked"
     elif checks["internal_sso"]["status"] == "not_configured":
         overall = "waiting_target"
     else:
@@ -89,8 +130,12 @@ def build_sso_runtime_status() -> dict:
     return {
         "overall": overall,
         "checks": checks,
-        "warnings": [
-            "尚未登记内部 SSO 目标系统，真实子系统接入仍需完成登记和 L0-L3 验证"
-        ] if checks["internal_sso"]["status"] == "not_configured" else [],
+        "warnings": (
+            ["尚未登记内部 SSO 目标系统，真实子系统接入仍需完成登记和 L0-L3 验证"]
+            if checks["internal_sso"]["status"] == "not_configured"
+            else ["应用登记册与 INTERNAL_SSO_TARGETS 不一致，请先完成 target 对齐"]
+            if checks["internal_sso"]["status"] == "mismatch"
+            else []
+        ),
         "sensitive_values_included": False,
     }

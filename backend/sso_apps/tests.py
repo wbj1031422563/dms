@@ -209,6 +209,37 @@ class SsoRuntimeStatusTests(TestCase):
         self.assertNotIn("REDIS_URL", str(payload))
         self.assertNotIn("password", str(payload).lower())
 
+    @override_settings(
+        CACHES={
+            "default": {
+                "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+                "LOCATION": "sso-runtime-mismatch-tests",
+            }
+        },
+        INTERNAL_SSO_TARGETS={"sys_registered": {"landing": "https://system.example/sso"}},
+    )
+    def test_runtime_status_detects_registry_and_target_mismatch(self):
+        PortalPage.objects.create(name="测试首页", code="home", status=1)
+        SsoAppLink.objects.create(
+            name="未对齐系统",
+            system_code="unmatched-system",
+            url="https://system.example/",
+            access_mode="internal",
+            iam_target_system_id="internal:sys_missing",
+        )
+
+        payload = build_sso_runtime_status()
+        internal = payload["checks"]["internal_sso"]
+
+        self.assertEqual(payload["overall"], "blocked")
+        self.assertEqual(internal["status"], "mismatch")
+        self.assertEqual(internal["targets"], 1)
+        self.assertEqual(internal["registered_apps"], 1)
+        self.assertEqual(internal["missing_apps"], 1)
+        self.assertEqual(internal["matched_apps"], 0)
+        self.assertEqual(internal["unused_targets"], 1)
+        self.assertNotIn("system.example", str(payload))
+
 
 class SsoRuntimeStatusApiTests(TestCase):
     def setUp(self):
