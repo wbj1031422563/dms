@@ -1,14 +1,19 @@
 <template>
-	<p v-if="compact" class="table-scroll-hint">左右滑动表格查看完整内容和操作</p>
-	<el-table
-		v-loading="loading"
-		:data="rows"
+	<PageTable
+		:loading="loading"
+		:error="error"
+		:rows="rows"
+		selection
+		label="通知列表"
+		error-title="通知列表加载失败"
+		retry-label="重新加载通知"
 		border
 		stripe
 		class="notice-manage-table"
 		style="width: 100%"
 		@selection-change="onSelectionChange"
 		@row-click="onRowClick"
+		@retry="$emit('refresh')"
 	>
 		<template #empty>
 			<PageState
@@ -17,7 +22,7 @@
 				@action="hasFilters ? $emit('reset') : $emit('refresh')"
 			/>
 		</template>
-		<el-table-column type="selection" width="48" />
+		<el-table-column type="selection" width="48" :selectable="() => !loading && !busy" />
 		<el-table-column prop="title" label="标题" min-width="160" show-overflow-tooltip />
 		<el-table-column prop="notice_type" label="类型" width="100">
 			<template #default="{ row }">
@@ -34,7 +39,7 @@
 		<el-table-column prop="create_datetime" label="创建时间" width="170" />
 		<el-table-column label="操作" width="340" :fixed="compact ? false : 'right'">
 			<template #default="{ row }">
-				<span class="op-cell" @click.stop>
+				<PageTableActions :disabled="loading || busy">
 					<el-button
 						v-if="row.status === 'draft' || row.status === 'revoked'"
 						type="primary"
@@ -66,30 +71,33 @@
 						阅读统计
 					</el-button>
 					<el-button type="danger" link v-auth="'noticeManage:Delete'" @click="$emit('delete', row)">删除</el-button>
-				</span>
+				</PageTableActions>
 			</template>
 		</el-table-column>
-	</el-table>
-
-	<div class="pager">
-		<el-pagination
-			:current-page="page"
-			:page-size="limit"
-			:total="total"
-			:page-sizes="[10, 20, 50, 100]"
-			layout="total, sizes, prev, pager, next"
-			@update:current-page="onPageChange"
-			@update:page-size="onLimitChange"
-		/>
-	</div>
+	</PageTable>
+	<PagePagination
+		:page="page"
+		:page-size="limit"
+		:total="total"
+		:disabled="loading || error || busy"
+		:unavailable="error"
+		label="通知分页"
+		@change="$emit('change-page', $event)"
+	/>
 </template>
 
 <script lang="ts" setup>
 import PageState from '/@/components/page/PageState.vue';
+import PageTable from '/@/components/page/PageTable.vue';
+import PageTableActions from '/@/components/page/PageTableActions.vue';
+import PagePagination from '/@/components/page/PagePagination.vue';
+import type { PageChange } from '/@/components/page/usePagedList';
 import { useCompactPage } from '/@/components/page/useCompactPage';
 const compact = useCompactPage();
 const props = defineProps<{
 	loading: boolean;
+	error?: boolean;
+	busy?: boolean;
 	rows: any[];
 	page: number;
 	limit: number;
@@ -108,8 +116,7 @@ const emit = defineEmits<{
 	(e: 'archive', row: any): void;
 	(e: 'stats', row: any): void;
 	(e: 'delete', row: any): void;
-	(e: 'update:page', value: number): void;
-	(e: 'update:limit', value: number): void;
+	(e: 'change-page', value: PageChange): void;
 	(e: 'reset'): void;
 	(e: 'refresh'): void;
 }>();
@@ -119,41 +126,13 @@ function onSelectionChange(rows: any[]) {
 }
 
 function onRowClick(row: any, column: any, event?: MouseEvent) {
+	if (props.loading || props.busy) return;
 	emit('row-click', row, column, event);
-}
-
-function onPageChange(value: number) {
-	emit('update:page', value);
-}
-
-function onLimitChange(value: number) {
-	emit('update:limit', value);
 }
 </script>
 
 <style scoped lang="scss">
-.table-scroll-hint {
-	margin: 0 0 var(--dms-space-2);
-	color: var(--dms-text-secondary);
-	font-size: var(--dms-font-sm);
-}
-.pager {
-	margin-top: var(--dms-space-4);
-	display: flex;
-	justify-content: flex-end;
-	max-width: 100%;
-	overflow-x: auto;
-}
 .notice-manage-table :deep(.el-table__body tr) {
 	cursor: pointer;
-}
-.op-cell {
-	display: inline-flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--dms-space-1);
-	:deep(.el-button + .el-button) {
-		margin-left: 0;
-	}
 }
 </style>

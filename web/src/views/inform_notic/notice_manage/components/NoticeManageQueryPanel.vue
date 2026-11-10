@@ -8,8 +8,12 @@
 
 	<PageToolbar class="toolbar" label="通知批量操作">
 		<el-button type="primary" v-auth="'noticeManage:Create'" @click="$emit('create')">新建通知</el-button>
-		<el-button type="success" :disabled="!selectedCount" v-auth="'noticeManage:BatchPublish'" @click="$emit('batch-publish')"> 批量发布 </el-button>
-		<el-button type="danger" :disabled="!selectedCount" v-auth="'noticeManage:BatchDelete'" @click="$emit('batch-delete')"> 批量删除 </el-button>
+		<el-button type="success" :disabled="!selectedCount || loading || busy" v-auth="'noticeManage:BatchPublish'" @click="$emit('batch-publish')">
+			批量发布
+		</el-button>
+		<el-button type="danger" :disabled="!selectedCount || loading || busy" v-auth="'noticeManage:BatchDelete'" @click="$emit('batch-delete')">
+			批量删除
+		</el-button>
 		<el-button :loading="loading" @click="$emit('refresh')">刷新</el-button>
 	</PageToolbar>
 
@@ -53,6 +57,7 @@
 			<el-button @click="$emit('reset')">重置</el-button>
 		</el-form-item>
 	</el-form>
+	<p v-if="filtersPending" class="query-pending" role="status">筛选条件已修改，点击查询后生效</p>
 </template>
 
 <script lang="ts" setup>
@@ -70,6 +75,8 @@ const props = defineProps<{
 	filters: QueryFilters;
 	selectedCount: number;
 	loading?: boolean;
+	busy?: boolean;
+	filtersPending?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -106,6 +113,11 @@ function onCreateRangeChange(value: string[] | null) {
 }
 .toolbar {
 	margin-bottom: var(--dms-space-3);
+}
+.query-pending {
+	color: var(--dms-text-secondary);
+	font-size: var(--dms-font-sm);
+	margin: 0 0 var(--dms-space-3);
 }
 .query-form {
 	display: flex;

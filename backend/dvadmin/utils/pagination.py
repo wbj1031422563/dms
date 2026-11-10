@@ -9,8 +9,8 @@
 """
 from collections import OrderedDict
 
-from django.core import paginator
 from django.core.paginator import Paginator as DjangoPaginator, InvalidPage
+from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 
@@ -26,45 +26,44 @@ class CustomPagination(PageNumberPagination):
         Paginate a queryset if required, either returning a
         page object, or `None` if pagination is not configured for this view.
         """
-        empty = True
-
         page_size = self.get_page_size(request)
         if not page_size:
             return None
 
         paginator = self.django_paginator_class(queryset, page_size)
-        page_number = request.query_params.get(self.page_query_param, 1)
+        self.paginator = paginator
+        page_number = request.query_params.get(self.page_query_param) or 1
         if page_number in self.last_page_strings:
             page_number = paginator.num_pages
+        try:
+            page_number = int(page_number)
+            if page_number < 1:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise ValidationError({self.page_query_param: ["页码必须是大于 0 的整数"]})
+        self.requested_page_number = page_number
 
         try:
             self.page = paginator.page(page_number)
-        except InvalidPage as exc:
-            # msg = self.invalid_page_message.format(
-            #     page_number=page_number, message=str(exc)
-            # )
-            # raise NotFound(msg)
-            empty = False
+        except InvalidPage:
+            # 保留真实总数供客户端回退，不能把越界页误报为整个列表为空。
+            self.page = None
 
-        if paginator.num_pages > 1 and self.template is not None:
-            # The browsable API should display pagination controls.
-            self.display_page_controls = True
+        # 越界页没有 Page 对象，浏览 API 时不能再渲染依赖 Page 的页码模板。
+        self.display_page_controls = self.page is not None and paginator.num_pages > 1 and self.template is not None
 
         self.request = request
 
-        if not empty:
-            self.page = []
-
-        return list(self.page)
+        return list(self.page) if self.page is not None else []
 
     def get_paginated_response(self, data):
         code = 2000
         msg = 'success'
-        page = int(self.get_page_number(self.request, paginator)) or 1
-        total = self.page.paginator.count if self.page else 0
+        page = self.requested_page_number
+        total = self.paginator.count
         limit = int(self.get_page_size(self.request)) or 10
-        is_next = self.page.has_next() if self.page else False
-        is_previous = self.page.has_previous() if self.page else False
+        is_next = page < self.paginator.num_pages
+        is_previous = page > 1 and total > 0
 
         if not data:
             code = 2000

@@ -12,11 +12,20 @@
 				/></el-select>
 				<el-button type="primary" @click="search">查询</el-button><el-button @click="resetSearch">重置</el-button>
 				<template #actions
-					><span class="pg-tip">共 {{ total }} 条</span></template
+					><span class="pg-tip">{{ failed ? '总数暂不可用' : `共 ${total} 条` }}</span></template
 				>
 			</PageToolbar>
-			<PageState v-if="failed" kind="error" title="引导列表加载失败" action-label="重新加载" @action="load" />
-			<el-table v-else v-loading="loading" :data="tours" border class="pg-table">
+			<p v-if="filtersPending" class="pg-tip" role="status">筛选条件已修改，点击查询后生效</p>
+			<PageTable
+				:rows="tours"
+				:loading="loading"
+				:error="failed"
+				label="引导列表"
+				error-title="引导列表加载失败"
+				border
+				class="pg-table"
+				@retry="load"
+			>
 				<template #empty><PageState title="暂无匹配的引导" action-label="清空筛选" @action="resetSearch" /></template>
 				<el-table-column prop="name" label="名称" min-width="150" show-overflow-tooltip />
 				<el-table-column prop="code" label="标识" min-width="140" show-overflow-tooltip />
@@ -35,24 +44,30 @@
 					><template #default="{ row }"
 						><el-switch
 							:model-value="row.is_enabled"
-							:disabled="!caps.edit || savingId === row.id"
+							:disabled="loading || !caps.edit || savingId === row.id"
 							@change="(value) => toggle(row, !!value)" /></template
 				></el-table-column>
 				<el-table-column label="操作" width="268" :fixed="compact ? false : 'right'">
 					<template #default="{ row }"
-						><div class="pg-actions">
+						><PageTableActions :disabled="loading || savingId === row.id">
 							<el-button size="small" :disabled="!caps.edit || row.is_enabled" @click="openEdit(row)">编辑</el-button>
 							<el-button size="small" type="primary" :disabled="!caps.steps && !caps.preview" @click="openSteps(row)">步骤</el-button>
 							<el-button size="small" :disabled="!caps.preview || !row.steps_count" @click="preview(row)">预览</el-button>
 							<el-button size="small" type="warning" :disabled="!caps.reset" @click="reset(row)">重新推送</el-button>
 							<el-button size="small" type="danger" :disabled="!caps.delete" @click="remove(row)">删除</el-button>
-						</div></template
+						</PageTableActions></template
 					>
 				</el-table-column>
-			</el-table>
-			<div class="pg-pager">
-				<el-pagination v-model:current-page="page" :page-size="20" :total="total" layout="total, prev, pager, next" @current-change="load" />
-			</div>
+			</PageTable>
+			<PagePagination
+				:page="page"
+				:page-size="pageSize"
+				:total="total"
+				:disabled="loading || failed"
+				:unavailable="failed"
+				label="引导分页"
+				@change="guideList.changePage"
+			/>
 		</PageSection>
 		<PageDialog v-model="editVisible" :title="editing ? '编辑引导草稿' : '新建引导草稿'" width="560px" destroy-on-close>
 			<SchemaForm ref="formRef" v-model="form" :schema="tourSchema" />
@@ -145,45 +160,49 @@ import PageSection from '/@/components/page/PageSection.vue';
 import PageToolbar from '/@/components/page/PageToolbar.vue';
 import PageState from '/@/components/page/PageState.vue';
 import PageDialog from '/@/components/page/PageDialog.vue';
+import PageTable from '/@/components/page/PageTable.vue';
+import PagePagination from '/@/components/page/PagePagination.vue';
+import PageTableActions from '/@/components/page/PageTableActions.vue';
+import { usePagedList } from '/@/components/page/usePagedList';
 import SchemaForm from '/@/components/lowcode/SchemaForm.vue';
 import { useCompactPage } from '/@/components/page/useCompactPage';
 import { guideRouteError, guideStepErrors, guideSessionId, MAX_GUIDE_STEPS, newGuideStep } from '/@/utils/pageGuide';
 
 const compact = useCompactPage();
-const tours = ref<GuideTour[]>([]),
-	total = ref(0),
-	page = ref(1),
-	keyword = ref(''),
+const keyword = ref(''),
 	status = ref('');
 const caps = ref<GuideCapabilities>({ create: false, edit: false, steps: false, reset: false, delete: false, preview: false });
-const loading = ref(false),
-	failed = ref(false),
-	saving = ref(false),
+const saving = ref(false),
 	savingId = ref<number>(),
 	savingSteps = ref(false);
-let requestId = 0;
-async function load() {
-	const id = ++requestId;
-	loading.value = true;
-	failed.value = false;
+function queryFilters() {
+	return { search: keyword.value.trim(), is_enabled: status.value ? status.value === 'yes' : undefined };
+}
+const guideList = usePagedList<GuideTour, ReturnType<typeof queryFilters>>({
+	initialFilters: queryFilters(),
+	fetch: async (query) => {
+		const result = await listGuides(query);
+		return { rows: result.data, total: result.total as number };
+	},
+});
+const { rows: tours, total, page, pageSize, loading, failed } = guideList;
+const filtersPending = computed(() => JSON.stringify(queryFilters()) !== JSON.stringify(guideList.applied.value));
+let permissionsRequest = 0;
+async function refreshCapabilities() {
+	const id = ++permissionsRequest;
 	try {
-		const [result, permissions] = await Promise.all([
-			listGuides({ page: page.value, limit: 20, search: keyword.value.trim(), is_enabled: status.value ? status.value === 'yes' : undefined }),
-			guideCapabilities(),
-		]);
-		if (id !== requestId) return;
-		tours.value = Array.isArray(result.data) ? result.data : [];
-		total.value = result.total ?? tours.value.length;
-		caps.value = permissions.data;
+		const result = await guideCapabilities();
+		if (id === permissionsRequest) caps.value = result.data;
 	} catch {
-		if (id === requestId) failed.value = true;
-	} finally {
-		if (id === requestId) loading.value = false;
+		if (id === permissionsRequest) caps.value = { create: false, edit: false, steps: false, reset: false, delete: false, preview: false };
 	}
 }
+function load() {
+	void refreshCapabilities();
+	return guideList.reload();
+}
 function search() {
-	page.value = 1;
-	void load();
+	void guideList.search(queryFilters());
 }
 function resetSearch() {
 	keyword.value = '';
@@ -371,7 +390,8 @@ function applyPick(data: { session?: string; steps?: GuideStep[] | null }) {
 				typeof step.target !== 'string' ||
 				typeof step.route !== 'string' ||
 				['title', 'description', 'anchor_text', 'anchor_src'].some(
-					(key) => (step as unknown as Record<string, unknown>)[key] !== undefined && typeof (step as unknown as Record<string, unknown>)[key] !== 'string'
+					(key) =>
+						(step as unknown as Record<string, unknown>)[key] !== undefined && typeof (step as unknown as Record<string, unknown>)[key] !== 'string'
 				)
 		)
 	)
@@ -426,7 +446,7 @@ onMounted(() => {
 	void load();
 });
 onBeforeUnmount(() => {
-	requestId++;
+	permissionsRequest++;
 	clearPick();
 	window.removeEventListener('message', onMessage);
 });
@@ -477,12 +497,6 @@ onBeforeUnmount(() => {
 .pg-step-grid :deep(.el-form-item) {
 	min-width: 0;
 	margin-bottom: var(--dms-space-2);
-}
-.pg-pager {
-	display: flex;
-	justify-content: flex-end;
-	overflow: auto;
-	margin-top: var(--dms-space-4);
 }
 .pg-frame {
 	width: 100%;

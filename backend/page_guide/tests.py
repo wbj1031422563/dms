@@ -147,6 +147,16 @@ class PageGuideTests(TestCase):
         response = self.client.put(f"{self.root}{self.tour.pk}/", [1], format="json")
         self.assertNotEqual(response.data.get("code"), 2000)
 
+    def test_list_pagination_preserves_total_and_rejects_bad_page(self):
+        response = self.client.get(self.root, {"page": 2, "limit": 10})
+        self.assertEqual(response.data["total"], 1)
+        self.assertEqual(response.data["data"], [])
+        for page in ("invalid", "-1", "0"):
+            response = self.client.get(self.root, {"page": page})
+            self.assertNotEqual(response.data["code"], 2000)
+            self.assertLess(response.status_code, 500)
+            self.assertIn("页码必须", response.data["msg"])
+
     def test_create_and_route_validation(self):
         response = self.client.post(self.root, {"name": "新引导", "code": "new-guide", "route": "/portal_admin"}, format="json")
         self.assertEqual(response.data["code"], 2000)

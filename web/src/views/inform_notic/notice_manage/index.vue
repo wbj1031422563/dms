@@ -1,44 +1,47 @@
 <template>
 	<PageShell title="通知管理" description="维护通知草稿、发布范围与阅读反馈。">
 		<PageSection label="通知筛选与列表">
-		<NoticeManageQueryPanel
-			:status-tab="statusTab"
-			:filters="filters"
-			:selected-count="selectedIds.length"
-			:loading="loading"
-			@update:status-tab="onStatusTabUpdate"
-			@update:filters="onFiltersUpdate"
-			@create="openCreate"
-			@batch-publish="batchPublish"
-			@batch-delete="batchDel"
-			@refresh="fetchList"
-			@search="onSearch"
-			@reset="onResetSearch"
-		/>
+			<NoticeManageQueryPanel
+				:status-tab="statusTab"
+				:filters="filters"
+				:selected-count="selectedIds.length"
+				:loading="loading"
+				:busy="bulkBusy"
+				:filters-pending="filtersPending"
+				@update:status-tab="onStatusTabUpdate"
+				@update:filters="onFiltersUpdate"
+				@create="openCreate"
+				@batch-publish="batchPublish"
+				@batch-delete="batchDel"
+				@refresh="fetchList"
+				@search="onSearch"
+				@reset="onResetSearch"
+			/>
 
-		<PageState v-if="listError" kind="error" title="通知列表加载失败" description="请检查网络后重新加载。" action-label="重新加载通知" @action="fetchList" />
-		<NoticeManageTable v-else
-			:loading="loading"
-			:rows="rows"
-			:page="page"
-			:limit="limit"
-			:total="total"
-			:status-label="statusLabel"
-			:has-filters="hasFilters"
-			@selection-change="onSel"
-			@row-click="onRowClick"
-			@edit="openEdit"
-			@publish="onPublish"
-			@revoke="onRevoke"
-			@re-push="onRePush"
-			@archive="onArchive"
-			@stats="openStats"
-			@delete="onDelete"
-			@update:page="onPageUpdate"
-			@update:limit="onLimitUpdate"
-			@reset="onResetSearch"
-			@refresh="fetchList"
-		/>
+			<el-alert v-if="bulkReport" :title="bulkReport" type="warning" show-icon @close="bulkReport = ''" />
+			<NoticeManageTable
+				:loading="loading"
+				:error="listError"
+				:busy="bulkBusy"
+				:rows="rows"
+				:page="page"
+				:limit="limit"
+				:total="total"
+				:status-label="statusLabel"
+				:has-filters="hasFilters"
+				@selection-change="onSel"
+				@row-click="onRowClick"
+				@edit="openEdit"
+				@publish="onPublish"
+				@revoke="onRevoke"
+				@re-push="onRePush"
+				@archive="onArchive"
+				@stats="openStats"
+				@delete="onDelete"
+				@change-page="noticeList.changePage"
+				@reset="onResetSearch"
+				@refresh="fetchList"
+			/>
 		</PageSection>
 
 		<PageDrawer
@@ -147,13 +150,7 @@
 			</el-descriptions>
 		</PageDialog>
 
-		<PageDialog
-			v-model="rePushVisible"
-			title="补推通知"
-			width="680px"
-			destroy-on-close
-			@closed="resetRePushForm"
-		>
+		<PageDialog v-model="rePushVisible" title="补推通知" width="680px" destroy-on-close @closed="resetRePushForm">
 			<el-form :model="rePushForm" label-width="110px">
 				<el-form-item label="接收范围">
 					<el-select v-model="rePushForm.scope_type" style="width: 100%" @change="onRePushScopeChange">
@@ -164,10 +161,7 @@
 						<el-option :value="4" label="指定用户+部门" />
 					</el-select>
 				</el-form-item>
-				<el-form-item
-					v-if="rePushForm.scope_type === 0 || rePushForm.scope_type === 4"
-					label="目标用户"
-				>
+				<el-form-item v-if="rePushForm.scope_type === 0 || rePushForm.scope_type === 4" label="目标用户">
 					<OrgUserPicker v-model="rePushForm.target_user" />
 				</el-form-item>
 				<el-form-item v-if="rePushForm.scope_type === 1" label="目标角色">
@@ -186,10 +180,7 @@
 						<el-option v-for="r in roleOptions" :key="r.id" :label="r.name" :value="r.id" />
 					</el-select>
 				</el-form-item>
-				<el-form-item
-					v-if="rePushForm.scope_type === 2 || rePushForm.scope_type === 4"
-					label="目标部门"
-				>
+				<el-form-item v-if="rePushForm.scope_type === 2 || rePushForm.scope_type === 4" label="目标部门">
 					<el-tree-select
 						v-model="rePushForm.target_dept"
 						:data="deptTreeData"
@@ -214,7 +205,7 @@
 </template>
 
 <script lang="ts" setup name="noticeManage">
-import { computed, onActivated, onMounted, reactive, ref, watch, nextTick } from 'vue';
+import { computed, onActivated, onDeactivated, onMounted, reactive, ref, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules, type UploadRequestOptions } from 'element-plus';
 import * as api from '/@/views/inform_notic/api';
@@ -228,7 +219,7 @@ import NoticeManageTable from './components/NoticeManageTable.vue';
 import OrgUserPicker from '/@/components/OrgUserPicker/index.vue';
 import PageShell from '/@/components/page/PageShell.vue';
 import PageSection from '/@/components/page/PageSection.vue';
-import PageState from '/@/components/page/PageState.vue';
+import { usePagedList } from '/@/components/page/usePagedList';
 import PageDialog from '/@/components/page/PageDialog.vue';
 import PageDrawer from '/@/components/page/PageDrawer.vue';
 
@@ -263,20 +254,43 @@ const router = useRouter();
 const route = useRoute();
 
 const statusTab = ref<'draft' | 'published' | 'revoked' | 'archived'>('draft');
-const loading = ref(false);
-const listError = ref(false);
-let listRequest = 0;
-const rows = ref<any[]>([]);
-const page = ref(1);
-const limit = ref(10);
-const total = ref(0);
+const bulkBusy = ref(false),
+	bulkReport = ref('');
 const selectedIds = ref<number[]>([]);
 const filters = reactive({
 	title: '',
 	publishRange: [] as string[],
 	createRange: [] as string[],
 });
-const hasFilters = computed(() => !!filters.title.trim() || !!filters.publishRange.length || !!filters.createRange.length);
+function queryFilters() {
+	const [publishStart, publishEnd] = filters.publishRange;
+	const [createStart, createEnd] = filters.createRange;
+	return {
+		status: statusTab.value,
+		title: filters.title.trim() || undefined,
+		publish_at_start: publishStart || undefined,
+		publish_at_end: publishEnd || undefined,
+		create_datetime_start: createStart || undefined,
+		create_datetime_end: createEnd || undefined,
+	};
+}
+const noticeList = usePagedList<any, ReturnType<typeof queryFilters>>({
+	initialFilters: queryFilters(),
+	pageSize: 10,
+	onRequest: () => {
+		selectedIds.value = [];
+	},
+	fetch: async (query) => {
+		const result = await api.noticeGetList(query);
+		return { rows: result.data, total: result.total };
+	},
+});
+const { rows, page, pageSize: limit, total, loading, failed: listError } = noticeList;
+const hasFilters = computed(() => {
+	const f = noticeList.applied.value;
+	return !!(f.title || f.publish_at_start || f.create_datetime_start);
+});
+const filtersPending = computed(() => JSON.stringify(queryFilters()) !== JSON.stringify(noticeList.applied.value));
 
 type StatusTab = 'draft' | 'published' | 'revoked' | 'archived';
 type QueryFilters = typeof filters;
@@ -369,12 +383,7 @@ async function searchRoleOptions(keyword = '') {
 		});
 		const all = res.data || [];
 		const kw = keyword?.trim().toLowerCase();
-		roleOptions.value = kw
-			? all.filter(
-					(r: any) =>
-						r.name?.toLowerCase().includes(kw) || r.key?.toLowerCase().includes(kw)
-				)
-			: all;
+		roleOptions.value = kw ? all.filter((r: any) => r.name?.toLowerCase().includes(kw) || r.key?.toLowerCase().includes(kw)) : all;
 	} finally {
 		roleOptionsLoading.value = false;
 	}
@@ -393,54 +402,23 @@ async function loadMetaOptions() {
 	await searchRoleOptions('');
 }
 
-async function fetchList() {
-	const requestId = ++listRequest;
-	loading.value = true;
-	listError.value = false;
-	selectedIds.value = [];
-	try {
-		const [publishStart, publishEnd] = filters.publishRange || [];
-		const [createStart, createEnd] = filters.createRange || [];
-		const res: any = await api.noticeGetList({
-			page: page.value,
-			limit: limit.value,
-			status: statusTab.value,
-			title: filters.title?.trim() || undefined,
-			publish_at_start: publishStart || undefined,
-			publish_at_end: publishEnd || undefined,
-			create_datetime_start: createStart || undefined,
-			create_datetime_end: createEnd || undefined,
-		});
-		if (requestId !== listRequest) return;
-		selectedIds.value = [];
-		rows.value = res.data || [];
-		total.value = res.total ?? 0;
-	} catch {
-		if (requestId !== listRequest) return;
-		listError.value = true;
-		rows.value = [];
-		total.value = 0;
-		selectedIds.value = [];
-	} finally {
-		if (requestId === listRequest) loading.value = false;
-	}
+function fetchList() {
+	return noticeList.reload();
 }
 
 function onSearch() {
-	page.value = 1;
-	fetchList();
+	void noticeList.search(queryFilters());
 }
 
 function onResetSearch() {
 	filters.title = '';
 	filters.publishRange = [];
 	filters.createRange = [];
-	page.value = 1;
-	fetchList();
+	onSearch();
 }
 
 function onSel(sel: any[]) {
-	selectedIds.value = sel.map((r) => r.id);
+	selectedIds.value = loading.value ? [] : sel.map((r) => r.id);
 }
 
 function onStatusTabUpdate(value: StatusTab) {
@@ -451,16 +429,6 @@ function onFiltersUpdate(value: QueryFilters) {
 	filters.title = value.title || '';
 	filters.publishRange = value.publishRange || [];
 	filters.createRange = value.createRange || [];
-}
-
-function onPageUpdate(value: number) {
-	page.value = value;
-	fetchList();
-}
-
-function onLimitUpdate(value: number) {
-	limit.value = value;
-	fetchList();
 }
 
 async function resetForm() {
@@ -481,7 +449,9 @@ async function resetForm() {
 	if (draftToClean) {
 		try {
 			await api.noticeDelete(draftToClean);
-		} catch { /* 清理失败不影响用户操作 */ }
+		} catch {
+			/* 清理失败不影响用户操作 */
+		}
 		fetchList();
 	}
 }
@@ -624,6 +594,7 @@ async function onPublish(row: any) {
 }
 
 async function batchPublish() {
+	if (bulkBusy.value || loading.value) return;
 	const eligibleIds = selectedIds.value.filter((id) => {
 		const row = rows.value.find((r) => r.id === id);
 		return row && (row.status === 'draft' || row.status === 'revoked');
@@ -633,20 +604,32 @@ async function batchPublish() {
 		return;
 	}
 	const skipped = selectedIds.value.length - eligibleIds.length;
-	await ElMessageBox.confirm(
-		`确定批量发布选中的 ${eligibleIds.length} 条通知？${skipped ? `（已跳过 ${skipped} 条非草稿/非撤回）` : ''}`,
-		'确认批量发布',
-		{ type: 'warning' }
-	);
-	const res: any = await api.noticeBatchPublish(eligibleIds);
-	const failed = res.data?.failed || [];
-	if (failed.length) {
-		ElMessage.warning(`成功发布 ${res.data?.published?.length || 0} 条，失败 ${failed.length} 条`);
-	} else {
-		ElMessage.success('批量发布成功');
+	bulkBusy.value = true;
+	try {
+		await ElMessageBox.confirm(
+			`确定批量发布当前页选中的 ${eligibleIds.length} 条通知？${skipped ? `（已跳过 ${skipped} 条非草稿/非撤回）` : ''}`,
+			'确认批量发布',
+			{ type: 'warning' }
+		);
+		const res = await api.noticeBatchPublish(eligibleIds);
+		const published: number[] = res.data?.published || [];
+		const failed: Array<{ id: number; reason?: string }> = res.data?.failed || [];
+		const acknowledged = new Set([...published, ...failed.map((item) => item.id)]);
+		const missing = eligibleIds.filter((id) => !acknowledged.has(id));
+		bulkReport.value =
+			failed.length || missing.length
+				? `上次批量发布：成功 ${published.length} 条；失败 ${failed.length} 条；未确认 ${missing.length} 条。` +
+				  failed.map((item) => `ID ${item.id}：${String(item.reason || '发布失败').slice(0, 160)}`).join('；') +
+				  (missing.length ? ` 未确认 ID：${missing.join('、')}，请刷新核查状态后重试。` : '')
+				: '';
+		if (bulkReport.value) ElMessage.warning('部分通知未发布，请查看列表上方结果');
+		else ElMessage.success('批量发布成功');
+		await fetchList();
+	} catch {
+		/* 取消保留选择，接口错误由请求层提示。 */
+	} finally {
+		bulkBusy.value = false;
 	}
-	selectedIds.value = [];
-	await fetchList();
 }
 
 async function onRevoke(row: any) {
@@ -735,11 +718,20 @@ async function onDelete(row: any) {
 }
 
 async function batchDel() {
-	await ElMessageBox.confirm(`确定删除选中的 ${selectedIds.value.length} 条？`, '确认', { type: 'warning' });
-	await api.noticeBatchDelete(selectedIds.value);
-	ElMessage.success('删除成功');
-	selectedIds.value = [];
-	await fetchList();
+	if (bulkBusy.value || loading.value || !selectedIds.value.length) return;
+	// 固定用户确认的 ID，避免等待确认时列表刷新导致删除目标变化。
+	const ids = [...selectedIds.value];
+	bulkBusy.value = true;
+	try {
+		await ElMessageBox.confirm(`确定删除当前页选中的 ${ids.length} 条？`, '确认', { type: 'warning' });
+		await api.noticeBatchDelete(ids);
+		ElMessage.success('删除成功');
+		await fetchList();
+	} catch {
+		/* 取消保留选择，接口错误由请求层提示。 */
+	} finally {
+		bulkBusy.value = false;
+	}
 }
 
 async function openStats(row: any) {
@@ -753,14 +745,20 @@ onMounted(() => {
 });
 
 // 菜单开启 keep-alive 时，从其他页返回不会再次 onMounted，需激活时刷新列表
+let returning = false;
+onDeactivated(() => {
+	returning = true;
+});
 onActivated(() => {
-	fetchList();
+	if (returning) {
+		returning = false;
+		void fetchList();
+	}
 });
 
 // tab-click 会在 v-model 更新之前触发，导致仍按「上一个标签」的 status 请求（已发布空、已撤回却显示已发布）
 watch(statusTab, () => {
-	page.value = 1;
-	fetchList();
+	onSearch();
 });
 </script>
 
