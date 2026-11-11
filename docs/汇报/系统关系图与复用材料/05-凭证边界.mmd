@@ -1,0 +1,21 @@
+flowchart TB
+    IAM_TOKEN["IAM Token / tokenId<br>竹云 IAM 签发"]
+    DMS_JWT["DMS JWT<br>DMS 签发"]
+    OA_TICKET["OA Ticket<br>泛微 OA 签发"]
+    OA_API["OA OpenAPI Token<br>泛微 OA 签发"]
+    INTERNAL["DMS Internal Ticket<br>DMS 签发"]
+
+    IAM_TOKEN -.不能替代.-> DMS_JWT
+    IAM_TOKEN -.不能替代.-> OA_TICKET
+    DMS_JWT -.不能替代.-> INTERNAL
+    OA_TICKET -.不能替代.-> IAM_TOKEN
+    OA_API -.不能用于浏览器登录.-> OA_TICKET
+    INTERNAL -.不能跨 target 复用.-> INTERNAL
+
+    classDef iam fill:#E0F2FE,stroke:#0284C7,color:#0C4A6E;
+    classDef dms fill:#CCFBF1,stroke:#0F766E,color:#134E4A;
+    classDef oa fill:#FEF3C7,stroke:#D97706,color:#78350F;
+
+    class IAM_TOKEN iam;
+    class DMS_JWT,INTERNAL dms;
+    class OA_TICKET,OA_API oa;

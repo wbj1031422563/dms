@@ -1,0 +1,22 @@
+sequenceDiagram
+    autonumber
+    participant User as 员工浏览器
+    participant DMS as DMS 门户
+    participant OA as 泛微 OA
+    participant Legacy as OA 存量系统
+    participant DB as 存量系统本地会话
+
+    User->>DMS: 点击 OA 或 OA 异构系统
+    DMS->>DMS: 检查系统登记和验证状态
+    DMS-->>User: 跳转 OA 规定入口
+    User->>OA: 访问 OA 单点入口
+    OA-->>User: 建立 OA 会话或签发 OA Ticket
+    User->>Legacy: 携带 OA Ticket 访问系统
+    Legacy->>OA: 服务端验票
+    OA-->>Legacy: 返回 OA 用户身份
+    Legacy->>DB: 映射用户并建立本地会话
+    DB-->>Legacy: 返回业务权限
+    Legacy-->>User: 进入系统
+
+    Note over OA,Legacy: OA Ticket 只在 OA 已登记的生态内使用
+    Note over DMS,OA: DMS 负责入口和登记，不伪造 OA 会话

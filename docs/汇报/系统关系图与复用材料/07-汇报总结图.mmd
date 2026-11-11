@@ -1,0 +1,16 @@
+flowchart LR
+    IAM["IAM<br>认人 / 组织 / 全局身份"] -->|身份结果| DMS["DMS<br>门户 / 应用目录 / 集成治理"]
+    DMS -->|内部 Ticket| SELF["新自研子系统<br>独立会话 / 独立权限"]
+    DMS -->|OA 入口 / OA Ticket| OA["泛微 OA 与存量异构系统<br>流程 / 待办 / 既有协同"]
+    DMS -->|普通链接或受控适配| OTHER["暂未完成 SSO 的系统"]
+    OA -->|OpenAPI 数据适配| DMS
+
+    classDef iam fill:#E0F2FE,stroke:#0284C7,color:#0C4A6E;
+    classDef dms fill:#CCFBF1,stroke:#0F766E,color:#134E4A;
+    classDef oa fill:#FEF3C7,stroke:#D97706,color:#78350F;
+    classDef sys fill:#F3E8FF,stroke:#7E22CE,color:#581C87;
+
+    class IAM iam;
+    class DMS dms;
+    class OA oa;
+    class SELF,OTHER sys;

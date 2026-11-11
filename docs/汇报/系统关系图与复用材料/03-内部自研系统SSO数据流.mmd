@@ -1,0 +1,23 @@
+sequenceDiagram
+    autonumber
+    participant User as 员工浏览器
+    participant DMS as DMS 门户
+    participant Ticket as DMS 内部票据中心
+    participant App as 新自研子系统
+    participant AppDB as 子系统用户与权限
+
+    User->>DMS: 点击应用入口
+    DMS->>DMS: 检查可见范围和发布状态
+    DMS->>Ticket: issue-ticket(target)
+    Ticket-->>DMS: 返回短时一次性 Ticket
+    DMS-->>User: 跳转子系统落地页
+    User->>App: 打开 /sso-ticket
+    App->>Ticket: 服务端 introspect(ticket,target,ts,sig)
+    Ticket->>Ticket: 校验签名、target、时效和一次性
+    Ticket-->>App: 返回最小身份字段
+    App->>AppDB: 匹配用户并建立本地会话
+    AppDB-->>App: 返回业务角色和数据权限
+    App-->>User: 进入子系统首页
+
+    Note over DMS,App: IAM 原始票据和 DMS JWT 都不直接透传
+    Note over App,AppDB: 子系统保留自己的会话和业务授权

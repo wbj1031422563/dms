@@ -1,0 +1,17 @@
+sequenceDiagram
+    autonumber
+    participant User as 员工浏览器
+    participant DMS as DMS 登录编排
+    participant IAM as 竹云 IAM
+    participant DB as DMS 用户与权限
+
+    User->>DMS: 访问登录页
+    DMS->>IAM: 调用 IAM 认证接口
+    IAM-->>DMS: 返回身份信息
+    DMS->>DB: 匹配本地用户、角色和权限
+    DB-->>DMS: 返回 DMS 权限
+    DMS-->>User: 签发 DMS JWT
+    DMS-->>User: 按需建立 IAM 域登录态
+
+    Note over IAM,DMS: IAM 负责确认“是谁”
+    Note over DMS,User: DMS JWT 只代表 DMS 自身会话
