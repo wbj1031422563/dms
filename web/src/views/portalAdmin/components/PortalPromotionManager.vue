@@ -65,6 +65,10 @@
 						</el-select>
 					</el-form-item>
 					<input type="file" accept="image/png,image/jpeg,image/webp" aria-label="上传投放图片" @change="upload(block, $event)" />
+					<div class="promotion-form__asset-actions">
+						<el-button size="small" @click="openGalleryPicker(block)">从图库选择</el-button>
+						<el-tag v-if="selectedImage(block)?.source === 'gallery'" size="small" type="info">共享图库素材</el-tag>
+					</div>
 					<el-form-item label="图片说明"
 						><el-input v-model="block.alt" maxlength="150" placeholder="简述图片内容" aria-label="图片说明"
 					/></el-form-item>
@@ -167,6 +171,24 @@
 		preview
 		@dismiss="preview = false"
 	/>
+	<el-dialog v-model="galleryVisible" title="选择门户素材" width="min(760px, calc(100vw - 32px))" append-to-body>
+		<PageToolbar label="图库素材筛选">
+			<el-input v-model="gallerySearch" clearable placeholder="搜索标题、相册、标签" aria-label="搜索图库素材" @keyup.enter="loadGalleryAssets" />
+			<el-button type="primary" :loading="galleryLoading" @click="loadGalleryAssets">搜索</el-button>
+		</PageToolbar>
+		<PageState v-if="galleryLoading" kind="loading" title="正在加载图库素材" />
+		<PageState v-else-if="!galleryAssets.length" title="暂无可用门户素材" description="请先在公开图库中维护图片，或调整搜索条件。" />
+		<el-table v-else :data="galleryAssets" border max-height="420" aria-label="图库素材列表">
+			<el-table-column label="预览" width="84">
+				<template #default="{ row }"><img v-if="row.thumbnail_url" :src="row.thumbnail_url" :alt="row.alt_text || row.title" class="promotion-gallery-thumb" /></template>
+			</el-table-column>
+			<el-table-column prop="title" label="素材" min-width="180" show-overflow-tooltip />
+			<el-table-column prop="album_name" label="相册" min-width="140" show-overflow-tooltip />
+			<el-table-column label="操作" width="92" fixed="right">
+				<template #default="{ row }"><el-button link type="primary" :disabled="busy" @click="selectGalleryAsset(row)">选用</el-button></template>
+			</el-table-column>
+		</el-table>
+	</el-dialog>
 </template>
 
 <script setup lang="ts">
@@ -184,12 +206,15 @@ import {
 	createPromotion,
 	deletePromotionImage,
 	getPromotion,
+	linkPromotionImage,
+	listPromotionAssets,
 	listPromotions,
 	savePromotion,
 	uploadPromotionImage,
 	type PromotionBlock,
 	type PromotionActionOption,
 	type PromotionDetail,
+	type PromotionGalleryAsset,
 	type PromotionPreset,
 	type PromotionSummary,
 } from '/@/api/portalPromotions';
@@ -218,6 +243,11 @@ const editing = ref<PromotionDetail>();
 const items = ref<PromotionSummary[]>([]);
 const pages = ref<{ code: string; name: string }[]>([]);
 const actionOptions = ref<PromotionActionOption[]>([]);
+const galleryVisible = ref(false),
+	galleryLoading = ref(false),
+	gallerySearch = ref(''),
+	galleryAssets = ref<PromotionGalleryAsset[]>([]),
+	galleryBlock = ref<Extract<PromotionBlock, { kind: 'image' }>>();
 const audiences = ref<{ id: number; name: string }[]>([]);
 const audienceLoading = ref(false),
 	audienceFailed = ref(false);
@@ -251,6 +281,10 @@ const previewContent = computed(() => {
 	return { ...draft, action: action ? { ...action, label: draft.action?.label || action.name } : null };
 });
 
+function selectedImage(block: Extract<PromotionBlock, { kind: 'image' }>) {
+	return editing.value?.images.find((image) => image.id === block.image_id);
+}
+
 function actionKindLabel(kind: PromotionActionOption['kind']) {
 	return kind === 'topic' ? '专题' : kind === 'menu' ? '系统菜单' : '登记应用';
 }
@@ -277,6 +311,7 @@ function open() {
 }
 function backToList() {
 	editing.value = undefined;
+	galleryVisible.value = false;
 	audienceRequest++;
 	void load();
 }
@@ -357,6 +392,33 @@ async function upload(block: Extract<PromotionBlock, { kind: 'image' }>, event: 
 		block.image_id = data.id;
 	});
 }
+async function openGalleryPicker(block: Extract<PromotionBlock, { kind: 'image' }>) {
+	galleryBlock.value = block;
+	galleryVisible.value = true;
+	await loadGalleryAssets();
+}
+async function loadGalleryAssets() {
+	galleryLoading.value = true;
+	try {
+		galleryAssets.value = (await listPromotionAssets(gallerySearch.value)).data.items;
+	} catch (cause: unknown) {
+		const failure = cause as { message?: string; msg?: string };
+		ElMessage.warning(failure.msg || failure.message || '图库素材加载失败，请重试');
+	} finally {
+		galleryLoading.value = false;
+	}
+}
+async function selectGalleryAsset(asset: PromotionGalleryAsset) {
+	const target = editing.value;
+	const block = galleryBlock.value;
+	if (!target || !block) return;
+	await run(async () => {
+		const { data } = await linkPromotionImage(target.id, asset.id);
+		if (!target.images.some((image) => image.id === data.id)) target.images.unshift(data);
+		block.image_id = data.id;
+		galleryVisible.value = false;
+	});
+}
 async function removeImage(id: number) {
 	const target = editing.value;
 	if (!target) return;
@@ -412,6 +474,20 @@ async function changeState(operation: 'publish' | 'disable') {
 }
 .promotion-form__block input[type='file'] {
 	max-width: 100%;
+}
+.promotion-form__asset-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--dms-space-2);
+	margin-top: var(--dms-space-2);
+}
+.promotion-gallery-thumb {
+	display: block;
+	width: 48px;
+	height: 48px;
+	object-fit: cover;
+	border-radius: var(--dms-radius-sm);
 }
 .promotion-form__block .dms-page-table-actions {
 	margin-top: var(--dms-space-2);

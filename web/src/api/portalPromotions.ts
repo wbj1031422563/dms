@@ -27,7 +27,15 @@ export interface PromotionDraft extends PromotionContent {
 	frequency: 'once' | 'daily';
 	priority: number;
 }
-export type PromotionImage = { id: number; name: string };
+export type PromotionImage = { id: number; name: string; source?: 'private' | 'gallery'; gallery_image_id?: number | null };
+export type PromotionGalleryAsset = {
+	id: number;
+	title: string;
+	album_id: number;
+	album_name: string;
+	alt_text: string;
+	thumbnail_url: string | null;
+};
 export type PromotionDetail = {
 	id: number;
 	draft: PromotionDraft;
@@ -72,6 +80,12 @@ export function uploadPromotionImage(id: number, file: File): Promise<{ data: Pr
 	const form = new FormData();
 	form.append('file', file);
 	return request({ url: `${BASE}/${id}/images/`, method: 'post', data: form });
+}
+export function listPromotionAssets(query = ''): Promise<{ data: { items: PromotionGalleryAsset[]; has_more: boolean } }> {
+	return request({ url: `${BASE}/assets/`, method: 'get', params: { q: query || undefined, limit: 60 } });
+}
+export function linkPromotionImage(id: number, galleryImageId: number): Promise<{ data: PromotionImage }> {
+	return request({ url: `${BASE}/${id}/images/link/`, method: 'post', data: { gallery_image_id: galleryImageId } });
 }
 export function deletePromotionImage(id: number, image: number) {
 	return request({ url: `${BASE}/${id}/images/${image}/`, method: 'delete' });

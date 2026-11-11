@@ -8,6 +8,7 @@ from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
 
+from dvadmin.gallery.models import GalleryAlbum, GalleryImage, MEDIA_TYPE_IMAGE
 from dvadmin.system.models import Role, Users
 from portal.models import PortalPage, PortalPageRelease, PortalPromotionReceipt
 
@@ -45,6 +46,19 @@ class PortalPromotionTests(TestCase):
         return self.success(self.client.post(self.root + f"{item['id']}/images/", {
             "file": SimpleUploadedFile("portal.png", output.getvalue(), content_type="image/png"),
         }, format="multipart"))["id"]
+
+    def create_gallery_image(self):
+        output = BytesIO()
+        Image.new("RGB", (24, 18), (31, 78, 121)).save(output, "JPEG")
+        album = GalleryAlbum.objects.create(name="门户共享素材", slug="portal-shared-assets", is_public=True, status=True)
+        return GalleryImage.objects.create(
+            album=album,
+            title="共享培训海报",
+            alt_text="共享培训海报",
+            media_type=MEDIA_TYPE_IMAGE,
+            mime_type="image/jpeg",
+            image=SimpleUploadedFile("shared.jpg", output.getvalue(), content_type="image/jpeg"),
+        )
 
     def test_private_image_and_formatted_snapshot_follow_audience_and_version(self):
         item = self.create(scope_type=1, target_ids=[self.role.pk])
@@ -144,3 +158,27 @@ class PortalPromotionTests(TestCase):
         item = self.create(blocks=[{"kind": "text", "ops": [{"insert": "测试内容"}]}])
         response = self.update(item, action={"kind": "menu", "id": 999999})
         self.assertNotEqual(response.data["code"], 2000)
+
+    def test_gallery_asset_can_be_linked_and_served_with_promotion_permissions(self):
+        gallery_image = self.create_gallery_image()
+        assets = self.success(self.client.get(self.root + "assets/?q=培训"))
+        self.assertEqual(assets["items"][0]["id"], gallery_image.pk)
+        item = self.create(scope_type=1, target_ids=[self.role.pk], blocks=[{"kind": "image", "image_id": None, "alt": ""}])
+        linked = self.success(self.client.post(
+            self.root + f"{item['id']}/images/link/",
+            {"gallery_image_id": gallery_image.pk},
+            format="json",
+        ))
+        self.assertEqual(linked["source"], "gallery")
+        self.assertEqual(linked["gallery_image_id"], gallery_image.pk)
+        item = self.success(self.update(item, blocks=[{"kind": "image", "image_id": linked["id"], "alt": "培训海报"}]))
+        item = self.success(self.state(item))
+        self.client.force_authenticate(self.reader)
+        active = self.success(self.client.get(self.root + "active/"))
+        self.assertEqual(active["blocks"][0]["image_id"], linked["id"])
+        image = self.client.get(self.root + f"{item['id']}/images/{linked['id']}/", {"version": 1, "page": "home"})
+        self.assertEqual(image.status_code, 200)
+        self.assertEqual(image["Content-Type"], "image/jpeg")
+        self.client.force_authenticate(self.other)
+        self.assertIsNone(self.success(self.client.get(self.root + "active/")))
+        self.assertEqual(self.client.get(self.root + f"{item['id']}/images/{linked['id']}/", {"version": 1, "page": "home"}).status_code, 404)

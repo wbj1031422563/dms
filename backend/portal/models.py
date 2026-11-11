@@ -198,7 +198,16 @@ class PortalPromotionImage(models.Model):
     promotion = models.ForeignKey(PortalPromotion, on_delete=models.CASCADE, related_name="images")
     name = models.CharField(max_length=128)
     content_type = models.CharField(max_length=32)
-    content = models.BinaryField()
+    content = models.BinaryField(default=b"", blank=True)
+    gallery_image = models.ForeignKey(
+        "gallery.GalleryImage",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        db_constraint=False,
+        related_name="portal_promotion_assets",
+        verbose_name="共享图库图片",
+    )
 
     class Meta:
         db_table = table_prefix + "portal_promotion_image"

@@ -1,8 +1,10 @@
 """门户图文投放管理、受众判定与私有图片读取。"""
 from datetime import datetime
 from io import BytesIO
+import mimetypes
 
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
@@ -15,6 +17,8 @@ from rest_framework.views import APIView
 
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 from dvadmin.utils.permission import has_api_permission
+from dvadmin.gallery.models import GalleryImage, MEDIA_TYPE_IMAGE
+from dvadmin.gallery.storage import build_gallery_file_url
 from portal.contracts import fingerprint
 from portal.models import PortalAuditLog, PortalPage, PortalPromotion, PortalPromotionImage, PortalPromotionReceipt
 from portal.navigation import _reference_catalog
@@ -78,10 +82,54 @@ def _image_ids(config):
     return {block.get("image_id") for block in config.get("blocks", []) if block.get("kind") == "image" and block.get("image_id")}
 
 
+def _shared_gallery_images():
+    return GalleryImage.objects.filter(
+        media_type=MEDIA_TYPE_IMAGE,
+        album__status=True,
+        album__is_public=True,
+        image__isnull=False,
+    ).select_related("album")
+
+
+def _gallery_image_available(image):
+    return bool(
+        image
+        and image.media_type == MEDIA_TYPE_IMAGE
+        and image.album_id
+        and image.album.status
+        and image.album.is_public
+        and image.image
+    )
+
+
+def _image_data(image):
+    return {
+        "id": image.pk,
+        "name": image.name,
+        "source": "gallery" if image.gallery_image_id else "private",
+        "gallery_image_id": image.gallery_image_id,
+    }
+
+
 def _check_images(item, config):
     ids = _image_ids(config)
-    if ids and item.images.filter(pk__in=ids).count() != len(ids):
+    images = list(item.images.filter(pk__in=ids).select_related("gallery_image__album"))
+    if ids and len(images) != len(ids):
         raise serializers.ValidationError({"blocks": "存在不属于当前投放的图片"})
+    if any(image.gallery_image_id and not _gallery_image_available(image.gallery_image) for image in images):
+        raise serializers.ValidationError({"blocks": "引用的共享图库图片已下架或不可用"})
+
+
+def _images_available(item):
+    ids = _image_ids(item.published)
+    images = list(item.images.filter(pk__in=ids).select_related("gallery_image__album"))
+    return len(images) == len(ids) and all(
+        not image.gallery_image_id or _gallery_image_available(image.gallery_image) for image in images
+    )
+
+
+class PromotionImageLinkSerializer(serializers.Serializer):
+    gallery_image_id = serializers.IntegerField(min_value=1)
 
 
 def _action_options(user):
@@ -130,7 +178,7 @@ def _detail(item, user=None):
         "version": _version(item),
         "published_version": item.published_version,
         "enabled": item.enabled,
-        "images": list(item.images.order_by("-id").values("id", "name")),
+        "images": [_image_data(image) for image in item.images.order_by("-id")],
     }
     if user is not None:
         data["action_options"] = _action_options(user)
@@ -249,7 +297,7 @@ class PromotionActiveView(APIView):
         now = _now()
         candidates = [
             item for item in PortalPromotion.objects.filter(enabled=True, published_version__gt=0).defer("draft")
-            if _eligible(item, request.user, page, now)
+            if _eligible(item, request.user, page, now) and _images_available(item)
         ]
         displayed = set(PortalPromotionReceipt.objects.filter(
             user=request.user, promotion_id__in=[item.pk for item in candidates],
@@ -274,7 +322,7 @@ class PromotionEventView(APIView):
         page, version, event = (serializer.validated_data[key] for key in ("page", "version", "event"))
         item = PortalPromotion.objects.select_for_update().filter(pk=pk, published_version=version).first()
         now = _now()
-        if item is None or not _page_visible(request.user, page) or not _eligible(item, request.user, page, now):
+        if item is None or not _page_visible(request.user, page) or not _eligible(item, request.user, page, now) or not _images_available(item):
             return DetailResponse(data={"accepted": False})
         fields = {"promotion": item, "user": request.user, "version": version, "period": _period(item, now)}
         if event == "displayed":
@@ -307,6 +355,74 @@ def _read_image(upload):
     return "image/png" if has_alpha else "image/jpeg", output.getvalue()
 
 
+class PromotionAssetCatalogView(APIView):
+    """门户管理员可选择的公开图库图片，不开放原图库的任意文件读取。"""
+
+    permission_classes = [IsAuthenticated]
+    renderer_classes = [JSONRenderer]
+
+    def get(self, request):
+        if not _can_manage(request.user):
+            return ErrorResponse(msg="无权维护门户投放", code=403, status=403)
+        query = (request.query_params.get("q") or "").strip()
+        try:
+            limit = min(max(int(request.query_params.get("limit", 60)), 1), 100)
+        except (TypeError, ValueError):
+            limit = 60
+        queryset = _shared_gallery_images()
+        if query:
+            queryset = queryset.filter(
+                Q(title__icontains=query)
+                | Q(caption__icontains=query)
+                | Q(alt_text__icontains=query)
+                | Q(tags__icontains=query)
+                | Q(album__name__icontains=query)
+            )
+        items = []
+        for image in queryset.order_by("-create_datetime", "id")[:limit]:
+            thumbnail = image.thumbnail or image.image
+            items.append({
+                "id": image.pk,
+                "title": image.title or f"图库图片-{image.pk}",
+                "album_id": image.album_id,
+                "album_name": image.album.name,
+                "alt_text": image.alt_text,
+                "thumbnail_url": build_gallery_file_url(getattr(thumbnail, "name", None), request=request),
+            })
+        return DetailResponse(data={"items": items, "has_more": queryset.count() > len(items)})
+
+
+class PromotionImageLinkView(APIView):
+    permission_classes = [IsAuthenticated]
+    renderer_classes = [JSONRenderer]
+
+    def post(self, request, pk):
+        if not _can_manage(request.user):
+            return ErrorResponse(msg="无权维护门户投放", code=403, status=403)
+        serializer = PromotionImageLinkSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        with transaction.atomic():
+            item = PortalPromotion.objects.select_for_update().filter(pk=pk).first()
+            if item is None:
+                return ErrorResponse(msg="投放不存在", code=404, status=404)
+            gallery_image = _shared_gallery_images().filter(pk=serializer.validated_data["gallery_image_id"]).first()
+            if not gallery_image:
+                return ErrorResponse(msg="图库图片不存在、未公开或已下架", code=404, status=404)
+            existing = item.images.filter(gallery_image=gallery_image).first()
+            if existing:
+                return DetailResponse(data=_image_data(existing))
+            if item.images.count() >= 24:
+                raise serializers.ValidationError({"gallery_image_id": "已达到图片数量上限，请清理未使用图片"})
+            image, _ = item.images.get_or_create(
+                gallery_image=gallery_image,
+                defaults={
+                    "name": (gallery_image.title or gallery_image.album.name or f"图库图片-{gallery_image.pk}")[:128],
+                    "content_type": gallery_image.mime_type or "image/jpeg",
+                },
+            )
+        return DetailResponse(data=_image_data(image))
+
+
 class PromotionUploadView(APIView):
     permission_classes = [IsAuthenticated]
     renderer_classes = [JSONRenderer]
@@ -323,7 +439,7 @@ class PromotionUploadView(APIView):
             if item.images.count() >= 24:
                 raise serializers.ValidationError({"file": "已达到图片数量上限，请清理未使用图片"})
             image = item.images.create(name=upload.name[:128], content_type=content_type, content=content)
-        return DetailResponse(data={"id": image.pk, "name": image.name})
+        return DetailResponse(data=_image_data(image))
 
 
 class PromotionImageView(APIView):
@@ -344,10 +460,23 @@ class PromotionImageView(APIView):
                     and _page_visible(request.user, page)
                     and _eligible(item, request.user, page, _now())
                 )
-        image = item.images.filter(pk=image_id).first() if allowed else None
+        image = item.images.select_related("gallery_image__album").filter(pk=image_id).first() if allowed else None
         if image is None:
             return ErrorResponse(msg="图片不存在或无权访问", code=404, status=404)
-        return HttpResponse(image.content, content_type=image.content_type, headers={
+        if image.gallery_image_id:
+            if not _gallery_image_available(image.gallery_image):
+                return ErrorResponse(msg="共享图库图片已下架或不可用", code=404, status=404)
+            source = image.gallery_image.thumbnail or image.gallery_image.image
+            try:
+                with source.open("rb") as stream:
+                    content = stream.read()
+            except (OSError, ValueError):
+                return ErrorResponse(msg="共享图库图片读取失败", code=404, status=404)
+            content_type = image.gallery_image.mime_type or mimetypes.guess_type(source.name)[0] or "image/jpeg"
+        else:
+            content = image.content
+            content_type = image.content_type
+        return HttpResponse(content, content_type=content_type, headers={
             "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
         })
 
