@@ -88,16 +88,8 @@ ENV/
 .idea/
 *.db
 .DS_Store
-**/migrations/*.py
-!**/migrations/__init__.py
-# 门户应用登记册新增字段需要随代码发布，避免部署时漏掉表结构迁移。
-!sso_apps/migrations/0005_*.py
-!sso_apps/migrations/0006_*.py
-!dvadmin/system/migrations/0005_*.py
-!dvadmin/system/migrations/0006_*.py
-# 门户布局快照用于管理员排版回滚，迁移必须随门户代码发布。
-!portal/migrations/0003_*.py
-!portal/migrations/0004_*.py
+# Django 迁移是数据库结构源码，随对应代码入库。
+portal/sql/*.local.mysql.sql
 *.pyc
 conf/*
 !conf/env.example.py
