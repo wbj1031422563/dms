@@ -132,6 +132,19 @@
 					><el-date-picker v-model="editing.draft.ends_at" type="datetime" value-format="YYYY-MM-DDTHH:mm:ssZ"
 				/></el-form-item>
 				<el-form-item label="优先级"><el-input-number v-model="editing.draft.priority" :min="0" :max="100" aria-label="投放优先级" /></el-form-item>
+				<el-form-item label="点击动作">
+					<el-select v-model="actionKey" clearable filterable placeholder="无动作（仅展示）" aria-label="投放点击动作">
+						<el-option
+							v-for="option in actionOptions"
+							:key="`${option.kind}:${option.id}`"
+							:value="`${option.kind}:${option.id}`"
+							:label="`${actionKindLabel(option.kind)} · ${option.name}`"
+						/>
+					</el-select>
+				</el-form-item>
+				<el-form-item v-if="editing.draft.action" label="按钮文字">
+					<el-input v-model="editing.draft.action.label" maxlength="32" placeholder="留空使用入口名称" aria-label="投放按钮文字" />
+				</el-form-item>
 			</div>
 		</el-form>
 		<template v-if="editing" #footer>
@@ -147,7 +160,7 @@
 	<PromotionPanel
 		v-if="editing && preview"
 		:model-value="preview"
-		:content="editing.draft"
+		:content="previewContent"
 		:id="editing.id"
 		page="home"
 		:version="0"
@@ -175,6 +188,7 @@ import {
 	savePromotion,
 	uploadPromotionImage,
 	type PromotionBlock,
+	type PromotionActionOption,
 	type PromotionDetail,
 	type PromotionPreset,
 	type PromotionSummary,
@@ -203,6 +217,7 @@ const visible = ref(false),
 const editing = ref<PromotionDetail>();
 const items = ref<PromotionSummary[]>([]);
 const pages = ref<{ code: string; name: string }[]>([]);
+const actionOptions = ref<PromotionActionOption[]>([]);
 const audiences = ref<{ id: number; name: string }[]>([]);
 const audienceLoading = ref(false),
 	audienceFailed = ref(false);
@@ -212,6 +227,33 @@ const unusedImages = computed(
 	() =>
 		editing.value?.images.filter((image) => !editing.value?.draft.blocks.some((block) => block.kind === 'image' && block.image_id === image.id)) || []
 );
+const actionKey = computed({
+	get: () => {
+		const action = editing.value?.draft.action;
+		return action ? `${action.kind}:${action.id}` : '';
+	},
+	set: (value: string) => {
+		if (!editing.value) return;
+		if (!value) {
+			editing.value.draft.action = null;
+			return;
+		}
+		const option = actionOptions.value.find((item) => `${item.kind}:${item.id}` === value);
+		const previous = editing.value.draft.action;
+		const label = previous && `${previous.kind}:${previous.id}` === value ? previous.label || '' : '';
+		editing.value.draft.action = option ? { kind: option.kind, id: option.id, label } : null;
+	},
+});
+const previewContent = computed(() => {
+	const draft = editing.value?.draft;
+	if (!draft) return { title: '', mode: 'dialog' as const, position: { preset: 'center' as const, x: 50, y: 50, width: 480 }, blocks: [], ends_at: null, action: null };
+	const action = draft.action ? actionOptions.value.find((item) => item.kind === draft.action?.kind && item.id === draft.action?.id) : null;
+	return { ...draft, action: action ? { ...action, label: draft.action?.label || action.name } : null };
+});
+
+function actionKindLabel(kind: PromotionActionOption['kind']) {
+	return kind === 'topic' ? '专题' : kind === 'menu' ? '系统菜单' : '登记应用';
+}
 
 async function load() {
 	loading.value = true;
@@ -220,6 +262,7 @@ async function load() {
 		const { data } = await listPromotions();
 		items.value = data.items;
 		pages.value = data.pages;
+		actionOptions.value = data.action_options || [];
 	} catch {
 		error.value = '投放列表加载失败，请刷新重试。';
 	} finally {
@@ -244,12 +287,14 @@ async function create() {
 	}
 	await run(async () => {
 		editing.value = (await createPromotion(newTitle.value.trim())).data;
+		actionOptions.value = editing.value.action_options || actionOptions.value;
 		newTitle.value = '';
 	});
 }
 async function edit(id: number) {
 	await run(async () => {
 		editing.value = (await getPromotion(id)).data;
+		actionOptions.value = editing.value.action_options || actionOptions.value;
 		void loadAudiences();
 	});
 }

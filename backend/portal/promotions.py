@@ -17,6 +17,7 @@ from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 from dvadmin.utils.permission import has_api_permission
 from portal.contracts import fingerprint
 from portal.models import PortalAuditLog, PortalPage, PortalPromotion, PortalPromotionImage, PortalPromotionReceipt
+from portal.navigation import _reference_catalog
 from portal.promotion_schema import PromotionConfig, PromotionEventSerializer
 from portal.rollout import evaluate_home_rollout
 from portal.topics import is_topic_code, topic_pages, visible_topics
@@ -83,12 +84,47 @@ def _check_images(item, config):
         raise serializers.ValidationError({"blocks": "存在不属于当前投放的图片"})
 
 
+def _action_options(user):
+    return list(_reference_catalog(user).values())
+
+
+def _resolve_action(action, user):
+    if not isinstance(action, dict):
+        return None
+    kind, item_id = action.get("kind"), action.get("id")
+    if kind not in {"topic", "menu", "app"} or not isinstance(item_id, int):
+        return None
+    references = {"topic": set(), "menu": set(), "app": set()}
+    references[kind] = {item_id}
+    reference = _reference_catalog(user, references).get((kind, item_id))
+    if reference is None:
+        return None
+    result = {
+        "kind": kind,
+        "id": item_id,
+        "name": reference["name"],
+        "label": action.get("label") or reference["name"],
+    }
+    if kind == "topic":
+        result["code"] = reference["code"]
+    elif kind == "menu":
+        result["path"] = reference["path"]
+    else:
+        result["app"] = reference["app"]
+    return result
+
+
+def _validate_action(action, user):
+    if action is not None and _resolve_action(action, user) is None:
+        raise serializers.ValidationError({"action": "点击动作引用已失效、未发布或无权配置"})
+
+
 def _version(item):
     return fingerprint([item.draft, item.published_version, item.enabled])
 
 
-def _detail(item):
-    return {
+def _detail(item, user=None):
+    data = {
         "id": item.pk,
         "draft": item.draft,
         "version": _version(item),
@@ -96,6 +132,9 @@ def _detail(item):
         "enabled": item.enabled,
         "images": list(item.images.order_by("-id").values("id", "name")),
     }
+    if user is not None:
+        data["action_options"] = _action_options(user)
+    return data
 
 
 def _audit(item, request, action):
@@ -117,6 +156,7 @@ class PromotionAdminView(APIView):
             pages = PortalPage.objects.filter(code="home").values("code", "name")
             return DetailResponse(data={
                 "pages": list(pages) + list(topic_pages().values("code", "name")),
+                "action_options": _action_options(request.user),
                 "items": [{
                     "id": item.pk, "title": item.draft.get("title", ""), "mode": item.draft.get("mode", "dialog"),
                     "enabled": item.enabled, "published_version": item.published_version,
@@ -125,7 +165,7 @@ class PromotionAdminView(APIView):
         item = PortalPromotion.objects.filter(pk=pk).first()
         if item is None:
             return ErrorResponse(msg="投放不存在", code=404, status=404)
-        return DetailResponse(data=_detail(item))
+        return DetailResponse(data=_detail(item, request.user))
 
     def post(self, request, pk=None):
         if pk is not None:
@@ -134,10 +174,11 @@ class PromotionAdminView(APIView):
             return ErrorResponse(msg="无权维护门户投放", code=403, status=403)
         serializer = PromotionConfig(data=request.data)
         serializer.is_valid(raise_exception=True)
+        _validate_action(serializer.validated_data.get("action"), request.user)
         if _image_ids(serializer.validated_data):
             raise serializers.ValidationError({"blocks": "新建草稿后再上传图片"})
         item = PortalPromotion.objects.create(draft=serializer.data, creator=request.user)
-        return DetailResponse(data=_detail(item))
+        return DetailResponse(data=_detail(item, request.user))
 
     @transaction.atomic
     def put(self, request, pk=None):
@@ -152,10 +193,11 @@ class PromotionAdminView(APIView):
             return ErrorResponse(msg="投放草稿已变化，请重新加载", code=409, status=409)
         serializer = PromotionConfig(data=request.data.get("draft"))
         serializer.is_valid(raise_exception=True)
+        _validate_action(serializer.validated_data.get("action"), request.user)
         _check_images(item, serializer.validated_data)
         item.draft = serializer.data
         item.save(update_fields=["draft", "update_datetime"])
-        return DetailResponse(data=_detail(item))
+        return DetailResponse(data=_detail(item, request.user))
 
 
 class PromotionStateView(APIView):
@@ -175,6 +217,7 @@ class PromotionStateView(APIView):
             serializer = PromotionConfig(data=item.draft)
             serializer.is_valid(raise_exception=True)
             config = serializer.validated_data
+            _validate_action(config.get("action"), request.user)
             blocks = config["blocks"]
             if not blocks or any(
                 (block["kind"] == "image" and not block["image_id"])
@@ -192,7 +235,7 @@ class PromotionStateView(APIView):
             item.enabled = False
         item.save(update_fields=["published", "published_version", "enabled", "update_datetime"])
         _audit(item, request, "promotion_publish" if operation == "publish" else "promotion_disable")
-        return DetailResponse(data=_detail(item))
+        return DetailResponse(data=_detail(item, request.user))
 
 
 class PromotionActiveView(APIView):
@@ -215,6 +258,7 @@ class PromotionActiveView(APIView):
         for item in sorted(candidates, key=lambda row: (-row.published.get("priority", 50), row.pk)):
             if (item.pk, item.published_version, _period(item, now)) not in displayed:
                 content = {key: item.published[key] for key in ("title", "mode", "position", "blocks", "ends_at")}
+                content["action"] = _resolve_action(item.published.get("action"), request.user)
                 return DetailResponse(data={"id": item.pk, "version": item.published_version, **content})
         return DetailResponse(data=None)
 

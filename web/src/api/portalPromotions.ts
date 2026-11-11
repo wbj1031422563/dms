@@ -1,4 +1,5 @@
 import { request } from '/@/utils/service';
+import type { PortalAppLink } from '/@/types/portalWidget';
 
 export type PromotionPreset = 'top-left' | 'top' | 'top-right' | 'left' | 'center' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right' | 'custom';
 export type PromotionPosition = { preset: PromotionPreset; x: number; y: number; width: number };
@@ -7,12 +8,16 @@ export type PromotionTextRun = {
 	attributes?: { size?: 'small' | 'large' | 'huge'; color?: string; bold?: boolean; italic?: boolean; underline?: boolean };
 };
 export type PromotionBlock = { kind: 'text'; ops: PromotionTextRun[] } | { kind: 'image'; image_id: number | null; alt: string };
+export type PromotionActionKind = 'topic' | 'menu' | 'app';
+export type PromotionActionRef = { kind: PromotionActionKind; id: number; label?: string };
+export type PromotionActionOption = PromotionActionRef & { name: string; code?: string; path?: string; app?: PortalAppLink };
 export interface PromotionContent {
 	title: string;
 	mode: 'dialog' | 'floating';
 	position: PromotionPosition;
 	blocks: PromotionBlock[];
 	ends_at: string | null;
+	action?: PromotionActionOption | null;
 }
 export interface PromotionDraft extends PromotionContent {
 	pages: string[];
@@ -30,13 +35,14 @@ export type PromotionDetail = {
 	enabled: boolean;
 	published_version: number;
 	images: PromotionImage[];
+	action_options?: PromotionActionOption[];
 };
 export type PromotionSummary = Pick<PromotionDetail, 'id' | 'enabled' | 'published_version'> & Pick<PromotionContent, 'title' | 'mode'>;
 export type ActivePromotion = PromotionContent & { id: number; version: number };
 
 const BASE = '/api/portal/promotions';
 
-export function listPromotions(): Promise<{ data: { items: PromotionSummary[]; pages: { name: string; code: string }[] } }> {
+export function listPromotions(): Promise<{ data: { items: PromotionSummary[]; pages: { name: string; code: string }[]; action_options: PromotionActionOption[] } }> {
 	return request({ url: `${BASE}/manage/`, method: 'get' });
 }
 export function createPromotion(title: string): Promise<{ data: PromotionDetail }> {

@@ -9,7 +9,7 @@ from PIL import Image
 from rest_framework.test import APIClient
 
 from dvadmin.system.models import Role, Users
-from portal.models import PortalPage, PortalPromotionReceipt
+from portal.models import PortalPage, PortalPageRelease, PortalPromotionReceipt
 
 
 class PortalPromotionTests(TestCase):
@@ -114,3 +114,33 @@ class PortalPromotionTests(TestCase):
         for item in (future, low, high):
             self.success(self.state(item))
         self.assertEqual(self.success(self.client.get(self.root + "active/"))["id"], high["id"])
+
+    def test_controlled_topic_action_resolves_per_current_user(self):
+        topic = PortalPage.objects.create(code="promotion-topic", name="投放专题", status=1, scope_type=3)
+        PortalPageRelease.objects.create(page=topic, version=1, snapshot={})
+        restricted = PortalPage.objects.create(code="restricted-topic", name="受限专题", status=1, scope_type=1)
+        restricted.target_role.add(self.role)
+        PortalPageRelease.objects.create(page=restricted, version=1, snapshot={})
+        item = self.create(
+            action={"kind": "topic", "id": restricted.pk, "label": "打开培训专题"},
+            blocks=[{"kind": "text", "ops": [{"insert": "培训内容"}]}],
+        )
+        action_options = self.success(self.client.get(self.root + "manage/"))["action_options"]
+        restricted_option = next(option for option in action_options if option["id"] == restricted.pk)
+        self.assertEqual(restricted_option["code"], "restricted-topic")
+        item = self.success(self.state(item))
+
+        self.client.force_authenticate(self.reader)
+        active = self.success(self.client.get(self.root + "active/"))
+        self.assertEqual(active["action"], {
+            "kind": "topic", "id": restricted.pk, "name": "受限专题", "label": "打开培训专题", "code": "restricted-topic",
+        })
+
+        self.client.force_authenticate(self.other)
+        active = self.success(self.client.get(self.root + "active/"))
+        self.assertIsNone(active["action"])
+
+    def test_rejects_action_outside_authorized_catalog(self):
+        item = self.create(blocks=[{"kind": "text", "ops": [{"insert": "测试内容"}]}])
+        response = self.update(item, action={"kind": "menu", "id": 999999})
+        self.assertNotEqual(response.data["code"], 2000)

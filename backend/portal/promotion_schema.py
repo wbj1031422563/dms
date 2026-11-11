@@ -57,11 +57,20 @@ class ContentBlockSerializer(serializers.Serializer):
         return {"kind": "image", "image_id": attrs.get("image_id"), "alt": attrs.get("alt", "")}
 
 
+class PromotionActionSerializer(serializers.Serializer):
+    """受控站内动作，只保存来源引用，不接受任意 URL。"""
+
+    kind = serializers.ChoiceField(choices=["topic", "menu", "app"])
+    id = serializers.IntegerField(min_value=1)
+    label = serializers.CharField(max_length=32, allow_blank=True, required=False, default="")
+
+
 class PromotionConfig(serializers.Serializer):
     title = serializers.CharField(max_length=64)
     mode = serializers.ChoiceField(choices=["dialog", "floating"], default="dialog")
     position = PositionSerializer(default=lambda: {"preset": "center", "x": 50, "y": 50, "width": 480})
     blocks = ContentBlockSerializer(many=True, max_length=10, default=list)
+    action = PromotionActionSerializer(allow_null=True, required=False, default=None)
     pages = serializers.ListField(child=serializers.CharField(max_length=48), min_length=1, max_length=24, default=lambda: ["home"])
     scope_type = serializers.ChoiceField(choices=[1, 2, 3], default=3)
     target_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), max_length=100, default=list)

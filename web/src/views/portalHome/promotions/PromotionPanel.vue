@@ -11,7 +11,10 @@
 		@update:model-value="(open) => !open && emit('dismiss')"
 	>
 		<PromotionBody :content="content" :id="id" :page="page" :version="version" :preview="preview" />
-		<template #footer><el-button @click="emit('dismiss')">关闭</el-button></template>
+		<template #footer>
+			<el-button v-if="content.action" type="primary" @click="runAction">{{ content.action.label || '查看详情' }}</el-button>
+			<el-button @click="emit('dismiss')">关闭</el-button>
+		</template>
 	</PageDialog>
 	<Teleport v-else to="body">
 		<aside v-if="modelValue" :aria-label="title" :style="panelStyle" class="portal-promotion-float">
@@ -21,6 +24,9 @@
 			</div>
 			<div class="portal-promotion-float__body">
 				<PromotionBody :content="content" :id="id" :page="page" :version="version" :preview="preview" />
+				<div v-if="content.action" class="portal-promotion-float__actions">
+					<el-button type="primary" @click="runAction">{{ content.action.label || '查看详情' }}</el-button>
+				</div>
 			</div>
 		</aside>
 	</Teleport>
@@ -29,12 +35,16 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { CSSProperties } from 'vue';
+import { ElMessage } from 'element-plus';
+import { useRouter } from 'vue-router';
 import type { PromotionContent, PromotionPreset } from '/@/api/portalPromotions';
 import PageDialog from '/@/components/page/PageDialog.vue';
 import PromotionBody from './PromotionBody.vue';
+import { launchPortalApp } from '../widgets/appLaunch';
 
 const props = defineProps<{ modelValue: boolean; content: PromotionContent; id: number; page: string; version: number; preview: boolean }>();
 const emit = defineEmits<{ (e: 'dismiss'): void }>();
+const router = useRouter();
 const positions: Record<Exclude<PromotionPreset, 'custom'>, [number, number]> = {
 	'top-left': [0, 0],
 	top: [50, 0],
@@ -47,6 +57,29 @@ const positions: Record<Exclude<PromotionPreset, 'custom'>, [number, number]> = 
 	'bottom-right': [100, 100],
 };
 const title = computed(() => (props.preview ? '预览 · ' : '') + props.content.title);
+function runAction() {
+	const action = props.content.action;
+	if (!action) return;
+	if (props.preview) {
+		ElMessage.info('预览模式不会执行跳转');
+		return;
+	}
+	let launched = false;
+	if (action.kind === 'topic' && action.code) {
+		void router.push({ name: 'portalTopic', params: { code: action.code } });
+		launched = true;
+	} else if (action.kind === 'menu' && action.path) {
+		void router.push(action.path);
+		launched = true;
+	} else if (action.kind === 'app' && action.app) {
+		launched = launchPortalApp(action.app, router);
+	}
+	if (!launched) {
+		ElMessage.warning('该入口暂不可用，请联系门户管理员');
+		return;
+	}
+	emit('dismiss');
+}
 const panelStyle = computed<CSSProperties>(() => {
 	const position = props.content.position;
 	const [x, y] = position.preset === 'custom' ? [position.x, position.y] : positions[position.preset] || [50, 50];
@@ -95,5 +128,10 @@ const panelStyle = computed<CSSProperties>(() => {
 	min-height: 0;
 	overflow: auto;
 	padding: 0 var(--dms-space-3) var(--dms-space-3);
+}
+.portal-promotion-float__actions {
+	display: flex;
+	justify-content: flex-end;
+	padding-top: var(--dms-space-3);
 }
 </style>
