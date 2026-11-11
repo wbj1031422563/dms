@@ -54,3 +54,6 @@ deploy_backups/
 
 # Python 缓存（scripts/ 等子目录也覆盖）
 __pycache__/
+
+# 本地迁移线修复备份（2026-11-11 旧链残留，勿提交）
+backend/migration_backup_oldchain_20261111/
