@@ -6,6 +6,7 @@
 	>
 		<template #actions>
 			<PortalPageManager :disabled="loading || saving || publishing" @select="selectPage" @changed="refreshPageSettings" />
+			<PortalNavigationManager />
 			<el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
 			<el-button :disabled="!homePage?.id" @click="openRevisions">历史版本</el-button>
 			<el-button :disabled="!homePage?.id" @click="openReleases">发布历史</el-button>
@@ -505,6 +506,7 @@ import PageState from '/@/components/page/PageState.vue';
 import PageDialog from '/@/components/page/PageDialog.vue';
 import PortalPublishReviewDialog from './components/PortalPublishReviewDialog.vue';
 import PortalPageManager from './components/PortalPageManager.vue';
+import PortalNavigationManager from './components/PortalNavigationManager.vue';
 import PortalTypeImpactSummary from './components/PortalTypeImpactSummary.vue';
 import { useCompactPage } from '/@/components/page/useCompactPage';
 import {
@@ -550,6 +552,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
 	draft_create: '创建草稿',
 	topic_create: '创建专题',
 	topic_settings: '调整专题设置',
+	navigation_update: '更新门户菜单',
 	page_publish: '发布门户',
 	page_publish_rollback: '回滚发布版本',
 	home_rollout_update: '修改灰度回退策略',

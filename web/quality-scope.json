@@ -10,6 +10,7 @@
 	"src/views/portalAdmin/index.vue",
 	"src/views/portalAdmin/components/**/*.vue",
 	"src/views/portalHome/index.vue",
+	"src/views/portalHome/PortalNavigation.vue",
 	"src/utils/pageGuide.ts",
 	"src/utils/guideSelector.ts",
 	"src/utils/schemaValues.ts",

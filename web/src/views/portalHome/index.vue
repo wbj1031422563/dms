@@ -6,15 +6,8 @@
 				<span class="portal-engine__bar-title">{{ page.name }}</span>
 				<div class="portal-engine__bar-actions">
 					<el-button v-if="previewMode" size="small" @click="backToEditor">返回门户维护</el-button>
-					<el-dropdown v-if="topics.length && !editMode && !previewMode" trigger="click" @command="visitTopic">
-						<el-button size="small">专题门户</el-button>
-						<template #dropdown>
-							<el-dropdown-menu>
-								<el-dropdown-item v-if="topicCode" command="home">门户首页</el-dropdown-item>
-								<el-dropdown-item v-for="topic in otherTopics" :key="topic.code" :command="topic.code">{{ topic.name }}</el-dropdown-item>
-							</el-dropdown-menu>
-						</template>
-					</el-dropdown>
+					<el-button v-if="topicCode && !previewMode" size="small" @click="goPortalHome">返回门户首页</el-button>
+					<PortalNavigation v-if="!editMode && !previewMode" :groups="navigation" placement="menu" :current-topic="topicCode" />
 					<template v-if="!topicCode && !editMode && !previewMode">
 						<el-button size="small" :icon="EditPen" data-guide="portal-personalize" @click="enterEdit">自定义</el-button>
 					</template>
@@ -27,6 +20,7 @@
 					</template>
 				</div>
 			</div>
+			<PortalNavigation v-if="!editMode && !previewMode" :groups="navigation" placement="shortcuts" :current-topic="topicCode" class="portal-engine__shortcuts" />
 			<el-alert
 				v-if="previewMode"
 				title="管理员草稿预览"
@@ -135,7 +129,7 @@
 		>
 			<template #extra>
 				<el-button type="primary" @click="load">重试</el-button>
-				<el-button v-if="topicCode" @click="visitTopic('home')">返回门户首页</el-button>
+				<el-button v-if="topicCode" @click="goPortalHome">返回门户首页</el-button>
 				<el-button v-else @click="goLegacy">回旧版首页</el-button>
 			</template>
 		</el-result>
@@ -175,7 +169,8 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { Close, EditPen, Plus, Rank } from '@element-plus/icons-vue';
 import { VueDraggable } from 'vue-draggable-plus';
 import { request } from '/@/utils/service';
-import { getPortalHome, listTopicNavigation, type PortalTopic } from '/@/api/portal';
+import { getPortalHome, getPortalNavigation, type NavigationEntry, type NavigationGroup } from '/@/api/portal';
+import PortalNavigation from './PortalNavigation.vue';
 import PortalCard from './widgets/PortalCard.vue';
 import WidgetHost from './widgets/WidgetHost.vue';
 import { resolveWidgetRuntime } from './widgets/registry';
@@ -185,8 +180,7 @@ import { reportPortalTelemetry } from '/@/utils/portalTelemetry';
 const router = useRouter();
 const route = useRoute();
 const topicCode = computed(() => (route.name === 'portalTopic' ? String(route.params.code || '') : ''));
-const topics = ref<Pick<PortalTopic, 'code' | 'name'>[]>([]);
-const otherTopics = computed(() => topics.value.filter((topic) => topic.code !== topicCode.value));
+const navigation = ref<NavigationGroup<NavigationEntry>[]>([]);
 let loadSequence = 0;
 const loading = ref(false);
 const saving = ref(false);
@@ -240,11 +234,11 @@ async function load() {
 	const code = topicCode.value || 'home';
 	const isHome = code === 'home' && !topicCode.value;
 	const pageCode = isDraftPreview ? `${code}__draft` : code;
-	topics.value = [];
+	navigation.value = [];
 	if (!isDraftPreview) {
-		void listTopicNavigation()
+		void getPortalNavigation()
 			.then((result) => {
-				if (sequence === loadSequence && Array.isArray(result.data)) topics.value = result.data;
+				if (sequence === loadSequence && Array.isArray(result.data?.groups)) navigation.value = result.data.groups;
 			})
 			.catch(() => {});
 	}
@@ -457,8 +451,8 @@ function goLegacy() {
 	router.push('/home-legacy');
 }
 
-function visitTopic(code: string) {
-	void router.push(code === 'home' ? '/portal-home' : { name: 'portalTopic', params: { code } });
+function goPortalHome() {
+	void router.push('/portal-home');
 }
 
 function backToEditor() {
@@ -519,6 +513,9 @@ onBeforeUnmount(() => loadSequence++);
 	margin-bottom: var(--dms-space-3);
 }
 .portal-engine__preview-tip {
+	margin-bottom: var(--dms-space-3);
+}
+.portal-engine__shortcuts {
 	margin-bottom: var(--dms-space-3);
 }
 .portal-engine__columns {

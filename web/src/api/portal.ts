@@ -1,4 +1,5 @@
 import { request } from '/@/utils/service';
+import type { PortalAppLink } from '/@/types/portalWidget';
 
 /** dvadmin 列表：data 可能是数组，也可能包在 data/results 里。 */
 export function unwrapList(res: any): any[] {
@@ -36,8 +37,33 @@ export function updatePortalTopic(id: number, data: Pick<PortalTopic, 'status' |
 	return request({ url: `/api/portal/pages/${id}/topic-settings/`, method: 'put', data });
 }
 
-export function listTopicNavigation(): Promise<{ data: Pick<PortalTopic, 'code' | 'name'>[] }> {
-	return request({ url: '/api/portal/topic-navigation/', method: 'get' });
+export type NavigationReference = { kind: 'topic' | 'menu' | 'app'; id: number };
+export type NavigationEntry =
+	| (NavigationReference & { kind: 'topic'; name: string; code: string })
+	| (NavigationReference & { kind: 'menu'; name: string; path: string })
+	| (NavigationReference & { kind: 'app'; name: string; app: PortalAppLink });
+export interface NavigationGroup<T = NavigationReference> {
+	name: string;
+	placement: 'menu' | 'shortcuts';
+	items: T[];
+}
+export interface NavigationSettings {
+	version: string;
+	configured: boolean;
+	groups: NavigationGroup[];
+	options: (NavigationReference & { name: string })[];
+}
+
+export function getPortalNavigation(): Promise<{ data: { groups: NavigationGroup<NavigationEntry>[] } }> {
+	return request({ url: '/api/portal/navigation/', method: 'get' });
+}
+
+export function getNavigationSettings(): Promise<{ data: NavigationSettings }> {
+	return request({ url: '/api/portal/navigation-settings/', method: 'get' });
+}
+
+export function saveNavigationSettings(version: string, groups: NavigationGroup[] | null): Promise<{ data: NavigationSettings }> {
+	return request({ url: '/api/portal/navigation-settings/', method: 'put', data: { version, groups } });
 }
 
 export function ensurePortalDraft(pageCode = 'home') {

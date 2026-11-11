@@ -55,6 +55,7 @@ class PortalPage(SoftDeleteCoreModel):
     scope_type = models.IntegerField(choices=((1, "按角色"), (2, "按部门"), (3, "全员")), default=3, verbose_name="专题可见范围")
     target_dept = models.ManyToManyField("system.Dept", blank=True, related_name="portal_topic_departments", verbose_name="专题可见部门")
     target_role = models.ManyToManyField("system.Role", blank=True, related_name="portal_topic_roles", verbose_name="专题可见角色")
+    navigation_config = models.JSONField(default=dict, blank=True, verbose_name="门户菜单配置")
     rollout_config = models.JSONField(
         default=dict,
         blank=True,
@@ -136,6 +137,7 @@ class PortalAuditLog(CoreModel):
         ("draft_create", "创建草稿"),
         ("topic_create", "创建专题"),
         ("topic_settings", "调整专题设置"),
+        ("navigation_update", "更新门户菜单"),
         ("page_publish", "发布门户"),
         ("page_publish_rollback", "回滚发布版本"),
         ("home_rollout_update", "修改首页灰度回退策略"),

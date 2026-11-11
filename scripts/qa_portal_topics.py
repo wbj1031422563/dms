@@ -64,8 +64,10 @@ class TopicFixtures(Fixtures):
             data = {**topic, **self.settings}
         elif path == "system/role/all_role/":
             data = [{"id": 11, "name": "专题查看角色"}]
-        elif path == "portal/topic-navigation/":
-            data = [{"code": TOPIC, "name": "研发专题"}] if self.published else []
+        elif path == "portal/navigation/":
+            data = {"groups": [{"name": "专题门户", "placement": "menu", "items": [
+                {"kind": "topic", "id": 8, "code": TOPIC, "name": "研发专题"},
+            ]}] if self.published else []}
         elif path == "portal/home/":
             page_code = query.get("code", ["home"])[0]
             preview = query.get("preview") == ["draft"]
@@ -140,9 +142,11 @@ async def main():
         await expect(page).to_have_url(re.compile(r"/portal-page/research-topic$"))
         await expect(page.locator(".portal-engine__bar-title")).to_have_text("研发专题")
         await expect(page.get_by_role("button", name="自定义", exact=True)).to_have_count(0)
-        await page.get_by_role("button", name="专题门户", exact=True).click()
-        await page.get_by_role("menuitem", name="门户首页", exact=True).click()
+        await page.get_by_role("button", name="返回门户首页", exact=True).click()
         await expect(page.get_by_role("button", name="自定义", exact=True)).to_be_visible()
+        await page.get_by_role("button", name="专题门户", exact=True).click()
+        await page.get_by_role("menuitem", name="研发专题", exact=True).click()
+        await expect(page).to_have_url(re.compile(r"/portal-page/research-topic$"))
         assert [body.get("page_code") for _, body in fixtures.writes] == [None, TOPIC, TOPIC], fixtures.writes
         assert fixtures.writes[0][1] == {"name": "研发专题", "code": TOPIC, "copy_from": "home"}
         assert not errors, errors
