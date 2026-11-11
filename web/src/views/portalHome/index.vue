@@ -8,13 +8,13 @@
 					<template v-if="!editMode && !previewMode">
 						<el-button size="small" :icon="EditPen" data-guide="portal-personalize" @click="enterEdit">自定义</el-button>
 					</template>
-				<template v-else-if="editMode">
-					<span class="portal-engine__bar-tip">拖拽卡片调整位置，保存只影响你自己的首页</span>
-					<el-button size="small" type="success" plain :icon="Plus" @click="openMarket">添加组件</el-button>
-					<el-button size="small" type="primary" :loading="saving" @click="onSave">保存</el-button>
-					<el-button size="small" @click="onCancel">取消</el-button>
-					<el-button size="small" type="danger" plain @click="onReset">恢复默认</el-button>
-				</template>
+					<template v-else-if="editMode">
+						<span class="portal-engine__bar-tip">拖拽卡片调整位置，保存只影响你自己的首页</span>
+						<el-button size="small" type="success" plain :icon="Plus" @click="openMarket">添加组件</el-button>
+						<el-button size="small" type="primary" :loading="saving" @click="onSave">保存</el-button>
+						<el-button size="small" @click="onCancel">取消</el-button>
+						<el-button size="small" type="danger" plain @click="onReset">恢复默认</el-button>
+					</template>
 				</div>
 			</div>
 			<el-alert
@@ -61,19 +61,19 @@
 						@refresh="onRefresh(w)"
 						@more="onMore(w)"
 					>
-					<WidgetHost
-						v-if="!w.placeholder"
-						:ref="el => setWidgetHost(w.id, el)"
-						:component="resolveWidget(w.type)"
-						:type="w.type"
-						:widget-id="w.id"
-						:page-code="previewMode ? 'home__draft' : 'home'"
-						:config="w.config"
-						:chrome="w.chrome"
-						:data-adapter="w.dataAdapter"
-						@saved="load"
-						@error="onWidgetError"
-					/>
+						<WidgetHost
+							v-if="!w.placeholder"
+							:ref="(el) => setWidgetHost(w.id, el)"
+							:component="resolveWidgetRuntime(w.type, w.runtime)"
+							:type="w.type"
+							:widget-id="w.id"
+							:page-code="previewMode ? 'home__draft' : 'home'"
+							:config="w.config"
+							:chrome="w.chrome"
+							:data-adapter="w.dataAdapter"
+							:runtime="w.runtime"
+							@saved="load"
+						/>
 					</PortalCard>
 					<el-empty v-if="!widgetsBySlot(slotDef.flag).length" description="该栏暂无组件" :image-size="48" />
 				</div>
@@ -161,8 +161,7 @@ import { VueDraggable } from 'vue-draggable-plus';
 import { request } from '/@/utils/service';
 import PortalCard from './widgets/PortalCard.vue';
 import WidgetHost from './widgets/WidgetHost.vue';
-import WidgetUnknown from './widgets/WidgetUnknown.vue';
-import { widgetRegistry } from './widgets/registry';
+import { resolveWidgetRuntime } from './widgets/registry';
 import { widgetMoreHandlers } from './widgets/moreHandlers';
 import { reportPortalTelemetry } from '/@/utils/portalTelemetry';
 
@@ -201,10 +200,6 @@ function widgetsBySlot(flag: string) {
 	return widgets.value
 		.filter((w) => (w.layout?.slot || '') === flag)
 		.sort((a, b) => (a.layout?.sort ?? 99) - (b.layout?.sort ?? 99));
-}
-
-function resolveWidget(type: string) {
-	return widgetRegistry[type] || WidgetUnknown;
 }
 
 function portalFailureType(error: any): 'network' | 'timeout' | 'http' | 'unknown' {
@@ -346,7 +341,7 @@ async function onReset() {
 			confirmButtonText: '恢复默认',
 			cancelButtonText: '取消',
 		});
-	} catch (e) {
+	} catch {
 		return;
 	}
 	await request({ url: '/api/portal/user-layout/', method: 'post', data: { reset: true } });
@@ -362,7 +357,7 @@ async function openMarket() {
 	try {
 		const res: any = await request({ url: '/api/portal/widget-types/market/', method: 'get' });
 		marketList.value = res?.data || [];
-	} catch (e) {
+	} catch {
 		marketList.value = [];
 	}
 }
@@ -395,7 +390,7 @@ async function removeUserWidget(col: any, w: any) {
 			confirmButtonText: '移除',
 			cancelButtonText: '取消',
 		});
-	} catch (e) {
+	} catch {
 		return;
 	}
 	const id = Number(String(w.id).replace(/^u/, ''));
@@ -416,11 +411,6 @@ async function onRefresh(w: { id: string | number }) {
 	} finally {
 		refreshingWidgets.value.delete(key);
 	}
-}
-
-function onWidgetError(payload: { widgetId: string | number; widgetType: string; message: string }) {
-	// 组件错误已经在卡片内隔离；耗时与错误类型由 WidgetHost 上报，避免打印异常详情。
-	console.warn('[portal-widget-error]', { widgetId: payload.widgetId, widgetType: payload.widgetType });
 }
 
 function onMore(w: any) {

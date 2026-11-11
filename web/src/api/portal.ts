@@ -21,11 +21,48 @@ export function listPortalReleases(pageCode = 'home') {
 	return request({ url: '/api/portal/pages/releases/', method: 'get', params: { page_code: pageCode } });
 }
 
-export function publishPortalDraft(pageCode: string, draftVersion?: string, note?: string) {
+export interface PortalPublishReviewItem {
+	id: number;
+	title: string;
+	type: string;
+	component_version: number;
+	revision: string;
+	errors: string[];
+	placeholder: boolean;
+	deleted: boolean;
+	enabled: boolean;
+	runnable: boolean;
+	contract_changed: boolean;
+}
+export interface PortalPublishReview {
+	review_token: string;
+	draft_version: string;
+	items: PortalPublishReviewItem[];
+	errors: string[];
+	warnings: string[];
+	summary: { instances: number; binding_changes: number; deleted: number };
+}
+export interface PortalTypeImpact {
+	counts: { bound_templates: number; legacy_templates: number; drafts: number; bound_personal: number; legacy_personal: number };
+	samples: Array<{ id: number; title: string; page: string; scope: string; message: string }>;
+	blocking: string[];
+	blocking_count: number;
+	contract_revision: string;
+	base_revision: string;
+	base_definition_version: string;
+	impact_token: string;
+}
+export function reviewPortalDraft(pageCode = 'home'): Promise<{ data: PortalPublishReview }> {
+	return request({ url: '/api/portal/pages/publish-review/', method: 'post', data: { page_code: pageCode } });
+}
+export function checkWidgetTypeImpact(id: number, data: Record<string, unknown>): Promise<{ data: PortalTypeImpact }> {
+	return request({ url: `/api/portal/widget-types/${id}/impact/`, method: 'post', data });
+}
+export function publishPortalDraft(pageCode: string, draftVersion?: string, note?: string, reviewToken?: string) {
 	return request({
 		url: '/api/portal/pages/publish-draft/',
 		method: 'post',
-		data: { page_code: pageCode, draft_version: draftVersion, note },
+		data: { page_code: pageCode, draft_version: draftVersion, note, review_token: reviewToken },
 	});
 }
 
@@ -78,10 +115,7 @@ export function deleteWidgetInstance(id: number) {
 	return request({ url: `/api/portal/widget-instances/${id}/`, method: 'delete' });
 }
 
-export function batchLayout(
-	items: Array<Record<string, unknown>>,
-	options: { pageId?: number; pageVersion?: string; note?: string } = {}
-) {
+export function batchLayout(items: Array<Record<string, unknown>>, options: { pageId?: number; pageVersion?: string; note?: string } = {}) {
 	return request({
 		url: '/api/portal/widget-instances/batch_layout/',
 		method: 'put',

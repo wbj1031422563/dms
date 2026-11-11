@@ -309,9 +309,12 @@
 			class="portal-admin__dialog portal-admin__dialog--schema"
 			:title="`Schema 设计：${schemaTarget?.name || ''}`"
 			width="920px"
+			:close-on-click-modal="!schemaSaving"
+			:close-on-press-escape="!schemaSaving"
+			:show-close="!schemaSaving"
 		>
 			<el-alert
-				title="这是受控低代码配置，不支持脚本、SQL 或未登记的数据适配器。保存后，组件实例和后续子系统表单会复用这份契约。"
+				title="保存前检查引用影响。已绑定实例保持原契约，草稿在发布时绑定新契约；历史未绑定实例仍受当前定义影响。"
 				type="info"
 				:closable="false"
 				show-icon
@@ -420,9 +423,15 @@
 					<SchemaForm v-model="schemaPreviewValues" :schema="schemaPreview" :field-labels="FIELD_LABELS" />
 				</el-collapse-item>
 			</el-collapse>
+			<PortalTypeImpactSummary :impact="schemaImpact" :stale="schemaImpactStale" />
 			<template #footer>
-				<el-button @click="schemaVisible = false">取消</el-button>
-				<el-button type="primary" :loading="schemaSaving" @click="saveSchema">保存 Schema</el-button>
+				<el-button :disabled="schemaSaving" @click="schemaVisible = false">取消</el-button>
+				<el-button :loading="schemaImpactLoading" :disabled="!!schemaDraftValidationError || schemaSaving" @click="checkSchemaImpact"
+					>检查影响</el-button
+				>
+				<el-button type="primary" :loading="schemaSaving" :disabled="!!schemaDraftValidationError || schemaImpactLoading" @click="saveSchema"
+					>保存 Schema</el-button
+				>
 			</template>
 		</PageDialog>
 
@@ -441,7 +450,10 @@
 				<el-table-column prop="published_at" label="发布时间" min-width="190" />
 				<el-table-column prop="creator_name" label="发布人" width="110" />
 				<el-table-column prop="note" label="说明" min-width="180" show-overflow-tooltip />
-				<el-table-column label="操作" width="90" fixed="right">
+				<el-table-column label="契约绑定" min-width="130"
+					><template #default="{ row }">{{ row.contract_state === 'bound' ? '已冻结' : '历史未绑定' }}</template></el-table-column
+				>
+				<el-table-column label="操作" width="90" :fixed="compact ? false : 'right'">
 					<template #default="{ row }">
 						<el-button link type="danger" @click="rollbackRelease(row)">回滚</el-button>
 					</template>
@@ -470,6 +482,7 @@
 			</el-table>
 			<el-empty v-if="!revisionLoading && !revisions.length" description="暂无布局快照" />
 		</PageDialog>
+		<PortalPublishReviewDialog v-model="publishReviewVisible" @published="reload" @busy="publishing = $event" />
 	</PageShell>
 </template>
 
@@ -478,7 +491,7 @@
  * 门户管理中心（阶段 2）：管理员改全员默认模板。
  * 排版保存走 batch_layout；个人自定义仍走 /portal-home 的 user-layout。
  */
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Rank, Refresh, View } from '@element-plus/icons-vue';
@@ -489,6 +502,9 @@ import PageSection from '/@/components/page/PageSection.vue';
 import PageToolbar from '/@/components/page/PageToolbar.vue';
 import PageState from '/@/components/page/PageState.vue';
 import PageDialog from '/@/components/page/PageDialog.vue';
+import PortalPublishReviewDialog from './components/PortalPublishReviewDialog.vue';
+import PortalTypeImpactSummary from './components/PortalTypeImpactSummary.vue';
+import { useCompactPage } from '/@/components/page/useCompactPage';
 import {
 	batchLayout,
 	createWidgetInstance,
@@ -501,7 +517,8 @@ import {
 	listWidgetInstances,
 	listWidgetTypes,
 	getPortalHomeRollout,
-	publishPortalDraft,
+	checkWidgetTypeImpact,
+	type PortalTypeImpact,
 	rollbackLayout,
 	rollbackPortalRelease,
 	updatePortalHomeRollout,
@@ -540,6 +557,8 @@ const loading = ref(false);
 const loadError = ref(false);
 const saving = ref(false);
 const publishing = ref(false);
+const publishReviewVisible = ref(false);
+const compact = useCompactPage();
 const homePage = ref<any>(null);
 const publishedVersion = ref('');
 const types = ref<any[]>([]);
@@ -553,6 +572,20 @@ const schemaTarget = ref<any>(null);
 const schemaDraft = ref<any[]>([]);
 const schemaPreviewOpen = ref<string[]>([]);
 const schemaPreviewValues = ref<Record<string, any>>({});
+const schemaImpact = ref<PortalTypeImpact>();
+const schemaImpactLoading = ref(false);
+const schemaImpactKey = ref('');
+const schemaImpactStale = computed(() => !!schemaImpact.value && schemaImpactKey.value !== JSON.stringify(schemaDraft.value));
+let impactRequest = 0;
+watch(schemaVisible, (value) => {
+	if (!value) {
+		impactRequest++;
+		schemaImpactLoading.value = false;
+	}
+});
+onBeforeUnmount(() => {
+	impactRequest++;
+});
 let schemaKey = 0;
 const SCHEMA_MAX_FIELDS = 24;
 const revisionVisible = ref(false);
@@ -774,6 +807,9 @@ function schemaDraftField(name = '', schema: Record<string, any> = {}) {
 }
 
 function openSchemaDesigner(row: any) {
+	impactRequest++;
+	schemaImpact.value = undefined;
+	schemaImpactKey.value = '';
 	schemaTarget.value = row;
 	schemaDraft.value = Object.entries(row.config_schema || {}).map(([name, schema]) => schemaDraftField(name, schema as Record<string, any>));
 	schemaPreviewValues.value = {};
@@ -870,6 +906,44 @@ function buildSchemaDefinition() {
 	return schema;
 }
 
+async function checkSchemaImpact() {
+	if (!schemaTarget.value || schemaDraftValidationError.value) return undefined;
+	const id = ++impactRequest;
+	const key = JSON.stringify(schemaDraft.value);
+	schemaImpactLoading.value = true;
+	try {
+		const result = await checkWidgetTypeImpact(schemaTarget.value.id, { config_schema: buildSchemaDefinition() });
+		if (id !== impactRequest) return undefined;
+		const data = result.data;
+		if (
+			!data?.counts ||
+			!['bound_templates', 'legacy_templates', 'drafts', 'bound_personal', 'legacy_personal'].every((key) => {
+				const count = data.counts[key as keyof typeof data.counts];
+				return Number.isInteger(count) && count >= 0;
+			}) ||
+			!Array.isArray(data.blocking) ||
+			!data.blocking.every((item) => typeof item === 'string') ||
+			!Array.isArray(data.samples) ||
+			!data.samples.every((item) => item && typeof item.message === 'string') ||
+			!Number.isInteger(data.blocking_count) ||
+			data.blocking_count < 0 ||
+			typeof data.base_definition_version !== 'string' ||
+			![data.contract_revision, data.base_revision, data.impact_token].every((value) => /^[a-f0-9]{64}$/.test(value))
+		)
+			throw new Error('invalid impact response');
+		schemaImpact.value = result.data;
+		schemaImpactKey.value = key;
+		return result.data;
+	} catch {
+		if (id === impactRequest) {
+			schemaImpact.value = undefined;
+			ElMessage.warning('影响检查失败，编辑内容已保留');
+		}
+	} finally {
+		if (id === impactRequest) schemaImpactLoading.value = false;
+	}
+}
+
 async function saveSchema() {
 	if (!schemaTarget.value) return;
 	let schema: Record<string, any>;
@@ -881,12 +955,32 @@ async function saveSchema() {
 	}
 	schemaSaving.value = true;
 	try {
-		await updateWidgetType(schemaTarget.value.id, typePayload(schemaTarget.value, { config_schema: schema }));
+		const key = JSON.stringify(schemaDraft.value);
+		const impact = !schemaImpact.value || schemaImpactStale.value ? await checkSchemaImpact() : schemaImpact.value;
+		if (!impact || key !== JSON.stringify(schemaDraft.value)) return;
+		if (impact.blocking_count) {
+			ElMessage.warning('请先处理不兼容的历史未绑定组件');
+			return;
+		}
+		await ElMessageBox.confirm(
+			`已绑定模板 ${impact.counts.bound_templates} 个、个人组件 ${impact.counts.bound_personal} 个保持原契约；${
+				impact.counts.drafts
+			} 个草稿在发布时采用新契约，${impact.counts.legacy_templates + impact.counts.legacy_personal} 个历史未绑定实例采用当前定义。确认保存？`,
+			'确认组件修改影响'
+		);
+		await updateWidgetType(schemaTarget.value.id, {
+			config_schema: schema,
+			base_contract_revision: impact.base_revision,
+			base_definition_version: impact.base_definition_version,
+			impact_token: impact.impact_token,
+		});
 		ElMessage.success('组件 Schema 已保存');
 		schemaVisible.value = false;
 		await reload();
 	} catch (e: any) {
-		ElMessage.error(e?.msg || 'Schema 保存失败');
+		if (e === 'cancel' || e === 'close') return;
+		schemaImpactKey.value = '';
+		ElMessage.error(e?.msg || 'Schema 保存失败，编辑内容已保留，请重新检查影响');
 	} finally {
 		schemaSaving.value = false;
 	}
@@ -894,6 +988,8 @@ async function saveSchema() {
 
 function typePayload(row: any, patch: Record<string, unknown>) {
 	return {
+		base_contract_revision: row.contract_revision,
+		base_definition_version: row.definition_version,
 		code: row.code,
 		name: row.name,
 		category: row.category,
@@ -1088,29 +1184,8 @@ function goPreview() {
 	router.push({ path: '/portal-home', query: { preview: 'draft' } });
 }
 
-async function publishDraft() {
-	if (!homePage.value?.id) return;
-	const { value } = await ElMessageBox.prompt('可填写本次发布说明（选填）', '发布门户草稿', {
-		confirmButtonText: '发布',
-		cancelButtonText: '取消',
-		inputPlaceholder: '例如：上线新版研发门户布局',
-	}).catch(() => ({ value: null }));
-	if (value === null) return;
-	publishing.value = true;
-	try {
-		await publishPortalDraft('home', homePage.value.version, value || undefined);
-		ElMessage.success('门户草稿已发布，普通用户将看到新版本');
-		await reload();
-	} catch (e: any) {
-		if (e?.code === 409 || e?.response?.status === 409) {
-			ElMessage.warning('草稿已被其他管理员更新，已刷新后请重新确认发布');
-			await reload();
-		} else {
-			ElMessage.error(e?.msg || '发布失败');
-		}
-	} finally {
-		publishing.value = false;
-	}
+function publishDraft() {
+	if (homePage.value?.id) publishReviewVisible.value = true;
 }
 
 async function openReleases() {
@@ -1128,11 +1203,17 @@ async function openReleases() {
 
 async function rollbackRelease(release: any) {
 	try {
-		await ElMessageBox.confirm(`确定回滚到正式版本 v${release.version} 吗？当前正式版本和草稿都会生成新的回滚结果。`, '确认回滚发布版本', {
-			type: 'warning',
-			confirmButtonText: '回滚',
-			cancelButtonText: '取消',
-		});
+		await ElMessageBox.confirm(
+			`确定回滚到正式版本 v${release.version} 吗？当前正式版本和草稿都会生成新的回滚结果。${
+				release.contract_state === 'bound' ? '将恢复已冻结的组件契约。' : '该历史版本未冻结组件契约，将使用当前类型定义。'
+			}`,
+			'确认回滚发布版本',
+			{
+				type: 'warning',
+				confirmButtonText: '回滚',
+				cancelButtonText: '取消',
+			}
+		);
 	} catch {
 		return;
 	}

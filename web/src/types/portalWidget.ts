@@ -8,6 +8,15 @@ export type PortalWidgetId = string | number;
 
 export type WidgetConfig = Record<string, unknown>;
 
+export interface PortalWidgetRuntime {
+	format: number;
+	componentVersion: number;
+	typeCode: string;
+	state: 'bound' | 'legacy' | 'preview' | 'invalid';
+	revision?: string;
+	diagnostic?: string;
+}
+
 export interface PortalWidgetChrome {
 	showHeader?: boolean;
 	toolbar?: Partial<Record<'more' | 'refresh' | 'close' | 'setting' | 'lock', boolean>>;
@@ -22,6 +31,7 @@ export interface PortalWidgetProps {
 	config?: WidgetConfig;
 	chrome?: PortalWidgetChrome;
 	dataAdapter?: string;
+	runtime?: PortalWidgetRuntime;
 }
 
 export interface PortalCardProps {
@@ -37,7 +47,7 @@ export interface PortalAppLink {
 	name?: string;
 	system_code?: string;
 	url?: string;
-  access_mode?: 'iam' | 'oa' | 'internal' | 'link' | string;
+	access_mode?: 'iam' | 'oa' | 'internal' | 'link' | string;
 	release_state?: 'building' | 'link' | 'sso' | string;
 	iam_target_system_id?: string;
 	[key: string]: unknown;

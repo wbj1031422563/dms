@@ -265,6 +265,7 @@ class PortalWidgetInstance(SoftDeleteCoreModel):
         related_name="instances", verbose_name="组件类型",
         help_text="PROTECT：有实例的类型不允许删除，只能下架",
     )
+    bound_contract = models.JSONField(default=dict, blank=True, verbose_name="绑定组件契约", help_text="服务端冻结的 Schema、默认外壳与运行版本；空对象为历史未绑定")
     title = models.CharField(max_length=64, verbose_name="实例标题", help_text="卡片标题栏显示名")
     chrome = models.JSONField(
         default=dict, blank=True, verbose_name="外壳配置",
@@ -392,6 +393,7 @@ class PortalUserWidget(SoftDeleteCoreModel):
         to="portal.PortalWidgetType", on_delete=models.PROTECT,
         related_name="user_widgets", verbose_name="组件类型",
     )
+    bound_contract = models.JSONField(default=dict, blank=True, verbose_name="绑定组件契约", help_text="服务端冻结的个人组件契约；后续配置保存仍按此版本校验")
     title = models.CharField(max_length=64, verbose_name="实例标题", help_text="用户可自定义")
     config = models.JSONField(
         default=dict, blank=True, verbose_name="实例配置",

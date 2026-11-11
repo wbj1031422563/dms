@@ -12,7 +12,7 @@ from portal.models import PortalWidgetInstance
 
 TEMPLATE_CACHE_TIMEOUT = 30
 REVISION_KEY_PREFIX = "portal:template-revision:"
-TEMPLATE_KEY_PREFIX = "portal:template:"
+TEMPLATE_KEY_PREFIX = "portal:template:v2:"
 
 
 def _revision_key(page_id):
@@ -86,6 +86,7 @@ def _build_template(page):
                 "title": instance.title,
                 "chrome": copy.deepcopy(instance.chrome or {}),
                 "config": copy.deepcopy(instance.config or {}),
+                "bound_contract": copy.deepcopy(instance.bound_contract),
                 "data_adapter": instance.data_adapter,
                 "scope_type": instance.scope_type,
                 "target_dept_ids": [item.id for item in instance.target_dept.all()],
@@ -99,7 +100,8 @@ def _build_template(page):
                 "status": instance.status,
                 "widget_type": {
                     "code": widget_type.code,
-                    "status": widget_type.status,
+                    "status": 0 if widget_type.is_deleted else widget_type.status,
+                    "config_schema": copy.deepcopy(widget_type.config_schema or {}),
                     "default_chrome": copy.deepcopy(widget_type.default_chrome or {}),
                 },
             }

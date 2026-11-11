@@ -9,6 +9,9 @@
  *   4. 未登记的 type 引擎自动回退 WidgetUnknown，页面不崩。
  */
 import { defineAsyncComponent, type Component } from 'vue';
+import type { PortalWidgetRuntime } from '/@/types/portalWidget';
+import WidgetUnknown from './WidgetUnknown.vue';
+import WidgetContractUnavailable from './WidgetContractUnavailable.vue';
 
 export const widgetRegistry: Record<string, Component> = {
 	'profile-card': defineAsyncComponent(() => import('./ProfileCard.vue')),
@@ -20,3 +23,26 @@ export const widgetRegistry: Record<string, Component> = {
 	'bi-report-list': defineAsyncComponent(() => import('./BiReportList.vue')),
 	'tool-download-list': defineAsyncComponent(() => import('./ToolDownloadList.vue')),
 };
+
+/** 每个已声明的运行版本都必须指向明确实现，禁止不匹配时自动选最新版本。 */
+export const widgetRuntimeRegistry: Record<number, Record<string, Component>> = { 1: widgetRegistry };
+
+export function supportsWidgetRuntime(type: string, version = 1) {
+	if (!Number.isSafeInteger(version) || version < 1) return false;
+	const catalog = widgetRuntimeRegistry[version];
+	return Boolean(catalog && Object.prototype.hasOwnProperty.call(catalog, type));
+}
+
+export function resolveWidgetRuntime(type: string, runtime?: PortalWidgetRuntime): Component {
+	if (runtime === undefined) return supportsWidgetRuntime(type) ? widgetRegistry[type] : WidgetUnknown; // 兼容旧接口。
+	if (
+		!runtime ||
+		runtime.format !== 1 ||
+		!['bound', 'legacy', 'preview'].includes(runtime.state) ||
+		!Number.isSafeInteger(runtime.componentVersion) ||
+		runtime.typeCode !== type ||
+		!supportsWidgetRuntime(type, runtime.componentVersion)
+	)
+		return WidgetContractUnavailable;
+	return widgetRuntimeRegistry[runtime.componentVersion][type];
+}

@@ -16,12 +16,15 @@ from django.db.models import Max
 from django.utils import timezone
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.renderers import JSONRenderer
 from rest_framework.views import APIView
 
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
+from dvadmin.utils.permission import has_api_permission
+from portal.contracts import existing_or_current, fingerprint, runtime_from_template, runtime_payload, type_revision, validate_contract_config
+from portal.publishing import prepare_publish, release_contract_state, type_impact, validate_release_bindings
 from portal.models import (
     PortalAuditLog,
     PortalPage,
@@ -48,13 +51,14 @@ from portal.template_cache import get_portal_template, invalidate_portal_templat
 from portal.rollout import evaluate_home_rollout
 from portal.schema import user_editable_schema
 from portal.visibility import visible_template_instances, visible_widget_instances
-from portal.validation import MAX_LAYOUT_ITEMS, validate_layout_values, validate_user_widget_config
+from portal.validation import MAX_LAYOUT_ITEMS, validate_layout_values
 
 logger = logging.getLogger(__name__)
 
 DRAFT_SUFFIX = "__draft"
 INSTANCE_COPY_FIELDS = (
     "widget_type_id",
+    "bound_contract",
     "title",
     "chrome",
     "config",
@@ -70,6 +74,7 @@ INSTANCE_COPY_FIELDS = (
 )
 INSTANCE_UPDATE_FIELDS = (
     "widget_type",
+    "bound_contract",
     "title",
     "chrome",
     "config",
@@ -94,7 +99,13 @@ def _portal_page_version(page):
         latest=Max("update_datetime")
     ).get("latest")
     candidates = [value for value in (page.update_datetime, latest_instance) if value is not None]
-    return max(candidates).isoformat() if candidates else ""
+    stamp = max(candidates).isoformat() if candidates else ""
+    definitions = set()
+    for instance in PortalWidgetInstance.objects.filter(page=page).select_related("widget_type"):
+        wt = instance.widget_type
+        revision = type_revision(wt) if page.code.endswith(DRAFT_SUFFIX) or not instance.bound_contract else ""
+        definitions.add((wt.pk, wt.status, wt.is_deleted, revision))
+    return fingerprint({"stamp": stamp, "types": sorted(definitions)})
 
 
 def _draft_page_code(page_code):
@@ -124,6 +135,7 @@ def _page_snapshot(page):
         )
         instances.append(values)
     return {
+        "snapshot_format": 2,
         "page": {
             "name": page.name,
             "layout_mode": page.layout_mode,
@@ -180,21 +192,20 @@ def _clone_page_to_draft(page, request):
     return draft, True
 
 
-def _update_instance_from_draft(source, target):
-    for field, value in _copy_instance_values(source).items():
+def _update_instance_from_draft(source, target, values):
+    for field, value in values.items():
         setattr(target, field, value)
     target.is_deleted = False
     target.save(update_fields=INSTANCE_UPDATE_FIELDS)
-    _sync_instance_scope(source, target)
 
 
-def _publish_draft(page, draft, request):
+def _publish_draft(page, draft, request, prepared, removed_ids):
     live_instances = {
         instance.id: instance
         for instance in PortalWidgetInstance.all_objects.filter(page=page)
     }
-    seen_ids = set()
-    for source in PortalWidgetInstance.all_objects.filter(page=draft).select_related("source_instance"):
+    for item in prepared:
+        source = item["source"]
         target = live_instances.get(source.source_instance_id) if source.source_instance_id else None
         if source.is_deleted:
             if target is not None and not target.is_deleted:
@@ -202,16 +213,18 @@ def _publish_draft(page, draft, request):
                 target.save(update_fields=["is_deleted", "update_datetime"])
             continue
         if target is None:
-            target = PortalWidgetInstance.objects.create(page=page, **_copy_instance_values(source))
+            values = {**_copy_instance_values(source), "bound_contract": item["contract"], "config": item["config"]}
+            target = PortalWidgetInstance.objects.create(page=page, **values)
             source.source_instance = target
             source.save(update_fields=["source_instance", "update_datetime"])
         else:
-            _update_instance_from_draft(source, target)
-        _sync_instance_scope(source, target)
-        seen_ids.add(target.id)
-
-    for target in live_instances.values():
-        if target.id not in seen_ids and not target.is_deleted:
+            values = {**_copy_instance_values(source), "bound_contract": item["contract"], "config": item["config"]}
+            _update_instance_from_draft(source, target, values)
+        target.target_dept.set(item["dept_ids"])
+        target.target_role.set(item["role_ids"])
+    for pk in removed_ids:
+        target = live_instances.get(pk)
+        if target is not None and not target.is_deleted:
             target.is_deleted = True
             target.save(update_fields=["is_deleted", "update_datetime"])
 
@@ -255,6 +268,7 @@ def _restore_page_snapshot(page, snapshot):
             continue
         target = existing.get(item["id"])
         values = {field: item.get(field) for field in INSTANCE_COPY_FIELDS if field in item}
+        values.setdefault("bound_contract", {})
         values["is_deleted"] = bool(item.get("is_deleted", False))
         if target is None:
             target = PortalWidgetInstance.objects.create(page=page, **values)
@@ -352,10 +366,19 @@ def _widget_type_audit_snapshot(instance):
         "status": instance.status,
         "allow_user_add": instance.allow_user_add,
         "sort": instance.sort,
+        "contract_revision": type_revision(instance),
     }
 
 
 # ==================== 管理端 CRUD（门户管理中心） ====================
+class PortalReviewPermission(BasePermission):
+    def has_permission(self, request, view):
+        if view.action == "publish_review":
+            return has_api_permission(request.user, "/api/portal/pages/publish-draft/", "POST") or has_api_permission(request.user, "/api/portal/pages/1/", "PUT")
+        pk = view.kwargs.get("pk")
+        return has_api_permission(request.user, f"/api/portal/widget-types/{pk}/", "PUT") or has_api_permission(request.user, request.path, request.method)
+
+
 
 
 class PortalPageViewSet(SoftDeleteViewSet):
@@ -402,13 +425,30 @@ class PortalPageViewSet(SoftDeleteViewSet):
                     "note": release.note,
                     "published_at": release.published_at.isoformat() if release.published_at else "",
                     "creator_name": getattr(release.creator, "name", "") if release.creator else "",
+                    "contract_state": release_contract_state(release.snapshot or {}),
                 }
                 for release in releases
             ]
         )
 
+    @action(detail=False, methods=["post"], url_path="publish-review", permission_classes=[IsAuthenticated, PortalReviewPermission])
+    def publish_review(self, request):
+        if not isinstance(request.data, dict) or not isinstance(request.data.get("page_code", "home"), str):
+            return ErrorResponse(msg="发布检查参数不合法", code=400, status=400)
+        code = request.data.get("page_code", "home")
+        page = PortalPage.objects.filter(code=code, status=1).first()
+        draft = PortalPage.objects.filter(code=_draft_page_code(code), status=1).first()
+        if page is None or draft is None:
+            return ErrorResponse(msg="正式页面或草稿不存在", code=404, status=404)
+        report, _, _ = prepare_publish(page, draft)
+        return DetailResponse(data={**report, "draft_version": _portal_page_version(draft)})
+
     @action(detail=False, methods=["post"], url_path="publish-draft")
     def publish_draft(self, request):
+        if not isinstance(request.data, dict) or not isinstance(request.data.get("page_code", "home"), str):
+            return ErrorResponse(msg="发布参数不合法", code=400, status=400)
+        if request.data.get("note") is not None and not isinstance(request.data["note"], str):
+            return ErrorResponse(msg="发布说明必须是文本", code=400, status=400)
         page_code = request.data.get("page_code", "home")
         expected_version = request.data.get("draft_version", "")
         with transaction.atomic():
@@ -419,7 +459,12 @@ class PortalPageViewSet(SoftDeleteViewSet):
             current_version = _portal_page_version(draft)
             if expected_version and expected_version != current_version:
                 return ErrorResponse(msg="草稿已被其他管理员更新，请刷新后再发布", code=409, status=409)
-            release = _publish_draft(page, draft, request)
+            report, prepared, removed_ids = prepare_publish(page, draft, lock_types=True)
+            if request.data.get("review_token") is not None and request.data["review_token"] != report["review_token"]:
+                return ErrorResponse(msg="草稿、可见范围或组件定义已变化，请重新检查后发布", code=409, status=409)
+            if report["errors"]:
+                return ErrorResponse(data=report, msg="草稿配置尚不能发布，请先修正检查项", code=400, status=400)
+            release = _publish_draft(page, draft, request, prepared, removed_ids)
         return DetailResponse(
             data={
                 "release_id": release.id,
@@ -444,6 +489,7 @@ class PortalPageViewSet(SoftDeleteViewSet):
                 return ErrorResponse(msg="发布版本不存在或不属于当前页面", code=404, status=404)
             if expected_version and expected_version != _portal_page_version(page):
                 return ErrorResponse(msg="正式门户已发生变化，请刷新发布历史后再回滚", code=409, status=409)
+            validate_release_bindings(release.snapshot or {})
             _restore_page_snapshot(page, release.snapshot or {})
             draft, _ = _clone_page_to_draft(page, request)
             _reset_draft_from_page(page, draft)
@@ -465,7 +511,7 @@ class PortalPageViewSet(SoftDeleteViewSet):
                 after={"release_id": rollback_release.id, "source_release_id": release.id},
             )
         return DetailResponse(
-            data={"release_id": rollback_release.id, "version": rollback_release.version},
+            data={"release_id": rollback_release.id, "version": rollback_release.version, "contract_state": release_contract_state(rollback_release.snapshot)},
             msg=f"已回滚到门户发布版本 v{release.version}",
         )
 
@@ -561,15 +607,47 @@ class PortalWidgetTypeViewSet(SoftDeleteViewSet):
     serializer_class = PortalWidgetTypeSerializer
     create_serializer_class = PortalWidgetTypeCreateUpdateSerializer
     update_serializer_class = PortalWidgetTypeCreateUpdateSerializer
+    impact_serializer_class = PortalWidgetTypeCreateUpdateSerializer
     search_fields = ["name", "code"]
     filterset_fields = ["category", "status", "allow_user_add"]
     renderer_classes = [JSONRenderer]
     extra_filter_class = []
 
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        if not isinstance(request.data, dict):
+            return ErrorResponse(msg="组件定义必须是对象", code=400, status=400)
+        self.get_object()
+        instance = self.get_queryset().select_for_update().get(pk=kwargs["pk"])
+        base = request.data.get("base_contract_revision")
+        if base is not None and base != type_revision(instance):
+            return ErrorResponse(msg="组件定义已变化，请刷新后重新检查影响", code=409, status=409)
+        definition_version = instance.update_datetime.isoformat() if instance.update_datetime else ""
+        if request.data.get("base_definition_version", definition_version) != definition_version:
+            return ErrorResponse(msg="组件管理配置已变化，请刷新后重试", code=409, status=409)
+        serializer = self.get_serializer(instance, data=request.data, partial=True, request=request)
+        serializer.is_valid(raise_exception=True)
+        if type_revision(instance, serializer.validated_data) != type_revision(instance):
+            impact = type_impact(instance, serializer.validated_data)
+            if request.data.get("impact_token") is not None and request.data["impact_token"] != impact["impact_token"]:
+                return ErrorResponse(msg="组件引用或配置已变化，请重新检查影响", code=409, status=409)
+            if impact["blocking_count"]:
+                return ErrorResponse(data=impact, msg="存在不兼容的未绑定组件，请先冻结旧契约或修正配置", code=409, status=409)
+        self.perform_update(serializer)
+        return DetailResponse(data=PortalWidgetTypeSerializer(instance).data, msg="组件定义已更新，已绑定实例保持原契约")
+
+    @action(detail=True, methods=["post"], url_path="impact", permission_classes=[IsAuthenticated, PortalReviewPermission])
+    def impact(self, request, pk=None):
+        if not isinstance(request.data, dict):
+            return ErrorResponse(msg="候选组件定义必须是对象", code=400, status=400)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=True, request=request)
+        serializer.is_valid(raise_exception=True)
+        return DetailResponse(data=type_impact(instance, serializer.validated_data))
+
     def perform_update(self, serializer):
         before = _widget_type_audit_snapshot(serializer.instance)
         instance = serializer.save()
-        PortalPage.objects.filter(widget_instances__widget_type=instance).update(update_datetime=timezone.now())
         _write_portal_audit(
             self.request,
             action="widget_type_update",
@@ -591,6 +669,7 @@ class PortalWidgetTypeViewSet(SoftDeleteViewSet):
                 "name": t.name,
                 "category": t.category,
                 "description": t.description,
+                "contract_revision": type_revision(t),
                 # 组件市场只暴露个人可配置字段，管理员字段仍留在管理端契约中。
                 "config_schema": user_editable_schema(t.config_schema),
                 "user_config_schema": user_editable_schema(t.config_schema),
@@ -763,8 +842,9 @@ def _merged_chrome(widget_type, chrome):
         if isinstance(widget_type, dict)
         else widget_type.default_chrome
     )
-    merged = dict(default_chrome or {})
-    merged.update(chrome or {})
+    merged = dict(default_chrome) if isinstance(default_chrome, dict) else {}
+    if isinstance(chrome, dict):
+        merged.update(chrome)
     return merged
 
 
@@ -818,6 +898,8 @@ class PortalHomeView(APIView):
 
         widgets = []
         suppressed_template_count = 0
+        legacy_contract_count = 0
+        invalid_contract_count = 0
         for inst in instances:
             wt = inst["widget_type"]
             if wt["status"] != 1:  # 类型下架后存量实例不渲染（数据保留）
@@ -826,13 +908,17 @@ class PortalHomeView(APIView):
             ov = overrides.get(inst["id"])
             if ov is not None and ov.hidden:
                 continue
+            resolved = runtime_from_template(inst, preview=preview)
+            legacy_contract_count += resolved["runtime"]["state"] == "legacy"
+            invalid_contract_count += resolved["runtime"]["state"] == "invalid"
             widgets.append({
                 "id": inst["id"],
                 "source": "template",
-                "type": wt["code"],
+                "type": resolved["type"],
                 "title": inst["title"],
-                "chrome": _merged_chrome(wt, inst["chrome"]),
-                "config": inst["config"],
+                "chrome": _merged_chrome(resolved, inst["chrome"]),
+                "config": resolved["config"],
+                "runtime": resolved["runtime"],
                 "dataAdapter": inst["data_adapter"],
                 "placeholder": inst["status"] == 2,
                 "layout": {
@@ -848,7 +934,7 @@ class PortalHomeView(APIView):
         suppressed_user_widgets = []
         if user is not None and not preview:
             for uw in PortalUserWidget.objects.filter(user=user).select_related("widget_type"):
-                if uw.widget_type.status != 1:
+                if uw.widget_type.status != 1 or uw.widget_type.is_deleted:
                     suppressed_user_widgets.append({
                         "id": uw.id,
                         "title": uw.title,
@@ -856,13 +942,17 @@ class PortalHomeView(APIView):
                         "reason": "组件类型已下架，数据保留，重新上架后自动恢复",
                     })
                     continue
+                resolved = runtime_payload(uw.widget_type, uw.bound_contract, uw.config)
+                legacy_contract_count += resolved["runtime"]["state"] == "legacy"
+                invalid_contract_count += resolved["runtime"]["state"] == "invalid"
                 widgets.append({
                     "id": f"u{uw.id}",
                     "source": "user",
-                    "type": uw.widget_type.code,
+                    "type": resolved["type"],
                     "title": uw.title,
-                    "chrome": _merged_chrome(uw.widget_type, uw.chrome),
-                    "config": uw.config,
+                    "chrome": _merged_chrome(resolved, uw.chrome),
+                    "config": resolved["config"],
+                    "runtime": resolved["runtime"],
                     "dataAdapter": "",
                     "placeholder": False,
                     "layout": {"slot": uw.slot, "sort": uw.sort, "x": uw.x, "y": uw.y, "w": uw.w, "h": uw.h},
@@ -877,6 +967,8 @@ class PortalHomeView(APIView):
             },
             "widgets": widgets,
             "degraded": {
+                "legacyContractCount": legacy_contract_count,
+                "invalidContractCount": invalid_contract_count,
                 "suppressedTemplateCount": suppressed_template_count,
                 "userWidgetCount": len(suppressed_user_widgets),
                 "userWidgets": suppressed_user_widgets,
@@ -1068,12 +1160,14 @@ class PortalUserWidgetViewSet(SoftDeleteViewSet):
         ValueError；PUT 全量又要前端回传全部字段。专用动作最干净。
         """
         obj = self.get_object()
+        if not isinstance(request.data, dict):
+            return ErrorResponse(msg="组件配置必须是对象", code=400, status=400)
         if not request.user.is_superuser and obj.user_id != request.user.id:
             return ErrorResponse(msg="只能修改自己的组件")
         try:
-            obj.config = validate_user_widget_config(
-                obj.widget_type, request.data.get("config") or {}
-            )
+            binding = existing_or_current(obj.widget_type, obj.bound_contract)
+            obj.config = validate_contract_config(binding, request.data.get("config", {}), user_scope=True)
+            obj.bound_contract = binding
         except ValidationError as exc:
             return ErrorResponse(
                 data=exc.detail,
@@ -1081,5 +1175,5 @@ class PortalUserWidgetViewSet(SoftDeleteViewSet):
                 code=400,
                 status=400,
             )
-        obj.save(update_fields=["config", "update_datetime"])
+        obj.save(update_fields=["config", "bound_contract", "update_datetime"])
         return DetailResponse(data={"id": obj.id, "config": obj.config}, msg="配置已保存")

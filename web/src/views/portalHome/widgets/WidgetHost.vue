@@ -18,6 +18,7 @@
 				:config="config"
 				:chrome="chrome"
 				:data-adapter="dataAdapter"
+				:runtime="runtime"
 				:onVnodeMounted="onWidgetMounted"
 				@saved="emit('saved')"
 			/>
@@ -37,6 +38,7 @@
 import { nextTick, onErrorCaptured, ref, shallowRef, watch, type Component, type VNode } from 'vue';
 import { WarningFilled } from '@element-plus/icons-vue';
 import { reportPortalTelemetry } from '/@/utils/portalTelemetry';
+import type { PortalWidgetRuntime } from '/@/types/portalWidget';
 
 defineOptions({ name: 'PortalWidgetHost' });
 
@@ -48,6 +50,7 @@ const props = defineProps<{
 	config?: Record<string, any>;
 	chrome?: Record<string, any>;
 	dataAdapter?: string;
+	runtime?: PortalWidgetRuntime;
 }>();
 
 const emit = defineEmits<{
@@ -114,12 +117,12 @@ onErrorCaptured((error) => {
 });
 
 watch(
-	() => [props.component, props.widgetId, props.type],
+	() => [props.component, props.widgetId, props.type, props.runtime?.revision],
 	() => {
 		failed.value = false;
 		renderKey.value += 1;
 		resetLoadMeasurement();
-	},
+	}
 );
 
 function retry() {

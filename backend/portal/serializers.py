@@ -15,9 +15,9 @@ from portal.validation import (
     validate_data_adapter,
     validate_layout_values,
     validate_widget_config,
-    validate_user_widget_config,
 )
-from portal.schema import validate_schema_definition
+from portal.schema import validate_schema_definition, user_editable_schema
+from portal.contracts import build_contract, existing_or_current, type_revision, validate_contract_config
 
 
 class PortalPageSerializer(CustomModelSerializer):
@@ -42,6 +42,15 @@ class PortalAuditLogSerializer(CustomModelSerializer):
 
 
 class PortalWidgetTypeSerializer(CustomModelSerializer):
+    contract_revision = serializers.SerializerMethodField()
+    definition_version = serializers.SerializerMethodField()
+
+    def get_definition_version(self, obj):
+        return obj.update_datetime.isoformat() if obj.update_datetime else ""
+
+    def get_contract_revision(self, obj):
+        return type_revision(obj)
+
     class Meta:
         model = PortalWidgetType
         fields = "__all__"
@@ -71,14 +80,26 @@ class PortalWidgetInstanceCreateUpdateSerializer(CustomModelSerializer):
     class Meta:
         model = PortalWidgetInstance
         fields = "__all__"
+        read_only_fields = ["bound_contract"]
 
     def validate(self, attrs):
         widget_type = attrs.get("widget_type") or getattr(self.instance, "widget_type", None)
         if widget_type is not None:
             config = attrs.get("config", getattr(self.instance, "config", {}))
-            attrs["config"] = validate_widget_config(widget_type, config)
+            page = attrs.get("page") or getattr(self.instance, "page", None)
+            binding = getattr(self.instance, "bound_contract", {})
+            same_type = self.instance is not None and widget_type.pk == self.instance.widget_type_id
+            if page and page.code.endswith("__draft"):
+                attrs["config"] = validate_widget_config(widget_type, config)
+                attrs["bound_contract"] = {}
+            else:
+                binding = existing_or_current(widget_type, binding) if same_type else build_contract(widget_type)
+                attrs["config"] = validate_contract_config(binding, config)
+                attrs["bound_contract"] = binding
 
         data_adapter = attrs.get("data_adapter", getattr(self.instance, "data_adapter", ""))
+        if "chrome" in attrs and not isinstance(attrs["chrome"], dict):
+            raise serializers.ValidationError({"chrome": "外壳配置必须是对象"})
         attrs["data_adapter"] = validate_data_adapter(data_adapter)
 
         page = attrs.get("page") or getattr(self.instance, "page", None)
@@ -100,6 +121,11 @@ class PortalUserWidgetSerializer(CustomModelSerializer):
     widget_type_code = serializers.CharField(source="widget_type.code", read_only=True)
     widget_type_name = serializers.CharField(source="widget_type.name", read_only=True)
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data.pop("bound_contract", None)
+        return data
+
     class Meta:
         model = PortalUserWidget
         fields = "__all__"
@@ -110,9 +136,15 @@ class PortalUserWidgetCreateUpdateSerializer(CustomModelSerializer):
     # 不设 read_only 的话 fields="__all__" 会把 user 当必填，POST 直接被校验拦下
     user = serializers.PrimaryKeyRelatedField(read_only=True)
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data.pop("bound_contract", None)
+        return data
+
     class Meta:
         model = PortalUserWidget
         fields = "__all__"
+        read_only_fields = ["bound_contract"]
 
     def validate(self, attrs):
         widget_type = attrs.get("widget_type") or getattr(self.instance, "widget_type", None)
@@ -131,8 +163,17 @@ class PortalUserWidgetCreateUpdateSerializer(CustomModelSerializer):
                         raise serializers.ValidationError({"widget_type": "同类型组件最多添加 3 份"})
 
             config = attrs.get("config", getattr(self.instance, "config", {}))
-            attrs["config"] = validate_user_widget_config(widget_type, config)
+            binding = getattr(self.instance, "bound_contract", {})
+            same_type = self.instance is not None and widget_type.pk == self.instance.widget_type_id
+            binding = existing_or_current(widget_type, binding) if same_type else build_contract(widget_type)
+            if self.instance is not None and "config" not in attrs and isinstance(config, dict):
+                editable = user_editable_schema(binding["config_schema"])
+                config = {key: value for key, value in config.items() if key in editable}
+            attrs["config"] = validate_contract_config(binding, config, user_scope=True)
+            attrs["bound_contract"] = binding
 
+        if "chrome" in attrs and not isinstance(attrs["chrome"], dict):
+            raise serializers.ValidationError({"chrome": "外壳配置必须是对象"})
         page = PortalPage.objects.filter(code="home", status=1).first()
         layout_values = {
             field: attrs.get(field, getattr(self.instance, field, None))
