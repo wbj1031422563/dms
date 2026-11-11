@@ -1,6 +1,6 @@
 <template>
 	<section class="dms-page-table" :aria-label="label" :aria-busy="loading">
-		<p v-if="compact && !error" class="dms-page-table__hint">左右滑动表格查看完整内容和操作</p>
+		<p v-if="compact && scrollHint && !error" class="dms-page-table__hint">左右滑动表格查看完整内容和操作</p>
 		<div v-if="selection && !error" class="dms-page-table__selection">
 			<span role="status">已选 {{ selectedCount }} 条（仅当前页）</span>
 			<el-button size="small" text :disabled="loading || !selectedCount" @click="clearSelection">清空选择</el-button>
@@ -27,6 +27,7 @@ const props = withDefaults(
 		loading?: boolean;
 		error?: boolean;
 		selection?: boolean;
+		scrollHint?: boolean;
 		rowKey?: string;
 		label: string;
 		errorTitle?: string;
@@ -34,7 +35,7 @@ const props = withDefaults(
 		emptyTitle?: string;
 		emptyAction?: string;
 	}>(),
-	{ rowKey: 'id', errorTitle: '列表加载失败', retryLabel: '重新加载', emptyTitle: '暂无数据' }
+	{ rowKey: 'id', scrollHint: true, errorTitle: '列表加载失败', retryLabel: '重新加载', emptyTitle: '暂无数据' }
 );
 const emit = defineEmits<{ (e: 'selection-change', value: object[]): void; (e: 'retry'): void; (e: 'empty-action'): void }>();
 const table = ref<TableInstance>();

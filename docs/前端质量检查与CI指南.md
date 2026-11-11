@@ -45,7 +45,7 @@ pnpm run lint:changed -- --fix
 
 基线无效、配置损坏或参数拼写错误会失败退出，不会退化为“没有改动”。中文/空格/特殊字符路径使用 Git NUL 分隔与直接参数数组传递，不交给 shell 拼接执行；删除文件跳过，重命名检查新路径。工具或依赖配置变动会自动扩展到公共平台范围。
 
-`lint:platform` 的维护范围见 `web/quality-scope.json`，当前覆盖 45 个文件，包括公共页面组件、低代码表单、引导、门户页面和 Widget、相关 API 与检查工具。`lint:changed` 对实际改动文件执行同一规则，两个门禁均要求 **0 error、0 warning**。不依据旧扫描快照豁免新问题。
+`lint:platform` 的维护范围见 `web/quality-scope.json`，当前覆盖 56 个文件，包括公共页面组件、低代码表单、引导、门户页面、图文投放、Widget、相关 API 与检查工具。`lint:changed` 对实际改动文件执行同一规则，两个门禁均要求 **0 error、0 warning**。不依据旧扫描快照豁免新问题。
 
 全量扫描和报告：
 

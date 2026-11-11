@@ -1,11 +1,15 @@
 <template>
 	<div v-loading="loading" class="portal-engine" :style="{ background: page?.bgcolor || 'var(--dms-page-bg)' }">
 		<template v-if="page">
+			<PromotionHost v-if="!previewMode && !editMode && page.code" :page="page.code" />
 			<!-- 顶栏：自定义入口 / 编辑态操作 -->
 			<div class="portal-engine__bar">
 				<span class="portal-engine__bar-title">{{ page.name }}</span>
 				<div class="portal-engine__bar-actions">
-					<template v-if="!editMode && !previewMode">
+					<el-button v-if="previewMode" size="small" @click="backToEditor">返回门户维护</el-button>
+					<el-button v-if="topicCode && !previewMode" size="small" @click="goPortalHome">返回门户首页</el-button>
+					<PortalNavigation v-if="!editMode && !previewMode" :groups="navigation" placement="menu" :current-topic="topicCode" />
+					<template v-if="!topicCode && !editMode && !previewMode">
 						<el-button size="small" :icon="EditPen" data-guide="portal-personalize" @click="enterEdit">自定义</el-button>
 					</template>
 					<template v-else-if="editMode">
@@ -17,9 +21,10 @@
 					</template>
 				</div>
 			</div>
+			<PortalNavigation v-if="!editMode && !previewMode" :groups="navigation" placement="shortcuts" :current-topic="topicCode" class="portal-engine__shortcuts" />
 			<el-alert
 				v-if="previewMode"
-				title="当前为管理员草稿预览，不会改变普通用户看到的正式首页。"
+				title="管理员草稿预览"
 				type="warning"
 				:closable="false"
 				show-icon
@@ -67,7 +72,7 @@
 							:component="resolveWidgetRuntime(w.type, w.runtime)"
 							:type="w.type"
 							:widget-id="w.id"
-							:page-code="previewMode ? 'home__draft' : 'home'"
+							:page-code="page.code"
 							:config="w.config"
 							:chrome="w.chrome"
 							:data-adapter="w.dataAdapter"
@@ -117,10 +122,16 @@
 		</template>
 
 		<!-- 降级（00 规划 §4.3）：引擎数据失败时保证门户可用 -->
-		<el-result v-else-if="!loading" icon="warning" title="门户引擎数据加载失败" sub-title="可重试，或回到旧版首页">
+		<el-result
+			v-else-if="!loading"
+			icon="warning"
+			:title="topicCode ? '专题门户暂不可用' : '门户引擎数据加载失败'"
+			:sub-title="topicCode ? '专题可能尚未发布、已停用或超出您的可见范围' : '可重试，或回到旧版首页'"
+		>
 			<template #extra>
 				<el-button type="primary" @click="load">重试</el-button>
-				<el-button @click="goLegacy">回旧版首页</el-button>
+				<el-button v-if="topicCode" @click="goPortalHome">返回门户首页</el-button>
+				<el-button v-else @click="goLegacy">回旧版首页</el-button>
 			</template>
 		</el-result>
 
@@ -153,12 +164,15 @@
  *   - 管理端统一排版走 batch_layout（阶段 2 门户管理中心），本页只动个人布局。
  * 降级：接口失败 → el-result + 回旧版首页。
  */
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Close, EditPen, Plus, Rank } from '@element-plus/icons-vue';
 import { VueDraggable } from 'vue-draggable-plus';
 import { request } from '/@/utils/service';
+import { getPortalHome, getPortalNavigation, type NavigationEntry, type NavigationGroup } from '/@/api/portal';
+import PortalNavigation from './PortalNavigation.vue';
+import PromotionHost from './promotions/PromotionHost.vue';
 import PortalCard from './widgets/PortalCard.vue';
 import WidgetHost from './widgets/WidgetHost.vue';
 import { resolveWidgetRuntime } from './widgets/registry';
@@ -167,6 +181,9 @@ import { reportPortalTelemetry } from '/@/utils/portalTelemetry';
 
 const router = useRouter();
 const route = useRoute();
+const topicCode = computed(() => (route.name === 'portalTopic' ? String(route.params.code || '') : ''));
+const navigation = ref<NavigationGroup<NavigationEntry>[]>([]);
+let loadSequence = 0;
 const loading = ref(false);
 const saving = ref(false);
 const page = ref<any>(null);
@@ -212,19 +229,27 @@ function portalFailureType(error: any): 'network' | 'timeout' | 'http' | 'unknow
 }
 
 async function load() {
+	const sequence = ++loadSequence;
 	loading.value = true;
 	const startedAt = performance.now();
 	const isDraftPreview = route.query.preview === 'draft';
-	const pageCode = isDraftPreview ? 'home__draft' : 'home';
+	const code = topicCode.value || 'home';
+	const isHome = code === 'home' && !topicCode.value;
+	const pageCode = isDraftPreview ? `${code}__draft` : code;
+	navigation.value = [];
+	if (!isDraftPreview) {
+		void getPortalNavigation()
+			.then((result) => {
+				if (sequence === loadSequence && Array.isArray(result.data?.groups)) navigation.value = result.data.groups;
+			})
+			.catch(() => {});
+	}
 	try {
-		const res: any = await request({
-			url: '/api/portal/home/',
-			method: 'get',
-			params: isDraftPreview ? { code: 'home__draft', preview: 'draft' } : { code: 'home' },
-		});
+		const res = await getPortalHome(code, isDraftPreview);
+		if (sequence !== loadSequence) return;
 		const data = res?.data;
 		if (data?.rollout) fallbackEnabled.value = data.rollout.fallback_enabled !== false;
-		if (data?.rollout?.use_engine === false && !isDraftPreview) {
+		if (isHome && data?.rollout?.use_engine === false && !isDraftPreview) {
 			page.value = null;
 			previewMode.value = false;
 			reportPortalTelemetry({
@@ -263,6 +288,7 @@ async function load() {
 			});
 		}
 	} catch (e: any) {
+		if (sequence !== loadSequence) return;
 		page.value = null;
 		degraded.value = { suppressedTemplateCount: 0, userWidgetCount: 0, userWidgets: [] };
 		reportPortalTelemetry({
@@ -273,9 +299,9 @@ async function load() {
 			preview: isDraftPreview,
 			status: 'failure',
 		});
-		if (!isDraftPreview && fallbackEnabled.value) void router.replace('/home-legacy');
+		if (isHome && !isDraftPreview && fallbackEnabled.value) void router.replace('/home-legacy');
 	} finally {
-		loading.value = false;
+		if (sequence === loadSequence) loading.value = false;
 	}
 }
 
@@ -427,7 +453,27 @@ function goLegacy() {
 	router.push('/home-legacy');
 }
 
-onMounted(load);
+function goPortalHome() {
+	void router.push('/portal-home');
+}
+
+function backToEditor() {
+	void router.push({ path: '/portal_admin', query: topicCode.value ? { page: topicCode.value } : {} });
+}
+
+watch(
+	[topicCode, () => route.query.preview],
+	() => {
+		page.value = null;
+		widgets.value = [];
+		editMode.value = false;
+		marketVisible.value = false;
+		fallbackEnabled.value = true;
+		void load();
+	},
+	{ immediate: true }
+);
+onBeforeUnmount(() => loadSequence++);
 </script>
 
 <style scoped>
@@ -469,6 +515,9 @@ onMounted(load);
 	margin-bottom: var(--dms-space-3);
 }
 .portal-engine__preview-tip {
+	margin-bottom: var(--dms-space-3);
+}
+.portal-engine__shortcuts {
 	margin-bottom: var(--dms-space-3);
 }
 .portal-engine__columns {

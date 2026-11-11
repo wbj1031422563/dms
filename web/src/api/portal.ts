@@ -1,4 +1,5 @@
 import { request } from '/@/utils/service';
+import type { PortalAppLink } from '/@/types/portalWidget';
 
 /** dvadmin 列表：data 可能是数组，也可能包在 data/results 里。 */
 export function unwrapList(res: any): any[] {
@@ -11,6 +12,58 @@ export function unwrapList(res: any): any[] {
 
 export function listPortalPages() {
 	return request({ url: '/api/portal/pages/', method: 'get', params: { limit: 1000 } });
+}
+
+export interface PortalTopic {
+	id: number;
+	code: string;
+	name: string;
+	status: number;
+	has_release: boolean;
+	scope_type: number;
+	target_role: number[];
+	target_dept: number[];
+}
+
+export function listPortalTopics(): Promise<{ data: PortalTopic[] }> {
+	return request({ url: '/api/portal/pages/topics/', method: 'get' });
+}
+
+export function createPortalTopic(data: { name: string; code: string; copy_from?: string }): Promise<{ data: PortalTopic }> {
+	return request({ url: '/api/portal/pages/topics/', method: 'post', data });
+}
+
+export function updatePortalTopic(id: number, data: Pick<PortalTopic, 'status' | 'scope_type' | 'target_role' | 'target_dept'>) {
+	return request({ url: `/api/portal/pages/${id}/topic-settings/`, method: 'put', data });
+}
+
+export type NavigationReference = { kind: 'topic' | 'menu' | 'app'; id: number };
+export type NavigationEntry =
+	| (NavigationReference & { kind: 'topic'; name: string; code: string })
+	| (NavigationReference & { kind: 'menu'; name: string; path: string })
+	| (NavigationReference & { kind: 'app'; name: string; app: PortalAppLink });
+export interface NavigationGroup<T = NavigationReference> {
+	name: string;
+	placement: 'menu' | 'shortcuts';
+	items: T[];
+}
+export interface NavigationSettings {
+	version: string;
+	configured: boolean;
+	groups: NavigationGroup[];
+	options: (NavigationReference & { name: string })[];
+}
+
+export function getPortalNavigation(): Promise<{ data: { groups: NavigationGroup<NavigationEntry>[] } }> {
+	return request({ url: '/api/portal/navigation/', method: 'get' });
+}
+
+export function getNavigationSettings(): Promise<{ data: NavigationSettings }> {
+	return request({ url: '/api/portal/navigation-settings/', method: 'get' });
+}
+
+export function saveNavigationSettings(version: string, groups: NavigationGroup[] | null): Promise<{ data: NavigationSettings }> {
+	return request({ url: '/api/portal/navigation-settings/', method: 'put', data: { version, groups } });
 }
 
 export function ensurePortalDraft(pageCode = 'home') {
@@ -74,8 +127,8 @@ export function rollbackPortalRelease(pageCode: string, releaseId: number, pageV
 	});
 }
 
-export function getPortalHome() {
-	return request({ url: '/api/portal/home/', method: 'get', params: { code: 'home' } });
+export function getPortalHome(code = 'home', preview = false) {
+	return request({ url: '/api/portal/home/', method: 'get', params: { code: preview ? `${code}__draft` : code, preview: preview ? 'draft' : undefined } });
 }
 
 export function getPortalHomeRollout() {
@@ -94,12 +147,12 @@ export function updateWidgetType(id: number, data: Record<string, unknown>) {
 	return request({ url: `/api/portal/widget-types/${id}/`, method: 'put', data });
 }
 
-export function listWidgetInstances() {
+export function listWidgetInstances(pageId?: number) {
 	// 不用 query.page 过滤：与 dvadmin 分页参数 page 撞名，会把「第几页」当成页面 FK。
 	return request({
 		url: '/api/portal/widget-instances/',
 		method: 'get',
-		params: { limit: 1000 },
+		params: { limit: 1000, page_id: pageId },
 	});
 }
 

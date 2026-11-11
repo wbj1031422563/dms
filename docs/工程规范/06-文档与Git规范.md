@@ -35,6 +35,7 @@ type(scope): 中文一句话描述 —— 补充说明（实测结论/原因）
 - scope：模块名（oa、iam、duty_schedule、gallery…），跨模块用逗号或省略。
 - "——"后写"为什么"或实测结论（项目已有惯例，保留）：如 `docs(oa): iframe 实测被拦 —— X-Frame-Options: sameorigin，前端默认改方案一`。
 - 一条 commit 一个主题；**禁止提交**：*.tar.gz、备份 SQL、密钥文件、Office 锁文件、日志（.gitignore 已覆盖大部分，新增违规文件先补 .gitignore 再提交）。
+- 数据库结构变更随 Django 迁移入库。影响新环境的门户默认菜单或数据时，更新 `bootstrap_portal` 并重新导出 [初始化 SQL](../../backend/portal/sql/portal_bootstrap.mysql.sql)。SQL 使用源码中的默认值，执行与复验步骤见 [开发设备门户初始化指南](../开发设备门户初始化指南.md)。
 
 ### 分支与 tag
 

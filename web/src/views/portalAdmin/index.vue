@@ -2,14 +2,17 @@
 	<PageShell
 		class="portal-admin"
 		title="门户管理中心"
-		description="当前编辑的是门户草稿，普通用户继续看到已发布版本；发布后才会切换正式首页。员工自己的拖拽仍存在个人层，互不影响。"
+		description="维护首页与专题页的草稿、卡片和发布记录。员工可单独调整自己的首页。"
 	>
 		<template #actions>
+			<PortalPageManager :disabled="loading || saving || publishing" @select="selectPage" @changed="refreshPageSettings" />
+			<PortalNavigationManager />
+			<PortalPromotionManager />
 			<el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
 			<el-button :disabled="!homePage?.id" @click="openRevisions">历史版本</el-button>
 			<el-button :disabled="!homePage?.id" @click="openReleases">发布历史</el-button>
 			<el-button type="success" :loading="publishing" :disabled="!homePage?.id" @click="publishDraft">发布草稿</el-button>
-			<el-button type="primary" :icon="View" data-guide="portal-preview-draft" @click="goPreview">预览草稿</el-button>
+			<el-button type="primary" :icon="View" :disabled="!homePage?.id" data-guide="portal-preview-draft" @click="goPreview">预览草稿</el-button>
 		</template>
 
 		<PageState
@@ -32,12 +35,12 @@
 
 			<PageSection label="门户配置">
 				<el-tabs v-model="tab" @tab-change="handleTabChange">
-					<el-tab-pane label="首页排版" name="layout">
+					<el-tab-pane :label="activePageCode === 'home' ? '首页排版' : '专题排版'" name="layout">
 						<div class="portal-admin__toolbar">
 							<span class="portal-admin__page-name">{{ homePage?.name || 'home' }}</span>
 							<el-tag size="small" type="warning">草稿</el-tag>
 							<el-tag size="small">{{ layoutModeLabel }}</el-tag>
-							<span class="portal-admin__published-version">正式版本：{{ publishedVersion || '尚未发布' }}</span>
+							<span class="portal-admin__published-version">{{ activePageCode }} · {{ !liveEnabled ? '已停用' : hasRelease ? '正式页已就绪' : '尚未发布' }}</span>
 							<el-button size="small" type="success" plain :icon="Plus" @click="openAdd">添加卡片</el-button>
 							<el-button size="small" type="primary" :loading="saving" @click="saveLayout">保存排版</el-button>
 						</div>
@@ -73,7 +76,7 @@
 						</div>
 					</el-tab-pane>
 
-					<el-tab-pane label="灰度与回退" name="rollout">
+					<el-tab-pane v-if="activePageCode === 'home'" label="灰度与回退" name="rollout">
 						<el-alert
 							title="策略独立于草稿发布：关闭引擎或不满足灰度条件时，普通用户自动进入旧版首页；管理员草稿预览仍可正常使用。"
 							type="warning"
@@ -462,7 +465,7 @@
 			<el-empty v-if="!releaseLoading && !releases.length" description="暂无正式发布版本" />
 		</PageDialog>
 
-		<PageDialog v-model="revisionVisible" class="portal-admin__dialog" title="首页布局历史版本" width="760px">
+		<PageDialog v-model="revisionVisible" class="portal-admin__dialog" title="门户布局历史版本" width="760px">
 			<el-alert
 				title="回滚只恢复页面布局和卡片位置，不会覆盖组件配置、可见范围和上下架状态。"
 				type="info"
@@ -482,7 +485,7 @@
 			</el-table>
 			<el-empty v-if="!revisionLoading && !revisions.length" description="暂无布局快照" />
 		</PageDialog>
-		<PortalPublishReviewDialog v-model="publishReviewVisible" @published="reload" @busy="publishing = $event" />
+	<PortalPublishReviewDialog v-model="publishReviewVisible" :page-code="activePageCode" @published="reload" @busy="publishing = $event" />
 	</PageShell>
 </template>
 
@@ -491,8 +494,8 @@
  * 门户管理中心（阶段 2）：管理员改全员默认模板。
  * 排版保存走 batch_layout；个人自定义仍走 /portal-home 的 user-layout。
  */
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Rank, Refresh, View } from '@element-plus/icons-vue';
 import { VueDraggable } from 'vue-draggable-plus';
@@ -503,6 +506,9 @@ import PageToolbar from '/@/components/page/PageToolbar.vue';
 import PageState from '/@/components/page/PageState.vue';
 import PageDialog from '/@/components/page/PageDialog.vue';
 import PortalPublishReviewDialog from './components/PortalPublishReviewDialog.vue';
+import PortalPageManager from './components/PortalPageManager.vue';
+import PortalNavigationManager from './components/PortalNavigationManager.vue';
+import PortalPromotionManager from './components/PortalPromotionManager.vue';
 import PortalTypeImpactSummary from './components/PortalTypeImpactSummary.vue';
 import { useCompactPage } from '/@/components/page/useCompactPage';
 import {
@@ -546,12 +552,18 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
 	instance_delete: '删除卡片',
 	widget_type_update: '修改组件类型',
 	draft_create: '创建草稿',
+	topic_create: '创建专题',
+	topic_settings: '调整专题设置',
+	navigation_update: '更新门户菜单',
+	promotion_publish: '发布门户投放',
+	promotion_disable: '停用门户投放',
 	page_publish: '发布门户',
 	page_publish_rollback: '回滚发布版本',
 	home_rollout_update: '修改灰度回退策略',
 };
 
 const router = useRouter();
+const route = useRoute();
 const tab = ref('layout');
 const loading = ref(false);
 const loadError = ref(false);
@@ -560,6 +572,13 @@ const publishing = ref(false);
 const publishReviewVisible = ref(false);
 const compact = useCompactPage();
 const homePage = ref<any>(null);
+const activePageCode = computed(() => {
+	const code = route.query.page;
+	return typeof code === 'string' && /^[a-z][a-z0-9-]{1,47}$/.test(code) ? code : 'home';
+});
+const hasRelease = ref(false);
+const liveEnabled = ref(true);
+let pageRequest = 0;
 const publishedVersion = ref('');
 const types = ref<any[]>([]);
 const instances = ref<any[]>([]);
@@ -1037,29 +1056,40 @@ function rebuildCols() {
 }
 
 async function reload() {
-	if (loading.value) return;
+	const sequence = ++pageRequest;
 	loading.value = true;
 	loadError.value = false;
 	try {
-		const [draftRes, typeRes, homeRes] = await Promise.all([ensurePortalDraft('home'), listWidgetTypes(), getPortalHome()]);
+		const code = activePageCode.value;
+		const [draftRes, typeRes, homeRes] = await Promise.all([ensurePortalDraft(code), listWidgetTypes(), code === 'home' ? getPortalHome() : null]);
+		if (sequence !== pageRequest) return;
 		const draft = draftRes?.data?.draft;
+		const instRes = draft?.id ? await listWidgetInstances(draft.id) : null;
+		if (sequence !== pageRequest) return;
 		publishedVersion.value = draftRes?.data?.published_version || homeRes?.data?.page?.version || '';
+		hasRelease.value = code === 'home' || draftRes?.data?.has_release === true;
+		liveEnabled.value = draftRes?.data?.published?.status !== 0;
 		homePage.value = draft ? { ...draft, version: draftRes?.data?.draft_version || '', published_version: publishedVersion.value } : null;
 		types.value = unwrapList(typeRes);
-		if (homePage.value?.id) {
-			const instRes = await listWidgetInstances();
-			instances.value = unwrapList(instRes).filter((w) => w.page === homePage.value.id);
-		} else {
-			instances.value = [];
-		}
+		instances.value = draft?.id ? unwrapList(instRes).filter((w) => w.page === draft.id) : [];
 		rebuildCols();
 	} catch (e: any) {
+		if (sequence !== pageRequest) return;
 		loadError.value = true;
 		homePage.value = null;
 		ElMessage.error(e?.msg || '加载门户配置失败');
 	} finally {
-		loading.value = false;
+		if (sequence === pageRequest) loading.value = false;
 	}
+}
+
+function selectPage(code: string) {
+	if (loading.value || saving.value || publishing.value) return;
+	if (code !== activePageCode.value) void router.replace({ query: { ...route.query, page: code === 'home' ? undefined : code } });
+}
+
+function refreshPageSettings(code: string) {
+	if (code === activePageCode.value) void reload();
 }
 
 async function saveLayout() {
@@ -1181,7 +1211,10 @@ async function toggleType(row: any, field: 'status' | 'allow_user_add', v: boole
 }
 
 function goPreview() {
-	router.push({ path: '/portal-home', query: { preview: 'draft' } });
+	const code = activePageCode.value;
+	void router.push(
+		code === 'home' ? { path: '/portal-home', query: { preview: 'draft' } } : { name: 'portalTopic', params: { code }, query: { preview: 'draft' } }
+	);
 }
 
 function publishDraft() {
@@ -1192,7 +1225,7 @@ async function openReleases() {
 	releaseVisible.value = true;
 	releaseLoading.value = true;
 	try {
-		const res: any = await listPortalReleases('home');
+		const res: any = await listPortalReleases(activePageCode.value);
 		releases.value = res?.data || [];
 	} catch (e: any) {
 		ElMessage.error(e?.msg || '加载发布历史失败');
@@ -1219,7 +1252,7 @@ async function rollbackRelease(release: any) {
 	}
 	releaseLoading.value = true;
 	try {
-		await rollbackPortalRelease('home', release.id, publishedVersion.value);
+		await rollbackPortalRelease(activePageCode.value, release.id, publishedVersion.value);
 		ElMessage.success(`已回滚到正式版本 v${release.version}`);
 		releaseVisible.value = false;
 		await reload();
@@ -1365,7 +1398,16 @@ async function rollback(revision: any) {
 	}
 }
 
-onMounted(reload);
+watch(
+	activePageCode,
+	() => {
+		homePage.value = null;
+		tab.value = 'layout';
+		void reload();
+	},
+	{ immediate: true }
+);
+onBeforeUnmount(() => pageRequest++);
 </script>
 
 <style scoped>
