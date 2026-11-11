@@ -151,6 +151,12 @@ export const staticRoutes: Array<RouteRecordRaw> = [
 		},
 	},
 	{
+		path: '/portal-page/:code',
+		name: 'portalTopic',
+		component: () => import('/@/views/portalHome/index.vue'),
+		meta: { title: '专题门户' },
+	},
+	{
 		// 门户管理中心：管理员维护全员默认模板；用户个性化配置仍在 portal-home 内完成
 		// 保留下划线路径以兼容现有菜单与工作日志中的入口约定。
 		path: '/portal_admin',

@@ -5,6 +5,7 @@ from portal.views import (
     PortalHomeView,
     PortalAuditLogViewSet,
     PortalPageViewSet,
+    PortalTopicNavigationView,
     PortalUserLayoutView,
     PortalUserWidgetViewSet,
     PortalWidgetInstanceViewSet,
@@ -24,6 +25,7 @@ router.register("api/portal/user-widgets", PortalUserWidgetViewSet, basename="po
 
 urlpatterns = [
     path("api/portal/home/", PortalHomeView.as_view(), name="portal-home"),
+    path("api/portal/topic-navigation/", PortalTopicNavigationView.as_view(), name="portal-topic-navigation"),
     path("api/portal/user-layout/", PortalUserLayoutView.as_view(), name="portal-user-layout"),
     path("api/portal/telemetry/", PortalTelemetryView.as_view(), name="portal-telemetry"),
     path("api/portal/home-rollout/", PortalHomeRolloutView.as_view(), name="portal-home-rollout"),

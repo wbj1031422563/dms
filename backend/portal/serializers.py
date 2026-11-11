@@ -30,6 +30,7 @@ class PortalPageCreateUpdateSerializer(CustomModelSerializer):
     class Meta:
         model = PortalPage
         fields = "__all__"
+        read_only_fields = ["scope_type", "target_role", "target_dept"]
 
 
 class PortalAuditLogSerializer(CustomModelSerializer):

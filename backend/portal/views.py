@@ -11,7 +11,7 @@
 
 import logging
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Max
 from django.utils import timezone
 from rest_framework.decorators import action
@@ -52,10 +52,10 @@ from portal.rollout import evaluate_home_rollout
 from portal.schema import user_editable_schema
 from portal.visibility import visible_template_instances, visible_widget_instances
 from portal.validation import MAX_LAYOUT_ITEMS, validate_layout_values
+from portal.topics import DRAFT_SUFFIX, TopicCreateSerializer, TopicReadSerializer, TopicSettingsSerializer, is_topic_code, topic_pages, visible_topics
 
 logger = logging.getLogger(__name__)
 
-DRAFT_SUFFIX = "__draft"
 INSTANCE_COPY_FIELDS = (
     "widget_type_id",
     "bound_contract",
@@ -112,6 +112,14 @@ def _draft_page_code(page_code):
     return f"{page_code}{DRAFT_SUFFIX}"
 
 
+def _managed_pages(code):
+    if code == "home":
+        return PortalPage.objects.filter(code=code, status=1)
+    if is_topic_code(code):
+        return PortalPage.objects.filter(code=code)
+    return PortalPage.objects.none()
+
+
 def _copy_instance_values(instance):
     return {field: getattr(instance, field) for field in INSTANCE_COPY_FIELDS}
 
@@ -161,7 +169,7 @@ def _clone_page_to_draft(page, request):
 
     user = request.user if getattr(request.user, "is_authenticated", False) else None
     draft = PortalPage.objects.create(
-        name=f"{page.name}（草稿）"[:64],
+        name=page.name if is_topic_code(page.code) else f"{page.name}（草稿）"[:64],
         code=draft_code,
         layout_mode=page.layout_mode,
         layout_config=page.layout_config or {},
@@ -256,6 +264,8 @@ def _publish_draft(page, draft, request, prepared, removed_ids):
 def _restore_page_snapshot(page, snapshot):
     page_data = snapshot.get("page") or {}
     for field in ("name", "layout_mode", "layout_config", "bgcolor", "styleid", "is_remember_tab", "status", "sort"):
+        if field == "status" and is_topic_code(page.code):
+            continue  # 停用是即时运行策略，回滚内容不重新开启投放。
         if field in page_data:
             setattr(page, field, page_data[field])
     page.update_datetime = timezone.now()
@@ -290,7 +300,11 @@ def _restore_page_snapshot(page, snapshot):
 
 def _reset_draft_from_page(page, draft):
     for field in ("name", "layout_mode", "layout_config", "bgcolor", "styleid", "is_remember_tab", "status", "sort"):
-        setattr(draft, field, getattr(page, field) if field != "name" else f"{page.name}（草稿）"[:64])
+        setattr(draft, field, getattr(page, field))
+    if is_topic_code(page.code):
+        draft.status = 1
+    else:
+        draft.name = f"{page.name}（草稿）"[:64]
     draft.update_datetime = timezone.now()
     draft.save(update_fields=["name", "layout_mode", "layout_config", "bgcolor", "styleid", "is_remember_tab", "status", "sort", "update_datetime"])
     PortalWidgetInstance.all_objects.filter(page=draft).delete()
@@ -379,6 +393,14 @@ class PortalReviewPermission(BasePermission):
         return has_api_permission(request.user, f"/api/portal/widget-types/{pk}/", "PUT") or has_api_permission(request.user, request.path, request.method)
 
 
+class PortalTopicPermission(BasePermission):
+    def has_permission(self, request, view):
+        if view.action == "topic_settings":
+            return has_api_permission(request.user, f"/api/portal/pages/{view.kwargs['pk']}/", "PUT")
+        if request.method in {"GET", "HEAD"}:
+            return has_api_permission(request.user, "/api/portal/pages/", "GET") or has_api_permission(request.user, "/api/portal/pages/ensure-draft/", "POST")
+        return has_api_permission(request.user, "/api/portal/pages/", "POST")
+
 
 
 class PortalPageViewSet(SoftDeleteViewSet):
@@ -391,18 +413,82 @@ class PortalPageViewSet(SoftDeleteViewSet):
     renderer_classes = [JSONRenderer]
     extra_filter_class = []  # 门户模板全院一份，不按创建人部门过滤
 
+    @action(detail=False, methods=["get", "post"], url_path="topics", permission_classes=[IsAuthenticated, PortalTopicPermission])
+    def topics(self, request):
+        if request.method in {"GET", "HEAD"}:
+            pages = topic_pages().prefetch_related("target_role", "target_dept")
+            return DetailResponse(data=TopicReadSerializer(pages, many=True).data)
+        serializer = TopicCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if serializer.validated_data.get("copy_from") and not (
+            has_api_permission(request.user, "/api/portal/pages/", "GET")
+            or has_api_permission(request.user, "/api/portal/pages/ensure-draft/", "POST")
+        ):
+            return ErrorResponse(msg="无权读取复制来源", code=403, status=403)
+        try:
+            with transaction.atomic():
+                copy_code = serializer.validated_data.pop("copy_from", None)
+                source = _managed_pages(copy_code).select_for_update().first() if copy_code else None
+                if copy_code and (
+                    source is None or source.layout_mode != "slot"
+                    or (source.code != "home" and not PortalPageRelease.objects.filter(page=source).exists())
+                ):
+                    raise ValidationError({"copy_from": "请选择已有正式版本的槽位页面作为复制来源"})
+                page = serializer.save(
+                    creator=request.user,
+                    layout_config=source.layout_config if source else {"slots": [{"flag": "center", "size": "100%"}]},
+                )
+                if source:
+                    page.scope_type = source.scope_type if source.code != "home" else 3
+                    page.save(update_fields=["scope_type"])
+                    page.target_role.set(source.target_role.all() if page.scope_type == 1 else [])
+                    page.target_dept.set(source.target_dept.all() if page.scope_type == 2 else [])
+                draft, _ = _clone_page_to_draft(page, request)
+                if source:
+                    for instance in PortalWidgetInstance.objects.filter(page=source):
+                        values = _copy_instance_values(instance)
+                        values["bound_contract"] = {}
+                        copied = PortalWidgetInstance.objects.create(page=draft, creator=request.user, **values)
+                        _sync_instance_scope(instance, copied)
+                _write_portal_audit(request, action="topic_create", target_type="page", target_id=page.code,
+                                    summary=f"新建专题门户：{page.name}", page=page, after={"copy_from": copy_code})
+        except IntegrityError:
+            if PortalPage.all_objects.filter(code__in=[serializer.validated_data["code"], _draft_page_code(serializer.validated_data["code"])]).exists():
+                return ErrorResponse(msg="页面标识已被使用，请更换", code=409, status=409)
+            raise
+        page.has_release = False
+        return DetailResponse(data=TopicReadSerializer(page).data)
+
+    @action(detail=True, methods=["put"], url_path="topic-settings", permission_classes=[IsAuthenticated, PortalTopicPermission])
+    @transaction.atomic
+    def topic_settings(self, request, pk=None):
+        page = topic_pages().select_for_update().filter(pk=pk).first()
+        if page is None:
+            return ErrorResponse(msg="专题门户不存在", code=404, status=404)
+        before = TopicReadSerializer(page).data
+        serializer = TopicSettingsSerializer(page, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        after = TopicReadSerializer(page).data
+        _write_portal_audit(request, action="topic_settings", target_type="page", target_id=page.code,
+                            summary=f"调整专题可见范围与状态：{page.name}", page=page, before=before, after=after)
+        return DetailResponse(data=after)
+
     @action(detail=False, methods=["post"], url_path="ensure-draft")
     def ensure_draft(self, request):
+        if not isinstance(request.data, dict):
+            return ErrorResponse(msg="页面参数不合法", code=400, status=400)
         page_code = request.data.get("page_code", "home")
-        page = PortalPage.objects.filter(code=page_code, status=1).first()
-        if page is None:
-            return ErrorResponse(msg="正式门户页面不存在或已停用", code=404, status=404)
         with transaction.atomic():
+            page = _managed_pages(page_code).select_for_update().first()
+            if page is None:
+                return ErrorResponse(msg="正式门户页面不存在或已停用", code=404, status=404)
             draft, created = _clone_page_to_draft(page, request)
         return DetailResponse(
             data={
                 "draft": PortalPageSerializer(draft, context={"request": request}).data,
-                "published": {"id": page.id, "code": page.code, "name": page.name},
+                "published": {"id": page.id, "code": page.code, "name": page.name, "status": page.status},
+                "has_release": page.code == "home" or PortalPageRelease.objects.filter(page=page).exists(),
                 "draft_version": _portal_page_version(draft),
                 "published_version": _portal_page_version(page),
                 "created": created,
@@ -413,7 +499,7 @@ class PortalPageViewSet(SoftDeleteViewSet):
     @action(detail=False, methods=["get"], url_path="releases")
     def releases(self, request):
         page_code = request.query_params.get("page_code", "home")
-        page = PortalPage.objects.filter(code=page_code, status=1).first()
+        page = _managed_pages(page_code).first()
         if page is None:
             return ErrorResponse(msg="正式门户页面不存在或已停用", code=404, status=404)
         releases = PortalPageRelease.objects.filter(page=page).select_related("creator")[:30]
@@ -436,7 +522,7 @@ class PortalPageViewSet(SoftDeleteViewSet):
         if not isinstance(request.data, dict) or not isinstance(request.data.get("page_code", "home"), str):
             return ErrorResponse(msg="发布检查参数不合法", code=400, status=400)
         code = request.data.get("page_code", "home")
-        page = PortalPage.objects.filter(code=code, status=1).first()
+        page = _managed_pages(code).first()
         draft = PortalPage.objects.filter(code=_draft_page_code(code), status=1).first()
         if page is None or draft is None:
             return ErrorResponse(msg="正式页面或草稿不存在", code=404, status=404)
@@ -452,7 +538,7 @@ class PortalPageViewSet(SoftDeleteViewSet):
         page_code = request.data.get("page_code", "home")
         expected_version = request.data.get("draft_version", "")
         with transaction.atomic():
-            page = PortalPage.objects.select_for_update().filter(code=page_code, status=1).first()
+            page = _managed_pages(page_code).select_for_update().first()
             draft = PortalPage.objects.select_for_update().filter(code=_draft_page_code(page_code), status=1).first()
             if page is None or draft is None:
                 return ErrorResponse(msg="正式页面或草稿不存在，请先准备草稿", code=404, status=404)
@@ -477,11 +563,13 @@ class PortalPageViewSet(SoftDeleteViewSet):
 
     @action(detail=False, methods=["post"], url_path="rollback-release")
     def rollback_release(self, request):
+        if not isinstance(request.data, dict):
+            return ErrorResponse(msg="回滚参数不合法", code=400, status=400)
         page_code = request.data.get("page_code", "home")
         release_id = request.data.get("release_id")
         expected_version = request.data.get("page_version", "")
         with transaction.atomic():
-            page = PortalPage.objects.select_for_update().filter(code=page_code, status=1).first()
+            page = _managed_pages(page_code).select_for_update().first()
             if page is None:
                 return ErrorResponse(msg="正式门户页面不存在或已停用", code=404, status=404)
             release = PortalPageRelease.objects.filter(page=page, id=release_id).first()
@@ -693,6 +781,15 @@ class PortalWidgetInstanceViewSet(SoftDeleteViewSet):
     renderer_classes = [JSONRenderer]
     extra_filter_class = []  # 可见范围走 scope_type，不走部门数据权限
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if self.action == "list" and "page_id" in self.request.query_params:
+            page_id = self.request.query_params["page_id"]
+            if not page_id.isascii() or not page_id.isdecimal() or len(page_id) > 18:
+                raise ValidationError({"page_id": "页面 ID 不合法"})
+            return queryset.filter(page_id=int(page_id))
+        return queryset
+
     def perform_create(self, serializer):
         instance = serializer.save()
         PortalPage.objects.filter(id=instance.page_id).update(update_datetime=timezone.now())
@@ -862,18 +959,27 @@ class PortalHomeView(APIView):
         code = request.query_params.get("code", "home")
         preview = request.query_params.get("preview") == "draft"
         user = request.user if getattr(request.user, "is_authenticated", False) else None
-        if code != "home" and not (
-            preview
-            and code == _draft_page_code("home")
-            and user is not None
-            and getattr(user, "is_staff", False)
-        ):
-            return ErrorResponse(msg="门户页面不存在或无权预览", code=403, status=403)
-        page = PortalPage.objects.filter(code=code, status=1).first()
+        is_home = code in {"home", _draft_page_code("home")}
+        if code == "home":
+            page = _managed_pages(code).first()
+            preview = False
+        elif code.endswith(DRAFT_SUFFIX):
+            live_code = code.removesuffix(DRAFT_SUFFIX)
+            can_preview = user and (
+                user.is_staff if is_home else has_api_permission(user, "/api/portal/pages/ensure-draft/", "POST")
+            )
+            if not preview or not can_preview or not _managed_pages(live_code).exists():
+                return ErrorResponse(msg="门户页面不存在或无权预览", code=403, status=403)
+            page = PortalPage.objects.filter(code=code, status=1).first()
+        else:
+            page = visible_topics(user).filter(code=code).first() if is_topic_code(code) else None
+            if page is None:
+                return ErrorResponse(msg="专题未发布、已停用或无权访问", code=403, status=403)
+            preview = False
         if page is None:
             return DetailResponse(data=None, msg=f"页面 {code} 未配置或已停用")
 
-        rollout = evaluate_home_rollout(page, user=user, preview=preview)
+        rollout = evaluate_home_rollout(page, user=user, preview=preview) if is_home else {"use_engine": True, "fallback_enabled": False}
         if not rollout["use_engine"]:
             return DetailResponse(
                 data={
@@ -889,7 +995,7 @@ class PortalHomeView(APIView):
         instances = visible_template_instances(user, template)
 
         overrides = {}
-        if user is not None and not preview:
+        if is_home and user is not None and not preview:
             visible_instance_ids = [item["id"] for item in instances]
             overrides = {
                 o.instance_id: o
@@ -932,7 +1038,7 @@ class PortalHomeView(APIView):
             })
 
         suppressed_user_widgets = []
-        if user is not None and not preview:
+        if is_home and user is not None and not preview:
             for uw in PortalUserWidget.objects.filter(user=user).select_related("widget_type"):
                 if uw.widget_type.status != 1 or uw.widget_type.is_deleted:
                     suppressed_user_widgets.append({
@@ -975,6 +1081,14 @@ class PortalHomeView(APIView):
             },
         }
         return DetailResponse(data=data)
+
+
+class PortalTopicNavigationView(APIView):
+    permission_classes = [IsAuthenticated]
+    renderer_classes = [JSONRenderer]
+
+    def get(self, request):
+        return DetailResponse(data=list(visible_topics(request.user).values("code", "name")))
 
 
 class PortalUserLayoutView(APIView):

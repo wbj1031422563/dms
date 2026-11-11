@@ -8,7 +8,7 @@ export type PortalTelemetryEvent =
 
 export type PortalTelemetryPayload = {
 	event: PortalTelemetryEvent;
-	page_code: 'home' | 'home__draft';
+	page_code: string;
 	widget_id?: string | number;
 	widget_type?: string;
 	duration_ms: number;
@@ -28,6 +28,7 @@ function boundedInteger(value: number, max: number) {
  * 上报失败不影响首页和 Widget 的正常交互，也不把异常对象、业务数据带到服务端。
  */
 export function reportPortalTelemetry(payload: PortalTelemetryPayload) {
+	if (payload.page_code !== 'home' && payload.page_code !== 'home__draft') return;
 	const data: Record<string, unknown> = {
 		event: payload.event,
 		page_code: payload.page_code,

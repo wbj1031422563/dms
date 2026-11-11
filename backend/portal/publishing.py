@@ -70,6 +70,8 @@ def prepare_publish(page, draft, *, lock_types=False):
                           "component_version": 1, "revision": "", "errors": [], "placeholder": False,
                           "deleted": True, "enabled": False, "runnable": False, "contract_changed": False})
     token_data = {
+        "page_id": page.pk,
+        "draft_id": draft.pk,
         "page": {field: getattr(draft, field) for field in ("name", "layout_mode", "layout_config", "bgcolor", "styleid", "is_remember_tab", "sort")},
         "type_states": [(pk, wt.status, wt.is_deleted) for pk, wt in types.items()],
         "published": [(pk, item.is_deleted, str(item.update_datetime), item.bound_contract) for pk, item in current.items()],

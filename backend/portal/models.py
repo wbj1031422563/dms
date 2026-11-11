@@ -52,6 +52,9 @@ class PortalPage(SoftDeleteCoreModel):
         choices=((0, "停用"), (1, "启用")), default=1, verbose_name="状态",
     )
     sort = models.IntegerField(default=1, verbose_name="排序", help_text="数字越小越靠前")
+    scope_type = models.IntegerField(choices=((1, "按角色"), (2, "按部门"), (3, "全员")), default=3, verbose_name="专题可见范围")
+    target_dept = models.ManyToManyField("system.Dept", blank=True, related_name="portal_topic_departments", verbose_name="专题可见部门")
+    target_role = models.ManyToManyField("system.Role", blank=True, related_name="portal_topic_roles", verbose_name="专题可见角色")
     rollout_config = models.JSONField(
         default=dict,
         blank=True,
@@ -131,6 +134,8 @@ class PortalAuditLog(CoreModel):
 
     ACTION_CHOICES = (
         ("draft_create", "创建草稿"),
+        ("topic_create", "创建专题"),
+        ("topic_settings", "调整专题设置"),
         ("page_publish", "发布门户"),
         ("page_publish_rollback", "回滚发布版本"),
         ("home_rollout_update", "修改首页灰度回退策略"),

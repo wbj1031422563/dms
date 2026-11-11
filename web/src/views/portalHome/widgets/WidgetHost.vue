@@ -46,7 +46,7 @@ const props = defineProps<{
 	component: Component;
 	type: string;
 	widgetId: string | number;
-	pageCode?: 'home' | 'home__draft';
+	pageCode?: string;
 	config?: Record<string, any>;
 	chrome?: Record<string, any>;
 	dataAdapter?: string;

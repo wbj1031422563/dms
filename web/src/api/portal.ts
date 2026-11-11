@@ -13,6 +13,33 @@ export function listPortalPages() {
 	return request({ url: '/api/portal/pages/', method: 'get', params: { limit: 1000 } });
 }
 
+export interface PortalTopic {
+	id: number;
+	code: string;
+	name: string;
+	status: number;
+	has_release: boolean;
+	scope_type: number;
+	target_role: number[];
+	target_dept: number[];
+}
+
+export function listPortalTopics(): Promise<{ data: PortalTopic[] }> {
+	return request({ url: '/api/portal/pages/topics/', method: 'get' });
+}
+
+export function createPortalTopic(data: { name: string; code: string; copy_from?: string }): Promise<{ data: PortalTopic }> {
+	return request({ url: '/api/portal/pages/topics/', method: 'post', data });
+}
+
+export function updatePortalTopic(id: number, data: Pick<PortalTopic, 'status' | 'scope_type' | 'target_role' | 'target_dept'>) {
+	return request({ url: `/api/portal/pages/${id}/topic-settings/`, method: 'put', data });
+}
+
+export function listTopicNavigation(): Promise<{ data: Pick<PortalTopic, 'code' | 'name'>[] }> {
+	return request({ url: '/api/portal/topic-navigation/', method: 'get' });
+}
+
 export function ensurePortalDraft(pageCode = 'home') {
 	return request({ url: '/api/portal/pages/ensure-draft/', method: 'post', data: { page_code: pageCode } });
 }
@@ -74,8 +101,8 @@ export function rollbackPortalRelease(pageCode: string, releaseId: number, pageV
 	});
 }
 
-export function getPortalHome() {
-	return request({ url: '/api/portal/home/', method: 'get', params: { code: 'home' } });
+export function getPortalHome(code = 'home', preview = false) {
+	return request({ url: '/api/portal/home/', method: 'get', params: { code: preview ? `${code}__draft` : code, preview: preview ? 'draft' : undefined } });
 }
 
 export function getPortalHomeRollout() {
@@ -94,12 +121,12 @@ export function updateWidgetType(id: number, data: Record<string, unknown>) {
 	return request({ url: `/api/portal/widget-types/${id}/`, method: 'put', data });
 }
 
-export function listWidgetInstances() {
+export function listWidgetInstances(pageId?: number) {
 	// 不用 query.page 过滤：与 dvadmin 分页参数 page 撞名，会把「第几页」当成页面 FK。
 	return request({
 		url: '/api/portal/widget-instances/',
 		method: 'get',
-		params: { limit: 1000 },
+		params: { limit: 1000, page_id: pageId },
 	});
 }
 
