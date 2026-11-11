@@ -10,6 +10,7 @@
 """
 
 from django.db import models
+from django.conf import settings
 
 from dvadmin.utils.models import CoreModel, table_prefix
 from dvadmin.utils.soft_delete_model import SoftDeleteCoreModel
@@ -138,6 +139,8 @@ class PortalAuditLog(CoreModel):
         ("topic_create", "创建专题"),
         ("topic_settings", "调整专题设置"),
         ("navigation_update", "更新门户菜单"),
+        ("promotion_publish", "发布门户投放"),
+        ("promotion_disable", "停用门户投放"),
         ("page_publish", "发布门户"),
         ("page_publish_rollback", "回滚发布版本"),
         ("home_rollout_update", "修改首页灰度回退策略"),
@@ -177,6 +180,43 @@ class PortalAuditLog(CoreModel):
 
     def __str__(self):
         return f"{self.action}/{self.target_type}/{self.target_id}"
+
+
+class PortalPromotion(CoreModel):
+    """门户弹窗或飘窗的草稿与当前发布版本。"""
+    draft = models.JSONField(default=dict)
+    published = models.JSONField(default=dict)
+    published_version = models.PositiveIntegerField(default=0)
+    enabled = models.BooleanField(default=False, db_index=True)
+
+    class Meta:
+        db_table = table_prefix + "portal_promotion"
+        ordering = ("-id",)
+
+
+class PortalPromotionImage(models.Model):
+    promotion = models.ForeignKey(PortalPromotion, on_delete=models.CASCADE, related_name="images")
+    name = models.CharField(max_length=128)
+    content_type = models.CharField(max_length=32)
+    content = models.BinaryField()
+
+    class Meta:
+        db_table = table_prefix + "portal_promotion_image"
+
+
+class PortalPromotionReceipt(models.Model):
+    promotion = models.ForeignKey(PortalPromotion, on_delete=models.CASCADE)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    version = models.PositiveIntegerField()
+    period = models.CharField(max_length=10)
+    displayed_at = models.DateTimeField(auto_now_add=True)
+    dismissed_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = table_prefix + "portal_promotion_receipt"
+        constraints = [models.UniqueConstraint(
+            fields=["promotion", "user", "version", "period"], name="portal_promotion_user_period",
+        )]
 
 
 class PortalWidgetType(SoftDeleteCoreModel):

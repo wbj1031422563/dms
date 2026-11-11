@@ -46,6 +46,7 @@
 
 <script setup lang="ts" name="PageGuidePlayer">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { usePortalOverlay } from '/@/stores/portalOverlay';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { activeGuide, previewGuide, recordGuide, type GuideTour, type GuideStep, type GuideOutcome } from '/@/api/pageGuides';
@@ -80,9 +81,11 @@ let controller: AbortController | undefined;
 let previewSession = '';
 const recordError = ref(false);
 let pendingRecord: { tour_id: number; revision: string; outcome: GuideOutcome } | null = null;
+const overlay = usePortalOverlay();
 
 function stop() {
 	active = false;
+	overlay.guideBusy = false;
 	open.value = false;
 	problem.value = '';
 	findings.value = [];
@@ -261,6 +264,7 @@ async function startTour(data: GuideTour) {
 async function loadTour() {
 	if (!Session.get('token') || pickMode.value || route.path === '/login') return;
 	const version = ++fetchVersion;
+	overlay.guideBusy = true;
 	const preview = route.query.guidePreview;
 	mode.value = preview ? 'preview' : 'normal';
 	previewSession = String(route.query.guideSession || '');
@@ -270,6 +274,8 @@ async function loadTour() {
 		if (result.data && Array.isArray(result.data.steps)) await startTour(result.data);
 	} catch {
 		if (version === fetchVersion && preview) problem.value = '预览加载失败，请检查引导是否存在以及当前账号权限。';
+	} finally {
+		if (version === fetchVersion && !active) overlay.guideBusy = false;
 	}
 }
 

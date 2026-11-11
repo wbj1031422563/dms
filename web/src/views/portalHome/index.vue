@@ -1,6 +1,7 @@
 <template>
 	<div v-loading="loading" class="portal-engine" :style="{ background: page?.bgcolor || 'var(--dms-page-bg)' }">
 		<template v-if="page">
+			<PromotionHost v-if="!previewMode && !editMode && page.code" :page="page.code" />
 			<!-- 顶栏：自定义入口 / 编辑态操作 -->
 			<div class="portal-engine__bar">
 				<span class="portal-engine__bar-title">{{ page.name }}</span>
@@ -171,6 +172,7 @@ import { VueDraggable } from 'vue-draggable-plus';
 import { request } from '/@/utils/service';
 import { getPortalHome, getPortalNavigation, type NavigationEntry, type NavigationGroup } from '/@/api/portal';
 import PortalNavigation from './PortalNavigation.vue';
+import PromotionHost from './promotions/PromotionHost.vue';
 import PortalCard from './widgets/PortalCard.vue';
 import WidgetHost from './widgets/WidgetHost.vue';
 import { resolveWidgetRuntime } from './widgets/registry';

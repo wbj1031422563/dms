@@ -14,6 +14,7 @@ from portal.views import (
 from portal.telemetry import PortalTelemetryView
 from portal.rollout import PortalHomeRolloutView
 from portal.navigation import PortalNavigationSettingsView, PortalNavigationView
+from portal.promotions import PromotionActiveView, PromotionAdminView, PromotionEventView, PromotionImageView, PromotionStateView, PromotionUploadView
 
 app_name = "portal"
 
@@ -29,6 +30,14 @@ urlpatterns = [
     path("api/portal/topic-navigation/", PortalTopicNavigationView.as_view(), name="portal-topic-navigation"),
     path("api/portal/navigation/", PortalNavigationView.as_view(), name="portal-navigation"),
     path("api/portal/navigation-settings/", PortalNavigationSettingsView.as_view(), name="portal-navigation-settings"),
+    path("api/portal/promotions/active/", PromotionActiveView.as_view()),
+    path("api/portal/promotions/manage/", PromotionAdminView.as_view()),
+    path("api/portal/promotions/manage/<int:pk>/", PromotionAdminView.as_view()),
+    path("api/portal/promotions/<int:pk>/publish/", PromotionStateView.as_view(), {"operation": "publish"}),
+    path("api/portal/promotions/<int:pk>/disable/", PromotionStateView.as_view(), {"operation": "disable"}),
+    path("api/portal/promotions/<int:pk>/events/", PromotionEventView.as_view()),
+    path("api/portal/promotions/<int:pk>/images/", PromotionUploadView.as_view()),
+    path("api/portal/promotions/<int:pk>/images/<int:image_id>/", PromotionImageView.as_view()),
     path("api/portal/user-layout/", PortalUserLayoutView.as_view(), name="portal-user-layout"),
     path("api/portal/telemetry/", PortalTelemetryView.as_view(), name="portal-telemetry"),
     path("api/portal/home-rollout/", PortalHomeRolloutView.as_view(), name="portal-home-rollout"),
