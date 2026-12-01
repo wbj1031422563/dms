@@ -8,6 +8,7 @@ from dms_mcp_gateway.gateway import (
     DmsApiClient,
     DmsGatewaySettings,
     DmsUserTokenVerifier,
+    IamTokenVerifier,
     PortalSearchInput,
     TaskCenterListInput,
     create_server,
@@ -100,6 +101,47 @@ async def test_user_token_verifier_resolves_dms_identity():
         assert token.client_id == "dms-user:42"
         assert token.claims["dms_user_id"] == 42
         assert token.scopes == ["dms:read"]
+    finally:
+        await http_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_iam_token_verifier_exchanges_ticket_then_reads_dms_identity():
+    async def handler(request: httpx.Request):
+        if request.method == "POST":
+            assert request.url.path == "/api/iam/auth/token-login/"
+            assert request.headers.get("authorization") is None
+            assert request.read() == b'{"tokenId":"iam-ticket"}'
+            return httpx.Response(200, json={"data": {"access": "dms-access", "user": {"id": 42}}})
+        assert request.method == "GET"
+        assert request.url.path == "/api/system/user/user_info/"
+        assert request.headers["authorization"] == "Bearer dms-access"
+        return httpx.Response(200, json={"data": {"id": 42, "username": "alice", "dept": 7, "role": [3]}})
+
+    client, http_client = _client(handler)
+    client.settings = DmsGatewaySettings(
+        base_url="http://dms.test",
+        auth_mode="iam_token",
+        iam_exchange_path="/api/iam/auth/token-login/",
+    )
+    try:
+        token = await IamTokenVerifier(client).verify_token("iam-ticket")
+        assert token is not None
+        assert token.token == "dms-access"
+        assert token.client_id == "dms-user:42"
+        assert token.claims["auth_source"] == "iam_token"
+    finally:
+        await http_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_iam_token_verifier_rejects_failed_exchange():
+    async def handler(request: httpx.Request):
+        return httpx.Response(401, json={"detail": "invalid IAM ticket"})
+
+    client, http_client = _client(handler)
+    try:
+        assert await IamTokenVerifier(client).verify_token("expired-ticket") is None
     finally:
         await http_client.aclose()
 

@@ -42,6 +42,7 @@ class DmsGatewaySettings:
     api_token: str = ""
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
     auth_mode: str = "service"
+    iam_exchange_path: str = "/api/iam/auth/token-login/"
 
     @classmethod
     def from_env(cls) -> "DmsGatewaySettings":
@@ -55,6 +56,8 @@ class DmsGatewaySettings:
             api_token=os.getenv("DMS_API_TOKEN", "").strip(),
             timeout_seconds=timeout,
             auth_mode=os.getenv("DMS_AUTH_MODE", "service").strip().lower() or "service",
+            iam_exchange_path=os.getenv("DMS_IAM_EXCHANGE_PATH", "/api/iam/auth/token-login/").strip()
+            or "/api/iam/auth/token-login/",
         )
 
 
@@ -73,16 +76,35 @@ class DmsApiClient:
         if self._http_client is not None:
             await self._http_client.aclose()
 
-    async def _get(
-        self,
-        path: str,
-        params: Mapping[str, Any] | None = None,
-        api_token: str | None = None,
-    ) -> dict[str, Any]:
+    @staticmethod
+    def _error_from_response(response: httpx.Response) -> DmsGatewayError | None:
+        if response.status_code in {401, 403}:
+            return DmsGatewayError(
+                "DMS_AUTH_REQUIRED",
+                "DMS API requires an authenticated token; check the MCP identity or DMS API token configuration.",
+            )
+        if response.status_code >= 400:
+            return DmsGatewayError(
+                "DMS_UPSTREAM_ERROR",
+                f"DMS API request failed with HTTP {response.status_code}; check the gateway configuration.",
+            )
+        return None
+
+    def _headers(self, api_token: str | None = None) -> dict[str, str]:
         headers = {"Accept": "application/json"}
         token = self.settings.api_token if api_token is None else api_token
         if token:
             headers["Authorization"] = f"Bearer {token}"
+        return headers
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        params: Mapping[str, Any] | None = None,
+        json_body: Mapping[str, Any] | None = None,
+        api_token: str | None = None,
+    ) -> dict[str, Any]:
         client = self._http_client
         owns_client = client is None
         if client is None:
@@ -92,17 +114,16 @@ class DmsApiClient:
                 follow_redirects=False,
             )
         try:
-            response = await client.get(path, params=params, headers=headers)
-            if response.status_code in {401, 403}:
-                raise DmsGatewayError(
-                    "DMS_AUTH_REQUIRED",
-                    "DMS API requires an authenticated service token; configure DMS_API_TOKEN or the SSO token bridge.",
-                )
-            if response.status_code >= 400:
-                raise DmsGatewayError(
-                    "DMS_UPSTREAM_ERROR",
-                    f"DMS API request failed with HTTP {response.status_code}; check the gateway configuration.",
-                )
+            response = await client.request(
+                method,
+                path,
+                params=params,
+                json=json_body,
+                headers=self._headers(api_token),
+            )
+            error = self._error_from_response(response)
+            if error is not None:
+                raise error
             payload = response.json()
             if not isinstance(payload, dict):
                 raise DmsGatewayError("DMS_INVALID_RESPONSE", "DMS API returned an unexpected response shape.")
@@ -118,6 +139,22 @@ class DmsApiClient:
         finally:
             if owns_client:
                 await client.aclose()
+
+    async def _get(
+        self,
+        path: str,
+        params: Mapping[str, Any] | None = None,
+        api_token: str | None = None,
+    ) -> dict[str, Any]:
+        return await self._request("GET", path, params=params, api_token=api_token)
+
+    async def _post_json(
+        self,
+        path: str,
+        json_body: Mapping[str, Any],
+        api_token: str | None = None,
+    ) -> dict[str, Any]:
+        return await self._request("POST", path, json_body=json_body, api_token=api_token)
 
     @staticmethod
     def _data(payload: dict[str, Any]) -> dict[str, Any]:
@@ -154,6 +191,40 @@ class DmsApiClient:
         payload = await self._get("/api/system/user/user_info/", api_token=api_token)
         return self._data(payload)
 
+    async def exchange_iam_token(self, iam_token: str) -> dict[str, Any]:
+        """Exchange an existing IAM ticket for a short-lived DMS JWT."""
+        payload = await self._post_json(
+            self.settings.iam_exchange_path,
+            {"tokenId": iam_token},
+            api_token="",
+        )
+        data = self._data(payload)
+        access = str(data.get("access") or "").strip()
+        if not access:
+            raise DmsGatewayError("DMS_TOKEN_EXCHANGE_FAILED", "DMS IAM exchange returned no access token.")
+        return {"access_token": access, "user": data.get("user") or {}}
+
+
+def _build_access_token(token: str, user: dict[str, Any], auth_source: str) -> AccessToken | None:
+    user_id = user.get("id")
+    if not user_id:
+        return None
+    username = str(user.get("username") or user.get("name") or user_id)
+    return AccessToken(
+        token=token,
+        client_id=f"dms-user:{user_id}",
+        resource_owner=username,
+        scopes=["dms:read"],
+        claims={
+            "sub": str(user_id),
+            "dms_user_id": user_id,
+            "username": user.get("username"),
+            "dept_id": user.get("dept"),
+            "role_ids": list(user.get("role") or []),
+            "auth_source": auth_source,
+        },
+    )
+
 
 class DmsUserTokenVerifier(TokenVerifier):
     """Validate MCP bearer tokens by asking DMS to resolve the current user."""
@@ -167,23 +238,24 @@ class DmsUserTokenVerifier(TokenVerifier):
             user = await self.client.get_current_user(token)
         except DmsGatewayError:
             return None
-        user_id = user.get("id")
-        if not user_id:
+        return _build_access_token(token, user, "dms_jwt")
+
+
+class IamTokenVerifier(TokenVerifier):
+    """Exchange an opaque IAM ticket for a DMS JWT before tool execution."""
+
+    def __init__(self, client: DmsApiClient) -> None:
+        super().__init__(required_scopes=["dms:read"])
+        self.client = client
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        try:
+            exchange = await self.client.exchange_iam_token(token)
+            dms_token = exchange["access_token"]
+            user = await self.client.get_current_user(dms_token)
+        except DmsGatewayError:
             return None
-        username = str(user.get("username") or user.get("name") or user_id)
-        return AccessToken(
-            token=token,
-            client_id=f"dms-user:{user_id}",
-            resource_owner=username,
-            scopes=["dms:read"],
-            claims={
-                "sub": str(user_id),
-                "dms_user_id": user_id,
-                "username": user.get("username"),
-                "dept_id": user.get("dept"),
-                "role_ids": list(user.get("role") or []),
-            },
-        )
+        return _build_access_token(dms_token, user, "iam_token")
 
 
 class PortalSearchInput(BaseModel):
@@ -322,6 +394,8 @@ def create_server(
             tokens={auth_token: {"sub": "dms-mcp-client", "client_id": "dms-mcp-client"}}
         )
         server = FastMCP("dms_mcp", auth=auth)
+    elif client.settings.auth_mode == "iam_token":
+        server = FastMCP("dms_mcp", auth=IamTokenVerifier(client))
     elif client.settings.auth_mode == "forwarded":
         server = FastMCP("dms_mcp", auth=DmsUserTokenVerifier(client))
     else:

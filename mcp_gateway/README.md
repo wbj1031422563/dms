@@ -36,6 +36,18 @@ Remove-Item Env:DMS_API_TOKEN -ErrorAction SilentlyContinue
 uv run dms-mcp-gateway
 ```
 
+现有 DMS 的 IAM 不是 OIDC JWT，而是带 `tokenId` 的统一身份票据，因此增加了 `MCP_AUTH_MODE=iam_token`：网关把 MCP 的 Bearer 内容作为 IAM `tokenId`，调用 DMS 已有的 `/api/iam/auth/token-login/` 完成票据校验和 JWT 换取，再用换取的 DMS access token 调用门户 API：
+
+```powershell
+$env:MCP_AUTH_MODE = "iam_token"
+$env:DMS_BASE_URL = "http://127.0.0.1:8000"
+$env:DMS_IAM_EXCHANGE_PATH = "/api/iam/auth/token-login/"
+Remove-Item Env:DMS_API_TOKEN -ErrorAction SilentlyContinue
+uv run dms-mcp-gateway
+```
+
+这条路径不会把 IAM `tokenId` 写入审计日志，也不会把它作为 DMS API 的 Bearer token 直接透传。
+
 网关会为每次工具调用写结构化审计事件；默认输出到 `dms_mcp.audit` 日志，可用 `MCP_AUDIT_LOG_PATH=C:\path\dms-mcp-audit.jsonl` 追加到 JSONL 文件。审计记录不保存原始令牌和上游响应正文。
 
 生产接入时仍应把 DMS JWT 校验逐步替换为统一身份中心的 JWT/OAuth 令牌校验或令牌交换，并加入 issuer、audience、scope、过期和撤销策略；写操作要单独设计审批、幂等键和人工确认，不会直接复用这三个只读工具。
