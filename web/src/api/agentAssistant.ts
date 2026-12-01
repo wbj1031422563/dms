@@ -8,11 +8,28 @@ export interface AssistantCard {
 	[key: string]: any;
 }
 
+export interface AssistantActionPlanStep {
+	id: string;
+	label: string;
+	mode: string;
+}
+
+export interface AssistantActionPlan {
+	action_code: string;
+	title: string;
+	risk_level: string;
+	requires_confirmation: boolean;
+	write_operations?: string[];
+	needs_clarification?: boolean;
+	steps: AssistantActionPlanStep[];
+}
+
 export interface AssistantRunResult extends AgentRun {
 	result: {
 		answer?: string;
 		intent?: string;
 		cards?: AssistantCard[];
+		action_plan?: AssistantActionPlan;
 		[key: string]: any;
 	};
 }

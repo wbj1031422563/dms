@@ -56,6 +56,20 @@
 										<el-icon v-if="card.kind === 'task' && card.target?.path"><ArrowRight /></el-icon>
 									</button>
 								</div>
+								<div v-if="message.actionPlan?.steps?.length" class="assistant-action-plan">
+									<div class="assistant-action-plan__header">
+										<strong>安全执行计划</strong>
+										<el-tag size="small" type="warning">需确认</el-tag>
+									</div>
+									<div class="assistant-action-plan__title">{{ message.actionPlan.title }}</div>
+									<ol>
+										<li v-for="step in message.actionPlan.steps" :key="step.id">
+											<span>{{ step.label }}</span>
+											<small>{{ stepModeLabel(step.mode) }}</small>
+										</li>
+									</ol>
+									<small class="assistant-action-plan__write">写入动作：{{ message.actionPlan.write_operations?.join('、') || '待确认' }}</small>
+								</div>
 							</div>
 						</div>
 						<div v-if="!messages.length" class="assistant-empty">开始向你的门户助手提问</div>
@@ -123,10 +137,10 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { ArrowLeft, ArrowRight, ChatDotRound, Connection, Promotion, Refresh, VideoPause } from '@element-plus/icons-vue';
 import { useRouter } from 'vue-router';
-import { cancelAgentRun, getAssistantRun, heartbeatAgentRun, sendAssistantMessage, streamAgentRunEvents, type AssistantCard } from '/@/api/agentAssistant';
+import { cancelAgentRun, getAssistantRun, heartbeatAgentRun, sendAssistantMessage, streamAgentRunEvents, type AssistantActionPlan, type AssistantCard } from '/@/api/agentAssistant';
 import type { AgentRunEvent, AgentRunStatus } from '/@/api/agentRuntime';
 
-type ChatMessage = { id: string; role: 'assistant' | 'user'; content: string; createdAt: Date; cards?: AssistantCard[]; loading?: boolean };
+type ChatMessage = { id: string; role: 'assistant' | 'user'; content: string; createdAt: Date; cards?: AssistantCard[]; actionPlan?: AssistantActionPlan; loading?: boolean };
 
 const router = useRouter();
 const draft = ref('');
@@ -166,6 +180,9 @@ function cardSubtitle(card: AssistantCard) {
 	if (card.kind === 'bulletin') return card.publish_at ? new Date(card.publish_at).toLocaleDateString('zh-CN') : '公告';
 	const ready = (card.capabilities || []).filter((item: any) => item.status === 'ready').length;
 	return `${ready} 项能力已就绪`;
+}
+function stepModeLabel(mode: string) {
+	return ({ server_read: '权限查询', draft_only: '本地草稿', user_review: '用户预览', user_confirm: '等待确认', write_after_confirmation: '确认后写入', audit: '审计记录', clarify: '需要补充' } as Record<string, string>)[mode] || mode;
 }
 
 function usePrompt(prompt: string) { draft.value = prompt; void send(); }
@@ -221,6 +238,7 @@ async function send() {
 		status.value = finalRun.status;
 		const current = messages.value[messages.value.length - 1];
 		if (current && finalRun.result?.cards?.length) current.cards = finalRun.result.cards;
+		if (current && finalRun.result?.action_plan) current.actionPlan = finalRun.result.action_plan;
 		if (current && !current.content) current.content = finalRun.result?.answer || '运行已结束，但没有返回可展示内容。';
 		if (current) current.loading = false;
 	} catch (error: any) {
@@ -299,6 +317,13 @@ onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(hea
 .assistant-typing i:nth-child(2) { animation-delay: .15s; }.assistant-typing i:nth-child(3) { animation-delay: .3s; }
 @keyframes assistant-blink { 0%, 80%, 100% { opacity: .28; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 .assistant-card-list { display: grid; gap: 7px; margin-top: 9px; }
+.assistant-action-plan { margin-top: 10px; padding: 13px 14px; border: 1px solid #f0d8a8; border-radius: 12px; background: #fffaf0; color: var(--el-text-color-primary); }
+.assistant-action-plan__header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.assistant-action-plan__title { margin-top: 9px; font-size: 13px; font-weight: 700; }
+.assistant-action-plan ol { display: grid; gap: 7px; margin: 10px 0 9px; padding-left: 20px; font-size: 12px; line-height: 1.45; }
+.assistant-action-plan li { padding-left: 2px; }
+.assistant-action-plan li small { display: block; margin-top: 2px; color: #a16b18; font-size: 11px; }
+.assistant-action-plan__write { display: block; color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.5; }
 .assistant-result-card { display: flex; width: 100%; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 11px; background: var(--el-bg-color); color: var(--el-text-color-primary); text-align: left; }
 .assistant-result-card.is-actionable { cursor: pointer; transition: border-color .2s, box-shadow .2s, transform .2s; }
 .assistant-result-card.is-actionable:hover { border-color: var(--el-color-primary-light-5); box-shadow: 0 5px 14px rgb(36 107 254 / 9%); transform: translateY(-1px); }

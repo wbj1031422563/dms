@@ -27,14 +27,17 @@ SEARCH_SCOPE_KEYWORDS = {
     "bulletins": ("公告", "通知", "资讯", "消息"),
 }
 READ_ONLY_INTENTS = {"task_center", "portal_search", "source_registry", "capability"}
+SAFETY_PLAN_KEYWORDS = ("安全计划", "执行计划", "提交前计划", "合规计划")
 
 
 def _direct_action(text: str, phrases: tuple[str, ...]) -> bool:
     return any(phrase in text for phrase in phrases)
 
 
-def _classify(message: str) -> str:
+def _classify(message: str, context: dict[str, Any] | None = None) -> str:
     text = message.strip().lower()
+    if any(keyword in text for keyword in SAFETY_PLAN_KEYWORDS):
+        return "safety_plan"
     if _direct_action(text, ("帮我发起", "我要发起", "发起一个", "创建一个流程", "帮我提交", "我要提交", "直接提交")):
         return "flow_start"
     if _direct_action(text, ("帮我审批", "我要审批", "通过这个", "驳回这个", "同意这个", "拒绝这个")):
@@ -50,6 +53,56 @@ def _classify(message: str) -> str:
     if any(keyword in text for keyword in ("系统", "应用", "公告", "通知", "搜索", "查找", "耗材")):
         return "portal_search"
     return "help"
+
+
+def _action_plan(message: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
+    context = context or {}
+    last_request = context.get("last_request") if isinstance(context.get("last_request"), dict) else {}
+    last_text = str(last_request.get("message") or "")
+    combined = f"{message} {last_text}".lower()
+    if "耗材" in combined:
+        return {
+            "action_code": "office_supply.requisition.start",
+            "title": "耗材领用申请",
+            "risk_level": "confirm",
+            "requires_confirmation": True,
+            "write_operations": ["创建耗材申请单", "提交流程实例"],
+            "steps": [
+                {"id": "identity", "label": "确认申请人、部门和数据权限", "mode": "server_read"},
+                {"id": "form_schema", "label": "读取耗材领用申请表单和必填字段", "mode": "server_read"},
+                {"id": "draft", "label": "生成本地草稿并预填可确定字段", "mode": "draft_only"},
+                {"id": "validate", "label": "校验库存、领用范围和字段完整性", "mode": "server_read"},
+                {"id": "preview", "label": "展示提交前动作预览和影响范围", "mode": "user_review"},
+                {"id": "confirm", "label": "等待用户明确确认", "mode": "user_confirm"},
+                {"id": "submit", "label": "确认后调用业务提交接口", "mode": "write_after_confirmation"},
+                {"id": "audit", "label": "记录幂等键、结果和审计日志", "mode": "audit"},
+            ],
+        }
+    return {
+        "action_code": "business.flow.start",
+        "title": "待识别业务流程",
+        "risk_level": "confirm",
+        "requires_confirmation": True,
+        "write_operations": ["创建业务流程", "提交流程实例"],
+        "needs_clarification": True,
+        "steps": [
+            {"id": "identify", "label": "确认具体业务流程和业务系统", "mode": "clarify"},
+            {"id": "preview", "label": "展示提交前动作预览和影响范围", "mode": "user_review"},
+            {"id": "confirm", "label": "等待用户明确确认", "mode": "user_confirm"},
+        ],
+    }
+
+
+def _plan_answer(action_plan: dict[str, Any], prefix: str) -> str:
+    steps = action_plan.get("steps", [])
+    step_text = "\n".join(f"{index}. {step.get('label', '待定义步骤')}" for index, step in enumerate(steps, 1))
+    if action_plan.get("needs_clarification"):
+        return f"{prefix}\n请先告诉我需要规划哪个具体业务流程，例如“耗材领用申请”。"
+    return (
+        f"{prefix}\n安全等级：需确认\n"
+        "当前只生成计划，不会执行写入。计划步骤：\n"
+        f"{step_text}\n\n需要写入的动作：{'、'.join(action_plan.get('write_operations', []))}。"
+    )
 
 
 def _task_tab(message: str) -> str:
@@ -101,9 +154,9 @@ def _search_request(message: str) -> tuple[str, str]:
     return scope, re.sub(r"\s+", " ", query).strip()
 
 
-def plan_assistant_request(message: str) -> dict[str, Any]:
+def plan_assistant_request(message: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
     """Turn a natural-language portal request into a small, auditable plan."""
-    intent = _classify(message)
+    intent = _classify(message, context)
     parameters: dict[str, Any] = {}
     steps: list[dict[str, Any]] = []
     if intent in READ_ONLY_INTENTS:
@@ -113,7 +166,8 @@ def plan_assistant_request(message: str) -> dict[str, Any]:
             "requires_confirmation": False,
             "reason": "仅调用权限范围内的查询能力",
         }
-    elif intent == "flow_start":
+    elif intent in {"flow_start", "safety_plan"}:
+        parameters["action_plan"] = _action_plan(message, context)
         policy = {
             "risk_level": "confirm",
             "decision": "preview_only",
@@ -284,12 +338,17 @@ def _execute_intent(user, message: str, plan: dict[str, Any]) -> tuple[str, str,
         return intent, answer, _source_cards(payload), None
 
     if intent == "flow_start":
+        action_plan = plan["parameters"]["action_plan"]
         return (
             intent,
-            "我识别到你想发起一个业务流程。当前版本只生成安全计划，不会提交或修改任何业务数据；后续需要先展示表单预览、权限校验和确认步骤。",
+            _plan_answer(action_plan, "我识别到你想发起一个业务流程。"),
             [],
             None,
         )
+
+    if intent == "safety_plan":
+        action_plan = plan["parameters"]["action_plan"]
+        return intent, _plan_answer(action_plan, "已根据当前会话生成安全计划。"), [], None
 
     if intent == "approval_action":
         return (
@@ -318,7 +377,8 @@ def _execute_intent(user, message: str, plan: dict[str, Any]) -> tuple[str, str,
 def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
     """Execute a permission-scoped assistant request and persist stream events."""
     try:
-        plan = plan_assistant_request(message)
+        context = run.session.context if run.session and isinstance(run.session.context, dict) else {}
+        plan = plan_assistant_request(message, context)
         intent = plan["intent"]
         tool_name = plan["steps"][0]["tool"] if plan["steps"] else None
         append_event(run, "plan.created", plan)
@@ -329,6 +389,18 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
             append_event(run, "tool.call", {"tool": tool_name, "intent": intent, "input": plan["steps"][0]["input"]})
 
         intent, answer, cards, task_tab = _execute_intent(user, message, plan)
+        if run.session:
+            session_context = dict(run.session.context or {})
+            recent = list(session_context.get("recent_requests") or [])
+            recent.append({"message": message[:2000], "intent": intent, "risk_level": plan["policy"]["risk_level"]})
+            session_context["last_request"] = {
+                "message": message[:2000],
+                "intent": intent,
+                "action_plan": plan["parameters"].get("action_plan"),
+            }
+            session_context["recent_requests"] = recent[-6:]
+            run.session.context = session_context
+            run.session.save(update_fields=["context", "last_activity_at", "update_datetime"])
         if tool_name:
             append_event(
                 run,
@@ -349,6 +421,7 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
                 "plan": plan,
                 "policy": plan["policy"],
                 "blocked": plan["policy"]["decision"] != "allow",
+                "action_plan": plan["parameters"].get("action_plan"),
                 **({"tab": task_tab} if task_tab else {}),
             },
         )

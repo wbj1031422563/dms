@@ -234,3 +234,39 @@ class AgentRuntimeApiTests(TestCase):
         self.assertIn("policy.evaluated", event_types)
         self.assertIn("policy.blocked", event_types)
         self.assertNotIn("tool.call", event_types)
+
+    def test_portal_assistant_generates_contextual_safety_plan(self):
+        self.client.force_authenticate(user=self.user)
+        first = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "帮我发起耗材领用申请"},
+            format="json",
+        )
+        self.assertEqual(first.status_code, 200, first.data)
+        session_id = first.data["data"]["session_id"]
+
+        second = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "生成对应的安全计划", "session_id": session_id},
+            format="json",
+        )
+        self.assertEqual(second.status_code, 200, second.data)
+        result = second.data["data"]["result"]
+        self.assertEqual(result["intent"], "safety_plan")
+        self.assertEqual(result["action_plan"]["title"], "耗材领用申请")
+        self.assertIn("提交前动作预览", result["answer"])
+        event_types = list(AgentEvent.objects.filter(run__run_id=second.data["data"]["run_id"]).values_list("event_type", flat=True))
+        self.assertIn("policy.blocked", event_types)
+        self.assertNotIn("tool.call", event_types)
+
+    def test_portal_assistant_generates_direct_safety_plan(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "生成耗材领用申请对应的安全计划"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "safety_plan")
+        self.assertEqual(result["action_plan"]["action_code"], "office_supply.requisition.start")
