@@ -69,11 +69,15 @@ class PortalNavigationTests(TestCase):
         self.assertNotIn(self.menu.pk, [row["id"] for row in routes])
 
     def test_default_explicit_empty_and_restore_are_distinct(self):
-        self.assertEqual(self.render()[0]["items"][0]["code"], self.topic.code)
+        default_groups = self.render()
+        self.assertEqual(default_groups[0]["items"][0]["code"], self.topic.code)
+        self.assertEqual(default_groups[1]["name"], "功能导航")
+        self.assertEqual(default_groups[1]["items"][0]["path"], self.menu.web_path)
         self.data(self.save([]))
         self.assertEqual(self.render(), [])
         self.data(self.save(None))
         self.assertEqual(self.render()[0]["name"], "专题门户")
+        self.assertEqual(self.render()[1]["name"], "功能导航")
         self.assertEqual(PortalAuditLog.objects.filter(action="navigation_update").count(), 2)
 
     def test_stale_write_leaves_latest_configuration_in_place(self):

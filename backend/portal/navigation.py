@@ -87,8 +87,29 @@ def _stored_groups(config):
 
 
 def _default_groups(user):
-    items = [{"kind": "topic", "id": pk, "name": name, "code": code} for pk, name, code in visible_topics(user).values_list("pk", "name", "code")]
-    return [{"name": "专题门户", "placement": "menu", "items": items}] if items else []
+    groups = []
+    topic_items = [
+        {"kind": "topic", "id": pk, "name": name, "code": code}
+        for pk, name, code in visible_topics(user).values_list("pk", "name", "code")
+    ]
+    if topic_items:
+        groups.append({"name": "专题门户", "placement": "menu", "items": topic_items})
+
+    # 未配置首页导航时，恢复“整体门户”的默认功能菜单。只取当前用户
+    # 已授权的叶子菜单，实际访问仍由前端动态路由和后端权限再次校验。
+    menu_items = []
+    menus = (
+        authorized_web_menus(user)
+        .filter(visible=True, is_catalog=False, is_link=False, is_iframe=False)
+        .exclude(component="")
+        .order_by("sort", "id")
+    )
+    for pk, name, path in menus.values_list("pk", "name", "web_path"):
+        if INTERNAL_PATH.fullmatch(path or ""):
+            menu_items.append({"kind": "menu", "id": pk, "name": name, "path": path})
+    if menu_items:
+        groups.append({"name": "功能导航", "placement": "menu", "items": menu_items[:20]})
+    return groups
 
 
 class PortalNavigationView(APIView):
