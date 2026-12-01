@@ -3,6 +3,7 @@ from django.urls import path
 from .views import (
     AgentAssistantChatView,
     AgentActionExecuteView,
+    AgentActionExecutionCollectionView,
     AgentActionExecutionDetailView,
     AgentCapabilityProbeView,
     AgentOllamaProbeView,
@@ -19,6 +20,7 @@ from .views import (
 urlpatterns = [
     path("api/agent-runtime/assistant/", AgentAssistantChatView.as_view(), name="agent-assistant-chat"),
     path("api/agent-runtime/actions/execute/", AgentActionExecuteView.as_view(), name="agent-action-execute"),
+    path("api/agent-runtime/action-executions/", AgentActionExecutionCollectionView.as_view(), name="agent-action-execution-collection"),
     path("api/agent-runtime/action-executions/<uuid:execution_id>/", AgentActionExecutionDetailView.as_view(), name="agent-action-execution-detail"),
     path("api/agent-runtime/capability-probe/", AgentCapabilityProbeView.as_view(), name="agent-capability-probe"),
     path("api/agent-runtime/ollama/", AgentOllamaProbeView.as_view(), name="agent-ollama-probe"),

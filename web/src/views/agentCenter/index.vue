@@ -51,6 +51,7 @@
 					<el-tag size="small" type="success">{{ ollamaProbe.planner.provider }}</el-tag>
 					<el-tag size="small">{{ ollamaProbe.planner.model }}</el-tag>
 					<el-tag size="small" effect="plain">{{ ollamaProbe.planner.mode }}</el-tag>
+					<el-tag size="small" :type="ollamaProbe.planner.execution_mode === 'experimental' ? 'danger' : 'success'">执行模式：{{ ollamaProbe.planner.execution_mode || 'strict' }}</el-tag>
 					<span class="agent-center__planner-fallback">工具白名单 {{ ollamaProbe.planner.tool_allowlist?.length || 0 }} 项 · 故障回退：DMS 规则路由</span>
 				</div>
 				<div v-if="ollamaProbe.models?.length" class="agent-center__model-tags"><el-tag v-for="model in ollamaProbe.models" :key="model" size="small" :type="model === ollamaProbe.selected_chat_model ? 'success' : undefined">{{ model }}</el-tag></div>
@@ -130,6 +131,25 @@
 							</article>
 						</div>
 					</el-tab-pane>
+
+					<el-tab-pane label="执行记录" name="executions">
+						<div class="agent-center__tabbar">
+							<div><h2>动作执行记录</h2><span>查看模型或用户触发的流程动作，支持状态追踪、幂等核对和失败定位</span></div>
+							<el-button plain :loading="executionsLoading" @click="loadExecutions">刷新记录</el-button>
+						</div>
+						<el-empty v-if="!executions.length" description="暂无动作执行记录" :image-size="72" />
+						<el-table v-else :data="executions" border class="agent-center__executions" size="small">
+							<el-table-column label="动作" min-width="220">
+								<template #default="{ row }"><strong>{{ row.action_code }}</strong><small>{{ row.execution_id }}</small></template>
+							</el-table-column>
+							<el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small" :type="executionStatusType(row.status)">{{ executionStatusLabel(row.status) }}</el-tag></template></el-table-column>
+							<el-table-column label="执行器" width="130"><template #default="{ row }">{{ executorLabel(row.executor_type) }}</template></el-table-column>
+							<el-table-column label="风险" width="90"><template #default="{ row }"><el-tag size="small" :type="riskType(row.risk_level)">{{ riskLabel(row.risk_level) }}</el-tag></template></el-table-column>
+							<el-table-column label="幂等键" min-width="180"><template #default="{ row }"><code>{{ row.idempotency_key || '—' }}</code></template></el-table-column>
+							<el-table-column label="结果" min-width="190"><template #default="{ row }"><span v-if="row.error_message" class="agent-center__execution-error">{{ row.error_message }}</span><code v-else>{{ compactJson(row.output) }}</code></template></el-table-column>
+							<el-table-column label="完成时间" width="170"><template #default="{ row }">{{ formatTime(row.completed_at || row.started_at) }}</template></el-table-column>
+						</el-table>
+					</el-tab-pane>
 				</el-tabs>
 			</el-card>
 		</div>
@@ -197,7 +217,7 @@ import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, probeMcpServer, type AgentDefinition, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
-import { getOllamaProbe, testOllamaToolCall, type OllamaProbe } from '/@/api/agentRuntime';
+import { getAgentActionExecutions, getOllamaProbe, testOllamaToolCall, type AgentActionExecution, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
 const saving = ref(false);
@@ -212,6 +232,8 @@ const agents = ref<AgentDefinition[]>([]);
 const servers = ref<McpServer[]>([]);
 const tools = ref<McpTool[]>([]);
 const actions = ref<ProcessAction[]>([]);
+const executions = ref<AgentActionExecution[]>([]);
+const executionsLoading = ref(false);
 const summary = reactive({ agents: 0, published_agents: 0, mcp_servers: 0, enabled_tools: 0, process_actions: 0, published_actions: 0, running_runs: 0 });
 const agentDialogVisible = ref(false);
 const serverDialogVisible = ref(false);
@@ -246,6 +268,10 @@ function riskLabel(level: string) { return ({ readonly: '只读', confirm: '需�
 function riskType(level: string) { return level === 'readonly' ? 'success' : level === 'confirm' ? 'warning' : 'danger'; }
 function executorLabel(type: string) { return ({ domain_service: 'DMS 领域服务', rest_api: 'DMS REST API', mcp_tool: 'MCP 工具', agent_route: 'Agent 路由' } as Record<string, string>)[type] || type; }
 function actionKindLabel(kind: string) { return ({ start: '发起流程', draft: '创建草稿', submit: '提交审批', approve: '审批通过', reject: '审批驳回', cancel: '撤销流程', query: '查询' } as Record<string, string>)[kind] || kind; }
+function executionStatusLabel(status: string) { return ({ queued: '排队中', running: '执行中', completed: '已完成', interrupted: '已中断', failed: '已失败' } as Record<string, string>)[status] || status; }
+function executionStatusType(status: string) { return status === 'completed' ? 'success' : status === 'failed' ? 'danger' : status === 'interrupted' ? 'info' : 'warning'; }
+function compactJson(value: Record<string, unknown>) { const text = JSON.stringify(value || {}); return text.length > 180 ? `${text.slice(0, 177)}...` : text; }
+function formatTime(value: string | null) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'; }
 
 async function loadCatalog() {
 	loading.value = true;
@@ -271,6 +297,16 @@ async function loadOllamaProbe() {
 	} catch (error: any) {
 		Object.assign(ollamaProbe, { status: 'unavailable', error: { message: error?.msg || 'Ollama 探测失败' } });
 	} finally { ollamaLoading.value = false; }
+}
+
+async function loadExecutions() {
+	executionsLoading.value = true;
+	try {
+		const response = await getAgentActionExecutions({ limit: 100 });
+		executions.value = response.data?.items || [];
+	} catch (error: any) {
+		ElMessage.error(error?.msg || '执行记录加载失败');
+	} finally { executionsLoading.value = false; }
 }
 
 async function testOllama() {
@@ -342,7 +378,7 @@ async function submitGrant() {
 	} finally { saving.value = false; }
 }
 
-onMounted(() => { void loadCatalog(); void loadOllamaProbe(); });
+onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecutions(); });
 </script>
 
 <style scoped>
@@ -386,6 +422,10 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); });
 .agent-center__tool-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 14px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; }
 .agent-center__tool-row strong, .agent-center__tool-row code, .agent-center__tool-row p { display: block; }
 .agent-center__tool-row p { margin: 5px 0 0; color: var(--el-text-color-secondary); font-size: 12px; }
+.agent-center__executions :deep(.cell) { line-height: 1.45; }
+.agent-center__executions strong, .agent-center__executions small { display: block; }
+.agent-center__executions small { margin-top: 4px; color: var(--el-text-color-placeholder); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
+.agent-center__execution-error { color: var(--el-color-danger); font-size: 12px; }
 .agent-center__full { width: 100%; }
 @media (max-width: 1000px) { .agent-center__summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid { grid-template-columns: 1fr; } }

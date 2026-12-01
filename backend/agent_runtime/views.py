@@ -69,6 +69,12 @@ class AgentActionExecuteSerializer(serializers.Serializer):
         return value
 
 
+class AgentActionExecutionQuerySerializer(serializers.Serializer):
+    status = serializers.CharField(max_length=16, required=False, allow_blank=True, default="")
+    action_code = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
+    limit = serializers.IntegerField(min_value=1, max_value=200, required=False, default=50)
+
+
 def _owned_run(request, run_id):
     queryset = AgentRun.objects.select_related("session")
     if getattr(request.user, "is_superuser", False):
@@ -176,6 +182,31 @@ class AgentActionExecutionDetailView(APIView):
             queryset = queryset.filter(owner=request.user)
         execution = get_object_or_404(queryset)
         return DetailResponse(data=serialize_action_execution(execution))
+
+
+class AgentActionExecutionCollectionView(APIView):
+    """List action executions for the current user; superusers may audit all."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        query = AgentActionExecutionQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        values = query.validated_data
+        queryset = AgentActionExecution.objects.select_related("owner").order_by("-create_datetime", "-id")
+        if not getattr(request.user, "is_superuser", False):
+            queryset = queryset.filter(owner=request.user)
+        if values["status"]:
+            queryset = queryset.filter(status=values["status"])
+        if values["action_code"]:
+            queryset = queryset.filter(action_code=values["action_code"])
+        executions = list(queryset[: values["limit"]])
+        return DetailResponse(
+            data={
+                "total": queryset.count(),
+                "items": [serialize_action_execution(item) for item in executions],
+            }
+        )
 
 
 class AgentOllamaProbeView(APIView):

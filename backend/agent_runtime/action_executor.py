@@ -246,6 +246,10 @@ def serialize_action_execution(execution: AgentActionExecution, *, reused: bool 
     return {
         "execution_id": str(execution.execution_id),
         "action_code": execution.action_code,
+        "owner": {
+            "id": execution.owner_id,
+            "name": getattr(execution.owner, "name", "") or getattr(execution.owner, "username", ""),
+        } if getattr(execution, "owner_id", None) else None,
         "executor_type": execution.executor_type,
         "risk_level": execution.risk_level,
         "status": execution.status,

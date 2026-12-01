@@ -35,6 +35,7 @@ export interface AgentRunEvent {
 export interface AgentActionExecution {
 	execution_id: string;
 	action_code: string;
+	owner?: { id: number; name: string } | null;
 	executor_type: string;
 	risk_level: string;
 	status: 'queued' | 'running' | 'completed' | 'interrupted' | 'failed' | string;
@@ -68,6 +69,7 @@ export interface OllamaProbe {
 		base_url: string;
 		fallback: string;
 		supported_providers: string[];
+		execution_mode?: 'strict' | 'experimental' | string;
 	tool_allowlist?: Array<{ code: string; skill: string; risk_level: string; executor_type: string; action_code: string; description: string }>;
 	};
 	error?: { code: string; message: string };
@@ -149,6 +151,10 @@ export function executeAgentAction(data: {
 
 export function getAgentActionExecution(executionId: string) {
 	return request<{ data: AgentActionExecution }>({ url: `/api/agent-runtime/action-executions/${executionId}/`, method: 'get' });
+}
+
+export function getAgentActionExecutions(params?: { status?: string; action_code?: string; limit?: number }) {
+	return request<{ data: { total: number; items: AgentActionExecution[] } }>({ url: '/api/agent-runtime/action-executions/', method: 'get', params });
 }
 
 export function getOllamaProbe() {

@@ -160,3 +160,24 @@ class ProcessActionExecutorTests(TestCase):
             )
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["data"]["execution"]["output"], {"ok": "API"})
+
+    def test_execution_list_is_scoped_to_authenticated_owner(self):
+        self._action(code="demo.list.submit")
+        with override_settings(AGENT_ACTION_DOMAIN_HANDLERS={"tests.echo_action": lambda payload, user: {"ok": True}}):
+            execute_process_action(
+                self.user,
+                "demo.list.submit",
+                {"value": "list"},
+                confirmation_phrase="确认执行演示动作",
+                idempotency_key="list-1",
+            )
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        response = client.get("/api/agent-runtime/action-executions/")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["total"], 1)
+        self.assertEqual(response.data["data"]["items"][0]["action_code"], "demo.list.submit")
+
+        other = Users.objects.create(username="action-executor-other", name="其他动作用户", is_active=True)
+        client.force_authenticate(user=other)
+        self.assertEqual(client.get("/api/agent-runtime/action-executions/").data["data"]["total"], 0)
