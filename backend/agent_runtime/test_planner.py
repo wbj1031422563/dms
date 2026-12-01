@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase, override_settings
 
-from .planner import plan_portal_intent, planner_status
+from .planner import plan_portal_intent, planner_status, select_intent
 
 
 class PortalPlannerTests(SimpleTestCase):
@@ -40,3 +40,11 @@ class PortalPlannerTests(SimpleTestCase):
         result = plan_portal_intent("查询我的待办", {})
         self.assertEqual(result["status"], "disabled")
         self.assertEqual(planner_status()["fallback"], "deterministic_rules")
+
+    @override_settings(AGENT_PLANNER_ENABLED=True, AGENT_PLANNER_MODE="shadow")
+    @patch("agent_runtime.planner.plan_portal_intent")
+    def test_shadow_mode_never_changes_rule_route(self, planner):
+        planner.return_value = {"status": "ok", "mode": "shadow", "intent": "profile", "confidence": 0.99}
+        selected, proposal = select_intent("查询我的待办", {}, "task_center")
+        self.assertEqual(selected, "task_center")
+        self.assertEqual(proposal["intent_source"], "rules_shadow")

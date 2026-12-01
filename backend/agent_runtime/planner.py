@@ -254,7 +254,9 @@ def select_intent(message: str, context: dict[str, Any] | None, rule_intent: str
     proposal = plan_portal_intent(message, context)
     selected = rule_intent
     source = "rules"
-    if proposal.get("status") == "ok" and float(proposal.get("confidence") or 0) >= 0.55:
+    if proposal.get("mode") == "shadow":
+        source = "rules_shadow"
+    elif proposal.get("status") == "ok" and float(proposal.get("confidence") or 0) >= 0.55:
         # Explicit DMS keywords remain authoritative. The model is used to
         # resolve otherwise ambiguous language, while high-risk and known
         # routes retain the deterministic behavior already covered by tests.
