@@ -10,6 +10,7 @@ or the run/event contract.
 from __future__ import annotations
 
 import re
+import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -23,13 +24,14 @@ from business_flow.modules.office_supplies.dict_category import office_supply_ca
 from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSupplyRequisition
 from business_flow.modules.office_supplies.serializers import OfficeSupplyRequisitionCreateUpdateSerializer
 from business_flow.modules.office_supplies.services import submit_requisition_for_agent
-from agent_registry.action_services import authorize_process_action, build_agent_action_catalog
+from agent_registry.action_services import authorize_process_action, build_agent_action_catalog, get_process_action
 from integration_core.source_registry import build_source_registry
 from portal.task_center import build_task_center
 from portal.workspace_search import browse_workspace, search_workspace
 from dvadmin.system.models import Dept
 
 from .models import AgentRun, AgentRunStatus
+from .action_executor import ActionExecutionError, execute_process_action
 from .planner import select_intent, synthesize_assistant_answer
 from .probe import build_capability_probe
 from .services import RunTransitionError, append_event, transition_run
@@ -87,6 +89,8 @@ ACTION_CATALOG_KEYWORDS = (
     "动作目录",
     "可用流程",
 )
+ACTION_EXECUTE_KEYWORDS = ("执行动作", "调用动作", "运行动作", "执行流程动作", "调用流程动作")
+ACTION_CODE_PATTERN = re.compile(r"(?<![a-z0-9])[a-z][a-z0-9_-]{1,63}(?:\.[a-z0-9_-]{1,63})+(?![a-z0-9])")
 LOW_RISK_AUTO_ACTIONS = frozenset({"office_supply.requisition.start"})
 
 
@@ -110,6 +114,37 @@ def _has_action_context(context: dict[str, Any] | None) -> bool:
 def _last_draft(context: dict[str, Any] | None) -> dict[str, Any]:
     draft = (context or {}).get("draft")
     return draft if isinstance(draft, dict) else {}
+
+
+def _last_pending_action(context: dict[str, Any] | None) -> dict[str, Any]:
+    pending = (context or {}).get("pending_action")
+    return pending if isinstance(pending, dict) else {}
+
+
+def _extract_action_code(message: str) -> str:
+    matches = ACTION_CODE_PATTERN.findall(str(message or "").lower())
+    return matches[0] if matches else ""
+
+
+def _extract_action_input(message: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
+    pending = _last_pending_action(context)
+    previous = pending.get("input") if isinstance(pending.get("input"), dict) else {}
+    text = str(message or "")
+    match = re.search(r"(?:参数|入参|输入)\s*[:：]\s*(\{.*\})\s*$", text, flags=re.DOTALL)
+    if not match:
+        return dict(previous)
+    try:
+        value = json.loads(match.group(1))
+    except (TypeError, ValueError):
+        return dict(previous)
+    return value if isinstance(value, dict) else dict(previous)
+
+
+def _action_confirmation_matches(message: str, authorization: dict[str, Any]) -> bool:
+    policy = authorization.get("confirmation_policy") if isinstance(authorization, dict) else {}
+    phrase = str((policy or {}).get("phrase") or "").strip()
+    text = str(message or "").strip()
+    return bool(phrase and phrase in text) or (not phrase and text in {"确认执行", "确认调用", "确认发起"})
 
 
 def _looks_like_form_details(text: str) -> bool:
@@ -251,6 +286,11 @@ def _classify(message: str, context: dict[str, Any] | None = None) -> str:
         return "assistant_identity"
     if any(keyword in text for keyword in ACTION_CATALOG_KEYWORDS):
         return "action_catalog"
+    pending_action = _last_pending_action(context)
+    if pending_action and _action_confirmation_matches(message, pending_action.get("authorization") or {}):
+        return "process_action_execute"
+    if _extract_action_code(message) and any(keyword in text for keyword in ACTION_EXECUTE_KEYWORDS):
+        return "process_action_execute"
     if _looks_like_compound_readonly(message):
         return "compound_readonly"
     if _direct_action(text, DRAFT_SAVE_KEYWORDS):
@@ -549,7 +589,27 @@ def _office_supply_requisition_cards(payload: dict[str, Any]) -> list[dict[str, 
 def plan_assistant_request(message: str, context: dict[str, Any] | None = None, user=None) -> dict[str, Any]:
     """Turn a natural-language portal request into a small, auditable plan."""
     rule_intent = _classify(message, context)
-    intent, planner = select_intent(message, context, rule_intent)
+    planning_context = dict(context or {})
+    if user is not None and bool(getattr(settings, "AGENT_PLANNER_ENABLED", False)):
+        catalog = build_agent_action_catalog(user)
+        planning_context["available_actions"] = [
+            {
+                "action_code": item.get("action_code"),
+                "name": item.get("name"),
+                "action_kind": item.get("action_kind"),
+                "risk_level": item.get("risk_level"),
+                "executor_type": item.get("executor_type"),
+            }
+            for item in catalog.get("actions", [])[:50]
+            if isinstance(item, dict)
+        ]
+    intent, planner = select_intent(message, planning_context, rule_intent)
+    proposed_action_code = str(planner.get("action_code") or "").strip()
+    if user is not None and planner.get("status") == "ok" and planner.get("intent") == "process_action_execute" and proposed_action_code:
+        proposed_authorization = authorize_process_action(user, proposed_action_code)
+        if proposed_authorization.get("allowed"):
+            intent = "process_action_execute"
+            planner["intent_source"] = "model_authorized_action"
     parameters: dict[str, Any] = {}
     steps: list[dict[str, Any]] = []
     if intent in READ_ONLY_INTENTS or intent == "capability_probe":
@@ -558,6 +618,47 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             "decision": "allow",
             "requires_confirmation": False,
             "reason": "仅调用权限范围内的查询能力",
+        }
+    elif intent == "process_action_execute":
+        pending = _last_pending_action(context)
+        action_code = _extract_action_code(message) or str(pending.get("action_code") or proposed_action_code).strip()
+        action = get_process_action(action_code) if action_code else None
+        authorization = authorize_process_action(user, action_code) if action_code else {
+            "allowed": False,
+            "action_code": "",
+            "reason": "没有识别到已登记的动作标识",
+        }
+        action_input = _extract_action_input(message, context)
+        confirmed = _action_confirmation_matches(message, authorization)
+        parameters.update(
+            {
+                "action_code": action_code,
+                "action_input": action_input,
+                "action_authorization": authorization,
+                "action_confirmed": confirmed,
+                "action_plan": {
+                    "action_code": action_code,
+                    "title": authorization.get("name") or (action.name if action else "待识别流程动作"),
+                    "risk_level": authorization.get("risk_level", "confirm"),
+                    "requires_confirmation": authorization.get("risk_level", "confirm") != "readonly",
+                },
+            }
+        )
+        allowed = bool(authorization.get("allowed"))
+        risk_level = authorization.get("risk_level", "confirm")
+        policy = {
+            "risk_level": risk_level,
+            "decision": "deny" if not allowed else "allow" if risk_level == "readonly" or confirmed else "preview_only",
+            "requires_confirmation": bool(allowed and risk_level != "readonly" and not confirmed),
+            "reason": (
+                authorization.get("reason")
+                if not allowed
+                else "只读动作可以直接执行"
+                if risk_level == "readonly"
+                else "用户已提供动作确认语句"
+                if confirmed
+                else f"该动作需要明确输入“{(authorization.get('confirmation_policy') or {}).get('phrase') or '确认执行'}”后才能执行"
+            ),
         }
     elif intent in {"flow_start", "safety_plan"}:
         parameters["action_plan"] = _action_plan(message, context)
@@ -687,6 +788,17 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
     elif intent == "action_catalog":
         parameters["query"] = ""
         steps.append({"id": "action-catalog", "tool": "dms_process_action_catalog", "input": {"scope": "current_user"}})
+    elif intent == "process_action_execute" and policy["decision"] == "allow":
+        steps.append(
+            {
+                "id": "process-action-execute",
+                "tool": "dms_process_action_execute",
+                "input": {
+                    "action_code": parameters.get("action_code"),
+                    "input": parameters.get("action_input") or {},
+                },
+            }
+        )
     elif intent == "profile":
         steps.append({"id": "user-profile", "tool": "dms_user_profile", "input": {"scope": "self"}})
     elif intent == "flow_submit_confirm" and policy["decision"] == "allow":
@@ -849,6 +961,7 @@ def _execute_intent(
     message: str,
     plan: dict[str, Any],
     execution_meta: dict[str, Any] | None = None,
+    run: AgentRun | None = None,
 ) -> tuple[str, str, list[dict[str, Any]], str | None]:
     execution_meta = execution_meta if execution_meta is not None else {}
     intent = plan["intent"]
@@ -975,6 +1088,67 @@ def _execute_intent(
             "本次没有调用外部工具、没有写入业务数据，也没有新增长期记忆。"
         )
         return intent, answer, [], None
+
+    if intent == "process_action_execute":
+        action_code = plan["parameters"].get("action_code") or ""
+        authorization = plan["parameters"].get("action_authorization") or {}
+        action_input = plan["parameters"].get("action_input") or {}
+        if plan["policy"]["decision"] != "allow":
+            pending = {
+                "action_code": action_code,
+                "input": action_input,
+                "authorization": authorization,
+            }
+            execution_meta["pending_action"] = pending
+            execution_meta["session_state"] = "action_confirmation_pending"
+            if not authorization.get("allowed"):
+                return intent, f"当前不能执行流程动作“{action_code or '未识别动作'}”：{plan['policy']['reason']}。本次没有执行写入。", [], None
+            phrase = str((authorization.get("confirmation_policy") or {}).get("phrase") or "确认执行")
+            card = {
+                "kind": "process_action",
+                "id": action_code,
+                "title": authorization.get("name") or action_code,
+                "action_code": action_code,
+                "action_kind": authorization.get("action_kind"),
+                "risk_level": authorization.get("risk_level"),
+                "executor_type": authorization.get("executor_type"),
+                "description": authorization.get("description") or "已授权动作，等待确认",
+            }
+            return (
+                intent,
+                f"我已找到并校验流程动作“{authorization.get('name') or action_code}”。\n"
+                f"执行方式：{authorization.get('executor_type') or '受控适配器'}；风险等级：{authorization.get('risk_level') or '需确认'}。\n"
+                f"当前不会执行写入，请明确输入“{phrase}”后继续。",
+                [card],
+                None,
+            )
+        try:
+            execution = execute_process_action(
+                user,
+                action_code,
+                action_input,
+                confirmation_phrase=message,
+                confirmed=True,
+                idempotency_key=execution_meta.get("command_id", ""),
+                run=run,
+            )
+        except ActionExecutionError as exc:
+            execution_meta["session_state"] = "action_failed"
+            return intent, f"流程动作“{action_code}”未完成：{exc.message}。本次没有自动重试。", [], None
+        execution_meta["action_execution"] = execution.get("execution") or {}
+        execution_meta["pending_action"] = {}
+        execution_meta["session_state"] = "action_completed" if execution.get("status") == "completed" else "action_replayed"
+        output = (execution.get("execution") or {}).get("output") or {}
+        card = {
+            "kind": "process_action_execution",
+            "id": (execution.get("execution") or {}).get("execution_id"),
+            "title": authorization.get("name") or action_code,
+            "action_code": action_code,
+            "status": execution.get("status"),
+            "executor_type": authorization.get("executor_type"),
+            "output": output,
+        }
+        return intent, f"流程动作“{authorization.get('name') or action_code}”已完成，执行结果已记录并可追溯。", [card], None
 
     if intent == "office_supply_catalog":
         payload = _office_supply_catalog(user, message)
@@ -1180,9 +1354,9 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
             append_event(run, "tool.call", {"tool": step["tool"], "intent": intent, "input": step.get("input", {})})
 
         execution_meta: dict[str, Any] = {"command_id": run.request_id or str(run.run_id)}
-        intent, answer, cards, task_tab = _execute_intent(user, message, plan, execution_meta)
+        intent, answer, cards, task_tab = _execute_intent(user, message, plan, execution_meta, run=run)
         answer_synthesis = {"status": "disabled"}
-        if plan["policy"]["decision"] == "allow" and (intent in READ_ONLY_INTENTS or intent == "help"):
+        if plan["policy"]["decision"] == "allow" and (intent in READ_ONLY_INTENTS or intent == "help" or intent == "process_action_execute"):
             answer_synthesis = synthesize_assistant_answer(message, answer, cards, plan, context)
             if answer_synthesis.get("status") == "ok" and answer_synthesis.get("answer"):
                 answer = answer_synthesis["answer"]
@@ -1233,6 +1407,8 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
                 "draft": execution_meta.get("draft"),
                 "capability_probe": execution_meta.get("capability_probe"),
                 "submission": execution_meta.get("submission"),
+                "action_execution": execution_meta.get("action_execution"),
+                "pending_action": execution_meta.get("pending_action"),
                 "command_id": execution_meta.get("command_id"),
                 "session_state": execution_meta.get("session_state"),
                 "action_authorization": plan["parameters"].get("action_authorization"),

@@ -29,6 +29,7 @@ PLANNER_INTENTS = (
     "source_registry",
     "capability",
     "capability_probe",
+    "process_action_execute",
     "office_supply_catalog",
     "office_supply_requisitions",
     "flow_start",
@@ -52,6 +53,7 @@ GUARDED_INTENTS = frozenset(
         "draft_save",
         "approval_action",
         "business_write",
+        "process_action_execute",
     }
 )
 NON_OVERRIDE_INTENTS = frozenset({"assistant_identity", "compound_readonly"})
@@ -220,12 +222,14 @@ def _planner_context(context: dict[str, Any] | None) -> dict[str, Any]:
     context = context or {}
     last_request = context.get("last_request") if isinstance(context.get("last_request"), dict) else {}
     recent = context.get("recent_requests") if isinstance(context.get("recent_requests"), list) else []
+    available_actions = context.get("available_actions") if isinstance(context.get("available_actions"), list) else []
     return {
         "session_state": str(context.get("session_state") or ""),
         "last_intent": str(last_request.get("intent") or ""),
         "recent_intents": [str(item.get("intent") or "") for item in recent[-3:] if isinstance(item, dict)],
         "has_draft": bool(context.get("draft")),
         "has_draft_preview": bool(context.get("draft_preview")),
+        "available_actions": available_actions[:50],
     }
 
 
@@ -248,6 +252,7 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
         "如果信息不足，选择 help。confidence 使用 0 到 1 之间的小数。"
         "用户问‘你是谁/你能做什么/介绍一下自己’时选择 assistant_identity。"
         "用户问‘我能发起哪些流程/我可以管理哪些流程/我的业务权限’时选择 action_catalog。"
+        "用户明确要求执行已登记动作，且 available_actions 中存在匹配项时选择 process_action_execute，并填写 action_code；不能自行发明动作标识。"
         "用户问‘查询耗材库存并告诉我哪些有库存’时选择 office_supply_catalog，query 留空，不要把‘哪些有库存’当作物品名称。"
         "工具提议要与意图一致：查询待办用 dms_task_center_list，搜索门户用 dms_portal_search，"
         "查询耗材库存用 dms_office_supply_catalog_lookup，发起耗材领用用 dms_process_action_start。"

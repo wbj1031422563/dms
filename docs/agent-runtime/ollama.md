@@ -109,3 +109,30 @@ $env:DMS_MCP_CLIENT_REQUIRE_HTTPS = "true"
 - `POST /api/agent-runtime/planner/`：提交一条测试文本，只返回结构化意图提议，不执行查询或业务动作。
 
 模型输出即使包含写入工具，也必须重新经过 DMS 的 `ProcessActionGrant`、风险等级和显式确认流程。
+
+## 通用流程执行器
+
+现在所有可由 Agent 协助的业务动作都可以走统一执行器：
+
+```text
+action_code
+  -> ProcessAction：解析发布状态、执行器、风险和输入/输出 Schema
+  -> ProcessActionGrant：按用户、角色、部门和全局授权校验
+  -> ConfirmationPolicy：只读直通，确认/写入要求明确确认语句
+  -> Adapter：domain_service / rest_api / mcp_tool / agent_route
+  -> AgentActionExecution：记录排队、执行、完成/失败、结果和幂等键
+```
+
+通用执行接口：
+
+- `POST /api/agent-runtime/actions/execute/`：执行或试运行已授权动作；请求体包含 `action_code`、`input`、`confirmation_phrase`、`idempotency_key` 和可选 `dry_run`。
+- `GET /api/agent-runtime/action-executions/<execution_id>/`：读取当前用户自己的动作执行记录，适合断线恢复和审计页面。
+
+适配器配置原则：
+
+- `domain_service` 只允许登记在服务端适配器注册表中的函数，不根据数据库文本任意导入 Python 代码；
+- `rest_api` 只允许使用服务端登记的路由名和目标主机白名单，不接受模型直接提供 URL；
+- `mcp_tool` 必须绑定已经启用的 MCP 工具，并复用 MCP 主机、Token、风险和动作授权检查；
+- `agent_route` 只允许登记的内部路由处理器。
+
+例如新增车辆申请时，只需要创建 `vehicle.request.submit`，绑定一个受控适配器、声明 `input_schema`、配置授权和确认短语；助手可以先展示动作预览，用户确认后由同一个执行器调用，不需要为每个子系统复制一套权限和审计逻辑。

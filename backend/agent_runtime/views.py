@@ -10,7 +10,8 @@ from rest_framework.views import APIView, exception_handler
 
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 
-from .models import AgentEvent, AgentRun
+from .models import AgentActionExecution, AgentEvent, AgentRun
+from .action_executor import ActionExecutionError, execute_process_action, serialize_action_execution
 from .assistant import ASSISTANT_PROVIDER, ASSISTANT_ROUTE, execute_portal_assistant
 from .services import (
     RunTransitionError,
@@ -52,6 +53,20 @@ class AgentAssistantChatSerializer(serializers.Serializer):
 class AgentCapabilityProbeSerializer(serializers.Serializer):
     mode = serializers.ChoiceField(choices=("dry_run",), required=False, default="dry_run")
     query = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+
+
+class AgentActionExecuteSerializer(serializers.Serializer):
+    action_code = serializers.CharField(max_length=96, min_length=3)
+    input = serializers.JSONField(required=False, default=dict)
+    confirmation_phrase = serializers.CharField(max_length=256, required=False, allow_blank=True, default="")
+    confirmed = serializers.BooleanField(required=False, default=False)
+    idempotency_key = serializers.CharField(max_length=128, required=False, allow_blank=True, default="")
+    dry_run = serializers.BooleanField(required=False, default=False)
+
+    def validate_input(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("input 必须是 JSON 对象。")
+        return value
 
 
 def _owned_run(request, run_id):
@@ -123,6 +138,44 @@ class AgentCapabilityProbeView(APIView):
             data=build_capability_probe(request.user, query=serializer.validated_data["query"]),
             msg="能力探测已完成",
         )
+
+
+class AgentActionExecuteView(APIView):
+    """Execute one authorized ProcessAction through the common adapter layer."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = AgentActionExecuteSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        try:
+            result = execute_process_action(
+                request.user,
+                values["action_code"],
+                values.get("input") or {},
+                confirmation_phrase=values.get("confirmation_phrase", ""),
+                confirmed=values.get("confirmed", False),
+                idempotency_key=values.get("idempotency_key", ""),
+                dry_run=values.get("dry_run", False),
+            )
+        except ActionExecutionError as exc:
+            data = {"error_code": exc.code, "action": exc.action}
+            return ErrorResponse(msg=exc.message, code=4000, status=400, data=data)
+        return DetailResponse(data=result, msg="动作试运行完成" if values.get("dry_run") else "动作执行完成")
+
+
+class AgentActionExecutionDetailView(APIView):
+    """Read one durable action execution for stream reconnects and audit UI."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, execution_id):
+        queryset = AgentActionExecution.objects.filter(execution_id=execution_id)
+        if not getattr(request.user, "is_superuser", False):
+            queryset = queryset.filter(owner=request.user)
+        execution = get_object_or_404(queryset)
+        return DetailResponse(data=serialize_action_execution(execution))
 
 
 class AgentOllamaProbeView(APIView):

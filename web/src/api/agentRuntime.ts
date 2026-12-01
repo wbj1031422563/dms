@@ -32,6 +32,23 @@ export interface AgentRunEvent {
 	payload: Record<string, unknown>;
 }
 
+export interface AgentActionExecution {
+	execution_id: string;
+	action_code: string;
+	executor_type: string;
+	risk_level: string;
+	status: 'queued' | 'running' | 'completed' | 'interrupted' | 'failed' | string;
+	idempotency_key: string;
+	input: Record<string, unknown>;
+	output: Record<string, unknown>;
+	error_code: string;
+	error_message: string;
+	dry_run: boolean;
+	reused: boolean;
+	started_at: string | null;
+	completed_at: string | null;
+}
+
 export interface OllamaProbe {
 	provider: 'ollama';
 	enabled: boolean;
@@ -106,6 +123,31 @@ export function heartbeatAgentRun(runId: string, leaseSeconds = 60) {
 		method: 'post',
 		data: { lease_seconds: leaseSeconds },
 	});
+}
+
+export function executeAgentAction(data: {
+	action_code: string;
+	input?: Record<string, unknown>;
+	confirmation_phrase?: string;
+	confirmed?: boolean;
+	idempotency_key?: string;
+	dry_run?: boolean;
+}) {
+	return request<{
+		data: {
+			status: string;
+			action?: Record<string, unknown>;
+			execution?: AgentActionExecution;
+			input?: Record<string, unknown>;
+			requires_confirmation?: boolean;
+			confirmation_policy?: Record<string, unknown>;
+			dry_run?: boolean;
+		};
+	}>({ url: '/api/agent-runtime/actions/execute/', method: 'post', data });
+}
+
+export function getAgentActionExecution(executionId: string) {
+	return request<{ data: AgentActionExecution }>({ url: `/api/agent-runtime/action-executions/${executionId}/`, method: 'get' });
 }
 
 export function getOllamaProbe() {

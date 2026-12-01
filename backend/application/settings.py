@@ -60,6 +60,18 @@ AGENT_OPENAI_COMPATIBLE_MODEL = os.getenv("DMS_AGENT_OPENAI_COMPATIBLE_MODEL", l
 AGENT_OPENAI_COMPATIBLE_API_KEY = os.getenv("DMS_AGENT_OPENAI_COMPATIBLE_API_KEY", locals().get("AGENT_OPENAI_COMPATIBLE_API_KEY", ""))
 _agent_low_risk_auto_execute_value = os.getenv("DMS_AGENT_LOW_RISK_AUTO_EXECUTE", locals().get("AGENT_LOW_RISK_AUTO_EXECUTE", False))
 AGENT_LOW_RISK_AUTO_EXECUTE = str(_agent_low_risk_auto_execute_value).strip().lower() in {"1", "true", "yes", "on"}
+# ProcessAction adapter defaults. Concrete routes/handlers should be supplied
+# by the deployment settings module, never by model-generated URLs or code.
+AGENT_ACTION_DOMAIN_HANDLERS = locals().get("AGENT_ACTION_DOMAIN_HANDLERS", {})
+AGENT_ACTION_ROUTE_HANDLERS = locals().get("AGENT_ACTION_ROUTE_HANDLERS", {})
+AGENT_ACTION_REST_ROUTES = locals().get("AGENT_ACTION_REST_ROUTES", {})
+AGENT_ACTION_REST_BASE_URL = os.getenv("DMS_AGENT_ACTION_REST_BASE_URL", locals().get("AGENT_ACTION_REST_BASE_URL", ""))
+AGENT_ACTION_REST_TIMEOUT_SECONDS = float(os.getenv("DMS_AGENT_ACTION_REST_TIMEOUT_SECONDS", locals().get("AGENT_ACTION_REST_TIMEOUT_SECONDS", 20)))
+AGENT_ACTION_REST_ALLOWED_HOSTS = tuple(
+    item.strip().lower()
+    for item in str(os.getenv("DMS_AGENT_ACTION_REST_ALLOWED_HOSTS", ",".join(locals().get("AGENT_ACTION_REST_ALLOWED_HOSTS", ())))).split(",")
+    if item.strip()
+)
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/

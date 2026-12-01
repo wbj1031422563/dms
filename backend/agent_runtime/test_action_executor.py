@@ -1,0 +1,150 @@
+import json
+from unittest.mock import patch
+
+from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
+
+from agent_registry.models import McpServer, McpTool, ProcessAction, ProcessActionGrant
+from dvadmin.system.models import Users
+
+from .action_executor import ActionExecutionError, execute_process_action
+from .models import AgentActionExecution
+
+
+class ProcessActionExecutorTests(TestCase):
+    def setUp(self):
+        self.user = Users.objects.create(username="action-executor-user", name="动作用户", is_active=True)
+
+    def _action(self, code="demo.request.submit", **kwargs):
+        defaults = {
+            "name": "演示申请提交",
+            "scene": "demo",
+            "system_code": "demo",
+            "flow_code": "demo.request",
+            "action_kind": "submit",
+            "status": "published",
+            "risk_level": "write",
+            "executor_type": "domain_service",
+            "executor_ref": "tests.echo_action",
+            "input_schema": {"type": "object", "required": ["value"], "properties": {"value": {"type": "string"}}},
+            "confirmation_policy": {"mode": "explicit_phrase", "phrase": "确认执行演示动作"},
+            "allow_agent": True,
+            "is_enabled": True,
+        }
+        defaults.update(kwargs)
+        action = ProcessAction.objects.create(action_code=code, **defaults)
+        ProcessActionGrant.objects.create(action=action, subject_type="user", subject_key=str(self.user.id), effect="allow")
+        return action
+
+    def test_domain_action_requires_confirmation_and_replays_idempotently(self):
+        self._action()
+        calls = []
+
+        def handler(payload, user):
+            calls.append((payload, user.id))
+            return {"accepted": True, "value": payload["value"]}
+
+        with override_settings(AGENT_ACTION_DOMAIN_HANDLERS={"tests.echo_action": handler}):
+            with self.assertRaises(ActionExecutionError) as missing_key:
+                execute_process_action(
+                    self.user,
+                    "demo.request.submit",
+                    {"value": "A"},
+                    confirmation_phrase="确认执行演示动作",
+                )
+            self.assertEqual(missing_key.exception.code, "ACTION_IDEMPOTENCY_REQUIRED")
+            with self.assertRaises(ActionExecutionError) as raised:
+                execute_process_action(self.user, "demo.request.submit", {"value": "A"}, idempotency_key="demo-1")
+            self.assertEqual(raised.exception.code, "ACTION_CONFIRMATION_REQUIRED")
+
+            result = execute_process_action(
+                self.user,
+                "demo.request.submit",
+                {"value": "A"},
+                confirmation_phrase="确认执行演示动作",
+                idempotency_key="demo-1",
+            )
+            replay = execute_process_action(
+                self.user,
+                "demo.request.submit",
+                {"value": "A"},
+                confirmation_phrase="确认执行演示动作",
+                idempotency_key="demo-1",
+            )
+
+        self.assertEqual(result["status"], "completed")
+        self.assertTrue(replay["execution"]["reused"])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(AgentActionExecution.objects.filter(action_code="demo.request.submit").count(), 1)
+
+    def test_input_schema_and_authorization_fail_closed(self):
+        self._action(code="demo.request.query", risk_level="readonly", confirmation_policy={})
+        with override_settings(AGENT_ACTION_DOMAIN_HANDLERS={"tests.echo_action": lambda payload, user: payload}):
+            with self.assertRaises(ActionExecutionError) as raised:
+                execute_process_action(self.user, "demo.request.query", {"value": 3})
+            self.assertEqual(raised.exception.code, "ACTION_INPUT_INVALID")
+
+        ProcessActionGrant.objects.filter(action__action_code="demo.request.query").update(effect="deny")
+        with self.assertRaises(ActionExecutionError) as raised:
+            execute_process_action(self.user, "demo.request.query", {"value": "ok"})
+        self.assertEqual(raised.exception.code, "ACTION_NOT_AUTHORIZED")
+
+    @override_settings(AGENT_ACTION_REST_ROUTES={"tests.rest_action": {"method": "POST", "url": "https://api.example.test/submit"}}, AGENT_ACTION_REST_ALLOWED_HOSTS=("api.example.test",))
+    @patch("agent_runtime.action_executor.requests.request")
+    def test_rest_action_uses_registered_route_only(self, request):
+        action = self._action(code="demo.rest.submit", executor_type="rest_api", executor_ref="tests.rest_action", input_schema={})
+
+        class Response:
+            status_code = 200
+            content = json.dumps({"ticket": "T-1"}).encode("utf-8")
+            text = content.decode("utf-8")
+
+            @staticmethod
+            def json():
+                return {"ticket": "T-1"}
+
+        request.return_value = Response()
+        result = execute_process_action(
+            self.user,
+            action.action_code,
+            {"subject": "测试"},
+            confirmation_phrase="确认执行演示动作",
+            idempotency_key="rest-1",
+        )
+        self.assertEqual(result["execution"]["output"], {"ticket": "T-1"})
+        self.assertEqual(request.call_args.args[0], "POST")
+        self.assertEqual(request.call_args.args[1], "https://api.example.test/submit")
+        self.assertEqual(request.call_args.kwargs["json"], {"subject": "测试"})
+
+    def test_mcp_action_reuses_common_executor(self):
+        server = McpServer.objects.create(server_code="executor-mcp", name="执行器 MCP", status="active")
+        tool = McpTool.objects.create(server=server, tool_code="submit", name="提交", risk_level="write", status="enabled")
+        action = self._action(code="demo.mcp.submit", executor_type="mcp_tool", executor_ref="", mcp_tool=tool, input_schema={})
+        with patch("agent_runtime.action_executor.call_registered_mcp_tool", return_value={"ok": True}) as call_tool:
+            result = execute_process_action(
+                self.user,
+                action.action_code,
+                {"value": "MCP"},
+                confirmation_phrase="确认执行演示动作",
+                idempotency_key="mcp-1",
+            )
+        self.assertEqual(result["execution"]["output"], {"ok": True})
+        call_tool.assert_called_once_with(tool, {"value": "MCP"}, user=self.user, action_code="demo.mcp.submit")
+
+    def test_execute_api_is_available_to_authenticated_user(self):
+        self._action(code="demo.api.submit")
+        client = APIClient()
+        client.force_authenticate(user=self.user)
+        with override_settings(AGENT_ACTION_DOMAIN_HANDLERS={"tests.echo_action": lambda payload, user: {"ok": payload["value"]}}):
+            response = client.post(
+                "/api/agent-runtime/actions/execute/",
+                {
+                    "action_code": "demo.api.submit",
+                    "input": {"value": "API"},
+                    "confirmation_phrase": "确认执行演示动作",
+                    "idempotency_key": "api-1",
+                },
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["execution"]["output"], {"ok": "API"})

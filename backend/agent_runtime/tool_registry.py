@@ -25,6 +25,7 @@ RUNTIME_TOOL_SPECS = (
     RuntimeToolSpec("dms_office_supply_catalog_lookup", "office_supply_catalog", "readonly", "domain_service", description="查询耗材目录和库存"),
     RuntimeToolSpec("dms_office_supply_requisition_list", "office_supply_requisitions", "readonly", "domain_service", description="查询当前用户耗材申请记录"),
     RuntimeToolSpec("dms_process_action_catalog", "action_catalog", "readonly", "domain_service", description="查询当前用户已获授权的 Agent 流程动作"),
+    RuntimeToolSpec("dms_process_action_execute", "process_action_execute", "confirm", "process_action", description="执行一个已经授权、经过参数校验和确认的流程动作"),
     RuntimeToolSpec(
         "dms_process_action_start",
         "flow_start",
