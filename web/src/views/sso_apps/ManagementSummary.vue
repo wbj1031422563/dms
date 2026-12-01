@@ -54,6 +54,42 @@
       </div>
     </el-card>
 
+    <el-card shadow="never" class="sso-summary__source-card">
+      <template #header>
+        <div class="sso-summary__card-header">
+          <span>来源能力目录</span>
+          <el-tag type="info" size="small">统一能力投影</el-tag>
+        </div>
+      </template>
+      <div class="sso-summary__source-note">
+        入口、SSO、只读待办和业务写入分别验收；“可见”不等于“可操作”，写入能力必须经过业务 API 和人工确认。
+      </div>
+      <div class="sso-summary__sources">
+        <div v-for="source in sources" :key="source.source_code" class="sso-summary__source">
+          <div class="sso-summary__source-main">
+            <div>
+              <div class="sso-summary__source-name">{{ source.name }}</div>
+              <div class="sso-summary__source-code">{{ source.source_code }}</div>
+            </div>
+            <el-tag :type="source.sync?.status === 'ready' ? 'success' : 'info'" size="small">
+              {{ source.sync?.status === 'ready' ? '同步就绪' : '未配置同步' }}
+            </el-tag>
+          </div>
+          <div class="sso-summary__capabilities">
+            <el-tag
+              v-for="capability in source.capabilities || []"
+              :key="capability.code"
+              :type="capabilityTagType(capability.status)"
+              size="small"
+            >
+              {{ capability.code }}：{{ capability.status_label }}
+            </el-tag>
+          </div>
+        </div>
+        <el-empty v-if="!sources.length" description="暂无可见来源系统" :image-size="48" />
+      </div>
+    </el-card>
+
     <el-card shadow="never" class="sso-summary__runtime-card">
       <template #header>
         <div class="sso-summary__card-header">
@@ -146,7 +182,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { GetAuthConfig, GetManagementSummary, GetRuntimeStatus } from './api';
+import { GetAuthConfig, GetManagementSummary, GetRuntimeStatus, GetSourceRegistry } from './api';
 
 const loading = ref(false);
 const summary = ref<any>({
@@ -156,6 +192,7 @@ const summary = ref<any>({
 });
 const authProviders = ref<any[]>([]);
 const runtimeStatus = ref<any>({ overall: 'unknown', checks: {} });
+const sources = ref<any[]>([]);
 
 const overview = computed(() => summary.value.overview);
 const channels = computed(() => summary.value.channels || []);
@@ -208,6 +245,10 @@ function runtimeTagType(state: string) {
   return state === 'ok' || state === 'configured' || state === 'ready' ? 'success' : state === 'not_configured' || state === 'waiting_target' || state === 'pending' ? 'warning' : state === 'mismatch' || state === 'blocked' || state === 'error' ? 'danger' : 'info';
 }
 
+function capabilityTagType(state: string) {
+  return state === 'ready' ? 'success' : state === 'degraded' ? 'danger' : state === 'testing' ? 'warning' : 'info';
+}
+
 function formatDate(value: string) {
   if (!value) return '-';
   const date = new Date(value);
@@ -217,14 +258,16 @@ function formatDate(value: string) {
 async function reload() {
   loading.value = true;
   try {
-    const [response, authResponse, runtimeResponse]: any[] = await Promise.all([
+    const [response, authResponse, runtimeResponse, sourceResponse]: any[] = await Promise.all([
       GetManagementSummary(),
       GetAuthConfig().catch(() => null),
       GetRuntimeStatus().catch(() => null),
+      GetSourceRegistry().catch(() => null),
     ]);
     if (response.code === 2000) summary.value = response.data || summary.value;
     if (authResponse?.code === 2000) authProviders.value = authResponse.data?.providers || [];
     if (runtimeResponse?.code === 2000) runtimeStatus.value = runtimeResponse.data || runtimeStatus.value;
+    if (sourceResponse?.code === 2000) sources.value = sourceResponse.data?.sources || [];
   } catch (error: any) {
     ElMessage.error(error?.msg || 'SSO 管理中心概览加载失败');
   } finally {
@@ -248,6 +291,14 @@ onMounted(reload);
 .sso-summary__provider-main { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sso-summary__provider-label { min-width: 0; overflow: hidden; color: var(--el-text-color-primary); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .sso-summary__provider-meta { margin-top: 8px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.5; word-break: break-word; }
+.sso-summary__source-card { margin-bottom: 16px; }
+.sso-summary__source-note { margin-bottom: 12px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
+.sso-summary__sources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.sso-summary__source { min-width: 0; padding: 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 6px; background: var(--el-fill-color-lighter); }
+.sso-summary__source-main { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.sso-summary__source-name { color: var(--el-text-color-primary); font-size: 13px; font-weight: 600; }
+.sso-summary__source-code { margin-top: 4px; color: var(--el-text-color-secondary); font-size: 11px; overflow-wrap: anywhere; }
+.sso-summary__capabilities { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .sso-summary__runtime-card { margin-bottom: 16px; }
 .sso-summary__runtime-note { margin-bottom: 12px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
 .sso-summary__runtime-checks { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
@@ -262,7 +313,7 @@ onMounted(reload);
 .sso-summary__bar-row { display: grid; grid-template-columns: 92px 1fr 32px; align-items: center; gap: 10px; margin: 13px 0; color: var(--el-text-color-regular); font-size: 13px; }
 .sso-summary__bar-row strong { text-align: right; color: var(--el-text-color-primary); }
 .sso-summary__audit-card { grid-column: 1 / -1; }
-@media (max-width: 1100px) { .sso-summary__providers { grid-template-columns: 1fr 1fr; } .sso-summary__runtime-checks { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .sso-summary__providers, .sso-summary__sources { grid-template-columns: 1fr 1fr; } .sso-summary__runtime-checks { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .sso-summary__metrics, .sso-summary__grid { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 620px) { .sso-summary__providers, .sso-summary__runtime-checks, .sso-summary__metrics, .sso-summary__grid { grid-template-columns: 1fr; } .sso-summary__audit-card { grid-column: auto; } }
+@media (max-width: 620px) { .sso-summary__providers, .sso-summary__sources, .sso-summary__runtime-checks, .sso-summary__metrics, .sso-summary__grid { grid-template-columns: 1fr; } .sso-summary__audit-card { grid-column: auto; } }
 </style>

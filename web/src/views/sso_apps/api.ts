@@ -73,6 +73,11 @@ export function GetRuntimeStatus() {
   return request({ url: `${BASE}/runtime-status/`, method: 'get' });
 }
 
+/** 获取当前用户可见的来源系统能力目录，不返回外部跳转地址或凭据。 */
+export function GetSourceRegistry() {
+  return request({ url: `${BASE}/source-registry/`, method: 'get' });
+}
+
 /** 获取 SSO 接入验证历史；只返回低敏检查项和结果摘要 */
 export function GetVerificationRecords(appId?: number | '', environment?: 'test' | 'production' | '') {
   const params: Record<string, any> = { limit: 200 };

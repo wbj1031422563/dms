@@ -20,6 +20,7 @@ from sso_apps.health import probe_health_url
 from sso_apps.management_summary import build_sso_management_summary
 from sso_apps.onboarding import build_onboarding_pack
 from sso_apps.runtime_status import build_sso_runtime_status
+from integration_core.source_registry import build_source_registry
 
 logger = logging.getLogger(__name__)
 from sso_apps.serializers import (
@@ -90,6 +91,11 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
     def runtime_status(self, request):
         """返回数据库、缓存、迁移、门户和内部 SSO 登记的低敏运行状态。"""
         return DetailResponse(data=build_sso_runtime_status())
+
+    @action(detail=False, methods=["get"], url_path="source-registry", permission_classes=[IsAuthenticated])
+    def source_registry(self, request):
+        """返回当前用户可见的来源系统能力目录，不返回外部地址或凭据。"""
+        return DetailResponse(data=build_source_registry(request.user))
 
     @action(detail=True, methods=["get"], url_path="onboarding-pack")
     def onboarding_pack(self, request, pk=None):
