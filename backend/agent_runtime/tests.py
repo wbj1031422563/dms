@@ -172,7 +172,7 @@ class AgentRuntimeApiTests(TestCase):
         self.client.force_authenticate(user=self.user)
         with patch(
             "agent_runtime.assistant.browse_workspace",
-            return_value={"apps": [], "bulletins": [{"id": 1, "title": "研发公告", "publish_at": None}]},
+            return_value={"apps": [], "bulletins": [{"id": 1, "title": "研发公告", "publish_at": timezone.now()}]},
         ) as browse:
             response = self.client.post(
                 "/api/agent-runtime/assistant/",
@@ -184,6 +184,7 @@ class AgentRuntimeApiTests(TestCase):
         result = response.data["data"]["result"]
         self.assertEqual(result["intent"], "portal_search")
         self.assertEqual(result["plan"]["parameters"], {"scope": "bulletins", "query": ""})
+        self.assertIsInstance(result["cards"][0]["publish_at"], str)
         self.assertIn("plan.created", AgentEvent.objects.filter(run__run_id=response.data["data"]["run_id"]).values_list("event_type", flat=True))
 
     def test_portal_assistant_normalizes_application_search_query(self):

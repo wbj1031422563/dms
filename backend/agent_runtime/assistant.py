@@ -146,10 +146,17 @@ def _search_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
             )
     for item in payload.get("bulletins", [])[:6]:
         if isinstance(item, dict):
+            publish_at = item.get("publish_at")
+            if hasattr(publish_at, "isoformat"):
+                publish_at = publish_at.isoformat()
             cards.append(
                 {
                     "kind": "bulletin",
-                    **{key: item.get(key) for key in ("id", "title", "publish_at") if key in item},
+                    **{
+                        "id": item.get("id"),
+                        "title": item.get("title"),
+                        "publish_at": publish_at,
+                    },
                 }
             )
     return cards
