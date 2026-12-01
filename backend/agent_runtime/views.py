@@ -75,6 +75,12 @@ class AgentActionExecutionQuerySerializer(serializers.Serializer):
     limit = serializers.IntegerField(min_value=1, max_value=200, required=False, default=50)
 
 
+class AgentActionExecutionRetrySerializer(serializers.Serializer):
+    idempotency_key = serializers.CharField(max_length=128, min_length=3)
+    confirmation_phrase = serializers.CharField(max_length=256, required=False, allow_blank=True, default="")
+    confirmed = serializers.BooleanField(required=False, default=False)
+
+
 def _owned_run(request, run_id):
     queryset = AgentRun.objects.select_related("session")
     if getattr(request.user, "is_superuser", False):
@@ -207,6 +213,36 @@ class AgentActionExecutionCollectionView(APIView):
                 "items": [serialize_action_execution(item) for item in executions],
             }
         )
+
+
+class AgentActionExecutionRetryView(APIView):
+    """Retry only a failed execution with an explicit new idempotency key."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, execution_id):
+        serializer = AgentActionExecutionRetrySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        queryset = AgentActionExecution.objects.filter(execution_id=execution_id)
+        if not getattr(request.user, "is_superuser", False):
+            queryset = queryset.filter(owner=request.user)
+        execution = get_object_or_404(queryset)
+        if execution.status != "failed":
+            return ErrorResponse(msg="只有失败的动作执行记录允许重试。", code=4000, status=400)
+        values = serializer.validated_data
+        try:
+            result = execute_process_action(
+                request.user,
+                execution.action_code,
+                execution.input_payload or {},
+                confirmation_phrase=values.get("confirmation_phrase", ""),
+                confirmed=values.get("confirmed", False),
+                idempotency_key=values["idempotency_key"],
+            )
+        except ActionExecutionError as exc:
+            data = {"error_code": exc.code, "action": exc.action}
+            return ErrorResponse(msg=exc.message, code=4000, status=400, data=data)
+        return DetailResponse(data=result, msg="动作重试已完成")
 
 
 class AgentOllamaProbeView(APIView):

@@ -181,3 +181,34 @@ class ProcessActionExecutorTests(TestCase):
         other = Users.objects.create(username="action-executor-other", name="其他动作用户", is_active=True)
         client.force_authenticate(user=other)
         self.assertEqual(client.get("/api/agent-runtime/action-executions/").data["data"]["total"], 0)
+
+    def test_failed_execution_can_retry_with_new_idempotency_key(self):
+        action = self._action(code="demo.retry.submit")
+        attempts = {"count": 0}
+
+        def handler(payload, user):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise RuntimeError("temporary downstream failure")
+            return {"ok": True}
+
+        with override_settings(AGENT_ACTION_DOMAIN_HANDLERS={"tests.echo_action": handler}):
+            with self.assertRaises(ActionExecutionError):
+                execute_process_action(
+                    self.user,
+                    action.action_code,
+                    {"value": "retry"},
+                    confirmation_phrase="确认执行演示动作",
+                    idempotency_key="retry-original",
+                )
+            failed = AgentActionExecution.objects.get(action_code=action.action_code, idempotency_key="retry-original")
+            client = APIClient()
+            client.force_authenticate(user=self.user)
+            response = client.post(
+                f"/api/agent-runtime/action-executions/{failed.execution_id}/retry/",
+                {"idempotency_key": "retry-new", "confirmed": True},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["execution"]["status"], "completed")
+        self.assertEqual(attempts["count"], 2)

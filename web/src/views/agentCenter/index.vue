@@ -138,7 +138,7 @@
 							<el-button plain :loading="executionsLoading" @click="loadExecutions">刷新记录</el-button>
 						</div>
 						<el-empty v-if="!executions.length" description="暂无动作执行记录" :image-size="72" />
-						<el-table v-else :data="executions" border class="agent-center__executions" size="small">
+						<el-table v-else :data="executions" border class="agent-center__executions" size="small" @row-click="openExecutionDetail">
 							<el-table-column label="动作" min-width="220">
 								<template #default="{ row }"><strong>{{ row.action_code }}</strong><small>{{ row.execution_id }}</small></template>
 							</el-table-column>
@@ -148,6 +148,7 @@
 							<el-table-column label="幂等键" min-width="180"><template #default="{ row }"><code>{{ row.idempotency_key || '—' }}</code></template></el-table-column>
 							<el-table-column label="结果" min-width="190"><template #default="{ row }"><span v-if="row.error_message" class="agent-center__execution-error">{{ row.error_message }}</span><code v-else>{{ compactJson(row.output) }}</code></template></el-table-column>
 							<el-table-column label="完成时间" width="170"><template #default="{ row }">{{ formatTime(row.completed_at || row.started_at) }}</template></el-table-column>
+							<el-table-column label="操作" width="130" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openExecutionDetail(row)">详情</el-button><el-button v-if="row.status === 'failed'" link type="danger" :loading="retryingExecutionId === row.execution_id" @click.stop="retryExecution(row)">重试</el-button></template></el-table-column>
 						</el-table>
 					</el-tab-pane>
 				</el-tabs>
@@ -209,15 +210,34 @@
 			</el-form>
 			<template #footer><el-button @click="grantDialogVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="submitGrant">保存授权</el-button></template>
 		</el-dialog>
+
+		<el-dialog v-model="executionDialogVisible" title="动作执行详情" width="720px" destroy-on-close>
+			<template v-if="executionDetail">
+				<el-descriptions :column="2" border size="small">
+					<el-descriptions-item label="动作标识"><code>{{ executionDetail.action_code }}</code></el-descriptions-item>
+					<el-descriptions-item label="执行状态"><el-tag size="small" :type="executionStatusType(executionDetail.status)">{{ executionStatusLabel(executionDetail.status) }}</el-tag></el-descriptions-item>
+					<el-descriptions-item label="执行器">{{ executorLabel(executionDetail.executor_type) }}</el-descriptions-item>
+					<el-descriptions-item label="风险等级">{{ riskLabel(executionDetail.risk_level) }}</el-descriptions-item>
+					<el-descriptions-item label="执行编号" :span="2"><code>{{ executionDetail.execution_id }}</code></el-descriptions-item>
+					<el-descriptions-item label="幂等键" :span="2"><code>{{ executionDetail.idempotency_key || '—' }}</code></el-descriptions-item>
+				</el-descriptions>
+				<div class="agent-center__execution-detail-grid">
+					<div><h4>输入参数</h4><pre>{{ prettyJson(executionDetail.input) }}</pre></div>
+					<div><h4>输出结果</h4><pre>{{ prettyJson(executionDetail.output) }}</pre></div>
+				</div>
+				<el-alert v-if="executionDetail.error_message" :title="executionDetail.error_message" :description="executionDetail.error_code" type="error" show-icon :closable="false" />
+			</template>
+			<template #footer><el-button @click="executionDialogVisible = false">关闭</el-button><el-button v-if="executionDetail?.status === 'failed'" type="danger" :loading="retryingExecutionId === executionDetail.execution_id" @click="retryExecution(executionDetail)">使用新幂等键重试</el-button></template>
+		</el-dialog>
 	</div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
-import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, probeMcpServer, type AgentDefinition, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
-import { getAgentActionExecutions, getOllamaProbe, testOllamaToolCall, type AgentActionExecution, type OllamaProbe } from '/@/api/agentRuntime';
+import { getAgentActionExecutions, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
 const saving = ref(false);
@@ -234,6 +254,9 @@ const tools = ref<McpTool[]>([]);
 const actions = ref<ProcessAction[]>([]);
 const executions = ref<AgentActionExecution[]>([]);
 const executionsLoading = ref(false);
+const executionDetail = ref<AgentActionExecution | null>(null);
+const executionDialogVisible = ref(false);
+const retryingExecutionId = ref('');
 const summary = reactive({ agents: 0, published_agents: 0, mcp_servers: 0, enabled_tools: 0, process_actions: 0, published_actions: 0, running_runs: 0 });
 const agentDialogVisible = ref(false);
 const serverDialogVisible = ref(false);
@@ -271,6 +294,7 @@ function actionKindLabel(kind: string) { return ({ start: '发起流程', draft:
 function executionStatusLabel(status: string) { return ({ queued: '排队中', running: '执行中', completed: '已完成', interrupted: '已中断', failed: '已失败' } as Record<string, string>)[status] || status; }
 function executionStatusType(status: string) { return status === 'completed' ? 'success' : status === 'failed' ? 'danger' : status === 'interrupted' ? 'info' : 'warning'; }
 function compactJson(value: Record<string, unknown>) { const text = JSON.stringify(value || {}); return text.length > 180 ? `${text.slice(0, 177)}...` : text; }
+function prettyJson(value: Record<string, unknown>) { return JSON.stringify(value || {}, null, 2); }
 function formatTime(value: string | null) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'; }
 
 async function loadCatalog() {
@@ -307,6 +331,26 @@ async function loadExecutions() {
 	} catch (error: any) {
 		ElMessage.error(error?.msg || '执行记录加载失败');
 	} finally { executionsLoading.value = false; }
+}
+
+function openExecutionDetail(row: AgentActionExecution) {
+	executionDetail.value = row;
+	executionDialogVisible.value = true;
+}
+
+async function retryExecution(row: AgentActionExecution) {
+	try {
+		await ElMessageBox.confirm('重试会使用新的幂等键重新调用该动作。请确认目标业务没有已经成功但未回传的可能。', '确认重试动作', { type: 'warning', confirmButtonText: '确认重试', cancelButtonText: '取消' });
+	} catch { return; }
+	retryingExecutionId.value = row.execution_id;
+	try {
+		const response = await retryAgentActionExecution(row.execution_id, { idempotency_key: `retry:${row.execution_id}:${Date.now()}`, confirmed: true });
+		ElMessage.success(response.data?.execution?.status === 'completed' ? '动作重试完成' : '动作重试已提交');
+		executionDialogVisible.value = false;
+		await loadExecutions();
+	} catch (error: any) {
+		ElMessage.error(error?.msg || '动作重试失败');
+	} finally { retryingExecutionId.value = ''; }
 }
 
 async function testOllama() {
@@ -426,8 +470,11 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecution
 .agent-center__executions strong, .agent-center__executions small { display: block; }
 .agent-center__executions small { margin-top: 4px; color: var(--el-text-color-placeholder); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
 .agent-center__execution-error { color: var(--el-color-danger); font-size: 12px; }
+.agent-center__execution-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.agent-center__execution-detail-grid h4 { margin: 0 0 8px; color: var(--el-text-color-primary); font-size: 13px; }
+.agent-center__execution-detail-grid pre { min-height: 120px; max-height: 260px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); color: var(--el-text-color-regular); font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .agent-center__full { width: 100%; }
 @media (max-width: 1000px) { .agent-center__summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid { grid-template-columns: 1fr; } }
-@media (max-width: 480px) { .agent-center__summary { grid-template-columns: 1fr 1fr; } .agent-center__summary-card:last-child { grid-column: 1 / -1; } .agent-center h1 { font-size: 25px; } .agent-center__tool-row { align-items: flex-start; flex-direction: column; } }
+@media (max-width: 480px) { .agent-center__summary { grid-template-columns: 1fr 1fr; } .agent-center__summary-card:last-child { grid-column: 1 / -1; } .agent-center h1 { font-size: 25px; } .agent-center__tool-row { align-items: flex-start; flex-direction: column; } .agent-center__execution-detail-grid { grid-template-columns: 1fr; } }
 </style>

@@ -157,6 +157,14 @@ export function getAgentActionExecutions(params?: { status?: string; action_code
 	return request<{ data: { total: number; items: AgentActionExecution[] } }>({ url: '/api/agent-runtime/action-executions/', method: 'get', params });
 }
 
+export function retryAgentActionExecution(executionId: string, data: { idempotency_key: string; confirmation_phrase?: string; confirmed?: boolean }) {
+	return request<{ data: { status: string; action?: Record<string, unknown>; execution?: AgentActionExecution } }>({
+		url: `/api/agent-runtime/action-executions/${executionId}/retry/`,
+		method: 'post',
+		data,
+	});
+}
+
 export function getOllamaProbe() {
 	return request<{ data: OllamaProbe }>({ url: '/api/agent-runtime/ollama/', method: 'get' });
 }
