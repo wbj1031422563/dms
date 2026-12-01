@@ -6,6 +6,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSupplyRequisition
+from agent_registry.models import ProcessActionGrant
 from dvadmin.system.models import Users
 
 from .models import AgentEvent, AgentRunStatus
@@ -488,3 +489,19 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result["intent"], "flow_submit_request")
         self.assertEqual(result["policy"]["decision"], "preview_only")
         self.assertTrue(result["blocked"])
+
+    def test_portal_assistant_denies_submit_when_action_grant_is_disabled(self):
+        self.client.force_authenticate(user=self.user)
+        ProcessActionGrant.objects.filter(action__action_code="office_supply.requisition.submit").update(status="disabled")
+        with patch("agent_runtime.assistant.submit_requisition_for_agent") as submit:
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": "确认提交耗材申请"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["policy"]["decision"], "deny")
+        self.assertTrue(result["blocked"])
+        self.assertIn("没有权限", result["answer"])
+        submit.assert_not_called()

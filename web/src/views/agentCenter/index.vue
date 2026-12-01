@@ -9,6 +9,7 @@
 				</div>
 				<div class="agent-center__actions">
 					<el-button :icon="Refresh" :loading="loading" @click="loadCatalog">刷新状态</el-button>
+					<el-button type="success" plain @click="openActionDialog">登记流程动作</el-button>
 					<el-button type="primary" @click="openAgentDialog">登记 Agent</el-button>
 				</div>
 			</header>
@@ -83,6 +84,27 @@
 							</div>
 						</div>
 					</el-tab-pane>
+
+					<el-tab-pane label="流程动作" name="actions">
+						<div class="agent-center__tabbar">
+							<div><h2>流程动作与授权</h2><span>把子系统、子流程和可执行动作登记成统一策略单元</span></div>
+							<el-button type="success" plain @click="openActionDialog">登记流程动作</el-button>
+						</div>
+						<el-empty v-if="!actions.length" description="还没有登记流程动作" :image-size="72" />
+						<div v-else class="agent-center__grid">
+							<article v-for="action in actions" :key="action.id" class="agent-center__item">
+								<div class="agent-center__item-head">
+									<div><h3>{{ action.name }}</h3><code>{{ action.action_code }}</code></div>
+									<el-tag :type="statusType(action.status)" size="small">{{ statusLabel(action.status) }}</el-tag>
+								</div>
+								<p>{{ action.description || '暂无动作说明' }}</p>
+								<div class="agent-center__meta"><span>子系统：{{ action.system_code }}</span><span>子流程：{{ action.flow_code || '未绑定' }}</span><span>授权 {{ action.grant_count }} 条</span></div>
+								<div class="agent-center__tool-tags"><el-tag size="small" :type="riskType(action.risk_level)">{{ riskLabel(action.risk_level) }}</el-tag><el-tag size="small" type="info">{{ executorLabel(action.executor_type) }}</el-tag><el-tag v-if="action.allow_agent" size="small" type="success">Agent 可调用</el-tag></div>
+								<div class="agent-center__grant-tags"><el-tag v-for="grant in action.grants" :key="grant.id" size="small" effect="plain" :type="grant.effect === 'allow' ? 'success' : 'danger'">{{ grant.effect === 'allow' ? '允许' : '禁止' }} · {{ grant.subject_label }} {{ grant.subject_key }}</el-tag></div>
+								<div class="agent-center__action-footer"><span>确认：{{ action.confirmation_policy?.phrase || '按策略确认' }}</span><el-button link type="primary" @click="openGrantDialog(action)">添加授权</el-button></div>
+							</article>
+						</div>
+					</el-tab-pane>
 				</el-tabs>
 			</el-card>
 		</div>
@@ -111,6 +133,34 @@
 			</el-form>
 			<template #footer><el-button @click="serverDialogVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="submitServer">保存登记</el-button></template>
 		</el-dialog>
+
+		<el-dialog v-model="actionDialogVisible" title="登记流程动作" width="600px" destroy-on-close>
+			<el-form ref="actionFormRef" :model="actionForm" :rules="actionRules" label-width="112px">
+				<el-form-item label="动作标识" prop="action_code"><el-input v-model="actionForm.action_code" placeholder="例如 vehicle.request.submit" /></el-form-item>
+				<el-form-item label="动作名称" prop="name"><el-input v-model="actionForm.name" /></el-form-item>
+				<el-form-item label="业务场景" prop="scene"><el-input v-model="actionForm.scene" placeholder="例如 vehicle" /></el-form-item>
+				<el-form-item label="子系统标识" prop="system_code"><el-input v-model="actionForm.system_code" placeholder="例如 vehicle" /></el-form-item>
+				<el-form-item label="子流程标识"><el-input v-model="actionForm.flow_code" placeholder="例如 vehicle.request" /></el-form-item>
+				<el-form-item label="执行方式"><el-select v-model="actionForm.executor_type" class="agent-center__full"><el-option label="DMS 领域服务" value="domain_service" /><el-option label="DMS REST API" value="rest_api" /><el-option label="MCP 工具" value="mcp_tool" /><el-option label="Agent 路由" value="agent_route" /></el-select></el-form-item>
+				<el-form-item label="执行适配器"><el-input v-model="actionForm.executor_ref" placeholder="例如 domain.module.service" /></el-form-item>
+				<el-form-item label="风险等级"><el-select v-model="actionForm.risk_level" class="agent-center__full"><el-option label="只读" value="readonly" /><el-option label="需确认" value="confirm" /><el-option label="业务写入" value="write" /></el-select></el-form-item>
+				<el-form-item label="确认口令"><el-input v-model="actionForm.confirmation_phrase" placeholder="例如 确认提交用车申请" /></el-form-item>
+				<el-form-item label="状态"><el-select v-model="actionForm.status" class="agent-center__full"><el-option label="草稿" value="draft" /><el-option label="测试中" value="testing" /><el-option label="已发布" value="published" /></el-select></el-form-item>
+				<el-form-item label="允许 Agent"><el-switch v-model="actionForm.allow_agent" /></el-form-item>
+			</el-form>
+			<template #footer><el-button @click="actionDialogVisible = false">取消</el-button><el-button type="success" :loading="saving" @click="submitAction">保存动作</el-button></template>
+		</el-dialog>
+
+		<el-dialog v-model="grantDialogVisible" title="添加流程动作授权" width="480px" destroy-on-close>
+			<el-form ref="grantFormRef" :model="grantForm" :rules="grantRules" label-width="100px">
+				<el-form-item label="流程动作"><el-input v-model="grantForm.action_name" disabled /></el-form-item>
+				<el-form-item label="授权主体"><el-select v-model="grantForm.subject_type" class="agent-center__full"><el-option label="所有登录用户" value="all" /><el-option label="用户" value="user" /><el-option label="角色" value="role" /><el-option label="部门" value="dept" /></el-select></el-form-item>
+				<el-form-item label="主体标识" prop="subject_key"><el-input v-model="grantForm.subject_key" :placeholder="grantForm.subject_type === 'all' ? '*' : '填写用户 ID、角色 key 或部门 ID'" /></el-form-item>
+				<el-form-item label="授权效果"><el-select v-model="grantForm.effect" class="agent-center__full"><el-option label="允许" value="allow" /><el-option label="禁止" value="deny" /></el-select></el-form-item>
+				<el-form-item label="说明"><el-input v-model="grantForm.description" type="textarea" :rows="2" /></el-form-item>
+			</el-form>
+			<template #footer><el-button @click="grantDialogVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="submitGrant">保存授权</el-button></template>
+		</el-dialog>
 	</div>
 </template>
 
@@ -118,7 +168,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { createAgentDefinition, createMcpServer, getAgentRegistryCatalog, type AgentDefinition, type McpServer, type McpTool } from '/@/api/agentRegistry';
+import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, type AgentDefinition, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
 
 const loading = ref(false);
 const saving = ref(false);
@@ -127,20 +177,31 @@ const activeTab = ref('agents');
 const agents = ref<AgentDefinition[]>([]);
 const servers = ref<McpServer[]>([]);
 const tools = ref<McpTool[]>([]);
-const summary = reactive({ agents: 0, published_agents: 0, mcp_servers: 0, enabled_tools: 0, running_runs: 0 });
+const actions = ref<ProcessAction[]>([]);
+const summary = reactive({ agents: 0, published_agents: 0, mcp_servers: 0, enabled_tools: 0, process_actions: 0, published_actions: 0, running_runs: 0 });
 const agentDialogVisible = ref(false);
 const serverDialogVisible = ref(false);
+const actionDialogVisible = ref(false);
+const grantDialogVisible = ref(false);
 const agentFormRef = ref<FormInstance>();
 const serverFormRef = ref<FormInstance>();
+const actionFormRef = ref<FormInstance>();
+const grantFormRef = ref<FormInstance>();
 const agentForm = reactive<Record<string, any>>({ code: '', name: '', scene: '', route_code: '', provider: '', stream_protocol: 'sse', status: 'draft' });
 const serverForm = reactive<Record<string, any>>({ server_code: '', name: '', transport: 'streamable_http', endpoint_url: '', auth_mode: 'none', status: 'draft' });
+const actionForm = reactive<Record<string, any>>({ action_code: '', name: '', scene: '', system_code: '', flow_code: '', status: 'draft', risk_level: 'confirm', executor_type: 'domain_service', executor_ref: '', confirmation_phrase: '', allow_agent: true });
+const grantForm = reactive<Record<string, any>>({ action_id: 0, action_name: '', subject_type: 'all', subject_key: '*', effect: 'allow', description: '' });
 const agentRules: FormRules = { code: [{ required: true, message: '请输入 Agent 标识', trigger: 'blur' }], name: [{ required: true, message: '请输入 Agent 名称', trigger: 'blur' }], scene: [{ required: true, message: '请输入业务场景', trigger: 'blur' }] };
 const serverRules: FormRules = { server_code: [{ required: true, message: '请输入 MCP 标识', trigger: 'blur' }], name: [{ required: true, message: '请输入服务名称', trigger: 'blur' }] };
+const actionRules: FormRules = { action_code: [{ required: true, message: '请输入动作标识', trigger: 'blur' }], name: [{ required: true, message: '请输入动作名称', trigger: 'blur' }], scene: [{ required: true, message: '请输入业务场景', trigger: 'blur' }], system_code: [{ required: true, message: '请输入子系统标识', trigger: 'blur' }] };
+const grantRules: FormRules = { subject_key: [{ required: true, message: '请输入主体标识', trigger: 'blur' }] };
 const summaryCards = [
 	{ key: 'agents', label: 'Agent 定义', hint: '已登记能力' },
 	{ key: 'published_agents', label: '已发布 Agent', hint: '可参与路由' },
 	{ key: 'mcp_servers', label: 'MCP 服务', hint: '已登记连接' },
 	{ key: 'enabled_tools', label: '启用工具', hint: '可进入策略评估' },
+	{ key: 'process_actions', label: '流程动作', hint: '统一策略单元' },
+	{ key: 'published_actions', label: '已发布动作', hint: '可授权调用' },
 	{ key: 'running_runs', label: '运行中', hint: 'Agent Runtime 任务' },
 ] as const;
 
@@ -149,6 +210,7 @@ function statusType(status: string) { return status === 'published' || status ==
 function healthLabel(status: string) { return ({ unknown: '待检查', healthy: '正常', unhealthy: '异常' } as Record<string, string>)[status] || status; }
 function riskLabel(level: string) { return ({ readonly: '只读', confirm: '需确认', write: '业务写入' } as Record<string, string>)[level] || level; }
 function riskType(level: string) { return level === 'readonly' ? 'success' : level === 'confirm' ? 'warning' : 'danger'; }
+function executorLabel(type: string) { return ({ domain_service: 'DMS 领域服务', rest_api: 'DMS REST API', mcp_tool: 'MCP 工具', agent_route: 'Agent 路由' } as Record<string, string>)[type] || type; }
 
 async function loadCatalog() {
 	loading.value = true;
@@ -159,6 +221,7 @@ async function loadCatalog() {
 		agents.value = response.data?.agents || [];
 		servers.value = response.data?.servers || [];
 		tools.value = response.data?.tools || [];
+		actions.value = response.data?.actions || [];
 	} catch (error: any) {
 		errorMessage.value = error?.msg || '智能能力目录加载失败，请稍后重试';
 	} finally { loading.value = false; }
@@ -166,6 +229,8 @@ async function loadCatalog() {
 
 function openAgentDialog() { Object.assign(agentForm, { code: '', name: '', scene: '', route_code: '', provider: '', stream_protocol: 'sse', status: 'draft' }); agentDialogVisible.value = true; }
 function openServerDialog() { Object.assign(serverForm, { server_code: '', name: '', transport: 'streamable_http', endpoint_url: '', auth_mode: 'none', status: 'draft' }); serverDialogVisible.value = true; }
+function openActionDialog() { Object.assign(actionForm, { action_code: '', name: '', scene: '', system_code: '', flow_code: '', status: 'draft', risk_level: 'confirm', executor_type: 'domain_service', executor_ref: '', confirmation_phrase: '', allow_agent: true }); actionDialogVisible.value = true; }
+function openGrantDialog(action: ProcessAction) { Object.assign(grantForm, { action_id: action.id, action_name: action.name, subject_type: 'all', subject_key: '*', effect: 'allow', description: '' }); grantDialogVisible.value = true; }
 
 async function submitAgent() {
 	if (!(await agentFormRef.value?.validate())) return;
@@ -177,6 +242,35 @@ async function submitServer() {
 	if (!(await serverFormRef.value?.validate())) return;
 	saving.value = true;
 	try { await createMcpServer({ ...serverForm }); ElMessage.success('MCP 服务已登记'); serverDialogVisible.value = false; await loadCatalog(); } finally { saving.value = false; }
+}
+
+async function submitAction() {
+	if (!(await actionFormRef.value?.validate())) return;
+	saving.value = true;
+	try {
+		const { confirmation_phrase, ...payload } = actionForm;
+		payload.confirmation_policy = confirmation_phrase ? { mode: 'explicit_phrase', phrase: confirmation_phrase, two_step: true } : {};
+		await createProcessAction(payload);
+		ElMessage.success('流程动作已登记');
+		actionDialogVisible.value = false;
+		await loadCatalog();
+	} finally { saving.value = false; }
+}
+
+async function submitGrant() {
+	if (!(await grantFormRef.value?.validate())) return;
+	saving.value = true;
+	try {
+		await createProcessActionGrant(Number(grantForm.action_id), {
+			subject_type: grantForm.subject_type,
+			subject_key: grantForm.subject_type === 'all' ? '*' : grantForm.subject_key,
+			effect: grantForm.effect,
+			description: grantForm.description,
+		});
+		ElMessage.success('流程动作授权已保存');
+		grantDialogVisible.value = false;
+		await loadCatalog();
+	} finally { saving.value = false; }
 }
 
 onMounted(() => void loadCatalog());
@@ -210,7 +304,9 @@ onMounted(() => void loadCatalog());
 .agent-center__meta { display: flex; flex-wrap: wrap; gap: 10px 16px; color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__route { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-regular); font-size: 12px; }
 .agent-center__route span { float: right; color: var(--el-text-color-placeholder); }
-.agent-center__tool-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.agent-center__tool-tags, .agent-center__grant-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.agent-center__grant-tags { min-height: 24px; }
+.agent-center__action-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__tools { display: grid; gap: 8px; }
 .agent-center__tool-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 14px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; }
 .agent-center__tool-row strong, .agent-center__tool-row code, .agent-center__tool-row p { display: block; }

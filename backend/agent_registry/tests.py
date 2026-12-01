@@ -4,7 +4,8 @@ from rest_framework.test import APIClient
 
 from dvadmin.system.models import Users
 
-from .models import AgentDefinition, McpServer, McpTool
+from .action_services import authorize_process_action
+from .models import AgentDefinition, McpServer, McpTool, ProcessAction, ProcessActionGrant
 
 
 class AgentRegistryApiTests(TestCase):
@@ -91,3 +92,49 @@ class AgentRegistryApiTests(TestCase):
         McpTool.objects.create(server=server, tool_code="read", name="读取")
         with self.assertRaises(IntegrityError):
             McpTool.objects.create(server=server, tool_code="read", name="重复读取")
+
+    def test_admin_can_register_process_action_and_control_grants(self):
+        self.client.force_authenticate(user=self.admin)
+        action = self.client.post(
+            "/api/agent-registry/process-actions/",
+            {
+                "action_code": "vehicle.request.submit",
+                "name": "用车申请提交",
+                "scene": "vehicle",
+                "system_code": "vehicle",
+                "flow_code": "vehicle.request",
+                "status": "published",
+                "risk_level": "write",
+                "executor_type": "rest_api",
+                "executor_ref": "task_input.modules.vehicleInfo.submit",
+                "confirmation_policy": {"mode": "explicit_phrase", "phrase": "确认提交用车申请"},
+            },
+            format="json",
+        )
+        self.assertEqual(action.status_code, 200, action.data)
+        action_id = action.data["data"]["id"]
+
+        grant = self.client.post(
+            f"/api/agent-registry/process-actions/{action_id}/grants/",
+            {"subject_type": "user", "subject_key": str(self.user.id), "effect": "allow"},
+            format="json",
+        )
+        self.assertEqual(grant.status_code, 200, grant.data)
+        self.assertTrue(authorize_process_action(self.user, "vehicle.request.submit")["allowed"])
+
+        deny = self.client.post(
+            f"/api/agent-registry/process-actions/{action_id}/grants/",
+            {"subject_type": "user", "subject_key": str(self.user.id), "effect": "deny"},
+            format="json",
+        )
+        self.assertEqual(deny.status_code, 200, deny.data)
+        decision = authorize_process_action(self.user, "vehicle.request.submit")
+        self.assertFalse(decision["allowed"])
+        self.assertEqual(decision["reason"], "命中禁止授权规则")
+
+        catalog = self.client.get(self.catalog_url)
+        self.assertEqual(catalog.status_code, 200, catalog.data)
+        registered = next(item for item in catalog.data["data"]["actions"] if item["id"] == action_id)
+        self.assertEqual(registered["grant_count"], 2)
+        self.assertEqual(catalog.data["data"]["summary"]["process_actions"], ProcessAction.objects.count())
+        self.assertEqual(ProcessActionGrant.objects.filter(action_id=action_id).count(), 2)

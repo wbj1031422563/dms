@@ -2,7 +2,7 @@ import re
 
 from rest_framework import serializers
 
-from .models import AgentDefinition, McpServer, McpTool
+from .models import AgentDefinition, McpServer, McpTool, ProcessAction, ProcessActionGrant
 
 
 CODE_PATTERN = re.compile(r"^[a-z][a-z0-9._-]{2,63}$")
@@ -62,3 +62,61 @@ class McpToolSerializer(serializers.ModelSerializer):
 
     def validate_tool_code(self, value):
         return _validate_code(value, "工具标识")
+
+
+class ProcessActionGrantSerializer(serializers.ModelSerializer):
+    action_id = serializers.IntegerField(source="action.id", read_only=True)
+    subject_label = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProcessActionGrant
+        fields = (
+            "id", "action_id", "subject_type", "subject_key", "subject_label", "effect", "scope",
+            "status", "expires_at", "description", "create_datetime", "update_datetime",
+        )
+        read_only_fields = ("id", "action_id", "subject_label", "create_datetime", "update_datetime")
+
+    def get_subject_label(self, obj):
+        labels = dict(ProcessActionGrant.SUBJECT_CHOICES)
+        return labels.get(obj.subject_type, obj.subject_type)
+
+    def validate_subject_key(self, value):
+        subject_type = self.initial_data.get("subject_type", "all")
+        value = str(value or "").strip()
+        if subject_type == "all":
+            return value or "*"
+        if not value:
+            raise serializers.ValidationError("用户、角色和部门授权必须填写主体标识")
+        return value
+
+
+class ProcessActionSerializer(serializers.ModelSerializer):
+    grants = ProcessActionGrantSerializer(many=True, read_only=True)
+    grant_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProcessAction
+        fields = (
+            "id", "action_code", "name", "scene", "system_code", "flow_code", "status", "risk_level",
+            "executor_type", "executor_ref", "route_code", "route_version", "input_schema", "output_schema",
+            "confirmation_policy", "authorization_policy", "allow_agent", "idempotent", "is_enabled",
+            "owner_name", "owner_department", "grant_count", "grants", "description", "create_datetime", "update_datetime",
+        )
+        read_only_fields = ("id", "grant_count", "grants", "create_datetime", "update_datetime")
+
+    def validate_action_code(self, value):
+        return _validate_code(value, "动作标识")
+
+    def validate_input_schema(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("输入结构必须是 JSON 对象")
+        return value
+
+    def validate_confirmation_policy(self, value):
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("确认策略必须是 JSON 对象")
+        return value
+
+    def get_grant_count(self, obj):
+        annotated = getattr(obj, "grant_count", None)
+        return annotated if annotated is not None else obj.grants.count()

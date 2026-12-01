@@ -42,11 +42,52 @@ export interface McpServer {
 	tools: McpTool[];
 }
 
+export interface ProcessActionGrant {
+	id: number;
+	action_id: number;
+	subject_type: 'all' | 'user' | 'role' | 'dept';
+	subject_key: string;
+	subject_label: string;
+	effect: 'allow' | 'deny';
+	scope: Record<string, unknown>;
+	status: 'enabled' | 'disabled';
+	expires_at?: string | null;
+	description?: string;
+}
+
+export interface ProcessAction {
+	id: number;
+	action_code: string;
+	name: string;
+	scene: string;
+	system_code: string;
+	flow_code: string;
+	status: 'draft' | 'testing' | 'published' | 'disabled';
+	risk_level: 'readonly' | 'confirm' | 'write';
+	executor_type: 'domain_service' | 'rest_api' | 'mcp_tool' | 'agent_route';
+	executor_ref: string;
+	route_code: string;
+	route_version: string;
+	input_schema: Record<string, unknown>;
+	output_schema: Record<string, unknown>;
+	confirmation_policy: Record<string, any>;
+	authorization_policy: Record<string, any>;
+	allow_agent: boolean;
+	idempotent: boolean;
+	is_enabled: boolean;
+	owner_name: string;
+	owner_department: string;
+	grant_count: number;
+	grants: ProcessActionGrant[];
+	description?: string;
+}
+
 export interface AgentRegistryCatalog {
-	summary: { agents: number; published_agents: number; mcp_servers: number; enabled_tools: number; running_runs: number };
+	summary: { agents: number; published_agents: number; mcp_servers: number; enabled_tools: number; process_actions: number; published_actions: number; running_runs: number };
 	agents: AgentDefinition[];
 	servers: McpServer[];
 	tools: McpTool[];
+	actions: ProcessAction[];
 	policy: { secrets_in_ui: boolean; write_tools_require_confirmation: boolean; streaming_runtime: string };
 }
 
@@ -60,4 +101,12 @@ export function createAgentDefinition(data: Partial<AgentDefinition>) {
 
 export function createMcpServer(data: Record<string, unknown>) {
 	return request<{ data: McpServer }>({ url: '/api/agent-registry/mcp-servers/', method: 'post', data });
+}
+
+export function createProcessAction(data: Record<string, unknown>) {
+	return request<{ data: ProcessAction }>({ url: '/api/agent-registry/process-actions/', method: 'post', data });
+}
+
+export function createProcessActionGrant(actionId: number, data: Record<string, unknown>) {
+	return request<{ data: ProcessActionGrant }>({ url: `/api/agent-registry/process-actions/${actionId}/grants/`, method: 'post', data });
 }

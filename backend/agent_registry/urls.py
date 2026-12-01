@@ -7,6 +7,10 @@ from .views import (
     McpServerCollectionView,
     McpServerDetailView,
     McpToolCollectionView,
+    ProcessActionCollectionView,
+    ProcessActionDetailView,
+    ProcessActionGrantCollectionView,
+    ProcessActionGrantDetailView,
 )
 
 
@@ -17,4 +21,8 @@ urlpatterns = [
     path("api/agent-registry/mcp-servers/", McpServerCollectionView.as_view(), name="agent-registry-mcp-servers"),
     path("api/agent-registry/mcp-servers/<int:pk>/", McpServerDetailView.as_view(), name="agent-registry-mcp-server-detail"),
     path("api/agent-registry/mcp-servers/<int:server_id>/tools/", McpToolCollectionView.as_view(), name="agent-registry-mcp-tools"),
+    path("api/agent-registry/process-actions/", ProcessActionCollectionView.as_view(), name="agent-registry-process-actions"),
+    path("api/agent-registry/process-actions/<int:pk>/", ProcessActionDetailView.as_view(), name="agent-registry-process-action-detail"),
+    path("api/agent-registry/process-actions/<int:action_id>/grants/", ProcessActionGrantCollectionView.as_view(), name="agent-registry-process-action-grants"),
+    path("api/agent-registry/process-action-grants/<int:pk>/", ProcessActionGrantDetailView.as_view(), name="agent-registry-process-action-grant-detail"),
 ]

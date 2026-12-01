@@ -103,3 +103,94 @@ class McpTool(CoreModel):
         constraints = [
             models.UniqueConstraint(fields=("server", "tool_code"), name="mcp_tool_server_code_unique"),
         ]
+
+
+class ProcessAction(CoreModel):
+    """A reusable, policy-controlled business action exposed to Agents and portals."""
+
+    STATUS_CHOICES = (
+        ("draft", "草稿"),
+        ("testing", "测试中"),
+        ("published", "已发布"),
+        ("disabled", "已停用"),
+    )
+    RISK_CHOICES = (
+        ("readonly", "只读"),
+        ("confirm", "需确认"),
+        ("write", "业务写入"),
+    )
+    EXECUTOR_CHOICES = (
+        ("domain_service", "DMS 领域服务"),
+        ("rest_api", "DMS REST API"),
+        ("mcp_tool", "MCP 工具"),
+        ("agent_route", "Agent 路由"),
+    )
+
+    action_code = models.CharField(max_length=96, unique=True, db_index=True, verbose_name="动作标识")
+    name = models.CharField(max_length=128, verbose_name="动作名称")
+    scene = models.CharField(max_length=64, db_index=True, verbose_name="业务场景")
+    system_code = models.CharField(max_length=64, db_index=True, verbose_name="子系统标识")
+    flow_code = models.CharField(max_length=96, blank=True, default="", db_index=True, verbose_name="子流程标识")
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="draft", db_index=True, verbose_name="状态")
+    risk_level = models.CharField(max_length=16, choices=RISK_CHOICES, default="confirm", verbose_name="风险等级")
+    executor_type = models.CharField(max_length=24, choices=EXECUTOR_CHOICES, default="domain_service", verbose_name="执行方式")
+    executor_ref = models.CharField(max_length=255, blank=True, default="", verbose_name="执行适配器")
+    route_code = models.CharField(max_length=96, blank=True, default="", verbose_name="路由标识")
+    route_version = models.CharField(max_length=32, blank=True, default="1", verbose_name="路由版本")
+    input_schema = models.JSONField(default=dict, blank=True, verbose_name="输入结构")
+    output_schema = models.JSONField(default=dict, blank=True, verbose_name="输出结构")
+    confirmation_policy = models.JSONField(default=dict, blank=True, verbose_name="确认策略")
+    authorization_policy = models.JSONField(default=dict, blank=True, verbose_name="授权策略")
+    allow_agent = models.BooleanField(default=True, verbose_name="允许 Agent 调用")
+    idempotent = models.BooleanField(default=False, verbose_name="是否幂等")
+    is_enabled = models.BooleanField(default=True, verbose_name="是否启用")
+    owner_name = models.CharField(max_length=64, blank=True, default="", verbose_name="负责人")
+    owner_department = models.CharField(max_length=128, blank=True, default="", verbose_name="责任部门")
+
+    class Meta:
+        db_table = table_prefix + "process_action"
+        verbose_name = "流程动作"
+        verbose_name_plural = verbose_name
+        ordering = ("system_code", "flow_code", "name", "id")
+
+
+class ProcessActionGrant(CoreModel):
+    """Allow/deny rules for a process action at user, role, department or global scope."""
+
+    SUBJECT_CHOICES = (
+        ("all", "所有登录用户"),
+        ("user", "用户"),
+        ("role", "角色"),
+        ("dept", "部门"),
+    )
+    EFFECT_CHOICES = (
+        ("allow", "允许"),
+        ("deny", "禁止"),
+    )
+    STATUS_CHOICES = (("enabled", "启用"), ("disabled", "停用"))
+
+    action = models.ForeignKey(
+        ProcessAction,
+        on_delete=models.CASCADE,
+        related_name="grants",
+        db_constraint=False,
+        verbose_name="流程动作",
+    )
+    subject_type = models.CharField(max_length=16, choices=SUBJECT_CHOICES, default="all", verbose_name="授权主体")
+    subject_key = models.CharField(max_length=128, default="*", verbose_name="主体标识")
+    effect = models.CharField(max_length=8, choices=EFFECT_CHOICES, default="allow", verbose_name="授权效果")
+    scope = models.JSONField(default=dict, blank=True, verbose_name="数据范围")
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="enabled", verbose_name="状态")
+    expires_at = models.DateTimeField(null=True, blank=True, verbose_name="失效时间")
+
+    class Meta:
+        db_table = table_prefix + "process_action_grant"
+        verbose_name = "流程动作授权"
+        verbose_name_plural = verbose_name
+        ordering = ("action_id", "subject_type", "subject_key", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("action", "subject_type", "subject_key", "effect"),
+                name="process_action_grant_unique",
+            ),
+        ]

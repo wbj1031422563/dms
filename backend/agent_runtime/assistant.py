@@ -22,6 +22,7 @@ from business_flow.modules.office_supplies.dict_category import office_supply_ca
 from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSupplyRequisition
 from business_flow.modules.office_supplies.serializers import OfficeSupplyRequisitionCreateUpdateSerializer
 from business_flow.modules.office_supplies.services import submit_requisition_for_agent
+from agent_registry.action_services import authorize_process_action
 from integration_core.source_registry import build_source_registry
 from portal.task_center import build_task_center
 from portal.workspace_search import browse_workspace, search_workspace
@@ -484,7 +485,7 @@ def _office_supply_requisition_cards(payload: dict[str, Any]) -> list[dict[str, 
     ]
 
 
-def plan_assistant_request(message: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
+def plan_assistant_request(message: str, context: dict[str, Any] | None = None, user=None) -> dict[str, Any]:
     """Turn a natural-language portal request into a small, auditable plan."""
     intent = _classify(message, context)
     parameters: dict[str, Any] = {}
@@ -507,21 +508,27 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None) 
     elif intent == "flow_submit_request":
         parameters["action_plan"] = _last_action_plan(context)
         parameters["draft"] = _last_draft(context)
+        parameters["action_code"] = "office_supply.requisition.submit"
+        parameters["action_authorization"] = authorize_process_action(user, parameters["action_code"])
+        authorized = parameters["action_authorization"]["allowed"]
         policy = {
             "risk_level": "write",
-            "decision": "preview_only",
-            "requires_confirmation": True,
-            "reason": "提交审批会改变业务流程状态，必须先展示影响范围并等待明确确认",
+            "decision": "preview_only" if authorized else "deny",
+            "requires_confirmation": authorized,
+            "reason": "提交审批会改变业务流程状态，必须先展示影响范围并等待明确确认" if authorized else parameters["action_authorization"]["reason"],
         }
     elif intent == "flow_submit_confirm":
         parameters["action_plan"] = _last_action_plan(context)
         parameters["draft"] = _last_draft(context)
+        parameters["action_code"] = "office_supply.requisition.submit"
+        parameters["action_authorization"] = authorize_process_action(user, parameters["action_code"])
         draft_id = parameters["draft"].get("id")
+        authorized = parameters["action_authorization"]["allowed"]
         policy = {
             "risk_level": "write",
-            "decision": "allow" if draft_id else "preview_only",
-            "requires_confirmation": not bool(draft_id),
-            "reason": "用户明确确认提交当前会话中的待提交草稿" if draft_id else "当前会话没有可提交的草稿",
+            "decision": "allow" if draft_id and authorized else "deny" if not authorized else "preview_only",
+            "requires_confirmation": bool(authorized and not draft_id),
+            "reason": "用户明确确认提交当前会话中的待提交草稿" if draft_id and authorized else "当前会话没有可提交的草稿" if authorized else parameters["action_authorization"]["reason"],
         }
     elif intent == "flow_confirm":
         parameters["action_plan"] = _last_action_plan(context)
@@ -584,7 +591,11 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None) 
             {
                 "id": "requisition-submit",
                 "tool": "dms_office_supply_requisition_submit",
-                "input": {"requisition_id": parameters["draft"].get("id"), "action": "submit"},
+                "input": {
+                    "action_code": parameters["action_code"],
+                    "requisition_id": parameters["draft"].get("id"),
+                    "action": "submit",
+                },
             }
         )
     elif intent == "office_supply_catalog":
@@ -769,6 +780,9 @@ def _execute_intent(
         return intent, answer, _office_supply_requisition_cards(payload), None
 
     if intent == "flow_submit_request":
+        if plan["policy"]["decision"] == "deny":
+            execution_meta["session_state"] = "plan_ready"
+            return intent, f"当前没有权限执行“{plan['parameters'].get('action_code', '流程提交')}”：{plan['policy']['reason']}。本次没有执行写入。", [], None
         draft = plan["parameters"].get("draft") or {}
         if not draft.get("id"):
             execution_meta["session_state"] = "plan_ready"
@@ -799,6 +813,9 @@ def _execute_intent(
         )
 
     if intent == "flow_submit_confirm":
+        if plan["policy"]["decision"] != "allow":
+            execution_meta["session_state"] = "draft_created" if plan["parameters"].get("draft") else "plan_ready"
+            return intent, f"当前不能提交耗材申请：{plan['policy']['reason']}。本次没有执行写入。", [], None
         draft = plan["parameters"].get("draft") or {}
         if not draft.get("id"):
             execution_meta["session_state"] = "plan_ready"
@@ -908,7 +925,7 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
     """Execute a permission-scoped assistant request and persist stream events."""
     try:
         context = run.session.context if run.session and isinstance(run.session.context, dict) else {}
-        plan = plan_assistant_request(message, context)
+        plan = plan_assistant_request(message, context, user=user)
         intent = plan["intent"]
         tool_name = plan["steps"][0]["tool"] if plan["steps"] else None
         append_event(run, "plan.created", plan)
@@ -959,6 +976,7 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
                 "capability_probe": execution_meta.get("capability_probe"),
                 "submission": execution_meta.get("submission"),
                 "command_id": execution_meta.get("command_id"),
+                "action_authorization": plan["parameters"].get("action_authorization"),
                 **({"tab": task_tab} if task_tab else {}),
             },
         )

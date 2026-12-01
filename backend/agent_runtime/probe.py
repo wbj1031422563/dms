@@ -237,6 +237,17 @@ def build_capability_probe(user, query: str = "", context: dict[str, Any] | None
             "引入流程注册表和上游协议统一适配器",
         ),
         _capability(
+            "planning.process_action_registry",
+            "planning",
+            "流程动作注册与授权",
+            "available",
+            "readonly",
+            "agent_registry",
+            "DMS Policy",
+            "统一登记子系统、子流程、执行适配器、确认策略和用户/角色/部门授权规则。",
+            "增加版本发布、灰度范围和授权变更审计",
+        ),
+        _capability(
             "planning.office_supply_draft",
             "planning",
             "耗材领用待提交草稿",
