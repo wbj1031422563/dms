@@ -7,7 +7,7 @@ from rest_framework.test import APIClient
 
 from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSupplyRequisition
 from agent_registry.models import ProcessActionGrant
-from dvadmin.system.models import Users
+from dvadmin.system.models import Dept, Users
 
 from .models import AgentEvent, AgentRunStatus
 from .services import (
@@ -140,6 +140,34 @@ class AgentRuntimeApiTests(TestCase):
         result = response.data["data"]["result"]
         self.assertEqual(result["intent"], "portal_search")
         self.assertNotIn("url", result["cards"][0])
+
+    def test_portal_assistant_returns_current_department(self):
+        self.client.force_authenticate(user=self.user)
+        dept = Dept.objects.create(name="研发部", key="agent-runtime-dept")
+        self.user.dept = dept
+        self.user.save(update_fields=["dept"])
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "查看我属于哪个部门"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "profile")
+        self.assertIn("研发部", result["answer"])
+        self.assertEqual(result["cards"][0]["dept_name"], "研发部")
+
+    def test_portal_assistant_routes_flow_phrasing_to_controlled_start(self):
+        self.client.force_authenticate(user=self.user)
+        for message in ("创建一个耗材流程", "发起耗材领用", "提交耗材申请"):
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": message},
+                format="json",
+            )
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(response.data["data"]["result"]["intent"], "flow_start", message)
+            self.assertEqual(response.data["data"]["result"]["action_plan"]["action_code"], "office_supply.requisition.start")
 
     def test_portal_assistant_routes_unified_login_question_to_source_registry(self):
         self.client.force_authenticate(user=self.user)

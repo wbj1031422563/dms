@@ -40,6 +40,7 @@ SEARCH_SCOPE_KEYWORDS = {
     "bulletins": ("公告", "通知", "资讯", "消息"),
 }
 READ_ONLY_INTENTS = {
+    "profile",
     "task_center",
     "portal_search",
     "source_registry",
@@ -233,8 +234,12 @@ def _classify(message: str, context: dict[str, Any] | None = None) -> str:
     if _direct_action(text, SUBMIT_CONFIRM_KEYWORDS):
         return "flow_submit_request"
     if _direct_action(text, SUBMIT_REQUEST_KEYWORDS):
-        return "flow_submit_request"
-    if _direct_action(text, ("帮我发起", "我要发起", "发起一个", "创建一个流程", "帮我提交", "我要提交", "直接提交")):
+        return "flow_submit_request" if _has_action_context(context) else "flow_start"
+    if _direct_action(text, ("帮我发起", "我要发起", "发起一个", "帮我提交", "我要提交", "直接提交")) or (
+        any(keyword in text for keyword in ("发起", "创建", "新建"))
+        and any(keyword in text for keyword in ("流程", "申请", "领用", "耗材"))
+        and not any(keyword in text for keyword in ("查询", "查看", "有哪些", "目录", "库存", "记录", "搜索", "找"))
+    ):
         return "flow_start"
     if _direct_action(text, ("帮我审批", "我要审批", "通过这个", "驳回这个", "同意这个", "拒绝这个")):
         return "approval_action"
@@ -244,6 +249,11 @@ def _classify(message: str, context: dict[str, Any] | None = None) -> str:
         return "office_supply_catalog"
     if any(keyword in text for keyword in ("我的耗材申请", "耗材申请记录", "领用记录", "申请单号")):
         return "office_supply_requisitions"
+    if (
+        any(keyword in text for keyword in ("查看", "查询", "了解", "属于", "是"))
+        and any(keyword in text for keyword in ("我的部门", "我属于哪个部门", "所在部门", "组织归属", "所属部门"))
+    ):
+        return "profile"
     if any(keyword in text for keyword in ("待办", "任务", "审批", "处理", "工作", "发起", "提交", "申请", "已办", "已完成")):
         return "task_center"
     if any(keyword in text for keyword in ("我的权限", "权限范围", "能做什么", "可以做什么", "可执行", "允许我")):
@@ -604,6 +614,8 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         steps.append({"id": "capability-scope", "tool": "dms_source_registry_list", "input": {}})
     elif intent == "capability_probe":
         steps.append({"id": "capability-probe", "tool": "dms_capability_probe", "input": {"mode": "dry_run"}})
+    elif intent == "profile":
+        steps.append({"id": "user-profile", "tool": "dms_user_profile", "input": {"scope": "self"}})
     elif intent == "flow_submit_confirm" and policy["decision"] == "allow":
         steps.append(
             {
@@ -734,6 +746,22 @@ def _execute_intent(
         else:
             answer = "你当前没有待处理任务。我也可以继续帮你查看已发起或已完成事项。"
         return intent, answer, _task_cards(payload), tab
+
+    if intent == "profile":
+        dept = getattr(user, "dept", None)
+        section_dept = getattr(user, "section_dept", None)
+        if dept is None:
+            return intent, "当前账号还没有关联有效部门，请联系管理员或统一身份系统维护组织信息。", [], None
+        dept_path = Dept.get_region_name(dept) or dept.name
+        answer = f"你当前归属部门：{dept_path}。"
+        if section_dept is not None and section_dept.id != dept.id:
+            answer += f"所属科室：{Dept.get_region_name(section_dept) or section_dept.name}。"
+        return (
+            intent,
+            answer,
+            [{"kind": "profile", "id": user.id, "title": getattr(user, "name", "") or getattr(user, "username", ""), "dept_name": dept_path}],
+            None,
+        )
 
     if intent == "portal_search":
         scope = plan["parameters"]["scope"]
@@ -951,7 +979,7 @@ def _execute_intent(
 
     return (
         intent,
-        "我目前可以帮你查询待办任务、搜索门户应用和公告、查看 SSO 及系统能力。你可以直接输入“我有哪些待办”或“找耗材相关系统”。",
+        "我目前可以帮你查询待办、查看个人部门归属、搜索门户应用和公告、查看 SSO 及系统能力，或发起受控的耗材领用流程。你可以直接输入“我有哪些待办”“查看我属于哪个部门”或“发起耗材领用”。",
         [],
         None,
     )
