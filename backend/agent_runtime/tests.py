@@ -215,3 +215,22 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["data"]["result"]["intent"], "capability")
         self.assertIn("暂不支持发起流程", response.data["data"]["result"]["answer"])
+
+    def test_portal_assistant_blocks_flow_start_with_preview_only_policy(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "帮我发起耗材领用申请"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        run_id = response.data["data"]["run_id"]
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "flow_start")
+        self.assertEqual(result["policy"]["risk_level"], "confirm")
+        self.assertEqual(result["policy"]["decision"], "preview_only")
+        self.assertTrue(result["blocked"])
+        event_types = list(AgentEvent.objects.filter(run__run_id=run_id).values_list("event_type", flat=True))
+        self.assertIn("policy.evaluated", event_types)
+        self.assertIn("policy.blocked", event_types)
+        self.assertNotIn("tool.call", event_types)

@@ -26,10 +26,21 @@ SEARCH_SCOPE_KEYWORDS = {
     "apps": ("应用", "系统", "入口", "平台"),
     "bulletins": ("公告", "通知", "资讯", "消息"),
 }
+READ_ONLY_INTENTS = {"task_center", "portal_search", "source_registry", "capability"}
+
+
+def _direct_action(text: str, phrases: tuple[str, ...]) -> bool:
+    return any(phrase in text for phrase in phrases)
 
 
 def _classify(message: str) -> str:
     text = message.strip().lower()
+    if _direct_action(text, ("帮我发起", "我要发起", "发起一个", "创建一个流程", "帮我提交", "我要提交", "直接提交")):
+        return "flow_start"
+    if _direct_action(text, ("帮我审批", "我要审批", "通过这个", "驳回这个", "同意这个", "拒绝这个")):
+        return "approval_action"
+    if _direct_action(text, ("修改这个", "删除这个", "更新这个", "保存这个", "帮我修改", "帮我删除", "写入数据")):
+        return "business_write"
     if any(keyword in text for keyword in ("待办", "任务", "审批", "处理", "工作", "发起", "提交", "申请", "已办", "已完成")):
         return "task_center"
     if any(keyword in text for keyword in ("我的权限", "权限范围", "能做什么", "可以做什么", "可执行", "允许我")):
@@ -91,10 +102,38 @@ def _search_request(message: str) -> tuple[str, str]:
 
 
 def plan_assistant_request(message: str) -> dict[str, Any]:
-    """Turn a natural-language portal request into a small, auditable read-only plan."""
+    """Turn a natural-language portal request into a small, auditable plan."""
     intent = _classify(message)
     parameters: dict[str, Any] = {}
     steps: list[dict[str, Any]] = []
+    if intent in READ_ONLY_INTENTS:
+        policy = {
+            "risk_level": "readonly",
+            "decision": "allow",
+            "requires_confirmation": False,
+            "reason": "仅调用权限范围内的查询能力",
+        }
+    elif intent == "flow_start":
+        policy = {
+            "risk_level": "confirm",
+            "decision": "preview_only",
+            "requires_confirmation": True,
+            "reason": "发起流程会产生业务状态变化，当前只生成计划，不提交数据",
+        }
+    elif intent in {"approval_action", "business_write"}:
+        policy = {
+            "risk_level": "write",
+            "decision": "deny",
+            "requires_confirmation": True,
+            "reason": "审批、修改和删除属于业务写入能力，当前版本未开放",
+        }
+    else:
+        policy = {
+            "risk_level": "readonly",
+            "decision": "allow",
+            "requires_confirmation": False,
+            "reason": "未识别到业务写入动作",
+        }
     if intent == "task_center":
         parameters["tab"] = _task_tab(message)
         steps.append({"id": "task-list", "tool": "dms_task_center_list", "input": {"tab": parameters["tab"]}})
@@ -106,7 +145,7 @@ def plan_assistant_request(message: str) -> dict[str, Any]:
         steps.append({"id": "source-registry", "tool": "dms_source_registry_list", "input": {}})
     elif intent == "capability":
         steps.append({"id": "capability-scope", "tool": "dms_source_registry_list", "input": {}})
-    return {"route": ASSISTANT_ROUTE, "intent": intent, "parameters": parameters, "steps": steps}
+    return {"route": ASSISTANT_ROUTE, "intent": intent, "parameters": parameters, "policy": policy, "steps": steps}
 
 
 def _text_chunks(text: str, chunk_size: int = 36) -> list[str]:
@@ -244,6 +283,30 @@ def _execute_intent(user, message: str, plan: dict[str, Any]) -> tuple[str, str,
         )
         return intent, answer, _source_cards(payload), None
 
+    if intent == "flow_start":
+        return (
+            intent,
+            "我识别到你想发起一个业务流程。当前版本只生成安全计划，不会提交或修改任何业务数据；后续需要先展示表单预览、权限校验和确认步骤。",
+            [],
+            None,
+        )
+
+    if intent == "approval_action":
+        return (
+            intent,
+            "审批、通过或驳回属于高风险业务动作。当前版本不会替你执行，只能先查询相关待办；后续需要二次确认、审计和必要的增强认证。",
+            [],
+            None,
+        )
+
+    if intent == "business_write":
+        return (
+            intent,
+            "修改、删除或提交数据属于业务写入动作。当前版本已阻断执行，不会改变任何业务数据；后续会按工具风险等级接入确认和幂等校验。",
+            [],
+            None,
+        )
+
     return (
         intent,
         "我目前可以帮你查询待办任务、搜索门户应用和公告、查看 SSO 及系统能力。你可以直接输入“我有哪些待办”或“找耗材相关系统”。",
@@ -259,6 +322,9 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
         intent = plan["intent"]
         tool_name = plan["steps"][0]["tool"] if plan["steps"] else None
         append_event(run, "plan.created", plan)
+        append_event(run, "policy.evaluated", plan["policy"])
+        if plan["policy"]["decision"] in {"preview_only", "deny"}:
+            append_event(run, "policy.blocked", {"intent": intent, "reason": plan["policy"]["reason"]})
         if tool_name:
             append_event(run, "tool.call", {"tool": tool_name, "intent": intent, "input": plan["steps"][0]["input"]})
 
@@ -276,7 +342,15 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
         return transition_run(
             run,
             AgentRunStatus.COMPLETED,
-            result={"answer": answer, "intent": intent, "cards": cards, "plan": plan, **({"tab": task_tab} if task_tab else {})},
+            result={
+                "answer": answer,
+                "intent": intent,
+                "cards": cards,
+                "plan": plan,
+                "policy": plan["policy"],
+                "blocked": plan["policy"]["decision"] != "allow",
+                **({"tab": task_tab} if task_tab else {}),
+            },
         )
     except RunTransitionError:
         raise

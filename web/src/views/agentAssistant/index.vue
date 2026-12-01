@@ -8,7 +8,7 @@
 					<div>
 						<p class="assistant-header__eyebrow">DMS Copilot · Portal Assistant</p>
 						<h1>智能助手</h1>
-						<p class="assistant-header__intro">从门户出发，查询待办、搜索系统和理解统一能力。需要变更数据时，会先停在确认步骤。</p>
+						<p class="assistant-header__intro">从门户出发，查询待办、搜索系统和理解统一能力。当前只开放权限范围内的低风险查询。</p>
 					</div>
 				</div>
 				<div class="assistant-header__actions">
@@ -110,7 +110,7 @@
 
 					<el-alert class="assistant-side__notice" type="info" :closable="false" show-icon>
 						<template #title>安全边界</template>
-						当前只执行权限范围内的查询。审批、提交或修改数据前，会先展示动作预览并要求确认。
+						当前只执行权限范围内的查询。发起、审批、提交或修改请求目前只会生成安全提示，不会写入业务数据；后续开放时会先展示动作预览并要求确认。
 					</el-alert>
 				</aside>
 			</main>
