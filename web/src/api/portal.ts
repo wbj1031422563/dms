@@ -1,6 +1,21 @@
 import { request } from '/@/utils/service';
 import type { PortalAppLink } from '/@/types/portalWidget';
 
+export interface PortalBulletinHit {
+	id: number;
+	title: string;
+	publish_at: string | null;
+}
+
+export interface PortalWorkspaceSearchResult {
+	apps: PortalAppLink[];
+	bulletins: PortalBulletinHit[];
+}
+
+export function searchPortalWorkspace(q: string, signal: AbortSignal): Promise<{ data: PortalWorkspaceSearchResult }> {
+	return request({ url: '/api/portal/workspace/search/', method: 'get', params: { q }, signal, notifyError: false });
+}
+
 /** dvadmin 列表：data 可能是数组，也可能包在 data/results 里。 */
 export function unwrapList(res: any): any[] {
 	const data = res?.data;

@@ -13,13 +13,15 @@
 
 <script lang="ts" setup name="messageCenter">
 import { ref, onMounted } from 'vue';
+import { useRoute } from 'vue-router';
 import { useFs } from '@fast-crud/fast-crud';
 import createCrudOptions from './crud';
 import { MarkAllRead } from './api';
 import { messageCenterStore } from '/@/stores/messageCenter';
 
 //tab选择
-const tabActivted = ref('send');
+const route = useRoute();
+const tabActivted = ref(route.query.tab === 'receive' ? 'receive' : 'send');
 const onTabClick = (tab: any) => {
 	const { paneName } = tab;
 	tabActivted.value = paneName;

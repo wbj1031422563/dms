@@ -273,6 +273,57 @@ class PortalPersonalizationTests(TestCase):
         self.assertEqual(personal.slot, "left")
         self.assertEqual(personal.sort, 9)
 
+    def test_personal_layout_stages_add_remove_and_hide_in_one_commit(self):
+        personal = PortalUserWidget.objects.create(
+            user=self.user, widget_type=self.widget_type, title="旧组件", slot="left", sort=2,
+        )
+        response = self.client.post("/api/portal/user-layout/", {
+            "page_version": self._page_version(),
+            "overrides": [{"instance": self.instance.id, "hidden": True}],
+            "remove_widgets": [personal.id],
+            "add_widgets": [{"widget_type": self.widget_type.id, "title": "新组件", "slot": "right", "sort": 2}],
+        }, format="json")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        data = self.client.get("/api/portal/home/").data["data"]
+        self.assertEqual([item["title"] for item in data["widgets"]], ["新组件"])
+        self.assertEqual([item["id"] for item in data["hiddenWidgets"]], [self.instance.id])
+        restore = self.client.post("/api/portal/user-layout/", {
+            "overrides": [{"instance": self.instance.id, "slot": "left", "sort": 1, "hidden": False}],
+        }, format="json")
+        self.assertEqual(restore.status_code, 200, restore.data)
+        self.assertEqual(self.client.get("/api/portal/home/").data["data"]["hiddenWidgets"], [])
+
+    def test_personal_layout_rolls_back_a_failed_batch(self):
+        personal = PortalUserWidget.objects.create(
+            user=self.user, widget_type=self.widget_type, title="已有组件", slot="left", sort=2,
+        )
+        response = self.client.post("/api/portal/user-layout/", {
+            "remove_widgets": [personal.id],
+            "overrides": [{"instance": self.instance.id, "hidden": True}],
+            "add_widgets": [
+                {"widget_type": self.widget_type.id, "title": "有效组件", "slot": "right", "sort": 1},
+                {"widget_type": self.widget_type.id, "title": "无效组件", "slot": "unknown", "sort": 2},
+            ],
+        }, format="json")
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(list(PortalUserWidget.objects.filter(user=self.user).values_list("title", flat=True)), ["已有组件"])
+        self.assertFalse(PortalUserLayout.objects.filter(user=self.user).exists())
+
+    def test_required_template_card_ignores_old_hidden_preference_and_rejects_new_one(self):
+        PortalUserLayout.objects.create(user=self.user, instance=self.instance, hidden=True)
+        self.instance.chrome = {"personalizationRequired": True}
+        self.instance.save(update_fields=["chrome"])
+
+        data = self.client.get("/api/portal/home/").data["data"]
+        self.assertEqual(data["hiddenWidgets"], [])
+        self.assertTrue(data["widgets"][0]["required"])
+        response = self.client.post("/api/portal/user-layout/", {
+            "overrides": [{"instance": self.instance.id, "hidden": True}],
+        }, format="json")
+        self.assertEqual(response.status_code, 400, response.data)
+
     def test_admin_batch_layout_validates_versions_and_creates_revision(self):
         old_version = self._page_version()
         response = self.client.put(

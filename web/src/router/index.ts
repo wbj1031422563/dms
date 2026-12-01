@@ -99,6 +99,19 @@ export function formatTwoStageRoutes(arr: any) {
 
 const frameOutRoutes = staticRoutes.map(item => item.path)
 
+let routeInitialization: Promise<unknown> | undefined;
+
+export async function ensureDynamicRoutes(showLoading = true) {
+    if (!Session.get('token') || useRoutesList(pinia).routesList.length) return;
+    if (!routeInitialization) {
+        const init = isRequestRoutes ? initBackEndControlRoutes : initFrontEndControlRoutes;
+        routeInitialization = init(showLoading).finally(() => {
+            routeInitialization = undefined;
+        });
+    }
+    await routeInitialization;
+}
+
 const checkToken = ()=>{
     const urlParams = new URLSearchParams(window.location.search);
     const _oauth2_token = urlParams.get('_oauth2_token');
@@ -118,12 +131,13 @@ router.beforeEach(async (to, from, next) => {
     NProgress.configure({showSpinner: false});
     if (to.meta.title) NProgress.start();
     const token = Session.get('token');
+    const redirectToLogin = () => next({ path: '/login', query: { redirect: to.path, params: JSON.stringify(to.query) } });
     if (to.path === '/login' && !token) {
         next();
         NProgress.done();
     } else {
         if (!token) {
-            next(`/login?redirect=${to.path}&params=${JSON.stringify(to.query ? to.query : to.params)}`);
+            redirectToLogin();
             Session.clear();
             NProgress.done();
         } else if (token && to.path === '/login') {
@@ -136,21 +150,13 @@ router.beforeEach(async (to, from, next) => {
             const {routesList} = storeToRefs(storesRoutesList);
             if (routesList.value.length === 0) {
                 try {
-                    if (isRequestRoutes) {
-                        // 后端控制路由：路由数据初始化，防止刷新时丢失
-                        await initBackEndControlRoutes();
-                        // 解决刷新时，一直跳 404 页面问题，关联问题 No match found for location with path 'xxx'
-                        // to.query 防止页面刷新时，普通路由带参数时，参数丢失。动态路由（xxx/:id/:name"）isDynamic 无需处理
-                        next({ path: to.path, query: to.query });
-                    } else {
-                        // https://gitee.com/lyt-top/vue-next-admin/issues/I5F1HP
-                        await initFrontEndControlRoutes();
-                        next({ path: to.path, query: to.query });
-                    }
+                    // 动态路由注册后重新匹配，保留业务参数和锚点。
+                    await ensureDynamicRoutes();
+                    next({ path: to.path, query: to.query, hash: to.hash });
                 } catch {
                     Session.clear();
                     NextLoading.done();
-                    next(`/login?redirect=${to.path}&params=${JSON.stringify(to.query ? to.query : to.params)}`);
+                    redirectToLogin();
                 }
             } else {
                 next();

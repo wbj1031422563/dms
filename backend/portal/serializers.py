@@ -101,6 +101,8 @@ class PortalWidgetInstanceCreateUpdateSerializer(CustomModelSerializer):
         data_adapter = attrs.get("data_adapter", getattr(self.instance, "data_adapter", ""))
         if "chrome" in attrs and not isinstance(attrs["chrome"], dict):
             raise serializers.ValidationError({"chrome": "外壳配置必须是对象"})
+        if "personalizationRequired" in attrs.get("chrome", {}) and type(attrs["chrome"]["personalizationRequired"]) is not bool:
+            raise serializers.ValidationError({"chrome": "全局必显必须是布尔值"})
         attrs["data_adapter"] = validate_data_adapter(data_adapter)
 
         page = attrs.get("page") or getattr(self.instance, "page", None)

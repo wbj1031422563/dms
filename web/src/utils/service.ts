@@ -11,6 +11,9 @@ import { Local, Session } from '/@/utils/storage';
 import qs from 'qs';
 import { getBaseURL } from './baseUrl';
 import { successMessage } from './message.js';
+
+type RequestErrorOptions = { notifyError?: boolean };
+
 /**
  * @description 创建请求实例
  */
@@ -70,6 +73,7 @@ function createService() {
 			}
 			// dataAxios 是 axios 返回数据中的 data
 			const dataAxios = response.data;
+			const notifyError = (response.config as RequestErrorOptions).notifyError !== false;
 			// 这个状态码是和后端约定的
 			const { code } = dataAxios;
 			// swagger判断
@@ -87,7 +91,7 @@ function createService() {
 					case 400:
 						// Local.clear();
 						// Session.clear();
-						errorCreate(`${dataAxios.msg}: ${response.config.url}`);
+						errorCreate(`${dataAxios.msg}: ${response.config.url}`, notifyError);
 						// window.location.reload();
 						break;
 					case 401:
@@ -115,11 +119,11 @@ function createService() {
 							errorCreate(`${dataAxios.msg}: ${response.config.url}`, false);
 							break;
 						}
-						errorCreate(`${dataAxios.msg}: ${response.config.url}`);
+						errorCreate(`${dataAxios.msg}: ${response.config.url}`, notifyError);
 						break;
 					default:
 						// 不是正确的 code
-						errorCreate(`${dataAxios.msg}: ${response.config.url}`);
+						errorCreate(`${dataAxios.msg}: ${response.config.url}`, notifyError);
 						break;
 				}
 				return Promise.reject(dataAxios);
@@ -172,7 +176,7 @@ function createService() {
 				default:
 					break;
 			}
-			errorLog(error);
+			errorLog(error, error.config?.notifyError !== false);
 			if (status === 401) {
 				// const userStore = useUserStore();
 				// userStore.logout();

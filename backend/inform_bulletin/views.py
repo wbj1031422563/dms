@@ -48,6 +48,7 @@ from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
 from dvadmin.utils.tencentcos import tencent_cos_upload
 
 from dvadmin.system.models import Dept, Users
+from inform_bulletin.visibility import visible_bulletins
 from inform_bulletin.models import BulletinAttachment, BulletinCategory, BulletinItem
 
 from dvadmin.utils.content_attachment import guess_mime_type
@@ -118,49 +119,6 @@ def _resolve_bulletin_target_user_ids(instance):
     return user_ids
 
 
-def _visible_for_user_qs(user):
-    """按接收范围过滤可见宣传栏。
-
-    scope_type: 0 指定用户 / 1 按部门 / 2 全员 / 3 指定用户+部门。
-    按部门可见时：用户所在部门或其任意上级部门被选中即视为可见。
-    """
-    qs = _published_visible_qs()
-    if not user or not user.is_authenticated or getattr(user, "is_superuser", False):
-        return qs
-
-    # 用户部门祖先链
-    ancestor_ids = set()
-    cur = getattr(user, "dept_id", None)
-    while cur:
-        ancestor_ids.add(cur)
-        cur = Dept.objects.filter(id=cur, status=True).values_list("parent_id", flat=True).first()
-
-    q = Q(scope_type__isnull=True) | Q(scope_type=2)  # legacy / 全员
-    q |= Q(scope_type=0, target_user__id=user.id)  # 指定用户
-    q |= Q(scope_type=1, target_dept__id__in=ancestor_ids)  # 按部门
-    q |= Q(scope_type=3, target_user__id=user.id) | Q(scope_type=3, target_dept__id__in=ancestor_ids)  # 组合
-    return qs.filter(q).distinct()
-
-
-def _published_visible_qs():
-
-    now = timezone.now()
-
-    return (
-
-        BulletinItem.objects.filter(
-
-            status="published",
-
-            is_deleted=False,
-
-        )
-
-        .filter(Q(expire_at__isnull=True) | Q(expire_at__gt=now))
-
-        .select_related("category")
-
-    )
 
 
 
@@ -257,7 +215,7 @@ class BulletinPublicViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
 
 
     def get_queryset(self):
-        return _visible_for_user_qs(self.request.user)
+        return visible_bulletins(self.request.user)
     @swagger_auto_schema(operation_summary="首页跑马灯")
 
     @action(detail=False, methods=["get"], url_path="home")
@@ -276,7 +234,7 @@ class BulletinPublicViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
 
         qs = (
 
-            _visible_for_user_qs(request.user)
+            visible_bulletins(request.user)
             .select_related("category")
 
             .filter(show_on_home=True)
@@ -308,7 +266,7 @@ class BulletinPublicViewSet(mixins.RetrieveModelMixin, viewsets.GenericViewSet):
 
     def bulletin_list(self, request):
 
-        qs = _visible_for_user_qs(request.user).order_by("-weight", "-publish_at", "-id")
+        qs = visible_bulletins(request.user).order_by("-weight", "-publish_at", "-id")
 
         qs = _filter_bulletins_by_category_param(qs, request)
 

@@ -5,14 +5,10 @@
 		description="维护首页与专题页的草稿、卡片和发布记录。员工可单独调整自己的首页。"
 	>
 		<template #actions>
-			<PortalPageManager :disabled="loading || saving || publishing" @select="selectPage" @changed="refreshPageSettings" />
+			<PortalPageManager :disabled="loading || saving || publishing || layoutDirty" @select="selectPage" @changed="refreshPageSettings" />
 			<PortalNavigationManager />
 			<PortalPromotionManager />
-			<el-button :icon="Refresh" :loading="loading" @click="reload">刷新</el-button>
-			<el-button :disabled="!homePage?.id" @click="openRevisions">历史版本</el-button>
-			<el-button :disabled="!homePage?.id" @click="openReleases">发布历史</el-button>
-			<el-button type="success" :loading="publishing" :disabled="!homePage?.id" @click="publishDraft">发布草稿</el-button>
-			<el-button type="primary" :icon="View" :disabled="!homePage?.id" data-guide="portal-preview-draft" @click="goPreview">预览草稿</el-button>
+			<el-button :icon="Refresh" :loading="loading" :disabled="layoutDirty || saving || publishing" @click="reload">刷新</el-button>
 		</template>
 
 		<PageState
@@ -25,24 +21,33 @@
 		/>
 		<PageState v-else-if="loading && !homePage" kind="loading" title="正在加载门户配置" />
 		<template v-else>
-			<div class="portal-admin__overview">
-				<el-card v-for="item in overviewMetrics" :key="item.label" shadow="never" class="portal-admin__overview-card">
-					<div class="portal-admin__overview-label">{{ item.label }}</div>
-					<div class="portal-admin__overview-value">{{ item.value }}</div>
-					<div class="portal-admin__overview-note">{{ item.note }}</div>
-				</el-card>
-			</div>
+			<section class="portal-admin__overview" aria-label="当前门户草稿">
+				<div>
+					<div class="portal-admin__overview-status">
+						<el-tag :type="layoutDirty ? 'warning' : 'info'">{{ layoutDirty ? '排版未保存' : '草稿' }}</el-tag>
+						<span>{{ !liveEnabled ? '正式页已停用' : hasRelease ? '正式页已发布' : '尚未发布' }}</span>
+					</div>
+					<h2>{{ homePage?.name || '门户首页' }}</h2>
+					<p>{{ activeInstanceCount }} 张启用卡片 · {{ layoutModeLabel }}<template v-if="layoutDirty"> · 预览或发布前将保存当前排版</template></p>
+				</div>
+				<div class="portal-admin__overview-actions">
+					<el-button :disabled="!homePage?.id || saving || layoutDirty" @click="openReleases">发布历史</el-button>
+					<el-button :icon="View" :disabled="!homePage?.id || saving || publishing" data-guide="portal-preview-draft" @click="goPreview">预览草稿</el-button>
+					<el-button type="primary" :loading="publishing" :disabled="!homePage?.id || saving" @click="publishDraft">发布草稿</el-button>
+				</div>
+			</section>
 
 			<PageSection label="门户配置">
-				<el-tabs v-model="tab" @tab-change="handleTabChange">
+				<el-tabs v-model="tab" :before-leave="confirmLayoutLeave" @tab-change="handleTabChange">
 					<el-tab-pane :label="activePageCode === 'home' ? '首页排版' : '专题排版'" name="layout">
 						<div class="portal-admin__toolbar">
-							<span class="portal-admin__page-name">{{ homePage?.name || 'home' }}</span>
-							<el-tag size="small" type="warning">草稿</el-tag>
-							<el-tag size="small">{{ layoutModeLabel }}</el-tag>
-							<span class="portal-admin__published-version">{{ activePageCode }} · {{ !liveEnabled ? '已停用' : hasRelease ? '正式页已就绪' : '尚未发布' }}</span>
-							<el-button size="small" type="success" plain :icon="Plus" @click="openAdd">添加卡片</el-button>
-							<el-button size="small" type="primary" :loading="saving" @click="saveLayout">保存排版</el-button>
+							<span class="portal-admin__published-version">拖动卡片或使用排序按钮调整全局默认布局</span>
+							<div class="portal-admin__layout-actions">
+								<el-button size="small" :disabled="layoutDirty || saving" @click="openRevisions">历史版本</el-button>
+								<el-button size="small" :disabled="layoutDirty || saving" :icon="Plus" @click="openAdd">添加卡片</el-button>
+								<el-button v-if="layoutDirty" size="small" :disabled="saving" @click="discardLayout">放弃调整</el-button>
+								<el-button size="small" type="primary" :disabled="!layoutDirty" :loading="saving" @click="saveLayout()">保存排版</el-button>
+							</div>
 						</div>
 						<div v-loading="loading" class="portal-admin__columns">
 							<div
@@ -51,27 +56,36 @@
 								class="portal-admin__column"
 								:style="{ width: col.size || 'auto', flex: col.size ? '0 1 auto' : '1 1 0' }"
 							>
-								<div class="portal-admin__column-title">{{ slotLabel(col.flag) }}</div>
+								<div class="portal-admin__column-title"><b>{{ slotLabel(col.flag) }}</b><span>{{ col.items.length }} 张卡片</span></div>
 								<VueDraggable
 									v-model="col.items"
 									:animation="160"
+									:disabled="saving || publishing"
+									handle=".portal-admin__drag-heading"
 									group="portal-admin-widgets"
 									ghost-class="portal-ghost"
 									chosen-class="portal-chosen"
 									class="portal-admin__drag-body"
+									:class="{ 'portal-admin__drag-body--empty': !col.items.length }"
 								>
-									<div v-for="w in col.items" :key="w.id" class="portal-admin__drag-item">
-										<el-icon class="portal-admin__drag-handle"><Rank /></el-icon>
-										<div class="portal-admin__drag-info">
-											<div class="portal-admin__drag-name">{{ w.title }}</div>
-											<div class="portal-admin__drag-meta">{{ typeName(w.widget_type) }}</div>
+									<div v-for="(w, index) in col.items" :key="w.id" class="portal-admin__drag-item">
+										<div class="portal-admin__drag-heading" title="按住卡片标题拖动">
+											<el-icon class="portal-admin__drag-handle" aria-hidden="true"><Rank /></el-icon>
+											<div class="portal-admin__drag-info">
+												<div class="portal-admin__drag-name">{{ w.title }}</div>
+												<div class="portal-admin__drag-meta">{{ typeName(w.widget_type) }} · {{ scopeLabel(w.scope_type) }}</div>
+											</div>
+											<el-tag v-if="w.status === 2" size="small" type="info">占位</el-tag>
+											<el-tag v-else-if="w.chrome?.personalizationRequired" size="small" type="info">全局必显</el-tag>
 										</div>
-										<el-tag v-if="w.status === 2" size="small" type="info">占位</el-tag>
-										<el-tag v-else-if="w.status === 0" size="small" type="warning">下架</el-tag>
-										<el-button link type="primary" @click.stop="openEdit(w)">配置</el-button>
+										<div class="portal-admin__drag-controls">
+											<PortalCardOrder :title="w.title" :index="index" :count="col.items.length" :column="col.flag"
+												:columns="layoutColumns" :disabled="saving || publishing"
+												@shift="shiftCard(col, index, $event)" @move="moveCard(col, index, $event)" />
+											<el-button link type="primary" :disabled="layoutDirty || saving" @click.stop="openEdit(w)">配置</el-button>
+										</div>
 									</div>
 								</VueDraggable>
-								<div v-if="!col.items.length" class="portal-admin__empty">拖到这里</div>
 							</div>
 						</div>
 					</el-tab-pane>
@@ -285,11 +299,25 @@
 					</el-select>
 				</el-form-item>
 				<el-form-item label="可见范围">
-					<el-select v-model="form.scope_type">
+					<el-select v-model="form.scope_type" aria-label="可见范围" @change="changeCardScope">
 						<el-option :value="3" label="全员" />
 						<el-option :value="2" label="按部门" />
 						<el-option :value="1" label="按角色" />
 					</el-select>
+				</el-form-item>
+				<el-form-item v-if="form.scope_type !== 3" :label="form.scope_type === 1 ? '可见角色' : '可见部门'">
+					<el-select v-model="form.audience" multiple filterable :aria-label="form.scope_type === 1 ? '可见角色' : '可见部门'"
+						:loading="audienceLoading" placeholder="选择可以看到此卡片的对象">
+						<el-option v-for="option in cardAudience" :key="option.id" :value="option.id" :label="option.name" />
+					</el-select>
+					<el-button v-if="audienceFailed" link type="primary" @click="loadCardAudience">重试加载对象</el-button>
+				</el-form-item>
+				<el-form-item v-if="activePageCode === 'home'" label="个人编辑">
+					<label class="portal-admin__required">
+						<input v-model="form.required" type="checkbox" aria-describedby="portal-required-help" />
+						<span>全局必显</span>
+					</label>
+					<p id="portal-required-help" class="portal-admin__hint">发布后，能看到此卡片的员工可以调整位置，卡片始终显示。</p>
 				</el-form-item>
 				<el-form-item label="状态">
 					<el-select v-model="form.status">
@@ -495,7 +523,7 @@
  * 排版保存走 batch_layout；个人自定义仍走 /portal-home 的 user-layout。
  */
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Plus, Rank, Refresh, View } from '@element-plus/icons-vue';
 import { VueDraggable } from 'vue-draggable-plus';
@@ -505,6 +533,8 @@ import PageSection from '/@/components/page/PageSection.vue';
 import PageToolbar from '/@/components/page/PageToolbar.vue';
 import PageState from '/@/components/page/PageState.vue';
 import PageDialog from '/@/components/page/PageDialog.vue';
+import PortalCardOrder from '/@/components/page/PortalCardOrder.vue';
+import { request } from '/@/utils/service';
 import PortalPublishReviewDialog from './components/PortalPublishReviewDialog.vue';
 import PortalPageManager from './components/PortalPageManager.vue';
 import PortalNavigationManager from './components/PortalNavigationManager.vue';
@@ -582,9 +612,18 @@ let pageRequest = 0;
 const publishedVersion = ref('');
 const types = ref<any[]>([]);
 const instances = ref<any[]>([]);
-const editCols = ref<{ flag: string; size?: string; items: any[] }[]>([]);
+type AdminColumn = { flag: string; size?: string; items: any[] };
+const editCols = ref<AdminColumn[]>([]);
+const layoutColumns = computed(() => editCols.value.map((col) => ({ flag: col.flag, label: slotLabel(col.flag) })));
+const currentLayout = computed(() => JSON.stringify(editCols.value.map((col) => col.items.map((item) => item.id))));
+const savedLayout = ref('');
+const layoutDirty = computed(() => Boolean(savedLayout.value && currentLayout.value !== savedLayout.value));
 const formVisible = ref(false);
 const form = reactive<any>(emptyForm());
+const cardAudience = ref<{ id: number; name: string }[]>([]);
+const audienceLoading = ref(false);
+const audienceFailed = ref(false);
+let audienceRequest = 0;
 const schemaVisible = ref(false);
 const schemaSaving = ref(false);
 const schemaTarget = ref<any>(null);
@@ -626,13 +665,6 @@ const layoutModeLabel = computed(() => (homePage.value?.layout_mode === 'grid' ?
 const shelvedTypes = computed(() => types.value.filter((t) => t.status === 1));
 const categoryOptions = computed(() => Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label })));
 const activeInstanceCount = computed(() => instances.value.filter((item) => item.status === 1).length);
-const userMarketTypeCount = computed(() => types.value.filter((item) => item.status === 1 && item.allow_user_add).length);
-const overviewMetrics = computed(() => [
-	{ label: '模板卡片', value: instances.value.length, note: `启用 ${activeInstanceCount.value}` },
-	{ label: '组件类型', value: types.value.length, note: `上架 ${shelvedTypes.value.length}` },
-	{ label: '个人市场', value: userMarketTypeCount.value, note: '允许用户自助添加' },
-	{ label: '当前版本', value: publishedVersion.value || '-', note: homePage.value?.layout_mode === 'grid' ? '栅格布局' : '槽位布局' },
-]);
 const filteredInstances = computed(() => {
 	const keyword = String(instanceFilters.keyword || '')
 		.trim()
@@ -740,7 +772,7 @@ const SCHEMA_TYPE_OPTIONS = [
 ];
 
 function emptyForm() {
-	return { id: null, widget_type: null, title: '', slot: 'center', scope_type: 3, status: 1, config: {} as Record<string, any> };
+	return { id: null, widget_type: null, title: '', slot: 'center', scope_type: 3, status: 1, required: false, audience: [], config: {} as Record<string, any> };
 }
 
 function emptyRollout() {
@@ -1053,6 +1085,38 @@ function rebuildCols() {
 		size: s.size,
 		items: live.filter((w) => (w.slot || '') === s.flag).sort((a, b) => (a.sort ?? 99) - (b.sort ?? 99)),
 	}));
+	savedLayout.value = currentLayout.value;
+}
+
+function shiftCard(col: AdminColumn, index: number, direction: number) {
+	const target = index + direction;
+	if (target < 0 || target >= col.items.length) return;
+	const [item] = col.items.splice(index, 1);
+	col.items.splice(target, 0, item);
+}
+
+function moveCard(col: AdminColumn, index: number, flag: string) {
+	const target = editCols.value.find((item) => item.flag === flag);
+	if (!target || target === col) return;
+	const [item] = col.items.splice(index, 1);
+	target.items.push(item);
+}
+
+async function discardLayout() {
+	try {
+		await ElMessageBox.confirm('本次排版调整尚未保存，放弃后将恢复到上次保存的草稿。', '放弃排版调整？', {
+			type: 'warning', confirmButtonText: '放弃调整', cancelButtonText: '继续编辑',
+		});
+		rebuildCols();
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function confirmLayoutLeave() {
+	if (saving.value || publishing.value) return false;
+	return !layoutDirty.value || discardLayout();
 }
 
 async function reload() {
@@ -1093,6 +1157,7 @@ function refreshPageSettings(code: string) {
 }
 
 async function saveLayout() {
+	if (!layoutDirty.value) return true;
 	saving.value = true;
 	try {
 		const items: Array<Record<string, unknown>> = [];
@@ -1107,9 +1172,12 @@ async function saveLayout() {
 			note: '管理员保存草稿排版',
 		});
 		ElMessage.success('草稿排版已保存，发布后对普通用户生效');
+		savedLayout.value = currentLayout.value;
 		await reload();
+		return !loadError.value;
 	} catch (e: any) {
-		ElMessage.error(e?.msg || '保存失败');
+		ElMessage.error(e?.msg || e?.response?.data?.msg || '保存失败，当前调整已保留');
+		return false;
 	} finally {
 		saving.value = false;
 	}
@@ -1128,11 +1196,39 @@ function openEdit(row: any) {
 		slot: row.slot,
 		scope_type: row.scope_type,
 		status: row.status,
+		required: row.chrome?.personalizationRequired === true,
+		audience: [...((row.scope_type === 1 ? row.target_role : row.target_dept) || [])],
 		config: { ...(row.config || {}) },
 		_row: row,
 	});
 	prepareSchemaConfig();
 	formVisible.value = true;
+	void loadCardAudience();
+}
+
+async function loadCardAudience() {
+	const sequence = ++audienceRequest;
+	const scope = form.scope_type;
+	cardAudience.value = [];
+	audienceFailed.value = false;
+	audienceLoading.value = scope !== 3;
+	if (scope === 3) return;
+	try {
+		const url = scope === 1 ? '/api/system/role/all_role/' : '/api/system/dept/all_dept/';
+		const response = await request({ url, method: 'get' });
+		if (audienceRequest === sequence) {
+			cardAudience.value = unwrapList(response).map((item) => ({ id: Number(item.id), name: String(item.name || item.label || item.id) }));
+		}
+	} catch {
+		if (audienceRequest === sequence) audienceFailed.value = true;
+	} finally {
+		if (audienceRequest === sequence) audienceLoading.value = false;
+	}
+}
+
+function changeCardScope() {
+	form.audience = [];
+	void loadCardAudience();
 }
 
 function onTypePicked(id: number) {
@@ -1150,9 +1246,15 @@ function onTypePicked(id: number) {
 async function saveForm() {
 	if (!form.title) return ElMessage.warning('请填写标题');
 	if (!form.id && !form.widget_type) return ElMessage.warning('请选择组件类型');
+	if (form.scope_type !== 3 && !form.audience.length) return ElMessage.warning('请选择至少一个可见对象');
 	if (!syncSchemaConfig()) return;
 	saving.value = true;
 	try {
+		const audience = {
+			target_role: form.scope_type === 1 ? form.audience : [],
+			target_dept: form.scope_type === 2 ? form.audience : [],
+		};
+		const chrome = { ...(form.id ? form._row?.chrome : {}), personalizationRequired: form.required };
 		if (form.id) {
 			await updateWidgetInstance(
 				form.id,
@@ -1162,6 +1264,8 @@ async function saveForm() {
 					scope_type: form.scope_type,
 					status: form.status,
 					config: form.config || {},
+					chrome,
+					...audience,
 				})
 			);
 		} else {
@@ -1174,7 +1278,8 @@ async function saveForm() {
 				scope_type: form.scope_type,
 				status: form.status,
 				config: form.config || {},
-				chrome: {},
+				chrome,
+				...audience,
 				data_adapter: '',
 			});
 		}
@@ -1210,15 +1315,16 @@ async function toggleType(row: any, field: 'status' | 'allow_user_add', v: boole
 	await reload();
 }
 
-function goPreview() {
+async function goPreview() {
+	if (!(await saveLayout())) return;
 	const code = activePageCode.value;
 	void router.push(
 		code === 'home' ? { path: '/portal-home', query: { preview: 'draft' } } : { name: 'portalTopic', params: { code }, query: { preview: 'draft' } }
 	);
 }
 
-function publishDraft() {
-	if (homePage.value?.id) publishReviewVisible.value = true;
+async function publishDraft() {
+	if (homePage.value?.id && (await saveLayout())) publishReviewVisible.value = true;
 }
 
 async function openReleases() {
@@ -1408,28 +1514,62 @@ watch(
 	{ immediate: true }
 );
 onBeforeUnmount(() => pageRequest++);
+onBeforeRouteLeave(confirmLayoutLeave);
+onBeforeRouteUpdate((to, from) => to.query.page === from.query.page ? true : confirmLayoutLeave());
+watch(layoutDirty, (value, _, cleanup) => {
+	if (!value) return;
+	const beforeUnload = (event: BeforeUnloadEvent) => {
+		event.preventDefault();
+		event.returnValue = '';
+	};
+	window.addEventListener('beforeunload', beforeUnload);
+	cleanup(() => window.removeEventListener('beforeunload', beforeUnload));
+});
 </script>
 
 <style scoped>
 .portal-admin__overview {
-	display: grid;
-	grid-template-columns: repeat(4, minmax(0, 1fr));
-	gap: var(--dms-card-gap);
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	align-items: flex-end;
+	gap: var(--dms-space-4);
+	padding: var(--dms-space-5);
+	border: 1px solid var(--dms-card-border);
+	border-inline-start: var(--dms-space-1) solid var(--el-color-primary);
+	border-radius: var(--dms-radius-lg);
+	background: var(--dms-card-bg);
 }
-.portal-admin__overview-card {
-	min-width: 0;
-}
-.portal-admin__overview-label,
-.portal-admin__overview-note,
-.portal-admin__section-count {
-	color: var(--dms-text-secondary);
-	font-size: var(--dms-font-xs);
-}
-.portal-admin__overview-value {
+.portal-admin__overview h2 {
 	margin: var(--dms-space-2) 0;
-	color: var(--dms-color-primary);
-	font-size: 24px;
-	font-weight: 700;
+	color: var(--dms-text-primary);
+	font-size: var(--dms-font-xxl);
+	overflow-wrap: anywhere;
+}
+.portal-admin__overview p {
+	margin: 0;
+	color: var(--dms-text-regular);
+	font-size: var(--dms-font-sm);
+}
+.portal-admin__overview-status,
+.portal-admin__overview-actions,
+.portal-admin__layout-actions {
+	display: flex;
+	align-items: center;
+	gap: var(--dms-space-2);
+	flex-wrap: wrap;
+}
+.portal-admin__overview-status {
+	color: var(--dms-text-regular);
+	font-size: var(--dms-font-sm);
+}
+.portal-admin__overview-actions :deep(.el-button),
+.portal-admin__layout-actions :deep(.el-button) {
+	margin-inline-start: 0;
+}
+.portal-admin__section-count {
+	color: var(--dms-text-regular);
+	font-size: var(--dms-font-xs);
 }
 .portal-admin__section-toolbar {
 	margin-bottom: var(--dms-space-3);
@@ -1455,20 +1595,30 @@ onBeforeUnmount(() => pageRequest++);
 	color: var(--dms-text-secondary);
 	line-height: 1.5;
 }
+.portal-admin__required {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--dms-space-2);
+	cursor: pointer;
+}
+.portal-admin__required input {
+	margin: 0;
+	accent-color: var(--el-color-primary);
+}
+#portal-required-help {
+	width: 100%;
+}
 .portal-admin__toolbar {
 	display: flex;
 	align-items: center;
 	gap: var(--dms-space-2);
 	margin-bottom: var(--dms-space-3);
 	flex-wrap: wrap;
-}
-.portal-admin__page-name {
-	font-weight: 600;
-	color: var(--dms-text-primary);
+	justify-content: space-between;
 }
 .portal-admin__published-version {
-	font-size: var(--dms-font-xs);
-	color: var(--dms-text-secondary);
+	font-size: var(--dms-font-sm);
+	color: var(--dms-text-regular);
 }
 .portal-admin__table {
 	max-width: 100%;
@@ -1499,14 +1649,18 @@ onBeforeUnmount(() => pageRequest++);
 .portal-admin__column {
 	background: var(--dms-page-bg-deep);
 	border-radius: var(--dms-radius-md);
-	padding: var(--dms-space-2);
+	padding: var(--dms-space-3);
 	min-height: 240px;
 	min-width: 0;
 }
 .portal-admin__column-title {
+	display: flex;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: var(--dms-space-2);
 	font-size: var(--dms-font-sm);
-	color: var(--dms-text-secondary);
-	margin-bottom: var(--dms-space-2);
+	color: var(--dms-text-regular);
+	margin-bottom: var(--dms-space-3);
 }
 .portal-admin__drag-body {
 	display: flex;
@@ -1514,16 +1668,38 @@ onBeforeUnmount(() => pageRequest++);
 	gap: var(--dms-space-2);
 	min-height: 160px;
 }
-.portal-admin__drag-item {
-	display: flex;
-	align-items: center;
-	gap: var(--dms-space-2);
-	background: var(--dms-card-bg);
+.portal-admin__drag-body--empty {
+	display: grid;
+	place-items: center;
 	border: 1px dashed var(--dms-line);
 	border-radius: var(--dms-radius-md);
+}
+.portal-admin__drag-body--empty::before {
+	content: '拖到这里';
+	color: var(--dms-text-regular);
+	font-size: var(--dms-font-sm);
+	pointer-events: none;
+}
+.portal-admin__drag-item {
+	background: var(--dms-card-bg);
+	border: 1px solid var(--dms-card-border);
+	border-radius: var(--dms-radius-md);
 	padding: var(--dms-space-3);
-	cursor: move;
-	box-shadow: var(--dms-shadow-card);
+}
+.portal-admin__drag-heading,
+.portal-admin__drag-controls {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: var(--dms-space-2);
+}
+.portal-admin__drag-heading {
+	cursor: grab;
+	touch-action: none;
+}
+.portal-admin__drag-controls {
+	margin-top: var(--dms-space-2);
+	justify-content: space-between;
 }
 .portal-admin__drag-handle {
 	color: var(--dms-text-secondary);
@@ -1535,16 +1711,12 @@ onBeforeUnmount(() => pageRequest++);
 .portal-admin__drag-name {
 	font-size: var(--dms-font-md);
 	color: var(--dms-text-primary);
+	font-weight: 650;
+	overflow-wrap: anywhere;
 }
 .portal-admin__drag-meta {
 	font-size: var(--dms-font-xs);
-	color: var(--dms-text-secondary);
-}
-.portal-admin__empty {
-	text-align: center;
-	color: var(--dms-text-placeholder);
-	font-size: var(--dms-font-sm);
-	padding: var(--dms-space-5) 0;
+	color: var(--dms-text-regular);
 }
 .portal-admin__muted {
 	color: var(--dms-text-placeholder);
@@ -1672,9 +1844,6 @@ onBeforeUnmount(() => pageRequest++);
 	border-color: var(--dms-color-primary);
 }
 @media (max-width: 1200px) {
-	.portal-admin__overview {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
 	.portal-admin__columns {
 		flex-wrap: wrap;
 	}
@@ -1685,7 +1854,7 @@ onBeforeUnmount(() => pageRequest++);
 }
 @media (max-width: 600px) {
 	.portal-admin__overview {
-		grid-template-columns: 1fr 1fr;
+		padding: var(--dms-space-4);
 	}
 	.portal-admin__section-count {
 		width: 100%;

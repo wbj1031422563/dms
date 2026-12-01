@@ -11,6 +11,7 @@
 
 import logging
 
+from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.db.models import Max
 from django.utils import timezone
@@ -945,6 +946,10 @@ def _merged_chrome(widget_type, chrome):
     return merged
 
 
+def _personalization_required(chrome):
+    return isinstance(chrome, dict) and chrome.get("personalizationRequired") is True
+
+
 class PortalHomeView(APIView):
     """首页结构接口：模板实例 → 个人覆盖（隐藏/位置）→ 个人自助组件，合并输出。
 
@@ -1003,6 +1008,7 @@ class PortalHomeView(APIView):
             }
 
         widgets = []
+        hidden_widgets = []
         suppressed_template_count = 0
         legacy_contract_count = 0
         invalid_contract_count = 0
@@ -1012,7 +1018,12 @@ class PortalHomeView(APIView):
                 suppressed_template_count += 1
                 continue
             ov = overrides.get(inst["id"])
-            if ov is not None and ov.hidden:
+            required = _personalization_required(inst["chrome"])
+            if ov is not None and ov.hidden and not required:
+                hidden_widgets.append({
+                    "id": inst["id"], "title": inst["title"], "source": "template",
+                    "layout": {"slot": ov.slot or inst["slot"]},
+                })
                 continue
             resolved = runtime_from_template(inst, preview=preview)
             legacy_contract_count += resolved["runtime"]["state"] == "legacy"
@@ -1020,6 +1031,7 @@ class PortalHomeView(APIView):
             widgets.append({
                 "id": inst["id"],
                 "source": "template",
+                "required": required,
                 "type": resolved["type"],
                 "title": inst["title"],
                 "chrome": _merged_chrome(resolved, inst["chrome"]),
@@ -1072,6 +1084,7 @@ class PortalHomeView(APIView):
                 "preview": preview,
             },
             "widgets": widgets,
+            "hiddenWidgets": hidden_widgets,
             "degraded": {
                 "legacyContractCount": legacy_contract_count,
                 "invalidContractCount": invalid_contract_count,
@@ -1096,18 +1109,25 @@ class PortalUserLayoutView(APIView):
 
     POST /api/portal/user-layout/  {
         "overrides":[{"instance":1,"slot":"left","sort":2,...,"hidden":false}],
-        "user_widgets":[{"id":2,"slot":"right","sort":1}]
+        "user_widgets":[{"id":2,"slot":"right","sort":1}],
+        "add_widgets":[{"widget_type":3,"title":"个人应用","slot":"right","sort":2}],
+        "remove_widgets":[4]
     }
     - 每条 upsert 一条 (user, instance) 覆盖记录；hidden=true 表示个人移除；
-    - user_widgets 与 overrides 在同一事务中保存，避免个人拖拽布局逐条 PUT 造成半成功；
+    - 所有位置、隐藏、新增和移除在同一事务提交；
     - {"reset": true} 清空本人全部覆盖 + 个人组件（恢复默认布局）。
     """
 
     permission_classes = [IsAuthenticated]
     renderer_classes = [JSONRenderer]
 
+    @transaction.atomic
     def post(self, request):
-        page = PortalPage.objects.filter(code=request.data.get("page_code", "home"), status=1).first()
+        if not isinstance(request.data, dict):
+            return ErrorResponse(msg="个人布局格式不合法", code=400, status=400)
+        if request.data.get("page_code", "home") != "home":
+            return ErrorResponse(msg="仅首页支持个人布局", code=400, status=400)
+        page = PortalPage.objects.select_for_update().filter(code="home", status=1).first()
         if page is None:
             return ErrorResponse(msg="门户页面不存在或已停用", code=404, status=404)
 
@@ -1121,6 +1141,7 @@ class PortalUserLayoutView(APIView):
                 status=409,
             )
 
+        get_user_model().objects.select_for_update().get(pk=request.user.pk)
         if request.data.get("reset"):
             deleted_layout = PortalUserLayout.objects.filter(user=request.user).delete()
             deleted_widget = PortalUserWidget.objects.filter(user=request.user).delete()
@@ -1138,9 +1159,7 @@ class PortalUserLayoutView(APIView):
             )
 
         fields = ("slot", "sort", "x", "y", "w", "h", "hidden")
-        visible_ids = set(
-            visible_widget_instances(request.user, page).values_list("id", flat=True)
-        )
+        visible = dict(visible_widget_instances(request.user, page).values_list("id", "chrome"))
         validated_overrides = []
         for it in overrides:
             if not isinstance(it, dict):
@@ -1148,13 +1167,15 @@ class PortalUserLayoutView(APIView):
             inst_id = it.get("instance")
             if not inst_id:
                 continue
-            if inst_id not in visible_ids:
+            if type(inst_id) is not int or inst_id not in visible:
                 return ErrorResponse(
                     msg="不能修改当前用户不可见的门户组件",
                     code=403,
                     status=403,
                 )
             defaults = {f: it[f] for f in fields if f in it}
+            if defaults.get("hidden") and _personalization_required(visible[inst_id]):
+                return ErrorResponse(msg="全局必显卡片不能隐藏", code=400, status=400)
             try:
                 validate_layout_values(defaults, page=page)
             except ValidationError as exc:
@@ -1200,49 +1221,51 @@ class PortalUserLayoutView(APIView):
             user_widget_ids.append(widget_id)
             validated_user_widgets.append((widget_id, defaults))
 
-        owned_user_widget_ids = set(
-            PortalUserWidget.objects.filter(
-                user=request.user, id__in=user_widget_ids
-            ).values_list("id", flat=True)
-        )
-        if owned_user_widget_ids != set(user_widget_ids):
+        remove_ids = request.data.get("remove_widgets", [])
+        additions = request.data.get("add_widgets", [])
+        if (
+            not isinstance(remove_ids, list) or len(remove_ids) > MAX_LAYOUT_ITEMS
+            or any(type(item) is not int or item <= 0 for item in remove_ids)
+            or len(remove_ids) != len(set(remove_ids)) or set(user_widget_ids).intersection(remove_ids)
+            or not isinstance(additions, list) or len(additions) > MAX_LAYOUT_ITEMS
+            or any(not isinstance(item, dict) for item in additions)
+        ):
+            return ErrorResponse(msg="个人组件变更格式不合法", code=400, status=400)
+
+        affected_ids = set(user_widget_ids).union(remove_ids)
+        locked_widgets = {
+            widget.id: widget for widget in PortalUserWidget.objects.select_for_update().filter(
+                user=request.user, id__in=affected_ids
+            )
+        }
+        if set(locked_widgets) != affected_ids:
             return ErrorResponse(
                 msg="只能修改自己的个人组件或组件不存在",
                 code=403,
                 status=403,
             )
 
-        saved = 0
-        widgets_updated = 0
-        with transaction.atomic():
-            for inst_id, defaults in validated_overrides:
-                PortalUserLayout.objects.update_or_create(
-                    user=request.user, instance_id=inst_id, defaults=defaults
-                )
-                saved += 1
-
-            if validated_user_widgets:
-                locked_widgets = {
-                    widget.id: widget
-                    for widget in PortalUserWidget.objects.select_for_update().filter(
-                        user=request.user, id__in=user_widget_ids
-                    )
-                }
-                if set(locked_widgets) != set(user_widget_ids):
-                    transaction.set_rollback(True)
-                    return ErrorResponse(
-                        msg="个人组件已发生变化，请刷新后重试",
-                        code=409,
-                        status=409,
-                    )
-                for widget_id, defaults in validated_user_widgets:
-                    widget = locked_widgets[widget_id]
-                    for field, value in defaults.items():
-                        setattr(widget, field, value)
-                    widget.save(update_fields=[*defaults.keys(), "update_datetime"])
-                    widgets_updated += 1
+        for widget_id in remove_ids:
+            locked_widgets[widget_id].delete()
+        allowed_fields = ("widget_type", "title", "slot", "sort", "x", "y", "w", "h")
+        for item in additions:
+            serializer = PortalUserWidgetCreateUpdateSerializer(
+                data={field: item[field] for field in allowed_fields if field in item},
+                context={"request": request},
+            )
+            if not serializer.is_valid():
+                transaction.set_rollback(True)
+                return ErrorResponse(data=serializer.errors, msg="无法添加组件，请检查是否已下架或达到上限", code=400, status=400)
+            serializer.save(user=request.user)
+        for inst_id, defaults in validated_overrides:
+            PortalUserLayout.objects.update_or_create(user=request.user, instance_id=inst_id, defaults=defaults)
+        for widget_id, defaults in validated_user_widgets:
+            widget = locked_widgets[widget_id]
+            for field, value in defaults.items():
+                setattr(widget, field, value)
+            widget.save(update_fields=[*defaults.keys(), "update_datetime"])
         return DetailResponse(
-            data={"saved": saved, "user_widgets_updated": widgets_updated},
+            data={"saved": len(validated_overrides), "user_widgets_updated": len(validated_user_widgets)},
             msg="布局已保存",
         )
 
@@ -1265,6 +1288,11 @@ class PortalUserWidgetViewSet(SoftDeleteViewSet):
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        return super().create(request, *args, **kwargs)
 
     @action(detail=True, methods=["post"], url_path="config")
     def save_config(self, request, pk=None):
