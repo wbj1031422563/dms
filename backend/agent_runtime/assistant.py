@@ -14,9 +14,11 @@ from types import SimpleNamespace
 from typing import Any
 
 from django.db import transaction
+from django.db.models import Q
 from rest_framework import serializers
 
-from business_flow.modules.office_supplies.models import OfficeSupply
+from business_flow.modules.office_supplies.dict_category import office_supply_category_label
+from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSupplyRequisition
 from business_flow.modules.office_supplies.serializers import OfficeSupplyRequisitionCreateUpdateSerializer
 from integration_core.source_registry import build_source_registry
 from portal.task_center import build_task_center
@@ -24,6 +26,7 @@ from portal.workspace_search import browse_workspace, search_workspace
 from dvadmin.system.models import Dept
 
 from .models import AgentRun, AgentRunStatus
+from .probe import build_capability_probe
 from .services import RunTransitionError, append_event, transition_run
 
 
@@ -33,10 +36,32 @@ SEARCH_SCOPE_KEYWORDS = {
     "apps": ("应用", "系统", "入口", "平台"),
     "bulletins": ("公告", "通知", "资讯", "消息"),
 }
-READ_ONLY_INTENTS = {"task_center", "portal_search", "source_registry", "capability"}
+READ_ONLY_INTENTS = {
+    "task_center",
+    "portal_search",
+    "source_registry",
+    "capability",
+    "office_supply_catalog",
+    "office_supply_requisitions",
+}
 SAFETY_PLAN_KEYWORDS = ("安全计划", "执行计划", "提交前计划", "合规计划")
 DRAFT_SAVE_KEYWORDS = ("确认保存草稿", "确认创建草稿", "保存草稿")
 FLOW_CONFIRM_KEYWORDS = ("确认", "继续", "下一步", "开始填写")
+CAPABILITY_PROBE_KEYWORDS = (
+    "能力探测",
+    "探测能力",
+    "探测",
+    "能力清单",
+    "agent 能力",
+    "模拟执行",
+    "试运行",
+    "dry-run",
+    "dry run",
+    "感知模块",
+    "信号提纯",
+    "记忆模块",
+    "规划模块",
+)
 
 
 def _direct_action(text: str, phrases: tuple[str, ...]) -> bool:
@@ -180,6 +205,8 @@ def _classify(message: str, context: dict[str, Any] | None = None) -> str:
     text = message.strip().lower()
     if any(keyword in text for keyword in SAFETY_PLAN_KEYWORDS):
         return "safety_plan"
+    if any(keyword in text for keyword in CAPABILITY_PROBE_KEYWORDS):
+        return "capability_probe"
     if _direct_action(text, DRAFT_SAVE_KEYWORDS):
         return "draft_save"
     if _has_action_context(context):
@@ -194,6 +221,10 @@ def _classify(message: str, context: dict[str, Any] | None = None) -> str:
         return "approval_action"
     if _direct_action(text, ("修改这个", "删除这个", "更新这个", "保存这个", "帮我修改", "帮我删除", "写入数据")):
         return "business_write"
+    if any(keyword in text for keyword in ("耗材目录", "耗材台账", "耗材库存", "有哪些耗材", "查看耗材", "查询耗材")):
+        return "office_supply_catalog"
+    if any(keyword in text for keyword in ("我的耗材申请", "耗材申请记录", "领用记录", "申请单号")):
+        return "office_supply_requisitions"
     if any(keyword in text for keyword in ("待办", "任务", "审批", "处理", "工作", "发起", "提交", "申请", "已办", "已完成")):
         return "task_center"
     if any(keyword in text for keyword in ("我的权限", "权限范围", "能做什么", "可以做什么", "可执行", "允许我")):
@@ -304,12 +335,143 @@ def _search_request(message: str) -> tuple[str, str]:
     return scope, re.sub(r"\s+", " ", query).strip()
 
 
+def _office_supply_search(message: str) -> str:
+    query = message.strip().lower()
+    for phrase in (
+        "查询耗材目录",
+        "查看耗材目录",
+        "耗材目录",
+        "耗材台账",
+        "查询耗材库存",
+        "查看耗材库存",
+        "耗材库存",
+        "有哪些耗材",
+        "查看耗材",
+        "查询耗材",
+        "库存",
+        "耗材",
+        "请问",
+        "查询",
+        "查看",
+        "有哪些",
+        "相关",
+        "里的",
+        "里面的",
+        "中的",
+        "里面",
+        "的",
+    ):
+        query = query.replace(phrase, " ")
+    return re.sub(r"\s+", " ", query).strip()
+
+
+def _safe_supply_category_label(value: Any) -> str:
+    try:
+        return office_supply_category_label(value)
+    except Exception:
+        return str(value or "")
+
+
+def _office_supply_catalog(user, message: str) -> dict[str, Any]:
+    query = _office_supply_search(message)
+    queryset = OfficeSupply.objects.filter(is_deleted=False)
+    if query:
+        queryset = queryset.filter(
+            Q(name__icontains=query) | Q(brand__icontains=query) | Q(spec__icontains=query)
+        )
+    items = []
+    for supply in queryset.order_by("category", "name", "id")[:20]:
+        quantity = int(supply.quantity or 0)
+        safety_stock = supply.safety_stock
+        if quantity <= 0:
+            stock_status, stock_status_label = "out_of_stock", "无库存"
+        elif safety_stock is not None and quantity <= safety_stock:
+            stock_status, stock_status_label = "low_stock", "低库存"
+        else:
+            stock_status, stock_status_label = "available", "有库存"
+        items.append(
+            {
+                "id": supply.id,
+                "name": supply.name,
+                "category": supply.category,
+                "category_label": _safe_supply_category_label(supply.category),
+                "brand": supply.brand or "",
+                "spec": supply.spec or "",
+                "quantity": quantity,
+                "unit": supply.unit,
+                "safety_stock": safety_stock,
+                "stock_status": stock_status,
+                "stock_status_label": stock_status_label,
+                "target": {"path": "/office_supply_catalog", "query": {"id": supply.id}},
+            }
+        )
+    return {"query": query, "total": queryset.count(), "items": items}
+
+
+def _office_supply_catalog_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {
+            "kind": "supply",
+            "id": item.get("id"),
+            "title": item.get("name"),
+            "category_label": item.get("category_label"),
+            "spec": item.get("spec"),
+            "quantity": item.get("quantity"),
+            "unit": item.get("unit"),
+            "stock_status": item.get("stock_status"),
+            "stock_status_label": item.get("stock_status_label"),
+            "target": item.get("target") or {},
+        }
+        for item in payload.get("items", [])[:12]
+        if isinstance(item, dict)
+    ]
+
+
+def _my_office_supply_requisitions(user) -> dict[str, Any]:
+    queryset = OfficeSupplyRequisition.objects.filter(is_deleted=False).filter(
+        Q(applicant=user) | Q(creator=user)
+    )
+    items = []
+    for requisition in queryset.select_related("dept").order_by("-create_datetime", "-id")[:20]:
+        items.append(
+            {
+                "id": requisition.id,
+                "requisition_no": requisition.requisition_no,
+                "purpose": requisition.purpose or "",
+                "status": requisition.status,
+                "status_label": requisition.get_status_display(),
+                "dept_name": requisition.dept.name if requisition.dept else "",
+                "stock_deducted": bool(requisition.stock_deducted),
+                "create_datetime": requisition.create_datetime.isoformat() if requisition.create_datetime else None,
+                "target": {"path": "/office_supply_requisition", "query": {"requisition": requisition.id}},
+            }
+        )
+    return {"scope": "mine", "total": queryset.count(), "items": items}
+
+
+def _office_supply_requisition_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {
+            "kind": "requisition",
+            "id": item.get("id"),
+            "title": item.get("requisition_no"),
+            "status_label": item.get("status_label"),
+            "purpose": item.get("purpose"),
+            "dept_name": item.get("dept_name"),
+            "create_datetime": item.get("create_datetime"),
+            "target": item.get("target") or {},
+        }
+        for item in payload.get("items", [])[:12]
+        if isinstance(item, dict)
+    ]
+
+
 def plan_assistant_request(message: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
     """Turn a natural-language portal request into a small, auditable plan."""
     intent = _classify(message, context)
     parameters: dict[str, Any] = {}
     steps: list[dict[str, Any]] = []
-    if intent in READ_ONLY_INTENTS:
+    if intent in READ_ONLY_INTENTS or intent == "capability_probe":
         policy = {
             "risk_level": "readonly",
             "decision": "allow",
@@ -378,6 +540,13 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None) 
         steps.append({"id": "source-registry", "tool": "dms_source_registry_list", "input": {}})
     elif intent == "capability":
         steps.append({"id": "capability-scope", "tool": "dms_source_registry_list", "input": {}})
+    elif intent == "capability_probe":
+        steps.append({"id": "capability-probe", "tool": "dms_capability_probe", "input": {"mode": "dry_run"}})
+    elif intent == "office_supply_catalog":
+        parameters["query"] = _office_supply_search(message)
+        steps.append({"id": "office-supply-catalog", "tool": "dms_office_supply_catalog_lookup", "input": {"query": parameters["query"]}})
+    elif intent == "office_supply_requisitions":
+        steps.append({"id": "office-supply-requisitions", "tool": "dms_office_supply_requisition_list", "input": {"scope": "mine"}})
     elif intent == "flow_details":
         steps.append({"id": "catalog-lookup", "tool": "dms_office_supply_catalog_lookup", "input": parameters["draft_form"]})
     elif intent == "draft_save" and policy["decision"] == "allow":
@@ -527,6 +696,33 @@ def _execute_intent(
         )
         return intent, answer, _source_cards(payload), None
 
+    if intent == "capability_probe":
+        payload = build_capability_probe(user, query=message, context=execution_meta)
+        execution_meta["capability_probe"] = payload
+        summary = payload["summary"]
+        answer = (
+            f"已完成一次 Agent 能力探测（Dry-run）：共盘点 {summary['total']} 项能力，"
+            f"其中 {summary['available']} 项已可用、{summary['guarded']} 项受控可用、"
+            f"{summary['planned']} 项规划中、{summary['blocked']} 项当前阻断。"
+            "本次没有调用外部工具、没有写入业务数据，也没有新增长期记忆。"
+        )
+        return intent, answer, [], None
+
+    if intent == "office_supply_catalog":
+        payload = _office_supply_catalog(user, message)
+        items = payload.get("items", [])
+        if payload["total"]:
+            query_hint = f"（关键词：{payload['query']}）" if payload.get("query") else ""
+            answer = f"我从耗材目录查到 {payload['total']} 条你当前可查看的记录{query_hint}，展示前 {len(items)} 条。库存状态已按当前台账计算。"
+        else:
+            answer = "当前耗材目录没有找到匹配记录。你可以换名称、品牌或规格继续查询。"
+        return intent, answer, _office_supply_catalog_cards(payload), None
+
+    if intent == "office_supply_requisitions":
+        payload = _my_office_supply_requisitions(user)
+        answer = f"我查到你可查看的耗材领用申请 {payload['total']} 条，展示最近 {len(payload['items'])} 条。"
+        return intent, answer, _office_supply_requisition_cards(payload), None
+
     if intent == "flow_start":
         action_plan = plan["parameters"]["action_plan"]
         execution_meta["session_state"] = "plan_ready"
@@ -654,6 +850,7 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
                 "action_plan": plan["parameters"].get("action_plan") if intent in {"flow_start", "safety_plan"} else None,
                 "draft_preview": execution_meta.get("draft_preview"),
                 "draft": execution_meta.get("draft"),
+                "capability_probe": execution_meta.get("capability_probe"),
                 **({"tab": task_tab} if task_tab else {}),
             },
         )

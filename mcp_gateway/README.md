@@ -5,6 +5,9 @@
 - `dms_portal_search`：按当前网关服务身份搜索门户应用和公告；返回结果不包含应用跳转 URL。
 - `dms_task_center_list`：查询 `pending`、`initiated`、`completed` 三类任务，保留分页和汇总数量。
 - `dms_source_registry_list`：查看统一来源目录及已登记的能力状态。
+- `dms_capability_probe`：以 Dry-run 盘点四层 Agent 能力、已登记 Agent/MCP 和规划项，不调用外部工具、不写业务数据。
+- `dms_office_supply_catalog_lookup`：按名称、品牌或规格查询有限条数的在用耗材目录和库存字段。
+- `dms_office_supply_requisition_list`：分页读取当前 DMS 身份可见的耗材领用申请，不提供提交、审批、编辑或删除操作；启用 `dms_jwt`/`iam_token` 时就是调用方用户范围。
 
 ## 本地启动
 
@@ -50,7 +53,7 @@ uv run dms-mcp-gateway
 
 网关会为每次工具调用写结构化审计事件；默认输出到 `dms_mcp.audit` 日志，可用 `MCP_AUDIT_LOG_PATH=C:\path\dms-mcp-audit.jsonl` 追加到 JSONL 文件。审计记录不保存原始令牌和上游响应正文。
 
-生产接入时仍应把 DMS JWT 校验逐步替换为统一身份中心的 JWT/OAuth 令牌校验或令牌交换，并加入 issuer、audience、scope、过期和撤销策略；写操作要单独设计审批、幂等键和人工确认，不会直接复用这三个只读工具。
+生产接入时仍应把 DMS JWT 校验逐步替换为统一身份中心的 JWT/OAuth 令牌校验或令牌交换，并加入 issuer、audience、scope、过期和撤销策略；写操作要单独设计审批、幂等键和人工确认，不会直接复用这些只读工具。耗材查询仍以 DMS API 的用户令牌为最终权限边界，网关只做字段白名单和数量上限控制。
 
 ## 测试
 

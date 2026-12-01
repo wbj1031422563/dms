@@ -217,6 +217,92 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(response.data["data"]["result"]["intent"], "capability")
         self.assertIn("暂不支持发起流程", response.data["data"]["result"]["answer"])
 
+    def test_portal_assistant_runs_capability_probe_without_external_side_effects(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "探测当前 Agent 能力"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "capability_probe")
+        self.assertEqual(result["policy"]["decision"], "allow")
+        self.assertEqual(result["capability_probe"]["mode"], "dry_run")
+        self.assertEqual(result["capability_probe"]["simulation"]["writes"], 0)
+        self.assertEqual(result["capability_probe"]["simulation"]["external_requests"], 0)
+        event_types = list(
+            AgentEvent.objects.filter(run__run_id=response.data["data"]["run_id"])
+            .order_by("seq")
+            .values_list("event_type", flat=True)
+        )
+        self.assertIn("tool.call", event_types)
+        self.assertIn("tool.result", event_types)
+        self.assertNotIn("policy.blocked", event_types)
+
+    def test_capability_probe_endpoint_is_read_only(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            "/api/agent-runtime/capability-probe/",
+            {"query": "四层 Agent 能力"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        data = response.data["data"]
+        self.assertEqual(data["mode"], "dry_run")
+        self.assertEqual(data["simulation"]["tools_called"], 0)
+        self.assertGreaterEqual(len(data["layers"]), 4)
+
+    def test_portal_assistant_reads_real_office_supply_catalog_rows(self):
+        self.client.force_authenticate(user=self.user)
+        OfficeSupply.objects.create(
+            category="office",
+            name="测试签字笔",
+            brand="DMS",
+            spec="0.5mm",
+            quantity=12,
+            safety_stock=5,
+            unit="支",
+        )
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "查询耗材库存里的签字笔"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "office_supply_catalog")
+        self.assertEqual(result["cards"][0]["title"], "测试签字笔")
+        self.assertEqual(result["cards"][0]["quantity"], 12)
+        self.assertEqual(result["cards"][0]["stock_status"], "available")
+
+    def test_portal_assistant_reads_only_current_users_requisition_rows(self):
+        self.client.force_authenticate(user=self.user)
+        OfficeSupply.objects.create(category="office", name="测试便签", quantity=20, unit="本")
+        OfficeSupplyRequisition.objects.create(
+            requisition_no="TEST-AGENT-OWN",
+            applicant=self.user,
+            creator=self.user,
+            purpose="测试只读查询",
+        )
+        other = Users.objects.create(username="agent-runtime-requisition-other", name="其他申请人", is_active=True)
+        OfficeSupplyRequisition.objects.create(
+            requisition_no="TEST-AGENT-OTHER",
+            applicant=other,
+            creator=other,
+            purpose="不应返回",
+        )
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "查看我的耗材申请记录"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "office_supply_requisitions")
+        titles = {card["title"] for card in result["cards"]}
+        self.assertEqual(titles, {"TEST-AGENT-OWN"})
+
     def test_portal_assistant_blocks_flow_start_with_preview_only_policy(self):
         self.client.force_authenticate(user=self.user)
         response = self.client.post(

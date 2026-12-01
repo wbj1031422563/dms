@@ -25,6 +25,8 @@ DEFAULT_DMS_BASE_URL = "http://127.0.0.1:8000"
 DEFAULT_TIMEOUT_SECONDS = 15.0
 MAX_SEARCH_LIMIT = 8
 MAX_TASK_LIMIT = 100
+MAX_CATALOG_LIMIT = 80
+MAX_REQUISITION_LIMIT = 50
 
 
 class DmsGatewayError(RuntimeError):
@@ -186,6 +188,63 @@ class DmsApiClient:
         payload = await self._get("/api/sso_app_links/source-registry/", api_token=api_token)
         return self._data(payload)
 
+    async def capability_probe(self, query: str = "", api_token: str | None = None) -> dict[str, Any]:
+        payload = await self._post_json(
+            "/api/agent-runtime/capability-probe/",
+            {"query": query, "mode": "dry_run"},
+            api_token=api_token,
+        )
+        return self._data(payload)
+
+    async def list_supply_catalog(
+        self,
+        query: str,
+        limit: int,
+        api_token: str | None = None,
+    ) -> dict[str, Any]:
+        payload = await self._get(
+            "/api/office-supplies/catalog/options/",
+            {"search": query, "limit": limit},
+            api_token,
+        )
+        data = payload.get("data", payload)
+        if not isinstance(data, list):
+            raise DmsGatewayError("DMS_INVALID_RESPONSE", "DMS API returned an unexpected data shape.")
+        return {"items": data, "count": len(data), "has_more": len(data) >= limit}
+
+    async def list_requisitions(
+        self,
+        limit: int,
+        offset: int,
+        api_token: str | None = None,
+    ) -> dict[str, Any]:
+        page = offset // limit + 1
+        payload = await self._get(
+            "/api/office-supplies/requisitions/",
+            {"page": page, "limit": limit},
+            api_token,
+        )
+        data = payload.get("data", payload)
+        if isinstance(data, list):
+            items = data
+            total = int(payload.get("total", len(items)))
+        elif isinstance(data, dict):
+            items = data.get("items", data.get("results", []))
+            total = int(data.get("total", data.get("count", payload.get("total", len(items)))))
+        else:
+            raise DmsGatewayError("DMS_INVALID_RESPONSE", "DMS API returned an unexpected data shape.")
+        if not isinstance(items, list):
+            raise DmsGatewayError("DMS_INVALID_RESPONSE", "DMS API returned an unexpected item shape.")
+        return {
+            "offset": offset,
+            "limit": limit,
+            "total": total,
+            "count": len(items),
+            "has_more": offset + len(items) < total,
+            "next_offset": offset + len(items) if offset + len(items) < total else None,
+            "items": items,
+        }
+
     async def get_current_user(self, api_token: str) -> dict[str, Any]:
         """Validate a caller token against DMS and return its low-sensitivity identity."""
         payload = await self._get("/api/system/user/user_info/", api_token=api_token)
@@ -290,6 +349,26 @@ class TaskCenterListInput(BaseModel):
         return value
 
 
+class CapabilityProbeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    query: str = Field(default="", max_length=200, description="Optional capability focus, such as 'RAGFlow' or '四层 Agent'.")
+
+
+class OfficeSupplyCatalogInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    query: str = Field(default="", max_length=80, description="Optional name, brand, or specification keyword.")
+    limit: int = Field(default=20, ge=1, le=MAX_CATALOG_LIMIT, description="Maximum rows to return.")
+
+
+class OfficeSupplyRequisitionListInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    limit: int = Field(default=20, ge=1, le=MAX_REQUISITION_LIMIT, description="Maximum rows to return.")
+    offset: int = Field(default=0, ge=0, description="Number of rows to skip.")
+
+
 def _portal_result(data: dict[str, Any]) -> dict[str, Any]:
     """Return low-sensitivity portal search fields; do not expose launch URLs."""
     apps = []
@@ -328,6 +407,35 @@ def _task_result(data: dict[str, Any], input_data: TaskCenterListInput) -> dict[
         "has_more": bool(data.get("has_more", input_data.offset + count < total)),
         "next_offset": input_data.offset + count if input_data.offset + count < total else None,
         "counts": data.get("counts", {}),
+        "items": items,
+    }
+
+
+def _supply_result(data: dict[str, Any]) -> dict[str, Any]:
+    allowed = ("id", "name", "category", "category_display", "brand", "spec", "quantity", "unit")
+    items = []
+    for item in data.get("items", []):
+        if isinstance(item, dict):
+            items.append({key: item.get(key) for key in allowed if key in item})
+    return {"count": len(items), "has_more": bool(data.get("has_more")), "items": items}
+
+
+def _requisition_result(data: dict[str, Any]) -> dict[str, Any]:
+    allowed = (
+        "id", "requisition_no", "applicant_name", "dept_name", "purpose",
+        "status", "status_display", "stock_deducted", "flow_data_status", "create_datetime",
+    )
+    items = []
+    for item in data.get("items", []):
+        if isinstance(item, dict):
+            items.append({key: item.get(key) for key in allowed if key in item})
+    return {
+        "offset": data.get("offset", 0),
+        "limit": data.get("limit"),
+        "total": data.get("total", len(items)),
+        "count": len(items),
+        "has_more": bool(data.get("has_more")),
+        "next_offset": data.get("next_offset"),
         "items": items,
     }
 
@@ -475,6 +583,72 @@ def create_server(
         except Exception as error:
             result = _safe_error(error)
         _audit_tool_call(audit, "dms_source_registry_list", "/api/sso_app_links/source-registry/", started_at, result)
+        return result
+
+    @server.tool(
+        name="dms_capability_probe",
+        annotations={
+            "title": "Probe DMS Agent Capabilities",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+    )
+    async def dms_capability_probe(params: CapabilityProbeInput) -> dict[str, Any]:
+        """Inspect DMS Agent layers and registered capabilities in dry-run mode.
+
+        The probe reads DMS metadata only. It does not call external MCP
+        servers, submit business forms, or create durable memory.
+        """
+        started_at = time.perf_counter()
+        try:
+            result = await client.capability_probe(params.query, _request_token(client))
+        except Exception as error:
+            result = _safe_error(error)
+        _audit_tool_call(audit, "dms_capability_probe", "/api/agent-runtime/capability-probe/", started_at, result)
+        return result
+
+    @server.tool(
+        name="dms_office_supply_catalog_lookup",
+        annotations={
+            "title": "Lookup DMS Office Supply Catalog",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+    )
+    async def dms_office_supply_catalog_lookup(params: OfficeSupplyCatalogInput) -> dict[str, Any]:
+        """Read a bounded, permission-scoped office supply catalog view."""
+        started_at = time.perf_counter()
+        try:
+            result = _supply_result(await client.list_supply_catalog(params.query, params.limit, _request_token(client)))
+        except Exception as error:
+            result = _safe_error(error)
+        _audit_tool_call(audit, "dms_office_supply_catalog_lookup", "/api/office-supplies/catalog/options/", started_at, result)
+        return result
+
+    @server.tool(
+        name="dms_office_supply_requisition_list",
+        annotations={
+            "title": "List Permission-Scoped DMS Office Supply Requisitions",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+    )
+    async def dms_office_supply_requisition_list(params: OfficeSupplyRequisitionListInput) -> dict[str, Any]:
+        """Read requisitions visible to the current DMS identity without mutation."""
+        started_at = time.perf_counter()
+        try:
+            result = _requisition_result(
+                await client.list_requisitions(params.limit, params.offset, _request_token(client))
+            )
+        except Exception as error:
+            result = _safe_error(error)
+        _audit_tool_call(audit, "dms_office_supply_requisition_list", "/api/office-supplies/requisitions/", started_at, result)
         return result
 
     return server

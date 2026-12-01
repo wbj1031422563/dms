@@ -9,6 +9,9 @@ from dms_mcp_gateway.gateway import (
     DmsGatewaySettings,
     DmsUserTokenVerifier,
     IamTokenVerifier,
+    CapabilityProbeInput,
+    OfficeSupplyCatalogInput,
+    OfficeSupplyRequisitionListInput,
     PortalSearchInput,
     TaskCenterListInput,
     create_server,
@@ -64,6 +67,76 @@ async def test_task_center_returns_pagination_metadata():
         assert result["count"] == 1
         assert result["has_more"] is True
         assert result["next_offset"] == 1
+    finally:
+        await http_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_capability_probe_is_dry_run():
+    async def handler(request: httpx.Request):
+        assert request.method == "POST"
+        assert request.url.path == "/api/agent-runtime/capability-probe/"
+        assert request.read() == b'{"query":"RAGFlow","mode":"dry_run"}'
+        return httpx.Response(200, json={"data": {"mode": "dry_run", "simulation": {"writes": 0}}})
+
+    client, http_client = _client(handler)
+    try:
+        server = create_server(client)
+        tools = await server.get_tools()
+        result = await tools["dms_capability_probe"].fn(CapabilityProbeInput(query="RAGFlow"))
+        assert result["mode"] == "dry_run"
+        assert result["simulation"]["writes"] == 0
+    finally:
+        await http_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_office_supply_catalog_is_bounded_and_redacted():
+    async def handler(request: httpx.Request):
+        assert request.url.path == "/api/office-supplies/catalog/options/"
+        assert request.url.params["search"] == "签字笔"
+        assert request.url.params["limit"] == "2"
+        return httpx.Response(
+            200,
+            json={"data": [{"id": 1, "name": "签字笔", "quantity": 12, "unit": "支", "secret": "hidden"}]},
+        )
+
+    client, http_client = _client(handler)
+    try:
+        server = create_server(client)
+        tools = await server.get_tools()
+        result = await tools["dms_office_supply_catalog_lookup"].fn(
+            OfficeSupplyCatalogInput(query="签字笔", limit=2)
+        )
+        assert result["items"] == [{"id": 1, "name": "签字笔", "quantity": 12, "unit": "支"}]
+        assert "secret" not in result["items"][0]
+    finally:
+        await http_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_office_supply_requisition_list_keeps_pagination_and_safe_fields():
+    async def handler(request: httpx.Request):
+        assert request.url.path == "/api/office-supplies/requisitions/"
+        assert request.url.params["page"] == "2"
+        assert request.url.params["limit"] == "5"
+        return httpx.Response(
+            200,
+            json={
+                "data": [{"id": 7, "requisition_no": "REQ-7", "purpose": "办公", "description": "private"}],
+                "total": 8,
+            },
+        )
+
+    client, http_client = _client(handler)
+    try:
+        server = create_server(client)
+        tools = await server.get_tools()
+        result = await tools["dms_office_supply_requisition_list"].fn(
+            OfficeSupplyRequisitionListInput(limit=5, offset=5)
+        )
+        assert result["total"] == 8
+        assert result["items"] == [{"id": 7, "requisition_no": "REQ-7", "purpose": "办公"}]
     finally:
         await http_client.aclose()
 

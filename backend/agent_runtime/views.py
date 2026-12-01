@@ -21,6 +21,7 @@ from .services import (
     serialize_run,
     start_run,
 )
+from .probe import build_capability_probe
 
 
 class AgentRunCreateSerializer(serializers.Serializer):
@@ -44,6 +45,11 @@ class AgentAssistantChatSerializer(serializers.Serializer):
     session_id = serializers.UUIDField(required=False, allow_null=True, default=None)
     request_id = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
     deadline_seconds = serializers.IntegerField(min_value=1, max_value=600, default=120)
+
+
+class AgentCapabilityProbeSerializer(serializers.Serializer):
+    mode = serializers.ChoiceField(choices=("dry_run",), required=False, default="dry_run")
+    query = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
 
 
 def _owned_run(request, run_id):
@@ -98,6 +104,23 @@ class AgentAssistantChatView(APIView):
         except RunTransitionError as exc:
             return ErrorResponse(msg=str(exc), code=4000, status=400)
         return DetailResponse(data=serialize_run(run), msg="助手运行已完成")
+
+
+class AgentCapabilityProbeView(APIView):
+    """Read-only capability inventory for UI, MCP adapters and diagnostics."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get_exception_handler(self):
+        return exception_handler
+
+    def post(self, request):
+        serializer = AgentCapabilityProbeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return DetailResponse(
+            data=build_capability_probe(request.user, query=serializer.validated_data["query"]),
+            msg="能力探测已完成",
+        )
 
 
 class AgentRunDetailView(APIView):

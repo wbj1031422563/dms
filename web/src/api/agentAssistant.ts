@@ -4,8 +4,31 @@ import { Session } from '/@/utils/storage';
 import type { AgentRun, AgentRunEvent } from '/@/api/agentRuntime';
 
 export interface AssistantCard {
-	kind: 'task' | 'app' | 'bulletin' | 'source' | 'draft';
+	kind: 'task' | 'app' | 'bulletin' | 'source' | 'draft' | 'probe' | 'supply' | 'requisition';
 	[key: string]: any;
+}
+
+export interface AssistantCapabilityProbe {
+	mode: 'dry_run' | string;
+	query?: string;
+	summary: { total: number; available: number; guarded: number; planned: number; blocked: number; layers?: Record<string, number> };
+	layers: Array<{ code: string; label: string; description: string; capability_count: number }>;
+	capabilities: Array<{
+		code: string;
+		layer: string;
+		layer_label: string;
+		name: string;
+		status: string;
+		status_label: string;
+		risk_level: string;
+		interface: string;
+		source: string;
+		description: string;
+		next_step: string;
+		[key: string]: any;
+	}>;
+	trace: Array<{ step: string; label: string; status: string; detail: string }>;
+	simulation: { status: string; tools_called: number; writes: number; external_requests: number; memory_writes: number; notes: string[] };
 }
 
 export interface AssistantDraftPreview {
@@ -41,6 +64,7 @@ export interface AssistantRunResult extends AgentRun {
 		cards?: AssistantCard[];
 		action_plan?: AssistantActionPlan;
 		draft_preview?: AssistantDraftPreview;
+		capability_probe?: AssistantCapabilityProbe;
 		draft?: { id: number; requisition_no: string; status: string; target?: { path: string; query?: Record<string, unknown> } };
 		[key: string]: any;
 	};

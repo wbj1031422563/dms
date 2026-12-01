@@ -8,7 +8,7 @@
 					<div>
 						<p class="assistant-header__eyebrow">DMS Copilot · Portal Assistant</p>
 						<h1>智能助手</h1>
-						<p class="assistant-header__intro">从门户出发，查询待办、搜索系统和理解统一能力。当前只开放权限范围内的低风险查询。</p>
+						<p class="assistant-header__intro">从门户出发，查询待办、搜索系统、探测 Agent 能力，并理解统一能力。当前支持只读查询和安全模拟。</p>
 					</div>
 				</div>
 				<div class="assistant-header__actions">
@@ -84,6 +84,31 @@
 										<span>用途：{{ message.draftPreview.purpose || '未填写' }}</span>
 									</div>
 								</div>
+								<div v-if="message.capabilityProbe" class="assistant-probe">
+									<div class="assistant-probe__header">
+										<div><strong>Agent 能力探测</strong><small>Dry-run · 只盘点，不执行外部工具</small></div>
+										<el-tag size="small" type="success">安全模拟</el-tag>
+									</div>
+									<div class="assistant-probe__metrics">
+										<div><strong>{{ message.capabilityProbe.summary.total }}</strong><span>总能力</span></div>
+										<div class="is-success"><strong>{{ message.capabilityProbe.summary.available }}</strong><span>已可用</span></div>
+										<div class="is-warning"><strong>{{ message.capabilityProbe.summary.guarded }}</strong><span>受控</span></div>
+										<div class="is-muted"><strong>{{ message.capabilityProbe.summary.planned }}</strong><span>规划中</span></div>
+									</div>
+									<div class="assistant-probe__layers">
+										<div v-for="layer in message.capabilityProbe.layers" :key="layer.code" class="assistant-probe-layer">
+											<div class="assistant-probe-layer__title"><strong>{{ layer.label }}</strong><el-tag size="small" effect="plain">{{ layer.capability_count }} 项</el-tag></div>
+											<small>{{ layer.description }}</small>
+										</div>
+									</div>
+									<div class="assistant-probe__list">
+										<div v-for="capability in message.capabilityProbe.capabilities" :key="capability.code" class="assistant-probe-item">
+											<div class="assistant-probe-item__main"><strong>{{ capability.name }}</strong><small>{{ capability.layer_label }} · {{ capability.interface }}</small></div>
+											<el-tag size="small" :type="probeStatusType(capability.status)" effect="light">{{ capability.status_label }}</el-tag>
+										</div>
+									</div>
+									<div class="assistant-probe__safe"><span>模拟结果</span><strong>写入 {{ message.capabilityProbe.simulation.writes }} · 外部请求 {{ message.capabilityProbe.simulation.external_requests }} · 记忆写入 {{ message.capabilityProbe.simulation.memory_writes }}</strong></div>
+								</div>
 							</div>
 						</div>
 						<div v-if="!messages.length" class="assistant-empty">开始向你的门户助手提问</div>
@@ -133,6 +158,7 @@
 							<li><span class="assistant-capability-list__icon">T</span><div><strong>任务中心</strong><small>查询待办、发起和已办事项</small></div></li>
 							<li><span class="assistant-capability-list__icon">S</span><div><strong>门户搜索</strong><small>按当前用户权限搜索系统和公告</small></div></li>
 							<li><span class="assistant-capability-list__icon">M</span><div><strong>能力目录</strong><small>查看 SSO、待办和健康状态</small></div></li>
+											<li><span class="assistant-capability-list__icon">P</span><div><strong>能力探测</strong><small>盘点感知、提纯、记忆和规划链路</small></div></li>
 						</ul>
 					</el-card>
 
@@ -151,10 +177,10 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { ArrowLeft, ArrowRight, ChatDotRound, Connection, Promotion, Refresh, VideoPause } from '@element-plus/icons-vue';
 import { useRouter } from 'vue-router';
-import { cancelAgentRun, getAssistantRun, heartbeatAgentRun, sendAssistantMessage, streamAgentRunEvents, type AssistantActionPlan, type AssistantCard, type AssistantDraftPreview } from '/@/api/agentAssistant';
+import { cancelAgentRun, getAssistantRun, heartbeatAgentRun, sendAssistantMessage, streamAgentRunEvents, type AssistantActionPlan, type AssistantCapabilityProbe, type AssistantCard, type AssistantDraftPreview } from '/@/api/agentAssistant';
 import type { AgentRunEvent, AgentRunStatus } from '/@/api/agentRuntime';
 
-type ChatMessage = { id: string; role: 'assistant' | 'user'; content: string; createdAt: Date; cards?: AssistantCard[]; actionPlan?: AssistantActionPlan; draftPreview?: AssistantDraftPreview; loading?: boolean };
+type ChatMessage = { id: string; role: 'assistant' | 'user'; content: string; createdAt: Date; cards?: AssistantCard[]; actionPlan?: AssistantActionPlan; draftPreview?: AssistantDraftPreview; capabilityProbe?: AssistantCapabilityProbe; loading?: boolean };
 
 const router = useRouter();
 const draft = ref('');
@@ -169,7 +195,7 @@ const messageListRef = ref<HTMLElement>();
 const abortController = ref<AbortController>();
 let heartbeatTimer: number | undefined;
 
-const quickPrompts = ['我有哪些待办？', '找一下耗材相关系统', '哪些系统支持统一登录？'];
+const quickPrompts = ['我有哪些待办？', '查询耗材库存', '探测当前 Agent 能力', '找一下耗材相关系统'];
 const runtimeSteps = computed(() => [
 	{ key: 'queued', label: '已接收', hint: '创建可追踪运行', done: ['running', 'completed', 'interrupted', 'failed'].includes(status.value) },
 	{ key: 'running', label: '处理中', hint: '调用权限范围内能力', done: ['completed', 'interrupted', 'failed'].includes(status.value) },
@@ -186,18 +212,21 @@ const activityLabel = computed(() => {
 
 function sleep(milliseconds: number) { return new Promise((resolve) => window.setTimeout(resolve, milliseconds)); }
 function formatTime(value: Date) { return value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
-function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草' } as Record<string, string>)[kind] || '•'; }
+function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单' } as Record<string, string>)[kind] || '•'; }
+function probeStatusType(status: string) { return ({ available: 'success', guarded: 'warning', planned: 'info', blocked: 'danger' } as Record<string, any>)[status] || 'info'; }
 function cardTitle(card: AssistantCard) { return card.title || card.name || card.source_code || '未命名结果'; }
 function cardSubtitle(card: AssistantCard) {
 	if (card.kind === 'task') return `${card.source || '任务'} · ${card.status_label || '状态未知'}`;
 	if (card.kind === 'app') return `${card.system_code || '应用'} · ${card.verification_status || '待确认'}`;
 	if (card.kind === 'bulletin') return card.publish_at ? new Date(card.publish_at).toLocaleDateString('zh-CN') : '公告';
 	if (card.kind === 'draft') return `${card.status_label || '待提交'} · 可继续编辑`;
+	if (card.kind === 'supply') return `${card.stock_status_label || '库存未知'} · ${card.quantity ?? 0} ${card.unit || ''}${card.spec ? ` · ${card.spec}` : ''}`;
+	if (card.kind === 'requisition') return `${card.status_label || '状态未知'} · ${card.purpose || '耗材领用申请'}`;
 	const ready = (card.capabilities || []).filter((item: any) => item.status === 'ready').length;
 	return `${ready} 项能力已就绪`;
 }
 function isActionableCard(card: AssistantCard) {
-	return (card.kind === 'task' || card.kind === 'draft') && Boolean(card.target?.path);
+	return ['task', 'draft', 'supply', 'requisition'].includes(card.kind) && Boolean(card.target?.path);
 }
 function stepModeLabel(mode: string) {
 	return ({ server_read: '权限查询', draft_only: '本地草稿', user_review: '用户预览', user_confirm: '等待确认', write_after_confirmation: '确认后写入', audit: '审计记录', clarify: '需要补充' } as Record<string, string>)[mode] || mode;
@@ -258,6 +287,7 @@ async function send() {
 		if (current && finalRun.result?.cards?.length) current.cards = finalRun.result.cards;
 		if (current && finalRun.result?.action_plan) current.actionPlan = finalRun.result.action_plan;
 		if (current && finalRun.result?.draft_preview) current.draftPreview = finalRun.result.draft_preview;
+		if (current && finalRun.result?.capability_probe) current.capabilityProbe = finalRun.result.capability_probe;
 		if (current && !current.content) current.content = finalRun.result?.answer || '运行已结束，但没有返回可展示内容。';
 		if (current) current.loading = false;
 	} catch (error: any) {
@@ -348,6 +378,23 @@ onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(hea
 .assistant-draft-preview__line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-primary); font-size: 12px; }
 .assistant-draft-preview__line strong { color: var(--el-color-primary); white-space: nowrap; }
 .assistant-draft-preview__meta { display: grid; gap: 3px; color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.45; }
+.assistant-probe { display: grid; gap: 11px; margin-top: 10px; padding: 14px; border: 1px solid #cde8d7; border-radius: 13px; background: linear-gradient(180deg, #fbfffc, #f5fbf7); }
+.assistant-probe__header, .assistant-probe-layer__title, .assistant-probe-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.assistant-probe__header strong, .assistant-probe__header small { display: block; }
+.assistant-probe__header strong { color: #176b3a; font-size: 13px; }
+.assistant-probe__header small { margin-top: 3px; color: var(--el-text-color-secondary); font-size: 11px; }
+.assistant-probe__metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.assistant-probe__metrics > div { padding: 8px 7px; border: 1px solid #e0ece4; border-radius: 9px; background: #fff; text-align: center; }
+.assistant-probe__metrics strong, .assistant-probe__metrics span { display: block; }
+.assistant-probe__metrics strong { color: var(--el-text-color-primary); font-size: 18px; line-height: 1; }
+.assistant-probe__metrics span { margin-top: 5px; color: var(--el-text-color-secondary); font-size: 10px; }
+.assistant-probe__metrics .is-success strong { color: var(--el-color-success); }.assistant-probe__metrics .is-warning strong { color: var(--el-color-warning); }.assistant-probe__metrics .is-muted strong { color: var(--el-text-color-secondary); }
+.assistant-probe__layers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.assistant-probe-layer { padding: 9px 10px; border-radius: 9px; background: rgb(255 255 255 / 82%); }
+.assistant-probe-layer__title strong { color: var(--el-text-color-primary); font-size: 11px; }.assistant-probe-layer small { display: block; margin-top: 5px; color: var(--el-text-color-secondary); font-size: 10px; line-height: 1.45; }
+.assistant-probe__list { display: grid; max-height: 250px; gap: 5px; overflow: auto; padding-right: 3px; }
+.assistant-probe-item { padding: 8px 9px; border-top: 1px solid #e5efe8; }.assistant-probe-item__main { min-width: 0; }.assistant-probe-item__main strong, .assistant-probe-item__main small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.assistant-probe-item__main strong { color: var(--el-text-color-primary); font-size: 11px; }.assistant-probe-item__main small { margin-top: 3px; color: var(--el-text-color-secondary); font-size: 10px; }
+.assistant-probe__safe { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 4px; color: #176b3a; font-size: 10px; }.assistant-probe__safe strong { font-weight: 600; text-align: right; }
 .assistant-result-card { display: flex; width: 100%; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 11px; background: var(--el-bg-color); color: var(--el-text-color-primary); text-align: left; }
 .assistant-result-card.is-actionable { cursor: pointer; transition: border-color .2s, box-shadow .2s, transform .2s; }
 .assistant-result-card.is-actionable:hover { border-color: var(--el-color-primary-light-5); box-shadow: 0 5px 14px rgb(36 107 254 / 9%); transform: translateY(-1px); }
@@ -360,5 +407,5 @@ onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(hea
 .assistant-side { display: grid; gap: 14px; }.assistant-side__card { overflow: hidden; }.assistant-side__card :deep(.el-card__header) { padding: 15px 16px; border-bottom-color: var(--el-border-color-lighter); }.assistant-side__card :deep(.el-card__body) { padding: 16px; }.assistant-side__title { display: flex; align-items: center; justify-content: space-between; color: var(--el-text-color-primary); font-size: 13px; font-weight: 700; }.assistant-status-track { display: grid; gap: 16px; }.assistant-status-step { position: relative; display: flex; gap: 10px; color: var(--el-text-color-placeholder); }.assistant-status-step:not(:last-child)::after { position: absolute; top: 18px; bottom: -16px; left: 6px; width: 1px; background: var(--el-border-color-lighter); content: ''; }.assistant-status-step__dot { z-index: 1; flex: none; width: 13px; height: 13px; margin-top: 2px; border: 3px solid var(--el-border-color); border-radius: 50%; background: var(--el-bg-color); }.assistant-status-step strong, .assistant-status-step small { display: block; }.assistant-status-step strong { font-size: 12px; }.assistant-status-step small { margin-top: 3px; font-size: 11px; }.assistant-status-step.is-active { color: var(--el-color-primary); }.assistant-status-step.is-active .assistant-status-step__dot { border-color: var(--el-color-primary); background: var(--el-color-primary); box-shadow: 0 0 0 4px rgb(36 107 254 / 10%); }.assistant-status-step.is-done { color: var(--el-color-success); }.assistant-status-step.is-done .assistant-status-step__dot { border-color: var(--el-color-success); background: var(--el-color-success); }
 .assistant-capability-list { display: grid; gap: 15px; margin: 0; padding: 0; list-style: none; }.assistant-capability-list li { display: flex; gap: 10px; }.assistant-capability-list__icon { display: grid; flex: none; width: 25px; height: 25px; place-items: center; border-radius: 8px; background: #f2f6fc; color: var(--el-color-primary); font-size: 11px; font-weight: 800; }.assistant-capability-list strong, .assistant-capability-list small { display: block; }.assistant-capability-list strong { color: var(--el-text-color-primary); font-size: 12px; }.assistant-capability-list small { margin-top: 3px; color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.45; }.assistant-side__notice { margin: 0; line-height: 1.55; }
 @media (max-width: 960px) { .assistant-layout { grid-template-columns: 1fr; }.assistant-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }.assistant-side__notice { grid-column: 1 / -1; } }
-@media (max-width: 680px) { .assistant-header { align-items: stretch; flex-direction: column; gap: 14px; }.assistant-header__actions { justify-content: space-between; padding-left: 58px; padding-top: 0; }.assistant-layout { gap: 12px; }.assistant-chat { min-height: calc(100vh - 220px); }.assistant-chat__messages { max-height: calc(100vh - 440px); padding: 18px 12px; }.assistant-chat__composer { padding: 11px 12px 14px; }.assistant-message { max-width: 94%; }.assistant-side { grid-template-columns: 1fr; }.assistant-side__notice { grid-column: auto; } }
+@media (max-width: 680px) { .assistant-header { align-items: stretch; flex-direction: column; gap: 14px; }.assistant-header__actions { justify-content: space-between; padding-left: 58px; padding-top: 0; }.assistant-layout { gap: 12px; }.assistant-chat { min-height: calc(100vh - 220px); }.assistant-chat__messages { max-height: calc(100vh - 440px); padding: 18px 12px; }.assistant-chat__composer { padding: 11px 12px 14px; }.assistant-message { max-width: 94%; }.assistant-side { grid-template-columns: 1fr; }.assistant-side__notice { grid-column: auto; }.assistant-probe__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }.assistant-probe__layers { grid-template-columns: 1fr; }.assistant-probe__safe { align-items: flex-start; flex-direction: column; } }
 </style>
