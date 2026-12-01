@@ -15,6 +15,7 @@ from portal.telemetry import PortalTelemetryView
 from portal.rollout import PortalHomeRolloutView
 from portal.navigation import PortalNavigationSettingsView, PortalNavigationView
 from portal.workspace_search import PortalWorkspaceSearchView
+from portal.task_center import PortalTaskCenterView
 from portal.promotions import (
     PromotionActiveView,
     PromotionAdminView,
@@ -38,6 +39,7 @@ router.register("api/portal/user-widgets", PortalUserWidgetViewSet, basename="po
 urlpatterns = [
     path("api/portal/home/", PortalHomeView.as_view(), name="portal-home"),
     path("api/portal/workspace/search/", PortalWorkspaceSearchView.as_view(), name="portal-workspace-search"),
+    path("api/portal/task-center/", PortalTaskCenterView.as_view(), name="portal-task-center"),
     path("api/portal/topic-navigation/", PortalTopicNavigationView.as_view(), name="portal-topic-navigation"),
     path("api/portal/navigation/", PortalNavigationView.as_view(), name="portal-navigation"),
     path("api/portal/navigation-settings/", PortalNavigationSettingsView.as_view(), name="portal-navigation-settings"),

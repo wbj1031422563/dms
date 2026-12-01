@@ -167,6 +167,15 @@ export const staticRoutes: Array<RouteRecordRaw> = [
 			title: '门户管理中心',
 		},
 	},
+	{
+		// 统一任务中心：先聚合现有流程引擎，后续逐步接入外部系统待办与 Agent 任务
+		path: '/task-center',
+		name: 'taskCenter',
+		component: () => import('/@/views/taskCenter/index.vue'),
+		meta: {
+			title: '任务中心',
+		},
+	},
 	// 注意：「页面引导管理」已改为后端菜单驱动（帮助中心 → 页面引导，dvadmin_system_menu），
 	// 这里不再注册静态路由，避免与动态路由重复（component: pageGuide/index）
 ];

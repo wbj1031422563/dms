@@ -16,6 +16,7 @@
 					<PortalNavigation v-if="!editMode && !previewMode" :groups="navigation" placement="menu" :current-topic="topicCode" />
 					<template v-if="!topicCode && !editMode && !previewMode">
 						<PortalWorkspaceSearch />
+						<el-button :icon="List" aria-label="任务中心" @click="router.push('/task-center')">任务中心</el-button>
 						<el-badge v-if="messageCenterAvailable" :value="messages.unread" :hidden="!messages.unread" :max="99">
 							<el-button :icon="Bell" :aria-label="messages.unread ? '消息中心，' + messages.unread + ' 条未读' : '消息中心'"
 								@click="router.push({ path: '/messageCenter', query: { tab: 'receive' } })">消息中心</el-button>
@@ -202,7 +203,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
-import { Bell, EditPen, Grid, Plus, Rank } from '@element-plus/icons-vue';
+import { Bell, EditPen, Grid, List, Plus, Rank } from '@element-plus/icons-vue';
 import { VueDraggable } from 'vue-draggable-plus';
 import { getPortalHome, getPortalNavigation, type NavigationEntry, type NavigationGroup } from '/@/api/portal';
 import { ensureDynamicRoutes } from '/@/router';
