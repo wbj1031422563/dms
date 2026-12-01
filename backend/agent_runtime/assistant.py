@@ -23,7 +23,7 @@ from business_flow.modules.office_supplies.dict_category import office_supply_ca
 from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSupplyRequisition
 from business_flow.modules.office_supplies.serializers import OfficeSupplyRequisitionCreateUpdateSerializer
 from business_flow.modules.office_supplies.services import submit_requisition_for_agent
-from agent_registry.action_services import authorize_process_action
+from agent_registry.action_services import authorize_process_action, build_agent_action_catalog
 from integration_core.source_registry import build_source_registry
 from portal.task_center import build_task_center
 from portal.workspace_search import browse_workspace, search_workspace
@@ -44,6 +44,7 @@ SEARCH_SCOPE_KEYWORDS = {
 }
 READ_ONLY_INTENTS = {
     "assistant_identity",
+    "action_catalog",
     "compound_readonly",
     "profile",
     "task_center",
@@ -74,6 +75,18 @@ CAPABILITY_PROBE_KEYWORDS = (
     "规划模块",
 )
 IDENTITY_KEYWORDS = ("你是谁", "你是什么", "介绍一下自己", "你能做什么", "你可以做什么")
+ACTION_CATALOG_KEYWORDS = (
+    "我能发起哪些流程",
+    "我可以发起哪些流程",
+    "有哪些流程可以发起",
+    "可以发起什么流程",
+    "能发起什么流程",
+    "我能管理哪些流程",
+    "可以管理什么流程",
+    "我的业务权限",
+    "动作目录",
+    "可用流程",
+)
 LOW_RISK_AUTO_ACTIONS = frozenset({"office_supply.requisition.start"})
 
 
@@ -236,6 +249,8 @@ def _classify(message: str, context: dict[str, Any] | None = None) -> str:
         return "capability_probe"
     if any(keyword in text for keyword in IDENTITY_KEYWORDS):
         return "assistant_identity"
+    if any(keyword in text for keyword in ACTION_CATALOG_KEYWORDS):
+        return "action_catalog"
     if _looks_like_compound_readonly(message):
         return "compound_readonly"
     if _direct_action(text, DRAFT_SAVE_KEYWORDS):
@@ -669,6 +684,9 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         steps.append({"id": "capability-scope", "tool": "dms_source_registry_list", "input": {}})
     elif intent == "capability_probe":
         steps.append({"id": "capability-probe", "tool": "dms_capability_probe", "input": {"mode": "dry_run"}})
+    elif intent == "action_catalog":
+        parameters["query"] = ""
+        steps.append({"id": "action-catalog", "tool": "dms_process_action_catalog", "input": {"scope": "current_user"}})
     elif intent == "profile":
         steps.append({"id": "user-profile", "tool": "dms_user_profile", "input": {"scope": "self"}})
     elif intent == "flow_submit_confirm" and policy["decision"] == "allow":
@@ -807,6 +825,25 @@ def _source_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return cards
 
 
+def _action_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {
+            "kind": "process_action",
+            "id": item.get("action_code"),
+            "title": item.get("name"),
+            "action_code": item.get("action_code"),
+            "system_code": item.get("system_code"),
+            "flow_code": item.get("flow_code"),
+            "action_kind": item.get("action_kind"),
+            "risk_level": item.get("risk_level"),
+            "executor_type": item.get("executor_type"),
+            "description": item.get("description"),
+        }
+        for item in payload.get("actions", [])[:20]
+        if isinstance(item, dict)
+    ]
+
+
 def _execute_intent(
     user,
     message: str,
@@ -917,6 +954,15 @@ def _execute_intent(
             "实际结果仍受 DMS 菜单权限和数据权限控制。"
         )
         return intent, answer, _source_cards(payload), None
+
+    if intent == "action_catalog":
+        payload = build_agent_action_catalog(user, query=plan["parameters"].get("query", ""))
+        execution_meta["action_catalog"] = {"total": payload.get("total", 0), "query": payload.get("query", "")}
+        if payload.get("total"):
+            answer = f"当前有 {payload['total']} 个已授权、可由助手协助的流程动作，已按风险等级整理在下方。"
+        else:
+            answer = "当前没有找到已授权且允许 Agent 调用的流程动作。你可以联系智能能力管理员登记流程动作并配置授权。"
+        return intent, answer, _action_cards(payload), None
 
     if intent == "capability_probe":
         payload = build_capability_probe(user, query=message, context=execution_meta)

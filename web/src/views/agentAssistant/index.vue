@@ -8,7 +8,7 @@
 					<div>
 						<p class="assistant-header__eyebrow">DMS Copilot · Portal Assistant</p>
 						<h1>智能助手</h1>
-						<p class="assistant-header__intro">从门户出发，查询待办、搜索系统、探测 Agent 能力，并理解统一能力。当前支持只读查询、草稿准备和确认后提交。</p>
+					<p class="assistant-header__intro">从门户出发，查询待办、搜索系统、探测 Agent 能力，并按授权协助发起和管理业务流程。</p>
 					</div>
 				</div>
 				<div class="assistant-header__actions">
@@ -159,6 +159,7 @@
 							<li><span class="assistant-capability-list__icon">S</span><div><strong>门户搜索</strong><small>按当前用户权限搜索系统和公告</small></div></li>
 							<li><span class="assistant-capability-list__icon">M</span><div><strong>能力目录</strong><small>查看 SSO、待办和健康状态</small></div></li>
 							<li><span class="assistant-capability-list__icon">P</span><div><strong>能力探测</strong><small>盘点感知、提纯、记忆和规划链路</small></div></li>
+							<li><span class="assistant-capability-list__icon">F</span><div><strong>流程动作</strong><small>查看当前账号可用动作，按授权进入流程</small></div></li>
 							<li><span class="assistant-capability-list__icon">C</span><div><strong>耗材提交</strong><small>确认后提交当前会话草稿</small></div></li>
 						</ul>
 					</el-card>
@@ -196,7 +197,7 @@ const messageListRef = ref<HTMLElement>();
 const abortController = ref<AbortController>();
 let heartbeatTimer: number | undefined;
 
-const quickPrompts = ['我有哪些待办？', '查询耗材库存', '探测当前 Agent 能力', '找一下耗材相关系统'];
+const quickPrompts = ['我有哪些待办？', '我能发起哪些流程？', '查询耗材库存', '探测当前 Agent 能力', '找一下耗材相关系统'];
 const runtimeSteps = computed(() => [
 	{ key: 'queued', label: '已接收', hint: '创建可追踪运行', done: ['running', 'completed', 'interrupted', 'failed'].includes(status.value) },
 	{ key: 'running', label: '处理中', hint: '调用权限范围内能力', done: ['completed', 'interrupted', 'failed'].includes(status.value) },
@@ -213,7 +214,7 @@ const activityLabel = computed(() => {
 
 function sleep(milliseconds: number) { return new Promise((resolve) => window.setTimeout(resolve, milliseconds)); }
 function formatTime(value: Date) { return value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
-function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单' } as Record<string, string>)[kind] || '•'; }
+function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', process_action: '流' } as Record<string, string>)[kind] || '•'; }
 function probeStatusType(status: string) { return ({ available: 'success', guarded: 'warning', planned: 'info', blocked: 'danger' } as Record<string, any>)[status] || 'info'; }
 function cardTitle(card: AssistantCard) { return card.title || card.name || card.source_code || '未命名结果'; }
 function cardSubtitle(card: AssistantCard) {
@@ -223,6 +224,7 @@ function cardSubtitle(card: AssistantCard) {
 	if (card.kind === 'draft') return `${card.status_label || '待提交'} · 可继续编辑`;
 	if (card.kind === 'supply') return `${card.stock_status_label || '库存未知'} · ${card.quantity ?? 0} ${card.unit || ''}${card.spec ? ` · ${card.spec}` : ''}`;
 	if (card.kind === 'requisition') return `${card.status_label || '状态未知'} · ${card.purpose || '耗材领用申请'}`;
+	if (card.kind === 'process_action') return `${card.action_kind || '流程动作'} · ${card.risk_level || '需授权'} · ${card.executor_type || '受控执行'}`;
 	const ready = (card.capabilities || []).filter((item: any) => item.status === 'ready').length;
 	return `${ready} 项能力已就绪`;
 }

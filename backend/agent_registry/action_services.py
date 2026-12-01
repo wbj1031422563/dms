@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import ProcessAction, ProcessActionGrant
@@ -108,3 +109,39 @@ def authorize_process_action(user, action_code: str) -> dict[str, Any]:
         "reason": reason,
         "matched_grant_ids": [grant.id for grant in matching],
     }
+
+
+def build_agent_action_catalog(user, query: str = "") -> dict[str, Any]:
+    """Return the published ProcessActions this user may ask the Agent to use."""
+    queryset = ProcessAction.objects.filter(status="published", is_enabled=True, allow_agent=True).select_related(
+        "agent", "mcp_tool"
+    )
+    keyword = str(query or "").strip()
+    if keyword:
+        queryset = queryset.filter(Q(name__icontains=keyword) | Q(action_code__icontains=keyword))
+    actions = []
+    for action in queryset.order_by("system_code", "flow_code", "name", "id")[:100]:
+        authorization = authorize_process_action(user, action.action_code)
+        if not authorization.get("allowed"):
+            continue
+        actions.append(
+            {
+                "action_code": action.action_code,
+                "name": action.name,
+                "scene": action.scene,
+                "system_code": action.system_code,
+                "flow_code": action.flow_code,
+                "action_kind": action.action_kind,
+                "risk_level": action.risk_level,
+                "executor_type": action.executor_type,
+                "executor_ref": action.executor_ref,
+                "confirmation_policy": action.confirmation_policy or {},
+                "idempotent": bool(action.idempotent),
+                "description": action.description or "",
+                "mcp_tool": {
+                    "code": action.mcp_tool.tool_code,
+                    "name": action.mcp_tool.name,
+                } if action.mcp_tool_id and action.mcp_tool else None,
+            }
+        )
+    return {"query": keyword, "total": len(actions), "actions": actions}

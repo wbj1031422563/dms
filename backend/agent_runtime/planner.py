@@ -21,6 +21,7 @@ from .tool_registry import tool_catalog, tool_codes
 PLANNER_INTENTS = (
     "help",
     "assistant_identity",
+    "action_catalog",
     "compound_readonly",
     "profile",
     "task_center",
@@ -246,6 +247,7 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
         "只从给定 intent 枚举中选择一个。‘查询/查看/搜索’属于只读意图；‘发起/提交/审批/修改/删除’属于流程意图。"
         "如果信息不足，选择 help。confidence 使用 0 到 1 之间的小数。"
         "用户问‘你是谁/你能做什么/介绍一下自己’时选择 assistant_identity。"
+        "用户问‘我能发起哪些流程/我可以管理哪些流程/我的业务权限’时选择 action_catalog。"
         "用户问‘查询耗材库存并告诉我哪些有库存’时选择 office_supply_catalog，query 留空，不要把‘哪些有库存’当作物品名称。"
         "工具提议要与意图一致：查询待办用 dms_task_center_list，搜索门户用 dms_portal_search，"
         "查询耗材库存用 dms_office_supply_catalog_lookup，发起耗材领用用 dms_process_action_start。"

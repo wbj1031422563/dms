@@ -184,6 +184,32 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result["intent"], "assistant_identity")
         self.assertIn("DMS 智能助手", result["answer"])
 
+    def test_action_catalog_exposes_only_authorized_process_actions(self):
+        self.client.force_authenticate(user=self.user)
+        with patch(
+            "agent_runtime.assistant.build_agent_action_catalog",
+            return_value={
+                "query": "",
+                "total": 1,
+                "actions": [{
+                    "action_code": "office_supply.requisition.start",
+                    "name": "发起耗材领用",
+                    "system_code": "office_supply",
+                    "flow_code": "requisition",
+                    "action_kind": "start",
+                    "risk_level": "confirm",
+                    "executor_type": "domain_service",
+                    "description": "进入耗材领用填报",
+                }],
+            },
+        ) as catalog:
+            response = self.client.post("/api/agent-runtime/assistant/", {"message": "我能发起哪些流程"}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "action_catalog")
+        self.assertEqual(result["cards"][0]["action_code"], "office_supply.requisition.start")
+        catalog.assert_called_once_with(self.user, query="")
+
     def test_portal_assistant_search_uses_permission_scoped_service(self):
         self.client.force_authenticate(user=self.user)
         with patch(
