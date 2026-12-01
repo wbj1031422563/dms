@@ -51,7 +51,7 @@
 					<el-tag size="small" type="success">{{ ollamaProbe.planner.provider }}</el-tag>
 					<el-tag size="small">{{ ollamaProbe.planner.model }}</el-tag>
 					<el-tag size="small" effect="plain">{{ ollamaProbe.planner.mode }}</el-tag>
-					<span class="agent-center__planner-fallback">故障回退：DMS 规则路由</span>
+					<span class="agent-center__planner-fallback">工具白名单 {{ ollamaProbe.planner.tool_allowlist?.length || 0 }} 项 · 故障回退：DMS 规则路由</span>
 				</div>
 				<div v-if="ollamaProbe.models?.length" class="agent-center__model-tags"><el-tag v-for="model in ollamaProbe.models" :key="model" size="small" :type="model === ollamaProbe.selected_chat_model ? 'success' : undefined">{{ model }}</el-tag></div>
 				<p v-if="ollamaToolCall" class="agent-center__tool-result">工具提议：<code>{{ ollamaToolCall.name || '未返回工具' }}</code> · 参数 <code>{{ JSON.stringify(ollamaToolCall.arguments || {}) }}</code></p>

@@ -51,6 +51,7 @@ export interface OllamaProbe {
 		base_url: string;
 		fallback: string;
 		supported_providers: string[];
+	tool_allowlist?: Array<{ code: string; skill: string; risk_level: string; executor_type: string; action_code: string; description: string }>;
 	};
 	error?: { code: string; message: string };
 }
@@ -63,6 +64,7 @@ export interface PlannerStatus {
 	base_url: string;
 	fallback: string;
 	supported_providers: string[];
+	tool_allowlist?: Array<{ code: string; skill: string; risk_level: string; executor_type: string; action_code: string; description: string }>;
 }
 
 export function createAgentRun(data: {

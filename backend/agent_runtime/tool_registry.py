@@ -1,0 +1,73 @@
+"""The small, auditable tool catalog exposed to the Agent planner."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from typing import Any
+
+
+@dataclass(frozen=True)
+class RuntimeToolSpec:
+    code: str
+    skill: str
+    risk_level: str
+    executor_type: str
+    action_code: str = ""
+    description: str = ""
+
+
+RUNTIME_TOOL_SPECS = (
+    RuntimeToolSpec("dms_task_center_list", "task_center", "readonly", "domain_service", description="查询当前用户任务中心"),
+    RuntimeToolSpec("dms_portal_search", "portal_search", "readonly", "domain_service", description="搜索当前用户可见的门户应用和公告"),
+    RuntimeToolSpec("dms_source_registry_list", "source_registry", "readonly", "domain_service", description="查询统一身份、SSO 和能力目录"),
+    RuntimeToolSpec("dms_capability_probe", "capability_probe", "readonly", "domain_service", description="盘点当前用户可用能力"),
+    RuntimeToolSpec("dms_user_profile", "profile", "readonly", "domain_service", description="查询当前用户组织归属"),
+    RuntimeToolSpec("dms_office_supply_catalog_lookup", "office_supply_catalog", "readonly", "domain_service", description="查询耗材目录和库存"),
+    RuntimeToolSpec("dms_office_supply_requisition_list", "office_supply_requisitions", "readonly", "domain_service", description="查询当前用户耗材申请记录"),
+    RuntimeToolSpec(
+        "dms_process_action_start",
+        "flow_start",
+        "confirm",
+        "domain_service",
+        action_code="office_supply.requisition.start",
+        description="进入已授权的耗材领用填报流程，不创建业务草稿",
+    ),
+    RuntimeToolSpec(
+        "dms_office_supply_requisition_create_draft",
+        "draft_save",
+        "confirm",
+        "domain_service",
+        action_code="office_supply.requisition.draft.create",
+        description="创建当前用户的可撤回耗材申请草稿",
+    ),
+    RuntimeToolSpec(
+        "dms_office_supply_requisition_submit",
+        "flow_submit_confirm",
+        "write",
+        "domain_service",
+        action_code="office_supply.requisition.submit",
+        description="提交当前会话中用户自己的待提交申请",
+    ),
+)
+TOOL_SPEC_BY_CODE = {item.code: item for item in RUNTIME_TOOL_SPECS}
+
+
+def tool_codes() -> list[str]:
+    return list(TOOL_SPEC_BY_CODE)
+
+
+def tool_catalog() -> list[dict[str, Any]]:
+    return [asdict(item) for item in RUNTIME_TOOL_SPECS]
+
+
+def validate_tool_request(tool_code: str, *, expected_tool: str = "", policy: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Validate a model proposal without granting it execution authority."""
+    spec = TOOL_SPEC_BY_CODE.get(str(tool_code or ""))
+    if spec is None:
+        return {"accepted": False, "reason": "工具不在 DMS Runtime allowlist 中"}
+    policy = policy or {}
+    if expected_tool and spec.code != expected_tool:
+        return {"accepted": False, "reason": "模型工具提议与已验证的业务步骤不匹配", "tool": asdict(spec)}
+    if spec.risk_level != "readonly" and policy.get("decision") != "allow":
+        return {"accepted": False, "reason": "该工具需要动作授权和当前运行的允许决策", "tool": asdict(spec)}
+    return {"accepted": True, "reason": "工具在 allowlist 中且满足当前策略", "tool": asdict(spec)}

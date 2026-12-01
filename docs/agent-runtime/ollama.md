@@ -30,6 +30,7 @@ $env:DMS_AGENT_PLANNER_ENABLED = "true"
 $env:DMS_AGENT_PLANNER_MODE = "hybrid" # off / shadow / hybrid / llm
 $env:DMS_AGENT_PLANNER_PROVIDER = "ollama"
 $env:DMS_AGENT_PLANNER_MODEL = "qwen3.5:4b" # 留空时复用 OLLAMA_CHAT_MODEL
+$env:DMS_AGENT_LOW_RISK_AUTO_EXECUTE = "true" # 仅自动进入低风险填报态，不自动写入/提交
 ```
 
 如果部署环境不能使用 Ollama，可切换到任意 OpenAI 兼容网关（例如 vLLM、LM Studio 或企业内部模型网关），不需要修改助手业务路由：
@@ -43,7 +44,11 @@ $env:DMS_AGENT_PLANNER_API_KEY = "由部署密钥注入"
 
 模式含义：`off` 完全使用 DMS 规则；`shadow` 调用模型但只记录提议；`hybrid` 由模型处理模糊意图、由规则保护明确和高风险意图；`llm` 让模型作为非高风险路由的主选择器，仍保留高风险规则保护。
 
+当前首个自动执行的低风险动作是 `office_supply.requisition.start`：用户获得授权后直接进入耗材填报态。创建草稿、提交审批、审批、删除和修改仍需对应动作授权与确认。
+
 切换后仍由同一个 `dms_plan_portal_request` 结构化工具契约输出意图，DMS 的权限、确认、幂等、审计和业务执行层保持不变。
+
+模型可以在规划结果中提出 `dms_task_center_list`、`dms_portal_search`、`dms_office_supply_catalog_lookup`、`dms_process_action_start` 等工具请求。Runtime 会把它们与已验证的业务步骤和动作授权进行比对；不在白名单、参数不匹配或没有授权的请求只记录为拒绝，不会直接执行。外部 MCP 服务下一阶段通过登记的 Streamable HTTP 连接器接入，仍复用同一套工具风险与动作授权。
 
 ## 与 MCP、Hook、Skill 的边界
 

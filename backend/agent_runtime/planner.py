@@ -15,6 +15,7 @@ import requests
 from django.conf import settings
 
 from .ollama import OllamaClient, OllamaError, _safe_tool_call
+from .tool_registry import tool_catalog, tool_codes
 
 
 PLANNER_INTENTS = (
@@ -62,6 +63,8 @@ PLANNER_TOOL = {
             "properties": {
                 "intent": {"type": "string", "enum": list(PLANNER_INTENTS)},
                 "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+                "tool_code": {"type": "string", "enum": tool_codes(), "description": "可选的 DMS Skill/MCP 工具提议"},
+                "arguments": {"type": "object", "description": "工具参数提议；Runtime 会重新校验"},
                 "query": {"type": "string", "description": "门户、公告或耗材查询关键词，没有则为空"},
                 "tab": {"type": "string", "enum": ["pending", "initiated", "completed"]},
                 "action_code": {"type": "string", "description": "如果涉及流程，只能提出动作标识，不代表已授权"},
@@ -139,6 +142,7 @@ def planner_status() -> dict[str, Any]:
         "base_url": config.base_url,
         "fallback": "deterministic_rules",
         "supported_providers": ["ollama", "openai_compatible"],
+        "tool_allowlist": tool_catalog(),
     }
 
 
@@ -216,6 +220,8 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
         "你是 DMS 门户的意图识别与规划器。必须调用 dms_plan_portal_request，不能直接回答用户，不能执行任何工具。"
         "只从给定 intent 枚举中选择一个。‘查询/查看/搜索’属于只读意图；‘发起/提交/审批/修改/删除’属于流程意图。"
         "如果信息不足，选择 help。confidence 使用 0 到 1 之间的小数。"
+        "工具提议要与意图一致：查询待办用 dms_task_center_list，搜索门户用 dms_portal_search，"
+        "查询耗材库存用 dms_office_supply_catalog_lookup，发起耗材领用用 dms_process_action_start。"
     )
     user_payload = {"message": message[:2000], "session": _planner_context(context)}
     try:
@@ -243,6 +249,8 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
             "status": "ok",
             "intent": intent,
             "confidence": round(confidence, 3),
+            "tool_code": str(arguments.get("tool_code") or ""),
+            "tool_arguments": arguments.get("arguments") if isinstance(arguments.get("arguments"), dict) else {},
             "tool_call_id": call.get("id", ""),
         }
     except PlannerProviderError as exc:

@@ -335,7 +335,8 @@ class AgentRuntimeApiTests(TestCase):
         titles = {card["title"] for card in result["cards"]}
         self.assertEqual(titles, {"TEST-AGENT-OWN"})
 
-    def test_portal_assistant_blocks_flow_start_with_preview_only_policy(self):
+    @override_settings(AGENT_LOW_RISK_AUTO_EXECUTE=True)
+    def test_portal_assistant_enters_authorized_low_risk_flow(self):
         self.client.force_authenticate(user=self.user)
         response = self.client.post(
             "/api/agent-runtime/assistant/",
@@ -347,12 +348,13 @@ class AgentRuntimeApiTests(TestCase):
         result = response.data["data"]["result"]
         self.assertEqual(result["intent"], "flow_start")
         self.assertEqual(result["policy"]["risk_level"], "confirm")
-        self.assertEqual(result["policy"]["decision"], "preview_only")
-        self.assertTrue(result["blocked"])
+        self.assertEqual(result["policy"]["decision"], "allow")
+        self.assertFalse(result["blocked"])
+        self.assertEqual(result["session_state"], "collecting_form")
         event_types = list(AgentEvent.objects.filter(run__run_id=run_id).values_list("event_type", flat=True))
         self.assertIn("policy.evaluated", event_types)
-        self.assertIn("policy.blocked", event_types)
-        self.assertNotIn("tool.call", event_types)
+        self.assertIn("tool.call", event_types)
+        self.assertNotIn("policy.blocked", event_types)
 
     def test_portal_assistant_requires_start_action_grant_before_entering_flow(self):
         self.client.force_authenticate(user=self.user)

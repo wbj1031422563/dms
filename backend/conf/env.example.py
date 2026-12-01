@@ -69,6 +69,8 @@ AGENT_PLANNER_TIMEOUT_SECONDS = float(os.environ.get("DMS_AGENT_PLANNER_TIMEOUT_
 AGENT_OPENAI_COMPATIBLE_BASE_URL = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_BASE_URL", "http://127.0.0.1:8001/v1")
 AGENT_OPENAI_COMPATIBLE_MODEL = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_MODEL", "")
 AGENT_OPENAI_COMPATIBLE_API_KEY = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_API_KEY", "")
+# 仅允许登记为低风险的流程入口自动进入填报态；不会自动创建草稿、提交或审批。
+AGENT_LOW_RISK_AUTO_EXECUTE = os.environ.get("DMS_AGENT_LOW_RISK_AUTO_EXECUTE", "true").lower() in {"1", "true", "yes", "on"}
 # 统一认证到 DMS JWT 会话的门面，默认关闭；开启前先完成本地身份映射验收
 # UNIFIED_AUTH_SESSION_ENABLED = False
 # ================================================= #

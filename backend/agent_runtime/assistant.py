@@ -14,6 +14,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Q
 from rest_framework import serializers
@@ -32,6 +33,7 @@ from .models import AgentRun, AgentRunStatus
 from .planner import select_intent
 from .probe import build_capability_probe
 from .services import RunTransitionError, append_event, transition_run
+from .tool_registry import validate_tool_request
 
 
 ASSISTANT_ROUTE = "portal.assistant.v1"
@@ -69,6 +71,7 @@ CAPABILITY_PROBE_KEYWORDS = (
     "记忆模块",
     "规划模块",
 )
+LOW_RISK_AUTO_ACTIONS = frozenset({"office_supply.requisition.start"})
 
 
 def _direct_action(text: str, phrases: tuple[str, ...]) -> bool:
@@ -513,12 +516,17 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         parameters["action_plan"] = _action_plan(message, context)
         action_code = parameters["action_plan"].get("action_code")
         parameters["action_authorization"] = authorize_process_action(user, action_code)
+        auto_execute = bool(getattr(settings, "AGENT_LOW_RISK_AUTO_EXECUTE", False)) and action_code in LOW_RISK_AUTO_ACTIONS
+        parameters["low_risk_auto_execute"] = auto_execute
+        can_enter_flow = bool(parameters["action_authorization"]["allowed"] and auto_execute and intent == "flow_start")
         policy = {
             "risk_level": "confirm",
-            "decision": "preview_only",
-            "requires_confirmation": True,
+            "decision": "allow" if can_enter_flow else "preview_only",
+            "requires_confirmation": not can_enter_flow,
             "reason": (
-                "发起流程会产生业务状态变化，当前只生成计划，不提交数据"
+                "已授权进入低风险填报阶段；当前不会创建草稿、提交审批或修改业务数据"
+                if can_enter_flow
+                else "发起流程会产生业务状态变化，当前只生成计划，不提交数据"
                 if parameters["action_authorization"]["allowed"]
                 else f"当前流程动作未授权，仍可查看安全计划，但不能进入后续流程：{parameters['action_authorization']['reason']}"
             ),
@@ -630,6 +638,14 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
                 },
             }
         )
+    elif intent == "flow_start" and policy["decision"] == "allow":
+        steps.append(
+            {
+                "id": "flow-start",
+                "tool": "dms_process_action_start",
+                "input": {"action_code": parameters["action_plan"].get("action_code"), "mode": "collecting_form"},
+            }
+        )
     elif intent == "office_supply_catalog":
         parameters["query"] = _office_supply_search(message)
         steps.append({"id": "office-supply-catalog", "tool": "dms_office_supply_catalog_lookup", "input": {"query": parameters["query"]}})
@@ -645,6 +661,16 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
                 "input": {"action": "create_draft", "action_code": parameters["action_code"]},
             }
         )
+    planner_tool_code = str(planner.get("tool_code") or "")
+    planner["tool_request"] = (
+        validate_tool_request(
+            planner_tool_code,
+            expected_tool=steps[0]["tool"] if steps else "",
+            policy=policy,
+        )
+        if planner_tool_code
+        else {"accepted": False, "reason": "模型未提出具体工具，使用 DMS 已验证步骤"}
+    )
     return {
         "route": ASSISTANT_ROUTE,
         "intent": intent,
@@ -910,6 +936,16 @@ def _execute_intent(
 
     if intent == "flow_start":
         action_plan = plan["parameters"]["action_plan"]
+        if plan["policy"]["decision"] == "allow":
+            execution_meta["session_state"] = "collecting_form"
+            return (
+                intent,
+                "已进入耗材领用申请填报阶段。请直接补充：耗材名称、数量，以及可选的部门和用途。\n"
+                "示例：耗材：A4纸；数量：10；部门：行政部；用途：日常办公。\n"
+                "当前只会生成草稿预览，不会提交审批。",
+                [],
+                None,
+            )
         execution_meta["session_state"] = "plan_ready"
         action_authorization = plan["parameters"].get("action_authorization") or {}
         prefix = (
@@ -1004,6 +1040,9 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
         tool_name = plan["steps"][0]["tool"] if plan["steps"] else None
         if plan.get("planner"):
             append_event(run, "planning.intent_route", plan["planner"])
+            tool_request = plan["planner"].get("tool_request") or {}
+            if tool_request.get("accepted"):
+                append_event(run, "tool.authorized", tool_request)
         append_event(run, "plan.created", plan)
         append_event(run, "policy.evaluated", plan["policy"])
         if plan["policy"]["decision"] in {"preview_only", "deny"}:
@@ -1052,6 +1091,7 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
                 "capability_probe": execution_meta.get("capability_probe"),
                 "submission": execution_meta.get("submission"),
                 "command_id": execution_meta.get("command_id"),
+                "session_state": execution_meta.get("session_state"),
                 "action_authorization": plan["parameters"].get("action_authorization"),
                 **({"tab": task_tab} if task_tab else {}),
             },
