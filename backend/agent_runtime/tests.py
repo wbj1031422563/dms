@@ -5,6 +5,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSupplyRequisition
 from dvadmin.system.models import Users
 
 from .models import AgentEvent, AgentRunStatus
@@ -270,3 +271,49 @@ class AgentRuntimeApiTests(TestCase):
         result = response.data["data"]["result"]
         self.assertEqual(result["intent"], "safety_plan")
         self.assertEqual(result["action_plan"]["action_code"], "office_supply.requisition.start")
+
+    def test_portal_assistant_allows_confirmed_reversible_draft_only(self):
+        self.client.force_authenticate(user=self.user)
+        OfficeSupply.objects.create(category="office", name="A4纸", quantity=100, unit="包")
+        first = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "帮我发起耗材领用申请"},
+            format="json",
+        )
+        session_id = first.data["data"]["session_id"]
+
+        confirm = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "确认", "session_id": session_id},
+            format="json",
+        )
+        self.assertEqual(confirm.status_code, 200, confirm.data)
+        self.assertEqual(confirm.data["data"]["result"]["intent"], "flow_confirm")
+        self.assertIn("表单准备阶段", confirm.data["data"]["result"]["answer"])
+
+        details = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "耗材：A4纸；数量：10；用途：日常办公", "session_id": session_id},
+            format="json",
+        )
+        self.assertEqual(details.status_code, 200, details.data)
+        self.assertEqual(details.data["data"]["result"]["intent"], "flow_details")
+        self.assertEqual(details.data["data"]["result"]["draft_preview"]["status"], "ready")
+        self.assertEqual(OfficeSupplyRequisition.objects.count(), 0)
+
+        saved = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "确认保存草稿", "session_id": session_id},
+            format="json",
+        )
+        self.assertEqual(saved.status_code, 200, saved.data)
+        result = saved.data["data"]["result"]
+        self.assertEqual(result["intent"], "draft_save")
+        self.assertFalse(result["blocked"])
+        self.assertEqual(OfficeSupplyRequisition.objects.count(), 1)
+        requisition = OfficeSupplyRequisition.objects.first()
+        self.assertEqual(requisition.status, 0)
+        self.assertIn("草稿", result["answer"])
+        event_types = list(AgentEvent.objects.filter(run__run_id=saved.data["data"]["run_id"]).values_list("event_type", flat=True))
+        self.assertIn("tool.call", event_types)
+        self.assertIn("tool.result", event_types)

@@ -44,8 +44,8 @@
 										v-for="card in message.cards"
 										:key="`${card.kind}-${card.id || card.source_code || card.title}`"
 										class="assistant-result-card"
-										:class="{ 'is-actionable': card.kind === 'task' && card.target?.path }"
-										:disabled="!(card.kind === 'task' && card.target?.path)"
+										:class="{ 'is-actionable': isActionableCard(card) }"
+										:disabled="!isActionableCard(card)"
 										@click="openCard(card)"
 									>
 										<span class="assistant-result-card__icon">{{ cardIcon(card.kind) }}</span>
@@ -69,6 +69,20 @@
 										</li>
 									</ol>
 									<small class="assistant-action-plan__write">写入动作：{{ message.actionPlan.write_operations?.join('、') || '待确认' }}</small>
+								</div>
+								<div v-if="message.draftPreview?.status === 'ready'" class="assistant-draft-preview">
+									<div class="assistant-draft-preview__header">
+										<strong>提交前草稿预览</strong>
+										<el-tag size="small" type="info">未提交</el-tag>
+									</div>
+									<div v-for="line in message.draftPreview.lines" :key="`${line.supply_id}-${line.qty}`" class="assistant-draft-preview__line">
+										<span>{{ line.name }}{{ line.spec ? `（${line.spec}）` : '' }}</span>
+										<strong>{{ line.qty }} {{ line.unit }}</strong>
+									</div>
+									<div class="assistant-draft-preview__meta">
+										<span>部门：{{ message.draftPreview.dept?.name || '本人默认部门' }}</span>
+										<span>用途：{{ message.draftPreview.purpose || '未填写' }}</span>
+									</div>
 								</div>
 							</div>
 						</div>
@@ -124,7 +138,7 @@
 
 					<el-alert class="assistant-side__notice" type="info" :closable="false" show-icon>
 						<template #title>安全边界</template>
-						当前只执行权限范围内的查询。发起、审批、提交或修改请求目前只会生成安全提示，不会写入业务数据；后续开放时会先展示动作预览并要求确认。
+						当前执行权限范围内的查询，也支持在明确确认后保存可撤回的耗材待提交草稿；不会自动提交审批、扣减库存、审批或删除数据。
 					</el-alert>
 				</aside>
 			</main>
@@ -137,10 +151,10 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { ArrowLeft, ArrowRight, ChatDotRound, Connection, Promotion, Refresh, VideoPause } from '@element-plus/icons-vue';
 import { useRouter } from 'vue-router';
-import { cancelAgentRun, getAssistantRun, heartbeatAgentRun, sendAssistantMessage, streamAgentRunEvents, type AssistantActionPlan, type AssistantCard } from '/@/api/agentAssistant';
+import { cancelAgentRun, getAssistantRun, heartbeatAgentRun, sendAssistantMessage, streamAgentRunEvents, type AssistantActionPlan, type AssistantCard, type AssistantDraftPreview } from '/@/api/agentAssistant';
 import type { AgentRunEvent, AgentRunStatus } from '/@/api/agentRuntime';
 
-type ChatMessage = { id: string; role: 'assistant' | 'user'; content: string; createdAt: Date; cards?: AssistantCard[]; actionPlan?: AssistantActionPlan; loading?: boolean };
+type ChatMessage = { id: string; role: 'assistant' | 'user'; content: string; createdAt: Date; cards?: AssistantCard[]; actionPlan?: AssistantActionPlan; draftPreview?: AssistantDraftPreview; loading?: boolean };
 
 const router = useRouter();
 const draft = ref('');
@@ -172,14 +186,18 @@ const activityLabel = computed(() => {
 
 function sleep(milliseconds: number) { return new Promise((resolve) => window.setTimeout(resolve, milliseconds)); }
 function formatTime(value: Date) { return value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
-function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能' } as Record<string, string>)[kind] || '•'; }
+function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草' } as Record<string, string>)[kind] || '•'; }
 function cardTitle(card: AssistantCard) { return card.title || card.name || card.source_code || '未命名结果'; }
 function cardSubtitle(card: AssistantCard) {
 	if (card.kind === 'task') return `${card.source || '任务'} · ${card.status_label || '状态未知'}`;
 	if (card.kind === 'app') return `${card.system_code || '应用'} · ${card.verification_status || '待确认'}`;
 	if (card.kind === 'bulletin') return card.publish_at ? new Date(card.publish_at).toLocaleDateString('zh-CN') : '公告';
+	if (card.kind === 'draft') return `${card.status_label || '待提交'} · 可继续编辑`;
 	const ready = (card.capabilities || []).filter((item: any) => item.status === 'ready').length;
 	return `${ready} 项能力已就绪`;
+}
+function isActionableCard(card: AssistantCard) {
+	return (card.kind === 'task' || card.kind === 'draft') && Boolean(card.target?.path);
 }
 function stepModeLabel(mode: string) {
 	return ({ server_read: '权限查询', draft_only: '本地草稿', user_review: '用户预览', user_confirm: '等待确认', write_after_confirmation: '确认后写入', audit: '审计记录', clarify: '需要补充' } as Record<string, string>)[mode] || mode;
@@ -239,6 +257,7 @@ async function send() {
 		const current = messages.value[messages.value.length - 1];
 		if (current && finalRun.result?.cards?.length) current.cards = finalRun.result.cards;
 		if (current && finalRun.result?.action_plan) current.actionPlan = finalRun.result.action_plan;
+		if (current && finalRun.result?.draft_preview) current.draftPreview = finalRun.result.draft_preview;
 		if (current && !current.content) current.content = finalRun.result?.answer || '运行已结束，但没有返回可展示内容。';
 		if (current) current.loading = false;
 	} catch (error: any) {
@@ -276,7 +295,7 @@ function resetConversation() {
 }
 
 function openCard(card: AssistantCard) {
-	if (card.kind === 'task' && card.target?.path) void router.push({ path: card.target.path, query: card.target.query });
+	if ((card.kind === 'task' || card.kind === 'draft') && card.target?.path) void router.push({ path: card.target.path, query: card.target.query });
 }
 
 onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(heartbeatTimer); });
@@ -324,6 +343,11 @@ onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(hea
 .assistant-action-plan li { padding-left: 2px; }
 .assistant-action-plan li small { display: block; margin-top: 2px; color: #a16b18; font-size: 11px; }
 .assistant-action-plan__write { display: block; color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.5; }
+.assistant-draft-preview { display: grid; gap: 9px; margin-top: 10px; padding: 13px 14px; border: 1px solid #cfe0ff; border-radius: 12px; background: #f7faff; }
+.assistant-draft-preview__header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.assistant-draft-preview__line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-primary); font-size: 12px; }
+.assistant-draft-preview__line strong { color: var(--el-color-primary); white-space: nowrap; }
+.assistant-draft-preview__meta { display: grid; gap: 3px; color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.45; }
 .assistant-result-card { display: flex; width: 100%; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 11px; background: var(--el-bg-color); color: var(--el-text-color-primary); text-align: left; }
 .assistant-result-card.is-actionable { cursor: pointer; transition: border-color .2s, box-shadow .2s, transform .2s; }
 .assistant-result-card.is-actionable:hover { border-color: var(--el-color-primary-light-5); box-shadow: 0 5px 14px rgb(36 107 254 / 9%); transform: translateY(-1px); }

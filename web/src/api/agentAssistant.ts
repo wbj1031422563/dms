@@ -4,7 +4,17 @@ import { Session } from '/@/utils/storage';
 import type { AgentRun, AgentRunEvent } from '/@/api/agentRuntime';
 
 export interface AssistantCard {
-	kind: 'task' | 'app' | 'bulletin' | 'source';
+	kind: 'task' | 'app' | 'bulletin' | 'source' | 'draft';
+	[key: string]: any;
+}
+
+export interface AssistantDraftPreview {
+	status: string;
+	applicant?: { id: number; name: string };
+	dept?: { id: number; name: string } | null;
+	purpose?: string;
+	lines?: Array<{ supply_id: number; name: string; spec: string; qty: number; unit: string }>;
+	missing?: string[];
 	[key: string]: any;
 }
 
@@ -30,6 +40,8 @@ export interface AssistantRunResult extends AgentRun {
 		intent?: string;
 		cards?: AssistantCard[];
 		action_plan?: AssistantActionPlan;
+		draft_preview?: AssistantDraftPreview;
+		draft?: { id: number; requisition_no: string; status: string; target?: { path: string; query?: Record<string, unknown> } };
 		[key: string]: any;
 	};
 }
