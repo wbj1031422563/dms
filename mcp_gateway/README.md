@@ -25,7 +25,20 @@ uv run dms-mcp-gateway
 
 当前版本用 `MCP_AUTH_TOKEN` 保护网关，用 `DMS_API_TOKEN` 以 Bearer 方式调用 DMS。工具参数不接受 `user_id`、角色或部门，避免调用方伪造数据权限；DMS API 仍是最终权限判定方。
 
-这只是本地联调方案。生产接入时应替换为统一身份中心签发的 JWT/OAuth 令牌校验，并做 MCP 客户端主体到 DMS 用户/组织权限的映射；写操作要单独设计审批、幂等键和人工确认，不会直接复用这三个只读工具。
+### 用户级令牌桥接
+
+本阶段增加 `MCP_AUTH_MODE=dms_jwt`：MCP 客户端直接携带 DMS 的 access token，网关先调用 `/api/system/user/user_info/` 验证当前用户，再把同一个短期 token 转发给门户 API。此模式禁止同时配置 `DMS_API_TOKEN`，避免误退化成管理员服务身份：
+
+```powershell
+$env:MCP_AUTH_MODE = "dms_jwt"
+$env:DMS_BASE_URL = "http://127.0.0.1:8000"
+Remove-Item Env:DMS_API_TOKEN -ErrorAction SilentlyContinue
+uv run dms-mcp-gateway
+```
+
+网关会为每次工具调用写结构化审计事件；默认输出到 `dms_mcp.audit` 日志，可用 `MCP_AUDIT_LOG_PATH=C:\path\dms-mcp-audit.jsonl` 追加到 JSONL 文件。审计记录不保存原始令牌和上游响应正文。
+
+生产接入时仍应把 DMS JWT 校验逐步替换为统一身份中心的 JWT/OAuth 令牌校验或令牌交换，并加入 issuer、audience、scope、过期和撤销策略；写操作要单独设计审批、幂等键和人工确认，不会直接复用这三个只读工具。
 
 ## 测试
 

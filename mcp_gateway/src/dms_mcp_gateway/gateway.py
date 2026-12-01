@@ -8,12 +8,17 @@ identifier, role, or department as a tool argument.
 from __future__ import annotations
 
 import os
+import time
 from dataclasses import dataclass
 from typing import Any, Mapping
 
 import httpx
 from fastmcp import FastMCP
+from fastmcp.server.auth import AccessToken, TokenVerifier
+from fastmcp.server.dependencies import get_access_token
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .audit import AuditSink
 
 
 DEFAULT_DMS_BASE_URL = "http://127.0.0.1:8000"
@@ -36,6 +41,7 @@ class DmsGatewaySettings:
     base_url: str = DEFAULT_DMS_BASE_URL
     api_token: str = ""
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
+    auth_mode: str = "service"
 
     @classmethod
     def from_env(cls) -> "DmsGatewaySettings":
@@ -48,6 +54,7 @@ class DmsGatewaySettings:
             base_url=os.getenv("DMS_BASE_URL", DEFAULT_DMS_BASE_URL).rstrip("/"),
             api_token=os.getenv("DMS_API_TOKEN", "").strip(),
             timeout_seconds=timeout,
+            auth_mode=os.getenv("DMS_AUTH_MODE", "service").strip().lower() or "service",
         )
 
 
@@ -66,10 +73,16 @@ class DmsApiClient:
         if self._http_client is not None:
             await self._http_client.aclose()
 
-    async def _get(self, path: str, params: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    async def _get(
+        self,
+        path: str,
+        params: Mapping[str, Any] | None = None,
+        api_token: str | None = None,
+    ) -> dict[str, Any]:
         headers = {"Accept": "application/json"}
-        if self.settings.api_token:
-            headers["Authorization"] = f"Bearer {self.settings.api_token}"
+        token = self.settings.api_token if api_token is None else api_token
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
         client = self._http_client
         owns_client = client is None
         if client is None:
@@ -113,20 +126,64 @@ class DmsApiClient:
             raise DmsGatewayError("DMS_INVALID_RESPONSE", "DMS API returned an unexpected data shape.")
         return data
 
-    async def search_workspace(self, query: str) -> dict[str, Any]:
-        payload = await self._get("/api/portal/workspace/search/", {"q": query})
+    async def search_workspace(self, query: str, api_token: str | None = None) -> dict[str, Any]:
+        payload = await self._get("/api/portal/workspace/search/", {"q": query}, api_token)
         return self._data(payload)
 
-    async def list_tasks(self, tab: str, source: str, limit: int, offset: int) -> dict[str, Any]:
+    async def list_tasks(
+        self,
+        tab: str,
+        source: str,
+        limit: int,
+        offset: int,
+        api_token: str | None = None,
+    ) -> dict[str, Any]:
         payload = await self._get(
             "/api/portal/task-center/",
             {"tab": tab, "source": source, "limit": limit, "offset": offset},
+            api_token,
         )
         return self._data(payload)
 
-    async def list_sources(self) -> dict[str, Any]:
-        payload = await self._get("/api/sso_app_links/source-registry/")
+    async def list_sources(self, api_token: str | None = None) -> dict[str, Any]:
+        payload = await self._get("/api/sso_app_links/source-registry/", api_token=api_token)
         return self._data(payload)
+
+    async def get_current_user(self, api_token: str) -> dict[str, Any]:
+        """Validate a caller token against DMS and return its low-sensitivity identity."""
+        payload = await self._get("/api/system/user/user_info/", api_token=api_token)
+        return self._data(payload)
+
+
+class DmsUserTokenVerifier(TokenVerifier):
+    """Validate MCP bearer tokens by asking DMS to resolve the current user."""
+
+    def __init__(self, client: DmsApiClient) -> None:
+        super().__init__(required_scopes=["dms:read"])
+        self.client = client
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        try:
+            user = await self.client.get_current_user(token)
+        except DmsGatewayError:
+            return None
+        user_id = user.get("id")
+        if not user_id:
+            return None
+        username = str(user.get("username") or user.get("name") or user_id)
+        return AccessToken(
+            token=token,
+            client_id=f"dms-user:{user_id}",
+            resource_owner=username,
+            scopes=["dms:read"],
+            claims={
+                "sub": str(user_id),
+                "dms_user_id": user_id,
+                "username": user.get("username"),
+                "dept_id": user.get("dept"),
+                "role_ids": list(user.get("role") or []),
+            },
+        )
 
 
 class PortalSearchInput(BaseModel):
@@ -209,8 +266,55 @@ def _safe_error(error: Exception) -> dict[str, str]:
     return {"error": "MCP_TOOL_ERROR", "message": "The DMS MCP tool could not complete; check gateway logs."}
 
 
-def create_server(client: DmsApiClient, auth_token: str = "") -> FastMCP:
+def _request_token(client: DmsApiClient) -> str | None:
+    """Use the authenticated MCP token only in forwarded identity mode."""
+    if client.settings.auth_mode != "forwarded":
+        return client.settings.api_token or None
+    access_token = get_access_token()
+    return access_token.token if access_token else None
+
+
+def _principal() -> dict[str, Any]:
+    access_token = get_access_token()
+    if access_token is None:
+        return {"subject": None, "client_id": None}
+    claims = access_token.claims or {}
+    return {
+        "subject": claims.get("sub") or access_token.resource_owner,
+        "client_id": access_token.client_id,
+        "dms_user_id": claims.get("dms_user_id"),
+        "username": claims.get("username"),
+    }
+
+
+def _audit_tool_call(
+    audit: AuditSink,
+    tool_name: str,
+    upstream_path: str,
+    started_at: float,
+    result: Mapping[str, Any],
+) -> None:
+    error_code = result.get("error")
+    audit.record(
+        {
+            "event": "mcp_tool_call",
+            "tool": tool_name,
+            "upstream_path": upstream_path,
+            "duration_ms": round((time.perf_counter() - started_at) * 1000, 2),
+            "status": "error" if error_code else "success",
+            "error_code": error_code,
+            "principal": _principal(),
+        }
+    )
+
+
+def create_server(
+    client: DmsApiClient,
+    auth_token: str = "",
+    audit: AuditSink | None = None,
+) -> FastMCP:
     """Create a FastMCP server with the read-only DMS tool set."""
+    audit = audit or AuditSink.from_env()
     if auth_token:
         from fastmcp.server.auth import StaticTokenVerifier
 
@@ -218,6 +322,8 @@ def create_server(client: DmsApiClient, auth_token: str = "") -> FastMCP:
             tokens={auth_token: {"sub": "dms-mcp-client", "client_id": "dms-mcp-client"}}
         )
         server = FastMCP("dms_mcp", auth=auth)
+    elif client.settings.auth_mode == "forwarded":
+        server = FastMCP("dms_mcp", auth=DmsUserTokenVerifier(client))
     else:
         server = FastMCP("dms_mcp")
 
@@ -238,10 +344,13 @@ def create_server(client: DmsApiClient, auth_token: str = "") -> FastMCP:
         result intentionally excludes application launch URLs; use the portal
         UI for navigation after the user has confirmed the destination.
         """
+        started_at = time.perf_counter()
         try:
-            return _portal_result(await client.search_workspace(params.query))
+            result = _portal_result(await client.search_workspace(params.query, _request_token(client)))
         except Exception as error:
-            return _safe_error(error)
+            result = _safe_error(error)
+        _audit_tool_call(audit, "dms_portal_search", "/api/portal/workspace/search/", started_at, result)
+        return result
 
     @server.tool(
         name="dms_task_center_list",
@@ -259,11 +368,20 @@ def create_server(client: DmsApiClient, auth_token: str = "") -> FastMCP:
         This is a read-only aggregation. It does not approve, reject, submit,
         or mutate a business document.
         """
+        started_at = time.perf_counter()
         try:
-            data = await client.list_tasks(params.tab, params.source, params.limit, params.offset)
-            return _task_result(data, params)
+            data = await client.list_tasks(
+                params.tab,
+                params.source,
+                params.limit,
+                params.offset,
+                _request_token(client),
+            )
+            result = _task_result(data, params)
         except Exception as error:
-            return _safe_error(error)
+            result = _safe_error(error)
+        _audit_tool_call(audit, "dms_task_center_list", "/api/portal/task-center/", started_at, result)
+        return result
 
     @server.tool(
         name="dms_source_registry_list",
@@ -277,9 +395,12 @@ def create_server(client: DmsApiClient, auth_token: str = "") -> FastMCP:
     )
     async def dms_source_registry_list() -> dict[str, Any]:
         """List low-sensitivity applications and their registered capabilities."""
+        started_at = time.perf_counter()
         try:
-            return await client.list_sources()
+            result = await client.list_sources(_request_token(client))
         except Exception as error:
-            return _safe_error(error)
+            result = _safe_error(error)
+        _audit_tool_call(audit, "dms_source_registry_list", "/api/sso_app_links/source-registry/", started_at, result)
+        return result
 
     return server

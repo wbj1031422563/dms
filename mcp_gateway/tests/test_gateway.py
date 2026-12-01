@@ -3,9 +3,11 @@ from __future__ import annotations
 import httpx
 import pytest
 
+from dms_mcp_gateway.audit import AuditSink
 from dms_mcp_gateway.gateway import (
     DmsApiClient,
     DmsGatewaySettings,
+    DmsUserTokenVerifier,
     PortalSearchInput,
     TaskCenterListInput,
     create_server,
@@ -79,3 +81,54 @@ async def test_upstream_auth_error_is_safe():
         assert "sensitive" not in result["message"]
     finally:
         await http_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_user_token_verifier_resolves_dms_identity():
+    async def handler(request: httpx.Request):
+        assert request.url.path == "/api/system/user/user_info/"
+        assert request.headers["authorization"] == "Bearer user-token"
+        return httpx.Response(
+            200,
+            json={"data": {"id": 42, "username": "alice", "dept": 7, "role": [3, 5]}},
+        )
+
+    client, http_client = _client(handler)
+    try:
+        token = await DmsUserTokenVerifier(client).verify_token("user-token")
+        assert token is not None
+        assert token.client_id == "dms-user:42"
+        assert token.claims["dms_user_id"] == 42
+        assert token.scopes == ["dms:read"]
+    finally:
+        await http_client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_forwarded_user_token_is_used_for_portal_api():
+    async def handler(request: httpx.Request):
+        assert request.headers["authorization"] == "Bearer user-token"
+        return httpx.Response(200, json={"data": {"apps": [], "bulletins": []}})
+
+    client, http_client = _client(handler)
+    client.settings = DmsGatewaySettings(base_url="http://dms.test", auth_mode="forwarded")
+    try:
+        result = await client.search_workspace("采购", "user-token")
+        assert result == {"apps": [], "bulletins": []}
+    finally:
+        await http_client.aclose()
+
+
+def test_audit_sink_does_not_write_tokens(tmp_path):
+    target = tmp_path / "audit.jsonl"
+    AuditSink(str(target)).record(
+        {
+            "event": "mcp_tool_call",
+            "principal": {"subject": "42"},
+            "status": "success",
+        }
+    )
+    content = target.read_text(encoding="utf-8")
+    assert '"event":"mcp_tool_call"' in content
+    assert "access_token" not in content
+    assert "user-token" not in content
