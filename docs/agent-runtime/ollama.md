@@ -20,6 +20,29 @@ $env:DMS_OLLAMA_PLANNER_MODEL = "qwen3:14b"
 $env:DMS_OLLAMA_NUM_CTX = "40960"
 ```
 
+## 意图识别与规划 Provider
+
+门户助手默认以 `qwen3.5:4b` 作为意图识别与规划模型，规划模式为 `hybrid`：普通查询优先使用模型提出结构化意图；发起流程、提交、审批、修改和删除等高风险意图由 DMS 规则路由兜底保护。模型不可执行工具，失败或超时时自动回退到确定性规则路由。
+
+```powershell
+# 当前本地 Ollama
+$env:DMS_AGENT_PLANNER_ENABLED = "true"
+$env:DMS_AGENT_PLANNER_MODE = "hybrid" # off / shadow / hybrid / llm
+$env:DMS_AGENT_PLANNER_PROVIDER = "ollama"
+$env:DMS_AGENT_PLANNER_MODEL = "qwen3.5:4b" # 留空时复用 OLLAMA_CHAT_MODEL
+```
+
+如果部署环境不能使用 Ollama，可切换到任意 OpenAI 兼容网关（例如 vLLM、LM Studio 或企业内部模型网关），不需要修改助手业务路由：
+
+```powershell
+$env:DMS_AGENT_PLANNER_PROVIDER = "openai_compatible"
+$env:DMS_AGENT_PLANNER_BASE_URL = "http://model-gateway.example/v1"
+$env:DMS_AGENT_PLANNER_MODEL = "your-model"
+$env:DMS_AGENT_PLANNER_API_KEY = "由部署密钥注入"
+```
+
+切换后仍由同一个 `dms_plan_portal_request` 结构化工具契约输出意图，DMS 的权限、确认、幂等、审计和业务执行层保持不变。
+
 ## 与 MCP、Hook、Skill 的边界
 
 ```text
@@ -39,5 +62,7 @@ $env:DMS_OLLAMA_NUM_CTX = "40960"
 
 - `GET /api/agent-runtime/ollama/`：查看 Ollama 版本、模型列表、默认选择和 tools 能力。
 - `POST /api/agent-runtime/ollama/`：只请求模型提出一个只读任务工具调用，不执行该工具。
+- `GET /api/agent-runtime/planner/`：查看当前意图规划 Provider、模式、模型和安全回退配置。
+- `POST /api/agent-runtime/planner/`：提交一条测试文本，只返回结构化意图提议，不执行查询或业务动作。
 
 模型输出即使包含写入工具，也必须重新经过 DMS 的 `ProcessActionGrant`、风险等级和显式确认流程。

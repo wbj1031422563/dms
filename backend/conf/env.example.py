@@ -57,6 +57,18 @@ OLLAMA_PLANNER_MODEL = os.environ.get("DMS_OLLAMA_PLANNER_MODEL", "qwen3:14b")
 OLLAMA_EMBEDDING_MODEL = os.environ.get("DMS_OLLAMA_EMBEDDING_MODEL", "bge-m3:latest")
 OLLAMA_TIMEOUT_SECONDS = float(os.environ.get("DMS_OLLAMA_TIMEOUT_SECONDS", "30"))
 OLLAMA_NUM_CTX = int(os.environ.get("DMS_OLLAMA_NUM_CTX", "40960"))
+
+# Agent 意图识别与规划 Provider。支持 ollama 和 openai_compatible（vLLM、LM Studio、Azure/OpenAI 兼容网关等）。
+AGENT_PLANNER_ENABLED = os.environ.get("DMS_AGENT_PLANNER_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
+AGENT_PLANNER_MODE = os.environ.get("DMS_AGENT_PLANNER_MODE", "hybrid")
+AGENT_PLANNER_PROVIDER = os.environ.get("DMS_AGENT_PLANNER_PROVIDER", "ollama")
+AGENT_PLANNER_MODEL = os.environ.get("DMS_AGENT_PLANNER_MODEL", "")
+AGENT_PLANNER_BASE_URL = os.environ.get("DMS_AGENT_PLANNER_BASE_URL", "")
+AGENT_PLANNER_API_KEY = os.environ.get("DMS_AGENT_PLANNER_API_KEY", "")
+AGENT_PLANNER_TIMEOUT_SECONDS = float(os.environ.get("DMS_AGENT_PLANNER_TIMEOUT_SECONDS", "30"))
+AGENT_OPENAI_COMPATIBLE_BASE_URL = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_BASE_URL", "http://127.0.0.1:8001/v1")
+AGENT_OPENAI_COMPATIBLE_MODEL = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_MODEL", "")
+AGENT_OPENAI_COMPATIBLE_API_KEY = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_API_KEY", "")
 # 统一认证到 DMS JWT 会话的门面，默认关闭；开启前先完成本地身份映射验收
 # UNIFIED_AUTH_SESSION_ENABLED = False
 # ================================================= #

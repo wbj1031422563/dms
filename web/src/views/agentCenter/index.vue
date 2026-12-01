@@ -46,6 +46,13 @@
 					<template #default>原生 tools：{{ ollamaProbe.native_tool_calling ? '可用' : '未确认' }} · 发现 {{ ollamaProbe.models?.length || 0 }} 个本地模型</template>
 				</el-alert>
 				<el-alert v-else :title="ollamaProbe.error?.message || 'Ollama 尚未完成探测'" type="warning" :closable="false" show-icon />
+				<div v-if="ollamaProbe.planner" class="agent-center__planner-status">
+					<span>意图规划：{{ ollamaProbe.planner.enabled ? '已启用' : '未启用' }}</span>
+					<el-tag size="small" type="success">{{ ollamaProbe.planner.provider }}</el-tag>
+					<el-tag size="small">{{ ollamaProbe.planner.model }}</el-tag>
+					<el-tag size="small" effect="plain">{{ ollamaProbe.planner.mode }}</el-tag>
+					<span class="agent-center__planner-fallback">故障回退：DMS 规则路由</span>
+				</div>
 				<div v-if="ollamaProbe.models?.length" class="agent-center__model-tags"><el-tag v-for="model in ollamaProbe.models" :key="model" size="small" :type="model === ollamaProbe.selected_chat_model ? 'success' : undefined">{{ model }}</el-tag></div>
 				<p v-if="ollamaToolCall" class="agent-center__tool-result">工具提议：<code>{{ ollamaToolCall.name || '未返回工具' }}</code> · 参数 <code>{{ JSON.stringify(ollamaToolCall.arguments || {}) }}</code></p>
 			</el-card>
@@ -341,6 +348,8 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); });
 .agent-center__summary-card span { color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__policy { margin-bottom: 16px; }
 .agent-center__provider-card { margin-bottom: 16px; border-radius: 14px; }
+.agent-center__planner-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; color: var(--el-text-color-regular); font-size: 12px; }
+.agent-center__planner-fallback { color: var(--el-text-color-placeholder); }
 .agent-center__model-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .agent-center__tool-result { margin: 12px 0 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
 .agent-center__card { border-radius: 14px; }

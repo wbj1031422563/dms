@@ -23,6 +23,7 @@ from .services import (
 )
 from .probe import build_capability_probe
 from .ollama import OllamaError, probe_native_tool_call, probe_ollama
+from .planner import plan_portal_intent, planner_status
 
 
 class AgentRunCreateSerializer(serializers.Serializer):
@@ -138,6 +139,19 @@ class AgentOllamaProbeView(APIView):
             return DetailResponse(data=probe_native_tool_call(prompt), msg="Ollama 工具调用测试已完成")
         except OllamaError as exc:
             return ErrorResponse(msg=exc.message, code=4000, status=503)
+
+
+class AgentPlannerView(APIView):
+    """Provider-neutral planner status and safe intent proposal probe."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return DetailResponse(data=planner_status(), msg="规划 Provider 状态已读取")
+
+    def post(self, request):
+        message = str(request.data.get("message") or request.data.get("prompt") or "查询我的待办")[:2000]
+        return DetailResponse(data=plan_portal_intent(message, {}), msg="规划 Provider 意图探测已完成")
 
 
 class AgentRunDetailView(APIView):

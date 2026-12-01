@@ -1,7 +1,7 @@
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -69,6 +69,7 @@ class AgentRuntimeServiceTests(TestCase):
         self.assertEqual(AgentEvent.objects.filter(run=run, event_type="run.interrupted").count(), 1)
 
 
+@override_settings(AGENT_PLANNER_ENABLED=False)
 class AgentRuntimeApiTests(TestCase):
     def setUp(self):
         self.client = APIClient()

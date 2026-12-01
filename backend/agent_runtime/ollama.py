@@ -182,6 +182,8 @@ def _safe_tool_call(message: dict[str, Any]) -> dict[str, Any] | None:
 
 def probe_ollama() -> dict[str, Any]:
     """Return a bounded local capability report without executing a DMS tool."""
+    from .planner import planner_status
+
     client = OllamaClient()
     config = client.config
     result: dict[str, Any] = {
@@ -194,6 +196,7 @@ def probe_ollama() -> dict[str, Any]:
             "embedding": config.embedding_model,
         },
         "legacy_chat_models": sorted(LEGACY_CHAT_MODELS),
+        "planner": planner_status(),
     }
     try:
         names = client.available_model_names()

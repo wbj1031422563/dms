@@ -34,6 +34,17 @@ OLLAMA_PLANNER_MODEL = os.getenv("DMS_OLLAMA_PLANNER_MODEL", locals().get("OLLAM
 OLLAMA_EMBEDDING_MODEL = os.getenv("DMS_OLLAMA_EMBEDDING_MODEL", locals().get("OLLAMA_EMBEDDING_MODEL", "bge-m3:latest"))
 OLLAMA_TIMEOUT_SECONDS = float(os.getenv("DMS_OLLAMA_TIMEOUT_SECONDS", locals().get("OLLAMA_TIMEOUT_SECONDS", 30)))
 OLLAMA_NUM_CTX = int(os.getenv("DMS_OLLAMA_NUM_CTX", locals().get("OLLAMA_NUM_CTX", 40960)))
+_agent_planner_enabled_value = os.getenv("DMS_AGENT_PLANNER_ENABLED", locals().get("AGENT_PLANNER_ENABLED", False))
+AGENT_PLANNER_ENABLED = str(_agent_planner_enabled_value).strip().lower() in {"1", "true", "yes", "on"}
+AGENT_PLANNER_MODE = os.getenv("DMS_AGENT_PLANNER_MODE", locals().get("AGENT_PLANNER_MODE", "hybrid"))
+AGENT_PLANNER_PROVIDER = os.getenv("DMS_AGENT_PLANNER_PROVIDER", locals().get("AGENT_PLANNER_PROVIDER", "ollama"))
+AGENT_PLANNER_MODEL = os.getenv("DMS_AGENT_PLANNER_MODEL", locals().get("AGENT_PLANNER_MODEL", ""))
+AGENT_PLANNER_BASE_URL = os.getenv("DMS_AGENT_PLANNER_BASE_URL", locals().get("AGENT_PLANNER_BASE_URL", ""))
+AGENT_PLANNER_API_KEY = os.getenv("DMS_AGENT_PLANNER_API_KEY", locals().get("AGENT_PLANNER_API_KEY", ""))
+AGENT_PLANNER_TIMEOUT_SECONDS = float(os.getenv("DMS_AGENT_PLANNER_TIMEOUT_SECONDS", locals().get("AGENT_PLANNER_TIMEOUT_SECONDS", 30)))
+AGENT_OPENAI_COMPATIBLE_BASE_URL = os.getenv("DMS_AGENT_OPENAI_COMPATIBLE_BASE_URL", locals().get("AGENT_OPENAI_COMPATIBLE_BASE_URL", "http://127.0.0.1:8001/v1"))
+AGENT_OPENAI_COMPATIBLE_MODEL = os.getenv("DMS_AGENT_OPENAI_COMPATIBLE_MODEL", locals().get("AGENT_OPENAI_COMPATIBLE_MODEL", ""))
+AGENT_OPENAI_COMPATIBLE_API_KEY = os.getenv("DMS_AGENT_OPENAI_COMPATIBLE_API_KEY", locals().get("AGENT_OPENAI_COMPATIBLE_API_KEY", ""))
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/

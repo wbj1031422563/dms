@@ -43,7 +43,26 @@ export interface OllamaProbe {
 	selection?: string;
 	native_tool_calling?: boolean;
 	configured_models?: { chat: string; planner: string; embedding: string };
+	planner?: {
+		enabled: boolean;
+		mode: string;
+		provider: string;
+		model: string;
+		base_url: string;
+		fallback: string;
+		supported_providers: string[];
+	};
 	error?: { code: string; message: string };
+}
+
+export interface PlannerStatus {
+	enabled: boolean;
+	mode: string;
+	provider: string;
+	model: string;
+	base_url: string;
+	fallback: string;
+	supported_providers: string[];
 }
 
 export function createAgentRun(data: {
@@ -97,4 +116,12 @@ export function testOllamaToolCall(prompt = '查询我的待办') {
 		method: 'post',
 		data: { prompt },
 	});
+}
+
+export function getPlannerStatus() {
+	return request<{ data: PlannerStatus }>({ url: '/api/agent-runtime/planner/', method: 'get' });
+}
+
+export function testPlannerIntent(message = '查询我的待办') {
+	return request<{ data: Record<string, unknown> }>({ url: '/api/agent-runtime/planner/', method: 'post', data: { message } });
 }

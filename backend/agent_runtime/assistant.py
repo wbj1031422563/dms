@@ -29,6 +29,7 @@ from portal.workspace_search import browse_workspace, search_workspace
 from dvadmin.system.models import Dept
 
 from .models import AgentRun, AgentRunStatus
+from .planner import select_intent
 from .probe import build_capability_probe
 from .services import RunTransitionError, append_event, transition_run
 
@@ -497,7 +498,8 @@ def _office_supply_requisition_cards(payload: dict[str, Any]) -> list[dict[str, 
 
 def plan_assistant_request(message: str, context: dict[str, Any] | None = None, user=None) -> dict[str, Any]:
     """Turn a natural-language portal request into a small, auditable plan."""
-    intent = _classify(message, context)
+    rule_intent = _classify(message, context)
+    intent, planner = select_intent(message, context, rule_intent)
     parameters: dict[str, Any] = {}
     steps: list[dict[str, Any]] = []
     if intent in READ_ONLY_INTENTS or intent == "capability_probe":
@@ -643,7 +645,15 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
                 "input": {"action": "create_draft", "action_code": parameters["action_code"]},
             }
         )
-    return {"route": ASSISTANT_ROUTE, "intent": intent, "parameters": parameters, "policy": policy, "steps": steps}
+    return {
+        "route": ASSISTANT_ROUTE,
+        "intent": intent,
+        "intent_source": planner.get("intent_source", "rules"),
+        "planner": planner,
+        "parameters": parameters,
+        "policy": policy,
+        "steps": steps,
+    }
 
 
 def _text_chunks(text: str, chunk_size: int = 36) -> list[str]:
@@ -992,6 +1002,8 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
         plan = plan_assistant_request(message, context, user=user)
         intent = plan["intent"]
         tool_name = plan["steps"][0]["tool"] if plan["steps"] else None
+        if plan.get("planner"):
+            append_event(run, "planning.intent_route", plan["planner"])
         append_event(run, "plan.created", plan)
         append_event(run, "policy.evaluated", plan["policy"])
         if plan["policy"]["decision"] in {"preview_only", "deny"}:
