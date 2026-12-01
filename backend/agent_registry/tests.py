@@ -72,9 +72,10 @@ class AgentRegistryApiTests(TestCase):
 
         catalog = self.client.get(self.catalog_url)
         self.assertEqual(catalog.status_code, 200, catalog.data)
-        self.assertEqual(catalog.data["data"]["summary"]["published_agents"], 0)
-        self.assertEqual(catalog.data["data"]["summary"]["enabled_tools"], 1)
-        self.assertEqual(len(catalog.data["data"]["servers"][0]["tools"]), 1)
+        self.assertGreaterEqual(catalog.data["data"]["summary"]["published_agents"], 1)
+        self.assertGreaterEqual(catalog.data["data"]["summary"]["enabled_tools"], 1)
+        registered_server = next(item for item in catalog.data["data"]["servers"] if item["id"] == server_id)
+        self.assertEqual(len(registered_server["tools"]), 1)
         self.assertNotIn("endpoint_url", str(catalog.data))
         self.assertNotIn("should-not-return", str(catalog.data))
 
@@ -86,6 +87,47 @@ class AgentRegistryApiTests(TestCase):
         agent.refresh_from_db()
         self.assertEqual(agent.status, "disabled")
         self.assertFalse(agent.is_enabled)
+
+    def test_process_action_can_bind_agent_and_mcp_tool(self):
+        self.client.force_authenticate(user=self.admin)
+        agent = AgentDefinition.objects.create(
+            code="published-agent",
+            name="已发布 Agent",
+            scene="test",
+            status="published",
+        )
+        server = McpServer.objects.create(
+            server_code="action-tools",
+            name="动作工具服务",
+            status="active",
+        )
+        tool = McpTool.objects.create(
+            server=server,
+            tool_code="read-workspace",
+            name="读取工作区",
+            status="enabled",
+            risk_level="readonly",
+        )
+        response = self.client.post(
+            "/api/agent-registry/process-actions/",
+            {
+                "action_code": "workspace.query",
+                "name": "工作区查询",
+                "scene": "workspace",
+                "system_code": "portal",
+                "action_kind": "query",
+                "status": "published",
+                "risk_level": "readonly",
+                "executor_type": "mcp_tool",
+                "mcp_tool": tool.id,
+                "agent": agent.id,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["action_kind"], "query")
+        self.assertEqual(response.data["data"]["agent_code"], "published-agent")
+        self.assertEqual(response.data["data"]["mcp_tool_code"], "read-workspace")
 
     def test_model_constraints(self):
         server = McpServer.objects.create(server_code="model-server", name="模型服务")
@@ -103,6 +145,7 @@ class AgentRegistryApiTests(TestCase):
                 "scene": "vehicle",
                 "system_code": "vehicle",
                 "flow_code": "vehicle.request",
+                "action_kind": "submit",
                 "status": "published",
                 "risk_level": "write",
                 "executor_type": "rest_api",

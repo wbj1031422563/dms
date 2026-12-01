@@ -499,11 +499,17 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         }
     elif intent in {"flow_start", "safety_plan"}:
         parameters["action_plan"] = _action_plan(message, context)
+        action_code = parameters["action_plan"].get("action_code")
+        parameters["action_authorization"] = authorize_process_action(user, action_code)
         policy = {
             "risk_level": "confirm",
             "decision": "preview_only",
             "requires_confirmation": True,
-            "reason": "发起流程会产生业务状态变化，当前只生成计划，不提交数据",
+            "reason": (
+                "发起流程会产生业务状态变化，当前只生成计划，不提交数据"
+                if parameters["action_authorization"]["allowed"]
+                else f"当前流程动作未授权，仍可查看安全计划，但不能进入后续流程：{parameters['action_authorization']['reason']}"
+            ),
         }
     elif intent == "flow_submit_request":
         parameters["action_plan"] = _last_action_plan(context)
@@ -533,11 +539,14 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
     elif intent == "flow_confirm":
         parameters["action_plan"] = _last_action_plan(context)
         parameters["draft_preview"] = (context or {}).get("draft_preview")
+        parameters["action_code"] = parameters["action_plan"].get("action_code") or "business.flow.start"
+        parameters["action_authorization"] = authorize_process_action(user, parameters["action_code"])
+        authorized = parameters["action_authorization"]["allowed"]
         policy = {
             "risk_level": "confirm",
-            "decision": "allow",
+            "decision": "allow" if authorized else "deny",
             "requires_confirmation": False,
-            "reason": "用户已确认进入表单准备阶段，但当前不会提交审批或修改业务状态",
+            "reason": "用户已确认进入表单准备阶段，但当前不会提交审批或修改业务状态" if authorized else parameters["action_authorization"]["reason"],
         }
     elif intent == "flow_details":
         parameters["action_plan"] = _last_action_plan(context)
@@ -552,12 +561,21 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         parameters["action_plan"] = _last_action_plan(context)
         draft_preview = (context or {}).get("draft_preview")
         parameters["draft_preview"] = draft_preview if isinstance(draft_preview, dict) else {}
+        parameters["action_code"] = "office_supply.requisition.draft.create"
+        parameters["action_authorization"] = authorize_process_action(user, parameters["action_code"])
         ready = parameters["draft_preview"].get("status") == "ready"
+        authorized = parameters["action_authorization"]["allowed"]
         policy = {
             "risk_level": "confirm",
-            "decision": "allow" if ready else "preview_only",
+            "decision": "allow" if ready and authorized else "deny" if ready and not authorized else "preview_only",
             "requires_confirmation": not ready,
-            "reason": "用户明确确认保存可逆的待提交草稿" if ready else "还没有完整的可保存草稿",
+            "reason": (
+                "用户明确确认保存可逆的待提交草稿"
+                if ready and authorized
+                else parameters["action_authorization"]["reason"]
+                if ready
+                else "还没有完整的可保存草稿"
+            ),
         }
     elif intent in {"approval_action", "business_write"}:
         policy = {
@@ -606,7 +624,13 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
     elif intent == "flow_details":
         steps.append({"id": "catalog-lookup", "tool": "dms_office_supply_catalog_lookup", "input": parameters["draft_form"]})
     elif intent == "draft_save" and policy["decision"] == "allow":
-        steps.append({"id": "draft-create", "tool": "dms_office_supply_requisition_create_draft", "input": {"action": "create_draft"}})
+        steps.append(
+            {
+                "id": "draft-create",
+                "tool": "dms_office_supply_requisition_create_draft",
+                "input": {"action": "create_draft", "action_code": parameters["action_code"]},
+            }
+        )
     return {"route": ASSISTANT_ROUTE, "intent": intent, "parameters": parameters, "policy": policy, "steps": steps}
 
 
@@ -849,9 +873,15 @@ def _execute_intent(
     if intent == "flow_start":
         action_plan = plan["parameters"]["action_plan"]
         execution_meta["session_state"] = "plan_ready"
+        action_authorization = plan["parameters"].get("action_authorization") or {}
+        prefix = (
+            "我识别到你想发起一个业务流程。"
+            if action_authorization.get("allowed", True)
+            else "我识别到你想发起一个业务流程，但当前动作没有可用授权。"
+        )
         return (
             intent,
-            _plan_answer(action_plan, "我识别到你想发起一个业务流程。"),
+            _plan_answer(action_plan, prefix),
             [],
             None,
         )
@@ -862,6 +892,9 @@ def _execute_intent(
         return intent, _plan_answer(action_plan, "已根据当前会话生成安全计划。"), [], None
 
     if intent == "flow_confirm":
+        if plan["policy"]["decision"] == "deny":
+            execution_meta["session_state"] = "plan_ready"
+            return intent, f"当前不能进入该流程：{plan['policy']['reason']}。本次没有创建草稿或写入业务数据。", [], None
         draft_preview = plan["parameters"].get("draft_preview")
         if isinstance(draft_preview, dict) and draft_preview.get("status") == "ready":
             execution_meta["session_state"] = "draft_preview"
@@ -883,6 +916,9 @@ def _execute_intent(
         return intent, _draft_answer(preview, "已按你的信息生成耗材申请草稿预览。"), [], None
 
     if intent == "draft_save":
+        if plan["policy"]["decision"] == "deny":
+            execution_meta["session_state"] = "draft_preview"
+            return intent, f"当前不能保存草稿：{plan['policy']['reason']}。本次没有写入业务数据。", [], None
         preview = plan["parameters"].get("draft_preview") or {}
         if preview.get("status") != "ready":
             execution_meta["session_state"] = "collecting_form"

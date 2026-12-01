@@ -16,6 +16,7 @@ def get_process_action(action_code: str) -> ProcessAction | None:
             is_enabled=True,
             allow_agent=True,
         )
+        .select_related("agent", "mcp_tool")
         .prefetch_related("grants")
         .first()
     )
@@ -85,6 +86,7 @@ def authorize_process_action(user, action_code: str) -> dict[str, Any]:
         "allowed": allowed,
         "action_code": action.action_code,
         "name": action.name,
+        "action_kind": action.action_kind,
         "risk_level": action.risk_level,
         "executor_type": action.executor_type,
         "executor_ref": action.executor_ref,
@@ -92,6 +94,16 @@ def authorize_process_action(user, action_code: str) -> dict[str, Any]:
         "route_version": action.route_version,
         "confirmation_policy": action.confirmation_policy or {},
         "authorization_policy": action.authorization_policy or {},
+        "agent": {
+            "id": action.agent_id,
+            "code": action.agent.code,
+            "name": action.agent.name,
+        } if action.agent_id and action.agent else None,
+        "mcp_tool": {
+            "id": action.mcp_tool_id,
+            "code": action.mcp_tool.tool_code,
+            "name": action.mcp_tool.name,
+        } if action.mcp_tool_id and action.mcp_tool else None,
         "idempotent": bool(action.idempotent),
         "reason": reason,
         "matched_grant_ids": [grant.id for grant in matching],

@@ -62,6 +62,7 @@ export interface ProcessAction {
 	scene: string;
 	system_code: string;
 	flow_code: string;
+	action_kind: 'start' | 'draft' | 'submit' | 'approve' | 'reject' | 'cancel' | 'query';
 	status: 'draft' | 'testing' | 'published' | 'disabled';
 	risk_level: 'readonly' | 'confirm' | 'write';
 	executor_type: 'domain_service' | 'rest_api' | 'mcp_tool' | 'agent_route';
@@ -75,6 +76,12 @@ export interface ProcessAction {
 	allow_agent: boolean;
 	idempotent: boolean;
 	is_enabled: boolean;
+	agent?: number | null;
+	agent_code?: string | null;
+	agent_name?: string | null;
+	mcp_tool?: number | null;
+	mcp_tool_code?: string | null;
+	mcp_tool_name?: string | null;
 	owner_name: string;
 	owner_department: string;
 	grant_count: number;

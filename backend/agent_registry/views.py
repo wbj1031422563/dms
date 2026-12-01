@@ -38,7 +38,7 @@ class AgentRegistryCatalogView(APIView):
         agents = AgentDefinition.objects.all()
         servers = McpServer.objects.annotate(tool_count=Count("tools")).prefetch_related("tools")
         tools = McpTool.objects.select_related("server").all()
-        actions = ProcessAction.objects.annotate(grant_count=Count("grants")).prefetch_related("grants")
+        actions = ProcessAction.objects.annotate(grant_count=Count("grants")).select_related("agent", "mcp_tool").prefetch_related("grants")
         running = AgentRun.objects.filter(status__in=("queued", "running")).count()
         return DetailResponse(
             data={

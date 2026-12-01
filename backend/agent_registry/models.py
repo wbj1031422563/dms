@@ -125,12 +125,22 @@ class ProcessAction(CoreModel):
         ("mcp_tool", "MCP 工具"),
         ("agent_route", "Agent 路由"),
     )
+    ACTION_KIND_CHOICES = (
+        ("start", "发起流程"),
+        ("draft", "创建草稿"),
+        ("submit", "提交审批"),
+        ("approve", "审批通过"),
+        ("reject", "审批驳回"),
+        ("cancel", "撤销流程"),
+        ("query", "查询"),
+    )
 
     action_code = models.CharField(max_length=96, unique=True, db_index=True, verbose_name="动作标识")
     name = models.CharField(max_length=128, verbose_name="动作名称")
     scene = models.CharField(max_length=64, db_index=True, verbose_name="业务场景")
     system_code = models.CharField(max_length=64, db_index=True, verbose_name="子系统标识")
     flow_code = models.CharField(max_length=96, blank=True, default="", db_index=True, verbose_name="子流程标识")
+    action_kind = models.CharField(max_length=16, choices=ACTION_KIND_CHOICES, default="submit", db_index=True, verbose_name="动作阶段")
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="draft", db_index=True, verbose_name="状态")
     risk_level = models.CharField(max_length=16, choices=RISK_CHOICES, default="confirm", verbose_name="风险等级")
     executor_type = models.CharField(max_length=24, choices=EXECUTOR_CHOICES, default="domain_service", verbose_name="执行方式")
@@ -144,6 +154,24 @@ class ProcessAction(CoreModel):
     allow_agent = models.BooleanField(default=True, verbose_name="允许 Agent 调用")
     idempotent = models.BooleanField(default=False, verbose_name="是否幂等")
     is_enabled = models.BooleanField(default=True, verbose_name="是否启用")
+    agent = models.ForeignKey(
+        AgentDefinition,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        db_constraint=False,
+        related_name="process_actions",
+        verbose_name="绑定 Agent",
+    )
+    mcp_tool = models.ForeignKey(
+        McpTool,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        db_constraint=False,
+        related_name="process_actions",
+        verbose_name="绑定 MCP 工具",
+    )
     owner_name = models.CharField(max_length=64, blank=True, default="", verbose_name="负责人")
     owner_department = models.CharField(max_length=128, blank=True, default="", verbose_name="责任部门")
 

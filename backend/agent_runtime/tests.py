@@ -325,6 +325,61 @@ class AgentRuntimeApiTests(TestCase):
         self.assertIn("policy.blocked", event_types)
         self.assertNotIn("tool.call", event_types)
 
+    def test_portal_assistant_requires_start_action_grant_before_entering_flow(self):
+        self.client.force_authenticate(user=self.user)
+        ProcessActionGrant.objects.filter(action__action_code="office_supply.requisition.start").update(status="disabled")
+        first = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "帮我发起耗材领用申请"},
+            format="json",
+        )
+        self.assertEqual(first.status_code, 200, first.data)
+        session_id = first.data["data"]["session_id"]
+        self.assertFalse(first.data["data"]["result"]["action_authorization"]["allowed"])
+
+        confirm = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "确认", "session_id": session_id},
+            format="json",
+        )
+        self.assertEqual(confirm.status_code, 200, confirm.data)
+        result = confirm.data["data"]["result"]
+        self.assertTrue(result["blocked"])
+        self.assertFalse(result["action_authorization"]["allowed"])
+        self.assertIn("没有创建草稿", result["answer"])
+
+    def test_portal_assistant_requires_draft_action_grant_before_saving(self):
+        self.client.force_authenticate(user=self.user)
+        OfficeSupply.objects.create(category="office", name="动作授权测试纸", quantity=100, unit="包")
+        first = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "帮我发起耗材领用申请"},
+            format="json",
+        )
+        session_id = first.data["data"]["session_id"]
+        self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "确认", "session_id": session_id},
+            format="json",
+        )
+        details = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "耗材：动作授权测试纸；数量：1；用途：授权测试", "session_id": session_id},
+            format="json",
+        )
+        self.assertEqual(details.data["data"]["result"]["draft_preview"]["status"], "ready")
+        ProcessActionGrant.objects.filter(action__action_code="office_supply.requisition.draft.create").update(status="disabled")
+        saved = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "确认保存草稿", "session_id": session_id},
+            format="json",
+        )
+        self.assertEqual(saved.status_code, 200, saved.data)
+        result = saved.data["data"]["result"]
+        self.assertTrue(result["blocked"])
+        self.assertEqual(result["action_authorization"]["action_code"], "office_supply.requisition.draft.create")
+        self.assertEqual(OfficeSupplyRequisition.objects.count(), 0)
+
     def test_portal_assistant_generates_contextual_safety_plan(self):
         self.client.force_authenticate(user=self.user)
         first = self.client.post(

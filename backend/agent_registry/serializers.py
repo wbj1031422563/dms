@@ -93,16 +93,24 @@ class ProcessActionGrantSerializer(serializers.ModelSerializer):
 class ProcessActionSerializer(serializers.ModelSerializer):
     grants = ProcessActionGrantSerializer(many=True, read_only=True)
     grant_count = serializers.SerializerMethodField()
+    agent_code = serializers.SerializerMethodField()
+    agent_name = serializers.SerializerMethodField()
+    mcp_tool_code = serializers.SerializerMethodField()
+    mcp_tool_name = serializers.SerializerMethodField()
 
     class Meta:
         model = ProcessAction
         fields = (
-            "id", "action_code", "name", "scene", "system_code", "flow_code", "status", "risk_level",
+            "id", "action_code", "name", "scene", "system_code", "flow_code", "action_kind", "status", "risk_level",
             "executor_type", "executor_ref", "route_code", "route_version", "input_schema", "output_schema",
             "confirmation_policy", "authorization_policy", "allow_agent", "idempotent", "is_enabled",
+            "agent", "agent_code", "agent_name", "mcp_tool", "mcp_tool_code", "mcp_tool_name",
             "owner_name", "owner_department", "grant_count", "grants", "description", "create_datetime", "update_datetime",
         )
-        read_only_fields = ("id", "grant_count", "grants", "create_datetime", "update_datetime")
+        read_only_fields = (
+            "id", "agent_code", "agent_name", "mcp_tool_code", "mcp_tool_name", "grant_count", "grants",
+            "create_datetime", "update_datetime",
+        )
 
     def validate_action_code(self, value):
         return _validate_code(value, "动作标识")
@@ -117,6 +125,31 @@ class ProcessActionSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("确认策略必须是 JSON 对象")
         return value
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        executor_type = attrs.get("executor_type", getattr(self.instance, "executor_type", None))
+        mcp_tool = attrs.get("mcp_tool", getattr(self.instance, "mcp_tool", None))
+        if executor_type == "mcp_tool" and mcp_tool is None:
+            raise serializers.ValidationError({"mcp_tool": "执行方式为 MCP 工具时必须绑定具体工具"})
+        if mcp_tool is not None and mcp_tool.status != "enabled":
+            raise serializers.ValidationError({"mcp_tool": "只能绑定已启用的 MCP 工具"})
+        agent = attrs.get("agent", getattr(self.instance, "agent", None))
+        if agent is not None and (agent.status != "published" or not agent.is_enabled):
+            raise serializers.ValidationError({"agent": "只能绑定已发布且启用的 Agent"})
+        return attrs
+
     def get_grant_count(self, obj):
         annotated = getattr(obj, "grant_count", None)
         return annotated if annotated is not None else obj.grants.count()
+
+    def get_agent_code(self, obj):
+        return obj.agent.code if obj.agent_id and obj.agent else None
+
+    def get_agent_name(self, obj):
+        return obj.agent.name if obj.agent_id and obj.agent else None
+
+    def get_mcp_tool_code(self, obj):
+        return obj.mcp_tool.tool_code if obj.mcp_tool_id and obj.mcp_tool else None
+
+    def get_mcp_tool_name(self, obj):
+        return obj.mcp_tool.name if obj.mcp_tool_id and obj.mcp_tool else None
