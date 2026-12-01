@@ -66,6 +66,14 @@ export interface AssistantRunResult extends AgentRun {
 		draft_preview?: AssistantDraftPreview;
 		capability_probe?: AssistantCapabilityProbe;
 		draft?: { id: number; requisition_no: string; status: string; target?: { path: string; query?: Record<string, unknown> } };
+		submission?: {
+			id: number;
+			requisition_no: string;
+			status: number | string;
+			status_label: string;
+			stock_deducted?: boolean;
+			target?: { path: string; query?: Record<string, unknown> };
+		};
 		[key: string]: any;
 	};
 }

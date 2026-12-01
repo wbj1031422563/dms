@@ -13,6 +13,7 @@ import re
 from types import SimpleNamespace
 from typing import Any
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Q
 from rest_framework import serializers
@@ -20,6 +21,7 @@ from rest_framework import serializers
 from business_flow.modules.office_supplies.dict_category import office_supply_category_label
 from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSupplyRequisition
 from business_flow.modules.office_supplies.serializers import OfficeSupplyRequisitionCreateUpdateSerializer
+from business_flow.modules.office_supplies.services import submit_requisition_for_agent
 from integration_core.source_registry import build_source_registry
 from portal.task_center import build_task_center
 from portal.workspace_search import browse_workspace, search_workspace
@@ -31,7 +33,7 @@ from .services import RunTransitionError, append_event, transition_run
 
 
 ASSISTANT_ROUTE = "portal.assistant.v1"
-ASSISTANT_PROVIDER = "internal-dms-readonly"
+ASSISTANT_PROVIDER = "internal-dms-policy-runtime"
 SEARCH_SCOPE_KEYWORDS = {
     "apps": ("应用", "系统", "入口", "平台"),
     "bulletins": ("公告", "通知", "资讯", "消息"),
@@ -47,6 +49,8 @@ READ_ONLY_INTENTS = {
 SAFETY_PLAN_KEYWORDS = ("安全计划", "执行计划", "提交前计划", "合规计划")
 DRAFT_SAVE_KEYWORDS = ("确认保存草稿", "确认创建草稿", "保存草稿")
 FLOW_CONFIRM_KEYWORDS = ("确认", "继续", "下一步", "开始填写")
+SUBMIT_REQUEST_KEYWORDS = ("提交审批", "提交耗材申请", "提交这个申请", "提交申请", "送审")
+SUBMIT_CONFIRM_KEYWORDS = ("确认提交耗材申请", "确认提交申请", "确认提交", "确定提交", "现在提交")
 CAPABILITY_PROBE_KEYWORDS = (
     "能力探测",
     "探测能力",
@@ -79,6 +83,11 @@ def _last_action_plan(context: dict[str, Any] | None) -> dict[str, Any]:
 
 def _has_action_context(context: dict[str, Any] | None) -> bool:
     return bool(_last_action_plan(context).get("action_code"))
+
+
+def _last_draft(context: dict[str, Any] | None) -> dict[str, Any]:
+    draft = (context or {}).get("draft")
+    return draft if isinstance(draft, dict) else {}
 
 
 def _looks_like_form_details(text: str) -> bool:
@@ -211,10 +220,19 @@ def _classify(message: str, context: dict[str, Any] | None = None) -> str:
         return "draft_save"
     if _has_action_context(context):
         state = str((context or {}).get("session_state") or "")
+        if state in {"draft_created", "submit_pending"}:
+            if _direct_action(text, SUBMIT_CONFIRM_KEYWORDS):
+                return "flow_submit_confirm"
+            if _direct_action(text, SUBMIT_REQUEST_KEYWORDS):
+                return "flow_submit_request"
         if state in {"collecting_form", "draft_preview"} and _looks_like_form_details(message):
             return "flow_details"
         if text in FLOW_CONFIRM_KEYWORDS or _direct_action(text, ("确认进入表单", "继续填写", "开始填写")):
             return "flow_confirm"
+    if _direct_action(text, SUBMIT_CONFIRM_KEYWORDS):
+        return "flow_submit_request"
+    if _direct_action(text, SUBMIT_REQUEST_KEYWORDS):
+        return "flow_submit_request"
     if _direct_action(text, ("帮我发起", "我要发起", "发起一个", "创建一个流程", "帮我提交", "我要提交", "直接提交")):
         return "flow_start"
     if _direct_action(text, ("帮我审批", "我要审批", "通过这个", "驳回这个", "同意这个", "拒绝这个")):
@@ -486,6 +504,25 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None) 
             "requires_confirmation": True,
             "reason": "发起流程会产生业务状态变化，当前只生成计划，不提交数据",
         }
+    elif intent == "flow_submit_request":
+        parameters["action_plan"] = _last_action_plan(context)
+        parameters["draft"] = _last_draft(context)
+        policy = {
+            "risk_level": "write",
+            "decision": "preview_only",
+            "requires_confirmation": True,
+            "reason": "提交审批会改变业务流程状态，必须先展示影响范围并等待明确确认",
+        }
+    elif intent == "flow_submit_confirm":
+        parameters["action_plan"] = _last_action_plan(context)
+        parameters["draft"] = _last_draft(context)
+        draft_id = parameters["draft"].get("id")
+        policy = {
+            "risk_level": "write",
+            "decision": "allow" if draft_id else "preview_only",
+            "requires_confirmation": not bool(draft_id),
+            "reason": "用户明确确认提交当前会话中的待提交草稿" if draft_id else "当前会话没有可提交的草稿",
+        }
     elif intent == "flow_confirm":
         parameters["action_plan"] = _last_action_plan(context)
         parameters["draft_preview"] = (context or {}).get("draft_preview")
@@ -542,6 +579,14 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None) 
         steps.append({"id": "capability-scope", "tool": "dms_source_registry_list", "input": {}})
     elif intent == "capability_probe":
         steps.append({"id": "capability-probe", "tool": "dms_capability_probe", "input": {"mode": "dry_run"}})
+    elif intent == "flow_submit_confirm" and policy["decision"] == "allow":
+        steps.append(
+            {
+                "id": "requisition-submit",
+                "tool": "dms_office_supply_requisition_submit",
+                "input": {"requisition_id": parameters["draft"].get("id"), "action": "submit"},
+            }
+        )
     elif intent == "office_supply_catalog":
         parameters["query"] = _office_supply_search(message)
         steps.append({"id": "office-supply-catalog", "tool": "dms_office_supply_catalog_lookup", "input": {"query": parameters["query"]}})
@@ -690,8 +735,8 @@ def _execute_intent(
         sources = payload.get("sources", [])
         answer = (
             "当前助手开放的低风险能力包括：查询待办、查询我发起或已完成的事项、搜索门户应用和公告、"
-            f"查看统一登录与能力目录（当前可见来源 {len(sources)} 个）。暂不支持发起流程或直接提交审批，"
-            "但现在可以在明确确认后保存可撤回的耗材待提交草稿；也不支持审批、删除或修改已提交数据；"
+            f"查看统一登录与能力目录（当前可见来源 {len(sources)} 个）。耗材领用支持先保存待提交草稿，"
+            "并在展示影响范围后通过“确认提交耗材申请”提交审批；不会自动审批、删除或修改已提交数据；"
             "实际结果仍受 DMS 菜单权限和数据权限控制。"
         )
         return intent, answer, _source_cards(payload), None
@@ -722,6 +767,67 @@ def _execute_intent(
         payload = _my_office_supply_requisitions(user)
         answer = f"我查到你可查看的耗材领用申请 {payload['total']} 条，展示最近 {len(payload['items'])} 条。"
         return intent, answer, _office_supply_requisition_cards(payload), None
+
+    if intent == "flow_submit_request":
+        draft = plan["parameters"].get("draft") or {}
+        if not draft.get("id"):
+            execution_meta["session_state"] = "plan_ready"
+            return intent, "当前会话没有可提交的待提交草稿。请先发起耗材领用申请并完成草稿预览。", [], None
+        if draft.get("status_label") and draft.get("status_label") != "待提交":
+            execution_meta["session_state"] = "submitted"
+            return (
+                intent,
+                f"耗材领用申请 {draft.get('requisition_no', '')} 已处理，当前状态：{draft.get('status_label')}。无需重复提交，请到任务中心查看后续进度。",
+                [],
+                None,
+            )
+        execution_meta["session_state"] = "submit_pending"
+        card = {
+            "kind": "requisition",
+            "id": draft.get("id"),
+            "title": draft.get("requisition_no") or "耗材领用申请",
+            "status_label": draft.get("status") or "待提交",
+            "purpose": "提交审批前确认",
+            "target": draft.get("target") or {},
+        }
+        return (
+            intent,
+            f"你准备提交耗材领用申请 {draft.get('requisition_no', '')}。提交后会进入审批流程，并可能触发库存校验或扣减规则；当前还没有执行。\n"
+            "请明确输入“确认提交耗材申请”，我才会调用提交接口。",
+            [card],
+            None,
+        )
+
+    if intent == "flow_submit_confirm":
+        draft = plan["parameters"].get("draft") or {}
+        if not draft.get("id"):
+            execution_meta["session_state"] = "plan_ready"
+            return intent, "当前会话没有可提交的待提交草稿，本次没有执行写入。", [], None
+        try:
+            submission = submit_requisition_for_agent(int(draft["id"]), user)
+        except DjangoValidationError as exc:
+            execution_meta["session_state"] = "draft_created"
+            detail = "; ".join(str(item) for item in getattr(exc, "messages", []) if str(item)) or str(exc)
+            return intent, f"耗材申请未提交：{detail}。本次没有继续执行其他写入。", [], None
+        except Exception:
+            execution_meta["session_state"] = "draft_created"
+            return intent, "耗材申请提交未完成，请到申请单页面或任务中心确认当前状态；本次没有重复重试。", [], None
+        execution_meta.update({"session_state": "submitted", "submission": submission, "draft": submission})
+        card = {
+            "kind": "requisition",
+            "id": submission.get("id"),
+            "title": submission.get("requisition_no") or "耗材领用申请",
+            "status_label": submission.get("status_label") or "审批中",
+            "purpose": "已提交审批",
+            "target": submission.get("target") or {},
+        }
+        return (
+            intent,
+            f"耗材领用申请 {submission.get('requisition_no', '')} 已提交审批，当前状态：{submission.get('status_label', '处理中')}。"
+            "后续审批进度可以在任务中心继续查看。",
+            [card],
+            None,
+        )
 
     if intent == "flow_start":
         action_plan = plan["parameters"]["action_plan"]
@@ -812,7 +918,7 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
         if tool_name:
             append_event(run, "tool.call", {"tool": tool_name, "intent": intent, "input": plan["steps"][0]["input"]})
 
-        execution_meta: dict[str, Any] = {}
+        execution_meta: dict[str, Any] = {"command_id": run.request_id or str(run.run_id)}
         intent, answer, cards, task_tab = _execute_intent(user, message, plan, execution_meta)
         if run.session:
             session_context = dict(run.session.context or {})
@@ -851,6 +957,8 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
                 "draft_preview": execution_meta.get("draft_preview"),
                 "draft": execution_meta.get("draft"),
                 "capability_probe": execution_meta.get("capability_probe"),
+                "submission": execution_meta.get("submission"),
+                "command_id": execution_meta.get("command_id"),
                 **({"tab": task_tab} if task_tab else {}),
             },
         )

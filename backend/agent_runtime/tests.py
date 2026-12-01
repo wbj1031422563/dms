@@ -215,7 +215,7 @@ class AgentRuntimeApiTests(TestCase):
             )
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["data"]["result"]["intent"], "capability")
-        self.assertIn("暂不支持发起流程", response.data["data"]["result"]["answer"])
+        self.assertIn("确认提交耗材申请", response.data["data"]["result"]["answer"])
 
     def test_portal_assistant_runs_capability_probe_without_external_side_effects(self):
         self.client.force_authenticate(user=self.user)
@@ -231,6 +231,8 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result["capability_probe"]["mode"], "dry_run")
         self.assertEqual(result["capability_probe"]["simulation"]["writes"], 0)
         self.assertEqual(result["capability_probe"]["simulation"]["external_requests"], 0)
+        capability_codes = {item["code"] for item in result["capability_probe"]["capabilities"]}
+        self.assertIn("planning.office_supply_submit", capability_codes)
         event_types = list(
             AgentEvent.objects.filter(run__run_id=response.data["data"]["run_id"])
             .order_by("seq")
@@ -403,3 +405,86 @@ class AgentRuntimeApiTests(TestCase):
         event_types = list(AgentEvent.objects.filter(run__run_id=saved.data["data"]["run_id"]).values_list("event_type", flat=True))
         self.assertIn("tool.call", event_types)
         self.assertIn("tool.result", event_types)
+
+    def test_portal_assistant_requires_explicit_submit_confirmation(self):
+        self.client.force_authenticate(user=self.user)
+        OfficeSupply.objects.create(category="office", name="提交测试纸", quantity=100, unit="包")
+        first = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "帮我发起耗材领用申请"},
+            format="json",
+        )
+        session_id = first.data["data"]["session_id"]
+        self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "确认", "session_id": session_id},
+            format="json",
+        )
+        details = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "耗材：提交测试纸；数量：2；用途：确认提交测试", "session_id": session_id},
+            format="json",
+        )
+        saved = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "确认保存草稿", "session_id": session_id},
+            format="json",
+        )
+        self.assertEqual(details.data["data"]["result"]["draft_preview"]["status"], "ready")
+        draft = saved.data["data"]["result"]["draft"]
+
+        request_submit = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "提交审批", "session_id": session_id},
+            format="json",
+        )
+        request_result = request_submit.data["data"]["result"]
+        self.assertEqual(request_result["intent"], "flow_submit_request")
+        self.assertEqual(request_result["policy"]["decision"], "preview_only")
+        self.assertTrue(request_result["blocked"])
+        requisition = OfficeSupplyRequisition.objects.get(pk=draft["id"])
+        self.assertEqual(requisition.status, 0)
+        self.assertIn("确认提交耗材申请", request_result["answer"])
+
+        with patch(
+            "agent_runtime.assistant.submit_requisition_for_agent",
+            return_value={
+                "id": requisition.id,
+                "requisition_no": requisition.requisition_no,
+                "status": 1,
+                "status_label": "审批中",
+                "flow_data_id": 88,
+                "stock_deducted": False,
+                "target": {"path": "/office_supply_requisition", "query": {"requisition": requisition.id}},
+            },
+        ) as submit:
+            confirmed = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": "确认提交耗材申请", "session_id": session_id},
+                format="json",
+            )
+        self.assertEqual(confirmed.status_code, 200, confirmed.data)
+        confirmed_result = confirmed.data["data"]["result"]
+        self.assertEqual(confirmed_result["intent"], "flow_submit_confirm")
+        self.assertFalse(confirmed_result["blocked"])
+        self.assertEqual(confirmed_result["submission"]["status_label"], "审批中")
+        submit.assert_called_once_with(requisition.id, self.user)
+        event_types = list(
+            AgentEvent.objects.filter(run__run_id=confirmed.data["data"]["run_id"])
+            .values_list("event_type", flat=True)
+        )
+        self.assertIn("tool.call", event_types)
+        self.assertIn("tool.result", event_types)
+
+    def test_portal_assistant_does_not_submit_without_a_session_draft(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "确认提交耗材申请"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "flow_submit_request")
+        self.assertEqual(result["policy"]["decision"], "preview_only")
+        self.assertTrue(result["blocked"])

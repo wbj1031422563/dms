@@ -8,7 +8,7 @@
 					<div>
 						<p class="assistant-header__eyebrow">DMS Copilot · Portal Assistant</p>
 						<h1>智能助手</h1>
-						<p class="assistant-header__intro">从门户出发，查询待办、搜索系统、探测 Agent 能力，并理解统一能力。当前支持只读查询和安全模拟。</p>
+						<p class="assistant-header__intro">从门户出发，查询待办、搜索系统、探测 Agent 能力，并理解统一能力。当前支持只读查询、草稿准备和确认后提交。</p>
 					</div>
 				</div>
 				<div class="assistant-header__actions">
@@ -153,18 +153,19 @@
 					</el-card>
 
 					<el-card shadow="never" class="assistant-side__card">
-						<template #header><div class="assistant-side__title"><span>当前可用能力</span><el-tag size="small" type="success">只读</el-tag></div></template>
+						<template #header><div class="assistant-side__title"><span>当前可用能力</span><el-tag size="small" type="warning">受控</el-tag></div></template>
 						<ul class="assistant-capability-list">
 							<li><span class="assistant-capability-list__icon">T</span><div><strong>任务中心</strong><small>查询待办、发起和已办事项</small></div></li>
 							<li><span class="assistant-capability-list__icon">S</span><div><strong>门户搜索</strong><small>按当前用户权限搜索系统和公告</small></div></li>
 							<li><span class="assistant-capability-list__icon">M</span><div><strong>能力目录</strong><small>查看 SSO、待办和健康状态</small></div></li>
-											<li><span class="assistant-capability-list__icon">P</span><div><strong>能力探测</strong><small>盘点感知、提纯、记忆和规划链路</small></div></li>
+							<li><span class="assistant-capability-list__icon">P</span><div><strong>能力探测</strong><small>盘点感知、提纯、记忆和规划链路</small></div></li>
+							<li><span class="assistant-capability-list__icon">C</span><div><strong>耗材提交</strong><small>确认后提交当前会话草稿</small></div></li>
 						</ul>
 					</el-card>
 
 					<el-alert class="assistant-side__notice" type="info" :closable="false" show-icon>
 						<template #title>安全边界</template>
-						当前执行权限范围内的查询，也支持在明确确认后保存可撤回的耗材待提交草稿；不会自动提交审批、扣减库存、审批或删除数据。
+						当前执行权限范围内的查询，也支持先保存可撤回的耗材待提交草稿；只有明确输入“确认提交耗材申请”后才会提交审批，不会自动审批、删除或修改已提交数据。
 					</el-alert>
 				</aside>
 			</main>
