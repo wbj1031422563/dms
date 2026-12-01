@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "dms-mcp-gateway"
+version = "0.1.0"
+description = "Read-only Model Context Protocol gateway for the DMS portal"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "fastmcp>=2,<3",
+  "httpx>=0.27,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8,<9",
+  "pytest-asyncio>=0.24,<1",
+]
+
+[project.scripts]
+dms-mcp-gateway = "dms_mcp_gateway.main:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dms_mcp_gateway"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
