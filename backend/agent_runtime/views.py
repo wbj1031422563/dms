@@ -11,6 +11,7 @@ from rest_framework.views import APIView, exception_handler
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 
 from .models import AgentEvent, AgentRun
+from .assistant import ASSISTANT_PROVIDER, ASSISTANT_ROUTE, execute_portal_assistant
 from .services import (
     RunTransitionError,
     cancel_run,
@@ -38,6 +39,13 @@ class AgentEventQuerySerializer(serializers.Serializer):
     limit = serializers.IntegerField(min_value=1, max_value=1000, required=False, default=200)
 
 
+class AgentAssistantChatSerializer(serializers.Serializer):
+    message = serializers.CharField(max_length=2000, min_length=1)
+    session_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+    request_id = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
+    deadline_seconds = serializers.IntegerField(min_value=1, max_value=600, default=120)
+
+
 def _owned_run(request, run_id):
     queryset = AgentRun.objects.select_related("session")
     if getattr(request.user, "is_superuser", False):
@@ -59,6 +67,37 @@ class AgentRunCollectionView(APIView):
         except RunTransitionError as exc:
             return ErrorResponse(msg=str(exc), code=4000, status=400)
         return DetailResponse(data=serialize_run(run), msg="运行已创建")
+
+
+class AgentAssistantChatView(APIView):
+    """Portal-facing read-only assistant entry backed by Agent Runtime events."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get_exception_handler(self):
+        return exception_handler
+
+    def post(self, request):
+        serializer = AgentAssistantChatSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        try:
+            run = create_run(
+                owner=request.user,
+                scene="portal.assistant",
+                title=values["message"][:128],
+                session_id=values.get("session_id"),
+                route_code=ASSISTANT_ROUTE,
+                route_version="1.0",
+                provider=ASSISTANT_PROVIDER,
+                request_id=values.get("request_id", ""),
+                deadline_seconds=values.get("deadline_seconds", 120),
+            )
+            run = start_run(run)
+            run = execute_portal_assistant(run, request.user, values["message"])
+        except RunTransitionError as exc:
+            return ErrorResponse(msg=str(exc), code=4000, status=400)
+        return DetailResponse(data=serialize_run(run), msg="助手运行已完成")
 
 
 class AgentRunDetailView(APIView):

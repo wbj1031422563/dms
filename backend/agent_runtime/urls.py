@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    AgentAssistantChatView,
     AgentRunCancelView,
     AgentRunCollectionView,
     AgentRunDetailView,
@@ -11,6 +12,7 @@ from .views import (
 
 
 urlpatterns = [
+    path("api/agent-runtime/assistant/", AgentAssistantChatView.as_view(), name="agent-assistant-chat"),
     path("api/agent-runtime/runs/", AgentRunCollectionView.as_view(), name="agent-run-collection"),
     path("api/agent-runtime/runs/<uuid:run_id>/", AgentRunDetailView.as_view(), name="agent-run-detail"),
     path("api/agent-runtime/runs/<uuid:run_id>/start/", AgentRunStartView.as_view(), name="agent-run-start"),

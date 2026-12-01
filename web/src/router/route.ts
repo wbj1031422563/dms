@@ -177,6 +177,15 @@ export const staticRoutes: Array<RouteRecordRaw> = [
 		},
 	},
 	{
+		// 面向门户用户的 Agent 交互入口；治理配置仍在 agent-center
+		path: '/agent-assistant',
+		name: 'agentAssistant',
+		component: () => import('/@/views/agentAssistant/index.vue'),
+		meta: {
+			title: '智能助手',
+		},
+	},
+	{
 		// 智能能力治理中心：管理 Agent、MCP 服务和工具风险，不承载业务密钥
 		path: '/agent-center',
 		name: 'agentCenter',

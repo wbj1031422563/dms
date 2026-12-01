@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.test import TestCase
 from django.utils import timezone
@@ -101,3 +102,53 @@ class AgentRuntimeApiTests(TestCase):
     def test_run_api_requires_authentication(self):
         response = self.client.post("/api/agent-runtime/runs/", {"scene": "portal.search"}, format="json")
         self.assertIn(response.status_code, (401, 403))
+
+    def test_portal_assistant_creates_completed_run_and_stream_events(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "我有哪些待办"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        run_id = response.data["data"]["run_id"]
+        self.assertEqual(response.data["data"]["status"], AgentRunStatus.COMPLETED)
+        event_types = list(
+            AgentEvent.objects.filter(run__run_id=run_id).order_by("seq").values_list("event_type", flat=True)
+        )
+        self.assertIn("tool.call", event_types)
+        self.assertIn("output.delta", event_types)
+        self.assertIn("run.completed", event_types)
+
+    def test_portal_assistant_search_uses_permission_scoped_service(self):
+        self.client.force_authenticate(user=self.user)
+        with patch(
+            "agent_runtime.assistant.search_workspace",
+            return_value={
+                "apps": [{"id": 1, "name": "耗材系统", "system_code": "office_supply", "url": "secret"}],
+                "bulletins": [],
+            },
+        ):
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": "找耗材相关系统"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "portal_search")
+        self.assertNotIn("url", result["cards"][0])
+
+    def test_portal_assistant_routes_unified_login_question_to_source_registry(self):
+        self.client.force_authenticate(user=self.user)
+        with patch(
+            "agent_runtime.assistant.build_source_registry",
+            return_value={"sources": [{"source_code": "iam", "name": "统一身份", "capabilities": [{"code": "sso", "status": "ready"}]}]},
+        ):
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": "哪些系统支持统一登录？"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["result"]["intent"], "source_registry")

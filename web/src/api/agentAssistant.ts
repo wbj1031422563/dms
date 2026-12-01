@@ -1,0 +1,89 @@
+import { request } from '/@/utils/service';
+import { getBaseURL } from '/@/utils/baseUrl';
+import { Session } from '/@/utils/storage';
+import type { AgentRun, AgentRunEvent } from '/@/api/agentRuntime';
+
+export interface AssistantCard {
+	kind: 'task' | 'app' | 'bulletin' | 'source';
+	[key: string]: any;
+}
+
+export interface AssistantRunResult extends AgentRun {
+	result: {
+		answer?: string;
+		intent?: string;
+		cards?: AssistantCard[];
+		[key: string]: any;
+	};
+}
+
+export function sendAssistantMessage(data: {
+	message: string;
+	session_id?: string;
+	request_id?: string;
+	deadline_seconds?: number;
+}) {
+	return request<{ data: AssistantRunResult }>({ url: '/api/agent-runtime/assistant/', method: 'post', data });
+}
+
+export async function streamAgentRunEvents(
+	runId: string,
+	afterSeq: number,
+	onEvent: (event: AgentRunEvent) => void | Promise<void>,
+	signal?: AbortSignal,
+) {
+	const token = Session.get('token');
+	const url = getBaseURL(`/api/agent-runtime/runs/${runId}/events/?stream=1&after_seq=${afterSeq}&limit=200`);
+	const response = await fetch(url, {
+		signal,
+		headers: {
+			Accept: 'text/event-stream',
+			...(token ? { Authorization: `JWT ${token}` } : {}),
+		},
+	});
+	if (!response.ok) throw new Error(`流式事件连接失败（${response.status}）`);
+	if (!response.body) throw new Error('浏览器不支持流式响应');
+
+	const reader = response.body.getReader();
+	const decoder = new TextDecoder();
+	let buffer = '';
+	let nextSeq = afterSeq;
+
+	const consume = async (block: string) => {
+		const lines = block.split(/\r?\n/);
+		const dataLines: string[] = [];
+		for (const line of lines) {
+			if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
+			if (line.startsWith('id:')) {
+				const parsed = Number(line.slice(3).trim());
+				if (Number.isFinite(parsed)) nextSeq = Math.max(nextSeq, parsed);
+			}
+		}
+		if (!dataLines.length) return;
+		const event = JSON.parse(dataLines.join('\n')) as AgentRunEvent;
+		if (typeof event.seq === 'number') nextSeq = Math.max(nextSeq, event.seq);
+		await onEvent(event);
+	};
+
+	try {
+		while (true) {
+			const chunk = await reader.read();
+			if (chunk.done) break;
+			buffer += decoder.decode(chunk.value, { stream: true });
+			const blocks = buffer.split(/\r?\n\r?\n/);
+			buffer = blocks.pop() || '';
+			for (const block of blocks) await consume(block);
+		}
+		buffer += decoder.decode();
+		if (buffer.trim()) await consume(buffer);
+	} finally {
+		reader.releaseLock();
+	}
+	return { nextSeq };
+}
+
+export function getAssistantRun(runId: string) {
+	return request<{ data: AssistantRunResult }>({ url: `/api/agent-runtime/runs/${runId}/`, method: 'get' });
+}
+
+export { cancelAgentRun, heartbeatAgentRun } from '/@/api/agentRuntime';
