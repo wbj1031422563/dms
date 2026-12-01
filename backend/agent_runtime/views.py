@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import json
+
+from django.http import StreamingHttpResponse
+from django.shortcuts import get_object_or_404
+from rest_framework import serializers
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.views import APIView, exception_handler
+
+from dvadmin.utils.json_response import DetailResponse, ErrorResponse
+
+from .models import AgentEvent, AgentRun
+from .services import (
+    RunTransitionError,
+    cancel_run,
+    create_run,
+    heartbeat_run,
+    serialize_event,
+    serialize_run,
+    start_run,
+)
+
+
+class AgentRunCreateSerializer(serializers.Serializer):
+    scene = serializers.CharField(max_length=64)
+    title = serializers.CharField(max_length=128, required=False, allow_blank=True, default="")
+    session_id = serializers.UUIDField(required=False, allow_null=True, default=None)
+    route_code = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
+    route_version = serializers.CharField(max_length=32, required=False, allow_blank=True, default="")
+    provider = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
+    request_id = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
+    deadline_seconds = serializers.IntegerField(min_value=1, max_value=86400, default=120)
+
+
+class AgentEventQuerySerializer(serializers.Serializer):
+    after_seq = serializers.IntegerField(min_value=0, required=False, default=0)
+    limit = serializers.IntegerField(min_value=1, max_value=1000, required=False, default=200)
+
+
+def _owned_run(request, run_id):
+    queryset = AgentRun.objects.select_related("session")
+    if getattr(request.user, "is_superuser", False):
+        return get_object_or_404(queryset, run_id=run_id)
+    return get_object_or_404(queryset, run_id=run_id, owner=request.user)
+
+
+class AgentRunCollectionView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_exception_handler(self):
+        return exception_handler
+
+    def post(self, request):
+        serializer = AgentRunCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            run = create_run(owner=request.user, **serializer.validated_data)
+        except RunTransitionError as exc:
+            return ErrorResponse(msg=str(exc), code=4000, status=400)
+        return DetailResponse(data=serialize_run(run), msg="运行已创建")
+
+
+class AgentRunDetailView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get_exception_handler(self):
+        return exception_handler
+
+    def get(self, request, run_id):
+        return DetailResponse(data=serialize_run(_owned_run(request, run_id)))
+
+
+class AgentRunStartView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, run_id):
+        run = _owned_run(request, run_id)
+        try:
+            run = start_run(run)
+        except RunTransitionError as exc:
+            return ErrorResponse(msg=str(exc), code=4000, status=400)
+        return DetailResponse(data=serialize_run(run), msg="运行已开始")
+
+
+class AgentRunCancelView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, run_id):
+        run = _owned_run(request, run_id)
+        reason = str(request.data.get("reason") or "user_cancelled")[:64]
+        try:
+            run = cancel_run(run, reason=reason)
+        except RunTransitionError as exc:
+            return ErrorResponse(msg=str(exc), code=4000, status=400)
+        return DetailResponse(data=serialize_run(run), msg="运行已中断")
+
+
+class AgentRunHeartbeatView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, run_id):
+        run = _owned_run(request, run_id)
+        try:
+            lease_seconds = min(max(int(request.data.get("lease_seconds") or 60), 10), 600)
+            run = heartbeat_run(run, lease_seconds=lease_seconds)
+        except (TypeError, ValueError):
+            return ErrorResponse(msg="lease_seconds 格式不正确", code=4000, status=400)
+        except RunTransitionError as exc:
+            return ErrorResponse(msg=str(exc), code=4000, status=400)
+        return DetailResponse(data=serialize_run(run), msg="心跳已记录")
+
+
+class AgentRunEventsView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, run_id):
+        run = _owned_run(request, run_id)
+        query = AgentEventQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        after_seq = query.validated_data["after_seq"]
+        limit = query.validated_data["limit"]
+        events = list(
+            AgentEvent.objects.filter(run=run, seq__gt=after_seq)
+            .order_by("seq")[:limit]
+        )
+        payload = {
+            "run_id": str(run.run_id),
+            "events": [serialize_event(event) for event in events],
+            "next_seq": events[-1].seq if events else after_seq,
+            "terminal": run.status in {"completed", "interrupted", "failed"},
+        }
+        accept = str(request.headers.get("Accept") or "")
+        wants_stream = request.query_params.get("stream") == "1" or "text/event-stream" in accept
+        if not wants_stream:
+            return DetailResponse(data=payload)
+
+        def stream():
+            for event in payload["events"]:
+                yield f"id: {event['seq']}\nevent: {event['event_type']}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+            if payload["terminal"] and not payload["events"]:
+                yield f"event: run.snapshot\ndata: {json.dumps({'run': serialize_run(run)}, ensure_ascii=False)}\n\n"
+
+        response = StreamingHttpResponse(stream(), content_type="text/event-stream")
+        response["Cache-Control"] = "no-cache"
+        response["X-Accel-Buffering"] = "no"
+        return response

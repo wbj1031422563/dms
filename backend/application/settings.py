@@ -84,6 +84,7 @@ My_APPS = [
     "bi_report",
     "feedback",
     "portal",
+    "agent_runtime.apps.AgentRuntimeConfig",
     "dvadmin.gallery",
     "dvadmin.product",
 ]

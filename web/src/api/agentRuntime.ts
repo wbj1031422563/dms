@@ -1,0 +1,74 @@
+import { request } from '/@/utils/service';
+
+export type AgentRunStatus = 'queued' | 'running' | 'completed' | 'interrupted' | 'failed';
+
+export interface AgentRun {
+	run_id: string;
+	session_id: string | null;
+	scene: string;
+	title: string;
+	status: AgentRunStatus;
+	route: { code: string; version: string };
+	provider: string;
+	request_id: string;
+	attempt: number;
+	started_at: string | null;
+	completed_at: string | null;
+	deadline_at: string | null;
+	last_heartbeat_at: string | null;
+	termination_reason: string;
+	error_code: string;
+	result: Record<string, unknown>;
+}
+
+export interface AgentRunEvent {
+	schema_version: string;
+	event_id: string;
+	run_id: string;
+	seq: number;
+	event_type: string;
+	status: AgentRunStatus;
+	occurred_at: string | null;
+	payload: Record<string, unknown>;
+}
+
+export function createAgentRun(data: {
+	scene: string;
+	title?: string;
+	session_id?: string;
+	route_code?: string;
+	route_version?: string;
+	provider?: string;
+	request_id?: string;
+	deadline_seconds?: number;
+}) {
+	return request<{ data: AgentRun }>({ url: '/api/agent-runtime/runs/', method: 'post', data });
+}
+
+export function getAgentRun(runId: string) {
+	return request<{ data: AgentRun }>({ url: `/api/agent-runtime/runs/${runId}/`, method: 'get' });
+}
+
+export function startAgentRun(runId: string) {
+	return request<{ data: AgentRun }>({ url: `/api/agent-runtime/runs/${runId}/start/`, method: 'post', data: {} });
+}
+
+export function cancelAgentRun(runId: string, reason = 'user_cancelled') {
+	return request<{ data: AgentRun }>({ url: `/api/agent-runtime/runs/${runId}/cancel/`, method: 'post', data: { reason } });
+}
+
+export function getAgentRunEvents(runId: string, afterSeq = 0, limit = 200) {
+	return request<{ data: { run_id: string; events: AgentRunEvent[]; next_seq: number; terminal: boolean } }>({
+		url: `/api/agent-runtime/runs/${runId}/events/`,
+		method: 'get',
+		params: { after_seq: afterSeq, limit },
+	});
+}
+
+export function heartbeatAgentRun(runId: string, leaseSeconds = 60) {
+	return request<{ data: AgentRun }>({
+		url: `/api/agent-runtime/runs/${runId}/heartbeat/`,
+		method: 'post',
+		data: { lease_seconds: leaseSeconds },
+	});
+}
