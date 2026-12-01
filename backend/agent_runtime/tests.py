@@ -167,3 +167,50 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         build_tasks.assert_called_once_with(self.user, "initiated")
         self.assertEqual(response.data["data"]["result"]["tab"], "initiated")
+
+    def test_portal_assistant_plans_broad_bulletin_query(self):
+        self.client.force_authenticate(user=self.user)
+        with patch(
+            "agent_runtime.assistant.browse_workspace",
+            return_value={"apps": [], "bulletins": [{"id": 1, "title": "研发公告", "publish_at": None}]},
+        ) as browse:
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": "查询门户里面有哪些公告"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        browse.assert_called_once_with(self.user, "bulletins")
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "portal_search")
+        self.assertEqual(result["plan"]["parameters"], {"scope": "bulletins", "query": ""})
+        self.assertIn("plan.created", AgentEvent.objects.filter(run__run_id=response.data["data"]["run_id"]).values_list("event_type", flat=True))
+
+    def test_portal_assistant_normalizes_application_search_query(self):
+        self.client.force_authenticate(user=self.user)
+        with patch(
+            "agent_runtime.assistant.search_workspace",
+            return_value={"apps": [], "bulletins": []},
+        ) as search:
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": "找耗材相关系统"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        search.assert_called_once_with(self.user, "耗材")
+
+    def test_portal_assistant_explains_capability_scope(self):
+        self.client.force_authenticate(user=self.user)
+        with patch(
+            "agent_runtime.assistant.build_source_registry",
+            return_value={"sources": []},
+        ):
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": "查询我的权限能够执行哪些内容"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["result"]["intent"], "capability")
+        self.assertIn("暂不支持发起流程", response.data["data"]["result"]["answer"])

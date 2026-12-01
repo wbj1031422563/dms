@@ -7,7 +7,9 @@ from rest_framework.renderers import JSONRenderer
 from rest_framework.views import APIView, exception_handler
 
 from dvadmin.utils.json_response import DetailResponse
+from inform_bulletin.models import BulletinItem
 from inform_bulletin.visibility import visible_bulletins
+from sso_apps.models import SsoAppLink
 from sso_apps.visibility import visible_sso_apps
 
 
@@ -16,6 +18,25 @@ APP_LAUNCH_FIELDS = (
     "id", "name", "system_code", "url", "access_mode",
     "release_state", "verification_status", "iam_target_system_id",
 )
+
+
+def _workspace_payload(apps, bulletins):
+    return {
+        "apps": list(apps.values(*APP_LAUNCH_FIELDS)[:RESULTS_PER_KIND]),
+        "bulletins": list(
+            bulletins.order_by("-weight", "-publish_at", "-id")
+            .values("id", "title", "publish_at")[:RESULTS_PER_KIND]
+        ),
+    }
+
+
+def browse_workspace(user, scope="all"):
+    """Return visible workspace resources without requiring a search keyword."""
+    if not user or not user.is_authenticated:
+        return {"apps": [], "bulletins": []}
+    apps = visible_sso_apps(user) if scope in {"all", "apps"} else SsoAppLink.objects.none()
+    bulletins = visible_bulletins(user) if scope in {"all", "bulletins"} else BulletinItem.objects.none()
+    return _workspace_payload(apps, bulletins)
 
 
 def search_workspace(user, keyword):
@@ -28,13 +49,7 @@ def search_workspace(user, keyword):
         apps = apps.filter(Q(name__icontains=term) | Q(system_code__icontains=term))
         bulletins = bulletins.filter(title__icontains=term)
 
-    return {
-        "apps": list(apps.values(*APP_LAUNCH_FIELDS)[:RESULTS_PER_KIND]),
-        "bulletins": list(
-            bulletins.order_by("-weight", "-publish_at", "-id")
-            .values("id", "title", "publish_at")[:RESULTS_PER_KIND]
-        ),
-    }
+    return _workspace_payload(apps, bulletins)
 
 
 class WorkspaceSearchQuery(serializers.Serializer):
