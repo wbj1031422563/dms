@@ -25,13 +25,22 @@ ASSISTANT_PROVIDER = "internal-dms-readonly"
 
 def _classify(message: str) -> str:
     text = message.strip().lower()
-    if any(keyword in text for keyword in ("待办", "任务", "审批", "处理", "工作")):
+    if any(keyword in text for keyword in ("待办", "任务", "审批", "处理", "工作", "发起", "提交", "申请", "已办", "已完成")):
         return "task_center"
     if any(keyword in text for keyword in ("sso", "单点", "统一登录", "接入", "能力", "来源")):
         return "source_registry"
     if any(keyword in text for keyword in ("系统", "应用", "公告", "通知", "搜索", "查找", "耗材")):
         return "portal_search"
     return "help"
+
+
+def _task_tab(message: str) -> str:
+    text = message.strip().lower()
+    if any(keyword in text for keyword in ("已办", "已完成", "完成的", "历史", "处理过")):
+        return "completed"
+    if any(keyword in text for keyword in ("我发起", "我提交", "我创建", "发起的", "提交的", "申请的", "进行中")):
+        return "initiated"
+    return "pending"
 
 
 def _text_chunks(text: str, chunk_size: int = 36) -> list[str]:
@@ -106,23 +115,28 @@ def _source_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return cards
 
 
-def _execute_intent(user, message: str) -> tuple[str, str, list[dict[str, Any]]]:
+def _execute_intent(user, message: str) -> tuple[str, str, list[dict[str, Any]], str | None]:
     intent = _classify(message)
     if intent == "task_center":
-        payload = build_task_center(user, "pending")
-        pending_count = payload.get("counts", {}).get("pending", len(payload.get("items", [])))
-        if pending_count:
-            answer = f"你当前有 {pending_count} 项待处理任务。我已经按权限整理了最近的任务，可以从下方卡片继续处理。"
+        tab = _task_tab(message)
+        payload = build_task_center(user, tab)
+        task_count = payload.get("counts", {}).get(tab, len(payload.get("items", [])))
+        if tab == "completed":
+            answer = f"我找到 {task_count} 项你已完成或已处理的事项，结果已按你的权限整理。"
+        elif tab == "initiated":
+            answer = f"我找到 {task_count} 项你发起或提交的流程，结果已按你的权限整理。"
+        elif task_count:
+            answer = f"你当前有 {task_count} 项待处理任务。我已经按权限整理了最近的任务，可以从下方卡片继续处理。"
         else:
             answer = "你当前没有待处理任务。我也可以继续帮你查看已发起或已完成事项。"
-        return intent, answer, _task_cards(payload)
+        return intent, answer, _task_cards(payload), tab
 
     if intent == "portal_search":
         payload = search_workspace(user, message)
         apps = payload.get("apps", [])
         bulletins = payload.get("bulletins", [])
         answer = f"我找到 {len(apps)} 个相关应用和 {len(bulletins)} 条相关公告，结果已按你的门户权限过滤。"
-        return intent, answer, _search_cards(payload)
+        return intent, answer, _search_cards(payload), None
 
     if intent == "source_registry":
         payload = build_source_registry(user)
@@ -136,12 +150,13 @@ def _execute_intent(user, message: str) -> tuple[str, str, list[dict[str, Any]]]
             )
         )
         answer = f"当前可见来源共 {len(sources)} 个，其中 {ready} 个至少有一项能力已就绪。"
-        return intent, answer, _source_cards(payload)
+        return intent, answer, _source_cards(payload), None
 
     return (
         intent,
         "我目前可以帮你查询待办任务、搜索门户应用和公告、查看 SSO 及系统能力。你可以直接输入“我有哪些待办”或“找耗材相关系统”。",
         [],
+        None,
     )
 
 
@@ -158,9 +173,13 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
         if tool_name:
             append_event(run, "tool.call", {"tool": tool_name, "intent": intent})
 
-        intent, answer, cards = _execute_intent(user, message)
+        intent, answer, cards, task_tab = _execute_intent(user, message)
         if tool_name:
-            append_event(run, "tool.result", {"tool": tool_name, "intent": intent, "card_count": len(cards)})
+            append_event(
+                run,
+                "tool.result",
+                {"tool": tool_name, "intent": intent, "card_count": len(cards), **({"tab": task_tab} if task_tab else {})},
+            )
 
         for chunk in _text_chunks(answer):
             append_event(run, "output.delta", {"text": chunk, "format": "text"})
@@ -168,7 +187,7 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
         return transition_run(
             run,
             AgentRunStatus.COMPLETED,
-            result={"answer": answer, "intent": intent, "cards": cards},
+            result={"answer": answer, "intent": intent, "cards": cards, **({"tab": task_tab} if task_tab else {})},
         )
     except RunTransitionError:
         raise

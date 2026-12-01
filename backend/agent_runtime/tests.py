@@ -152,3 +152,18 @@ class AgentRuntimeApiTests(TestCase):
             )
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["data"]["result"]["intent"], "source_registry")
+
+    def test_portal_assistant_reads_initiated_tasks_without_mutation(self):
+        self.client.force_authenticate(user=self.user)
+        with patch(
+            "agent_runtime.assistant.build_task_center",
+            return_value={"items": [], "counts": {"pending": 0, "initiated": 2, "completed": 0}},
+        ) as build_tasks:
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": "我发起的流程有哪些？"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        build_tasks.assert_called_once_with(self.user, "initiated")
+        self.assertEqual(response.data["data"]["result"]["tab"], "initiated")
