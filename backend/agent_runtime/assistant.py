@@ -43,6 +43,7 @@ SEARCH_SCOPE_KEYWORDS = {
     "bulletins": ("公告", "通知", "资讯", "消息"),
 }
 READ_ONLY_INTENTS = {
+    "assistant_identity",
     "compound_readonly",
     "profile",
     "task_center",
@@ -72,6 +73,7 @@ CAPABILITY_PROBE_KEYWORDS = (
     "记忆模块",
     "规划模块",
 )
+IDENTITY_KEYWORDS = ("你是谁", "你是什么", "介绍一下自己", "你能做什么", "你可以做什么")
 LOW_RISK_AUTO_ACTIONS = frozenset({"office_supply.requisition.start"})
 
 
@@ -232,6 +234,8 @@ def _classify(message: str, context: dict[str, Any] | None = None) -> str:
         return "safety_plan"
     if any(keyword in text for keyword in CAPABILITY_PROBE_KEYWORDS):
         return "capability_probe"
+    if any(keyword in text for keyword in IDENTITY_KEYWORDS):
+        return "assistant_identity"
     if _looks_like_compound_readonly(message):
         return "compound_readonly"
     if _direct_action(text, DRAFT_SAVE_KEYWORDS):
@@ -390,6 +394,13 @@ def _office_supply_search(message: str) -> str:
         "待办",
         "任务",
         "内容",
+        "并告诉我哪些有库存",
+        "告诉我哪些有库存",
+        "哪些有库存",
+        "有库存",
+        "并告诉我",
+        "告诉我",
+        "哪些",
         "查询耗材目录",
         "查看耗材目录",
         "耗材目录",
@@ -828,6 +839,14 @@ def _execute_intent(
         }
         return intent, answer, cards, task_tab
 
+    if intent == "assistant_identity":
+        return (
+            intent,
+            "我是 DMS 智能助手，运行在 DMS Agent Runtime 上。当前可以查询待办、门户应用和公告、组织归属、耗材库存及统一能力目录；也可以在权限和确认规则允许时，协助进入受控的耗材领用流程。模型负责理解和整理请求，实际数据查询与业务动作仍由 DMS 权限、工具白名单和审计链路执行。",
+            [],
+            None,
+        )
+
     if intent == "task_center":
         tab = plan["parameters"]["tab"]
         payload = build_task_center(user, tab)
@@ -914,7 +933,13 @@ def _execute_intent(
     if intent == "office_supply_catalog":
         payload = _office_supply_catalog(user, message)
         items = payload.get("items", [])
-        if payload["total"]:
+        if any(keyword in message.lower() for keyword in ("哪些有库存", "有库存的", "可用库存")):
+            available_items = [item for item in items if item.get("stock_status") == "available"]
+            if available_items:
+                answer = f"当前有库存的耗材共 {len(available_items)} 条，已按你的权限展示前 {len(available_items)} 条。"
+            else:
+                answer = "当前没有查询到有库存的耗材记录。"
+        elif payload["total"]:
             query_hint = f"（关键词：{payload['query']}）" if payload.get("query") else ""
             answer = f"我从耗材目录查到 {payload['total']} 条你当前可查看的记录{query_hint}，展示前 {len(items)} 条。库存状态已按当前台账计算。"
         else:
@@ -1111,7 +1136,7 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
         execution_meta: dict[str, Any] = {"command_id": run.request_id or str(run.run_id)}
         intent, answer, cards, task_tab = _execute_intent(user, message, plan, execution_meta)
         answer_synthesis = {"status": "disabled"}
-        if plan["policy"]["decision"] == "allow" and intent in READ_ONLY_INTENTS:
+        if plan["policy"]["decision"] == "allow" and (intent in READ_ONLY_INTENTS or intent == "help"):
             answer_synthesis = synthesize_assistant_answer(message, answer, cards, plan, context)
             if answer_synthesis.get("status") == "ok" and answer_synthesis.get("answer"):
                 answer = answer_synthesis["answer"]

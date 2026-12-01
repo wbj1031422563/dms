@@ -20,6 +20,7 @@ from .tool_registry import tool_catalog, tool_codes
 
 PLANNER_INTENTS = (
     "help",
+    "assistant_identity",
     "compound_readonly",
     "profile",
     "task_center",
@@ -52,7 +53,7 @@ GUARDED_INTENTS = frozenset(
         "business_write",
     }
 )
-NON_OVERRIDE_INTENTS = frozenset({"compound_readonly"})
+NON_OVERRIDE_INTENTS = frozenset({"assistant_identity", "compound_readonly"})
 PLANNER_MODES = frozenset({"off", "shadow", "hybrid", "llm"})
 
 PLANNER_TOOL = {
@@ -244,6 +245,8 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
         "你是 DMS 门户的意图识别与规划器。必须调用 dms_plan_portal_request，不能直接回答用户，不能执行任何工具。"
         "只从给定 intent 枚举中选择一个。‘查询/查看/搜索’属于只读意图；‘发起/提交/审批/修改/删除’属于流程意图。"
         "如果信息不足，选择 help。confidence 使用 0 到 1 之间的小数。"
+        "用户问‘你是谁/你能做什么/介绍一下自己’时选择 assistant_identity。"
+        "用户问‘查询耗材库存并告诉我哪些有库存’时选择 office_supply_catalog，query 留空，不要把‘哪些有库存’当作物品名称。"
         "工具提议要与意图一致：查询待办用 dms_task_center_list，搜索门户用 dms_portal_search，"
         "查询耗材库存用 dms_office_supply_catalog_lookup，发起耗材领用用 dms_process_action_start。"
     )
@@ -325,10 +328,16 @@ def synthesize_assistant_answer(
     }
     if base["status"] == "disabled":
         return base
+    allow_general = plan.get("intent") in {"help", "assistant_identity"}
     system = (
         "你是 DMS 门户的结果整理助手。只能依据给定的 deterministic_answer 和 cards 回答，不能补造数量、状态、权限、链接或业务事实。"
         "请用简洁、自然的中文回应用户原问题；如果问题包含多个只读请求，分段说明每个请求的结果。"
         "保留空结果和权限过滤提示；不要声称执行了未提供的工具，不要提出写入操作。"
+        + (
+            "对于身份介绍或一般能力咨询，可以自然说明你是 DMS 智能助手以及给定的能力范围；不确定的系统事实要明确说无法确认。"
+            if allow_general
+            else ""
+        )
     )
     payload = {
         "user_message": str(user_message or "")[:2000],

@@ -151,6 +151,39 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(event_types.count("tool.call"), 2)
         self.assertEqual(event_types.count("tool.result"), 2)
 
+    def test_inventory_question_does_not_use_response_words_as_search_keyword(self):
+        self.client.force_authenticate(user=self.user)
+        with patch(
+            "agent_runtime.assistant._office_supply_catalog",
+            return_value={
+                "query": "",
+                "total": 2,
+                "items": [
+                    {"id": 1, "name": "中性笔", "category_label": "办公用品", "spec": "0.5", "quantity": 10, "unit": "支", "stock_status": "available", "stock_status_label": "有库存", "target": {}},
+                    {"id": 2, "name": "订书钉", "category_label": "办公用品", "spec": "", "quantity": 0, "unit": "盒", "stock_status": "out_of_stock", "stock_status_label": "无库存", "target": {}},
+                ],
+            },
+        ) as catalog:
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": "查询耗材库存并告诉我哪些有库存"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "office_supply_catalog")
+        self.assertEqual(result["plan"]["parameters"]["query"], "")
+        self.assertIn("有库存", result["answer"])
+        catalog.assert_called_once_with(self.user, "查询耗材库存并告诉我哪些有库存")
+
+    def test_identity_question_has_a_real_assistant_introduction(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post("/api/agent-runtime/assistant/", {"message": "你是谁"}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "assistant_identity")
+        self.assertIn("DMS 智能助手", result["answer"])
+
     def test_portal_assistant_search_uses_permission_scoped_service(self):
         self.client.force_authenticate(user=self.user)
         with patch(
