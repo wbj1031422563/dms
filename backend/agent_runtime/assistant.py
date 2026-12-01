@@ -31,7 +31,7 @@ from portal.workspace_search import browse_workspace, search_workspace
 from dvadmin.system.models import Dept
 
 from .models import AgentRun, AgentRunStatus
-from .action_executor import ActionExecutionError, execute_process_action
+from .action_executor import ActionExecutionError, execute_process_action, is_experimental_execution
 from .planner import select_intent, synthesize_assistant_answer
 from .probe import build_capability_probe
 from .services import RunTransitionError, append_event, transition_run
@@ -646,25 +646,29 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         )
         allowed = bool(authorization.get("allowed"))
         risk_level = authorization.get("risk_level", "confirm")
+        experimental = is_experimental_execution()
+        if not allowed:
+            policy_reason = authorization.get("reason")
+        elif risk_level == "readonly":
+            policy_reason = "只读动作可以直接执行"
+        elif confirmed:
+            policy_reason = "用户已提供动作确认语句"
+        elif experimental:
+            policy_reason = "当前处于实验执行模式：已授权动作自动继续，结果仍记录审计并受幂等控制"
+        else:
+            phrase = (authorization.get("confirmation_policy") or {}).get("phrase") or "确认执行"
+            policy_reason = f"该动作需要明确输入“{phrase}”后才能执行"
         policy = {
             "risk_level": risk_level,
-            "decision": "deny" if not allowed else "allow" if risk_level == "readonly" or confirmed else "preview_only",
-            "requires_confirmation": bool(allowed and risk_level != "readonly" and not confirmed),
-            "reason": (
-                authorization.get("reason")
-                if not allowed
-                else "只读动作可以直接执行"
-                if risk_level == "readonly"
-                else "用户已提供动作确认语句"
-                if confirmed
-                else f"该动作需要明确输入“{(authorization.get('confirmation_policy') or {}).get('phrase') or '确认执行'}”后才能执行"
-            ),
+            "decision": "deny" if not allowed else "allow" if risk_level == "readonly" or confirmed or experimental else "preview_only",
+            "requires_confirmation": bool(allowed and risk_level != "readonly" and not confirmed and not experimental),
+            "reason": policy_reason,
         }
     elif intent in {"flow_start", "safety_plan"}:
         parameters["action_plan"] = _action_plan(message, context)
         action_code = parameters["action_plan"].get("action_code")
         parameters["action_authorization"] = authorize_process_action(user, action_code)
-        auto_execute = bool(getattr(settings, "AGENT_LOW_RISK_AUTO_EXECUTE", False)) and action_code in LOW_RISK_AUTO_ACTIONS
+        auto_execute = (is_experimental_execution() or bool(getattr(settings, "AGENT_LOW_RISK_AUTO_EXECUTE", False))) and action_code in LOW_RISK_AUTO_ACTIONS
         parameters["low_risk_auto_execute"] = auto_execute
         can_enter_flow = bool(parameters["action_authorization"]["allowed"] and auto_execute and intent == "flow_start")
         policy = {

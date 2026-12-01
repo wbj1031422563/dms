@@ -154,6 +154,7 @@ def planner_status() -> dict[str, Any]:
         "model": config.model,
         "fallback_model": config.fallback_model,
         "response_synthesis_enabled": config.response_synthesis_enabled,
+        "execution_mode": str(getattr(settings, "AGENT_EXECUTION_MODE", "strict") or "strict"),
         "base_url": config.base_url,
         "fallback": "deterministic_rules",
         "supported_providers": ["ollama", "openai_compatible"],

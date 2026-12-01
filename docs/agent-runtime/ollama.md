@@ -33,6 +33,7 @@ $env:DMS_AGENT_PLANNER_MODEL = "qwen3.5:4b" # 留空时复用 OLLAMA_CHAT_MODEL
 $env:DMS_AGENT_PLANNER_FALLBACK_MODEL = "qwen3:14b" # 主模型不可用时回退
 $env:DMS_AGENT_RESPONSE_SYNTHESIS_ENABLED = "true" # 用模型整理已验证的只读结果
 $env:DMS_AGENT_LOW_RISK_AUTO_EXECUTE = "true" # 仅自动进入低风险填报态，不自动写入/提交
+$env:DMS_AGENT_EXECUTION_MODE = "strict" # 本地实验可改为 experimental；生产环境保持 strict
 ```
 
 如果部署环境不能使用 Ollama，可切换到任意 OpenAI 兼容网关（例如 vLLM、LM Studio 或企业内部模型网关），不需要修改助手业务路由：
@@ -134,5 +135,7 @@ action_code
 - `rest_api` 只允许使用服务端登记的路由名和目标主机白名单，不接受模型直接提供 URL；
 - `mcp_tool` 必须绑定已经启用的 MCP 工具，并复用 MCP 主机、Token、风险和动作授权检查；
 - `agent_route` 只允许登记的内部路由处理器。
+
+本地能力探测可以临时设置 `DMS_AGENT_EXECUTION_MODE=experimental`。该模式会自动通过已授权动作的确认步骤，便于观察模型的完整推进能力；但仍然要求动作已发布、当前用户有 `ProcessActionGrant`、参数符合 Schema、写入动作带幂等键，并保留执行记录。它不会开放未登记动作、任意 Python 导入、任意 URL、数据库直连或超级管理员权限，生产环境不要开启。
 
 例如新增车辆申请时，只需要创建 `vehicle.request.submit`，绑定一个受控适配器、声明 `input_schema`、配置授权和确认短语；助手可以先展示动作预览，用户确认后由同一个执行器调用，不需要为每个子系统复制一套权限和审计逻辑。

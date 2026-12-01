@@ -35,6 +35,10 @@ class ActionExecutionError(RuntimeError):
         self.action = action or {}
 
 
+def is_experimental_execution() -> bool:
+    return str(getattr(settings, "AGENT_EXECUTION_MODE", "strict") or "strict").strip().lower() == "experimental"
+
+
 def _json_type_matches(value: Any, expected: str) -> bool:
     if expected == "object":
         return isinstance(value, dict)
@@ -293,7 +297,7 @@ def execute_process_action(
     expected_phrase = str(policy.get("phrase") or "").strip()
     supplied_phrase = str(confirmation_phrase or "").strip()
     phrase_confirmed = bool(expected_phrase and supplied_phrase == expected_phrase)
-    if action.risk_level != "readonly" and not (phrase_confirmed or confirmed):
+    if action.risk_level != "readonly" and not (phrase_confirmed or confirmed or is_experimental_execution()):
         message = f"请明确输入“{expected_phrase}”后再执行此动作。" if expected_phrase else "该动作需要明确确认后才能执行。"
         raise ActionExecutionError("ACTION_CONFIRMATION_REQUIRED", message, action=descriptor)
 

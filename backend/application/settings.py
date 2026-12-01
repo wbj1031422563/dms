@@ -60,6 +60,10 @@ AGENT_OPENAI_COMPATIBLE_MODEL = os.getenv("DMS_AGENT_OPENAI_COMPATIBLE_MODEL", l
 AGENT_OPENAI_COMPATIBLE_API_KEY = os.getenv("DMS_AGENT_OPENAI_COMPATIBLE_API_KEY", locals().get("AGENT_OPENAI_COMPATIBLE_API_KEY", ""))
 _agent_low_risk_auto_execute_value = os.getenv("DMS_AGENT_LOW_RISK_AUTO_EXECUTE", locals().get("AGENT_LOW_RISK_AUTO_EXECUTE", False))
 AGENT_LOW_RISK_AUTO_EXECUTE = str(_agent_low_risk_auto_execute_value).strip().lower() in {"1", "true", "yes", "on"}
+# `strict` is the production default. `experimental` auto-confirms only
+# published, user-authorized ProcessActions so local pilots can measure the
+# real capability without granting arbitrary code or database access.
+AGENT_EXECUTION_MODE = str(os.getenv("DMS_AGENT_EXECUTION_MODE", locals().get("AGENT_EXECUTION_MODE", "strict")) or "strict").strip().lower()
 # ProcessAction adapter defaults. Concrete routes/handlers should be supplied
 # by the deployment settings module, never by model-generated URLs or code.
 AGENT_ACTION_DOMAIN_HANDLERS = locals().get("AGENT_ACTION_DOMAIN_HANDLERS", {})
