@@ -29,10 +29,11 @@ from conf.env import *
 _ollama_enabled_value = os.getenv("DMS_OLLAMA_ENABLED", locals().get("OLLAMA_ENABLED", False))
 OLLAMA_ENABLED = str(_ollama_enabled_value).strip().lower() in {"1", "true", "yes", "on"}
 OLLAMA_BASE_URL = os.getenv("DMS_OLLAMA_BASE_URL", locals().get("OLLAMA_BASE_URL", "http://127.0.0.1:11434"))
-OLLAMA_CHAT_MODEL = os.getenv("DMS_OLLAMA_CHAT_MODEL", locals().get("OLLAMA_CHAT_MODEL", "qwen3:4b"))
+OLLAMA_CHAT_MODEL = os.getenv("DMS_OLLAMA_CHAT_MODEL", locals().get("OLLAMA_CHAT_MODEL", "qwen3.5:4b"))
 OLLAMA_PLANNER_MODEL = os.getenv("DMS_OLLAMA_PLANNER_MODEL", locals().get("OLLAMA_PLANNER_MODEL", "qwen3:14b"))
 OLLAMA_EMBEDDING_MODEL = os.getenv("DMS_OLLAMA_EMBEDDING_MODEL", locals().get("OLLAMA_EMBEDDING_MODEL", "bge-m3:latest"))
 OLLAMA_TIMEOUT_SECONDS = float(os.getenv("DMS_OLLAMA_TIMEOUT_SECONDS", locals().get("OLLAMA_TIMEOUT_SECONDS", 30)))
+OLLAMA_NUM_CTX = int(os.getenv("DMS_OLLAMA_NUM_CTX", locals().get("OLLAMA_NUM_CTX", 40960)))
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/

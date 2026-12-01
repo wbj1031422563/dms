@@ -6,7 +6,7 @@
 
 | 职责 | 默认模型 | 说明 |
 | --- | --- | --- |
-| 对话/轻量路由 | `qwen3:4b` | 本机已验证能返回原生 `tool_calls`，优先低延迟 |
+| 对话/轻量路由 | `qwen3.5:4b` | 本机已验证能返回原生 `tool_calls`，并固定 40960 上下文以控制内存 |
 | 复杂规划 | `qwen3:14b` | 适合较长的意图分解和参数补全 |
 | 向量 Embedding | `bge-m3:latest` | 保留，不替换为聊天模型 |
 | 语音识别 | `ZimaBlueAI/whisper-large-v3:latest` | 保留，不替换为聊天模型 |
@@ -15,8 +15,9 @@
 模型配置在 `conf/env.py`（本地）和 `conf/env.example.py`（模板）中维护，也可通过环境变量覆盖：
 
 ```powershell
-$env:DMS_OLLAMA_CHAT_MODEL = "qwen3:4b"
+$env:DMS_OLLAMA_CHAT_MODEL = "qwen3.5:4b"
 $env:DMS_OLLAMA_PLANNER_MODEL = "qwen3:14b"
+$env:DMS_OLLAMA_NUM_CTX = "40960"
 ```
 
 ## 与 MCP、Hook、Skill 的边界

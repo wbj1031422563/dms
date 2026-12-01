@@ -16,11 +16,13 @@ from django.conf import settings
 
 
 DEFAULT_BASE_URL = "http://127.0.0.1:11434"
-DEFAULT_CHAT_MODEL = "qwen3:4b"
+DEFAULT_CHAT_MODEL = "qwen3.5:4b"
 DEFAULT_PLANNER_MODEL = "qwen3:14b"
 DEFAULT_EMBEDDING_MODEL = "bge-m3:latest"
+DEFAULT_NUM_CTX = 40960
 LEGACY_CHAT_MODELS = frozenset({"qwen:14b", "qwen2:7b", "qwen2:14b", "qwen2.5:7b"})
 CHAT_MODEL_CANDIDATES = (
+    "qwen3.5:4b",
     "qwen3:4b",
     "qwen3:14b",
     "qwen3:8b",
@@ -45,6 +47,7 @@ class OllamaSettings:
     planner_model: str
     embedding_model: str
     timeout_seconds: float
+    num_ctx: int = DEFAULT_NUM_CTX
 
     @classmethod
     def from_django(cls) -> "OllamaSettings":
@@ -55,6 +58,7 @@ class OllamaSettings:
             planner_model=str(getattr(settings, "OLLAMA_PLANNER_MODEL", DEFAULT_PLANNER_MODEL)),
             embedding_model=str(getattr(settings, "OLLAMA_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL)),
             timeout_seconds=float(getattr(settings, "OLLAMA_TIMEOUT_SECONDS", 30)),
+            num_ctx=int(getattr(settings, "OLLAMA_NUM_CTX", DEFAULT_NUM_CTX)),
         )
 
 
@@ -128,6 +132,7 @@ class OllamaClient:
             "messages": messages,
             "stream": stream,
             "think": think,
+            "options": {"num_ctx": self.config.num_ctx},
         }
         if tools:
             payload["tools"] = tools
