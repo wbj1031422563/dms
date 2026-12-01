@@ -5,7 +5,10 @@
         <h3>SSO 管理中心</h3>
         <p>统一查看认证通道、应用接入、验证状态、健康状态和最近认证审计。</p>
       </div>
-      <el-button :icon="Refresh" @click="reload">刷新概览</el-button>
+      <div class="sso-summary__toolbar-actions">
+        <el-button plain @click="router.push('/agent-center')">智能能力中心</el-button>
+        <el-button :icon="Refresh" @click="reload">刷新概览</el-button>
+      </div>
     </div>
 
     <el-alert
@@ -182,9 +185,11 @@
 import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
+import { useRouter } from 'vue-router';
 import { GetAuthConfig, GetManagementSummary, GetRuntimeStatus, GetSourceRegistry } from './api';
 
 const loading = ref(false);
+const router = useRouter();
 const summary = ref<any>({
   overview: { total: 0, enabled: 0, ready_for_sso: 0, building: 0, health_unhealthy: 0 },
   channels: [], verification: [], health: [], attention: [],
@@ -283,6 +288,7 @@ onMounted(reload);
 .sso-summary { padding: 4px 4px 24px; }
 .sso-summary__toolbar, .sso-summary__card-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .sso-summary__toolbar { margin-bottom: 16px; h3 { margin: 0 0 6px; font-size: 20px; color: var(--el-text-color-primary); } p { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; } }
+.sso-summary__toolbar-actions { display: flex; gap: 8px; }
 .sso-summary__alert { margin-bottom: 16px; }
 .sso-summary__provider-card { margin-bottom: 16px; }
 .sso-summary__provider-note { margin-bottom: 12px; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
@@ -315,5 +321,5 @@ onMounted(reload);
 .sso-summary__audit-card { grid-column: 1 / -1; }
 @media (max-width: 1100px) { .sso-summary__providers, .sso-summary__sources { grid-template-columns: 1fr 1fr; } .sso-summary__runtime-checks { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .sso-summary__metrics, .sso-summary__grid { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 620px) { .sso-summary__providers, .sso-summary__sources, .sso-summary__runtime-checks, .sso-summary__metrics, .sso-summary__grid { grid-template-columns: 1fr; } .sso-summary__audit-card { grid-column: auto; } }
+@media (max-width: 620px) { .sso-summary__toolbar-actions { width: 100%; } .sso-summary__toolbar-actions .el-button { flex: 1; } .sso-summary__providers, .sso-summary__sources, .sso-summary__runtime-checks, .sso-summary__metrics, .sso-summary__grid { grid-template-columns: 1fr; } .sso-summary__audit-card { grid-column: auto; } }
 </style>

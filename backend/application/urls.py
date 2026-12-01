@@ -161,6 +161,7 @@ My_Urls = (
         path('', include('party_committee.urls')),
         path('', include('business_flow.urls')),
         path('', include('sso_apps.urls')),
+        path('', include('agent_registry.urls')),
         path('', include('bi_report.urls')),
         path('', include('feedback.urls')),
         # 门户引擎（首页结构 / 管理端 CRUD / 个人布局与组件市场）

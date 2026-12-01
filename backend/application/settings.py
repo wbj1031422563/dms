@@ -85,6 +85,7 @@ My_APPS = [
     "feedback",
     "portal",
     "agent_runtime.apps.AgentRuntimeConfig",
+    "agent_registry.apps.AgentRegistryConfig",
     "dvadmin.gallery",
     "dvadmin.product",
 ]

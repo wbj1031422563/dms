@@ -176,6 +176,15 @@ export const staticRoutes: Array<RouteRecordRaw> = [
 			title: '任务中心',
 		},
 	},
+	{
+		// 智能能力治理中心：管理 Agent、MCP 服务和工具风险，不承载业务密钥
+		path: '/agent-center',
+		name: 'agentCenter',
+		component: () => import('/@/views/agentCenter/index.vue'),
+		meta: {
+			title: '智能能力中心',
+		},
+	},
 	// 注意：「页面引导管理」已改为后端菜单驱动（帮助中心 → 页面引导，dvadmin_system_menu），
 	// 这里不再注册静态路由，避免与动态路由重复（component: pageGuide/index）
 ];
