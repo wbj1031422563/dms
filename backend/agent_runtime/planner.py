@@ -20,6 +20,7 @@ from .tool_registry import tool_catalog, tool_codes
 
 PLANNER_INTENTS = (
     "help",
+    "compound_readonly",
     "profile",
     "task_center",
     "portal_search",
@@ -51,6 +52,7 @@ GUARDED_INTENTS = frozenset(
         "business_write",
     }
 )
+NON_OVERRIDE_INTENTS = frozenset({"compound_readonly"})
 PLANNER_MODES = frozenset({"off", "shadow", "hybrid", "llm"})
 
 PLANNER_TOOL = {
@@ -93,6 +95,8 @@ class PlannerSettings:
     base_url: str
     api_key: str
     timeout_seconds: float
+    fallback_model: str
+    response_synthesis_enabled: bool
 
     @classmethod
     def from_django(cls) -> "PlannerSettings":
@@ -119,6 +123,9 @@ class PlannerSettings:
                 getattr(settings, "AGENT_PLANNER_API_KEY", "")
                 or getattr(settings, "AGENT_OPENAI_COMPATIBLE_API_KEY", "")
             )
+        fallback_model = str(getattr(settings, "AGENT_PLANNER_FALLBACK_MODEL", "") or "").strip()
+        if provider == "ollama" and not fallback_model:
+            fallback_model = "qwen3:14b"
         mode = str(getattr(settings, "AGENT_PLANNER_MODE", "hybrid") or "hybrid").strip().lower()
         return cls(
             enabled=bool(getattr(settings, "AGENT_PLANNER_ENABLED", False)),
@@ -128,6 +135,8 @@ class PlannerSettings:
             base_url=base_url,
             api_key=api_key,
             timeout_seconds=float(getattr(settings, "AGENT_PLANNER_TIMEOUT_SECONDS", 30)),
+            fallback_model=fallback_model,
+            response_synthesis_enabled=bool(getattr(settings, "AGENT_RESPONSE_SYNTHESIS_ENABLED", True)),
         )
 
 
@@ -139,6 +148,8 @@ def planner_status() -> dict[str, Any]:
         "mode": config.mode,
         "provider": config.provider,
         "model": config.model,
+        "fallback_model": config.fallback_model,
+        "response_synthesis_enabled": config.response_synthesis_enabled,
         "base_url": config.base_url,
         "fallback": "deterministic_rules",
         "supported_providers": ["ollama", "openai_compatible"],
@@ -146,7 +157,13 @@ def planner_status() -> dict[str, Any]:
     }
 
 
-def _openai_compatible_chat(config: PlannerSettings, messages: list[dict[str, Any]]) -> dict[str, Any]:
+def _openai_compatible_chat(
+    config: PlannerSettings,
+    messages: list[dict[str, Any]],
+    *,
+    tools: list[dict[str, Any]] | None = None,
+    model: str | None = None,
+) -> dict[str, Any]:
     base_url = config.base_url
     if not base_url.endswith("/v1"):
         base_url = f"{base_url}/v1"
@@ -154,12 +171,13 @@ def _openai_compatible_chat(config: PlannerSettings, messages: list[dict[str, An
     if config.api_key:
         headers["Authorization"] = f"Bearer {config.api_key}"
     payload = {
-        "model": config.model,
+        "model": model or config.model,
         "messages": messages,
-        "tools": [PLANNER_TOOL],
         "temperature": 0,
         "stream": False,
     }
+    if tools:
+        payload["tools"] = tools
     try:
         response = requests.post(
             f"{base_url}/chat/completions",
@@ -180,12 +198,18 @@ def _openai_compatible_chat(config: PlannerSettings, messages: list[dict[str, An
     return {"message": message, "model": data.get("model") if isinstance(data, dict) else config.model}
 
 
-def _provider_chat(config: PlannerSettings, messages: list[dict[str, Any]]) -> dict[str, Any]:
+def _provider_chat(
+    config: PlannerSettings,
+    messages: list[dict[str, Any]],
+    *,
+    tools: list[dict[str, Any]] | None = None,
+    model: str | None = None,
+) -> dict[str, Any]:
     try:
         if config.provider == "ollama":
             client = OllamaClient()
-            return client.chat(messages, model=config.model, tools=[PLANNER_TOOL], think=False)
-        return _openai_compatible_chat(config, messages)
+            return client.chat(messages, model=model or config.model, tools=tools, think=False)
+        return _openai_compatible_chat(config, messages, tools=tools, model=model)
     except OllamaError as exc:
         raise PlannerProviderError(exc.code, exc.message) from exc
 
@@ -224,37 +248,119 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
         "查询耗材库存用 dms_office_supply_catalog_lookup，发起耗材领用用 dms_process_action_start。"
     )
     user_payload = {"message": message[:2000], "session": _planner_context(context)}
-    try:
-        response = _provider_chat(
-            config,
-            [
-                {"role": "system", "content": system},
-                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
-            ],
-        )
-        message_payload = response.get("message") if isinstance(response.get("message"), dict) else {}
-        call = _safe_tool_call(message_payload)
-        if not call or call.get("name") != "dms_plan_portal_request":
-            return {**base, "status": "no_proposal"}
-        arguments = call.get("arguments") if isinstance(call.get("arguments"), dict) else {}
-        intent = str(arguments.get("intent") or "")
-        if intent not in PLANNER_INTENTS:
-            return {**base, "status": "invalid_proposal"}
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+    ]
+    errors = []
+    models = [config.model]
+    if config.fallback_model and config.fallback_model not in models:
+        models.append(config.fallback_model)
+    for index, model in enumerate(models):
         try:
-            confidence = max(0.0, min(1.0, float(arguments.get("confidence", 0))))
-        except (TypeError, ValueError):
-            confidence = 0.0
-        return {
-            **base,
-            "status": "ok",
-            "intent": intent,
-            "confidence": round(confidence, 3),
-            "tool_code": str(arguments.get("tool_code") or ""),
-            "tool_arguments": arguments.get("arguments") if isinstance(arguments.get("arguments"), dict) else {},
-            "tool_call_id": call.get("id", ""),
-        }
-    except PlannerProviderError as exc:
-        return {**base, "status": "error", "error": {"code": exc.code, "message": exc.message}}
+            response = _provider_chat(config, messages, tools=[PLANNER_TOOL], model=model)
+            message_payload = response.get("message") if isinstance(response.get("message"), dict) else {}
+            call = _safe_tool_call(message_payload)
+            if not call or call.get("name") != "dms_plan_portal_request":
+                errors.append({"model": model, "code": "NO_PROPOSAL"})
+                continue
+            arguments = call.get("arguments") if isinstance(call.get("arguments"), dict) else {}
+            intent = str(arguments.get("intent") or "")
+            if intent not in PLANNER_INTENTS:
+                errors.append({"model": model, "code": "INVALID_PROPOSAL"})
+                continue
+            try:
+                confidence = max(0.0, min(1.0, float(arguments.get("confidence", 0))))
+            except (TypeError, ValueError):
+                confidence = 0.0
+            return {
+                **base,
+                "status": "ok",
+                "model": str(response.get("model") or model),
+                "fallback_used": index > 0,
+                "intent": intent,
+                "confidence": round(confidence, 3),
+                "tool_code": str(arguments.get("tool_code") or ""),
+                "tool_arguments": arguments.get("arguments") if isinstance(arguments.get("arguments"), dict) else {},
+                "tool_call_id": call.get("id", ""),
+            }
+        except PlannerProviderError as exc:
+            errors.append({"model": model, "code": exc.code, "message": exc.message})
+    if errors and all(item.get("code") == "NO_PROPOSAL" for item in errors):
+        return {**base, "status": "no_proposal", "attempts": errors}
+    last_error = errors[-1] if errors else {"code": "PLANNER_UNAVAILABLE", "message": "没有可用的模型规划结果。"}
+    return {**base, "status": "error", "attempts": errors, "error": {"code": last_error.get("code"), "message": last_error.get("message", "模型规划失败。")}}
+
+
+def _provider_models(config: PlannerSettings) -> list[str]:
+    models = [config.model]
+    if config.fallback_model and config.fallback_model not in models:
+        models.append(config.fallback_model)
+    return models
+
+
+def _clean_answer(content: Any) -> str:
+    text = str(content or "").strip()
+    if "</think>" in text:
+        text = text.split("</think>", 1)[1].strip()
+    if text.startswith("```") and text.endswith("```"):
+        text = text[3:-3].strip()
+    return text[:2400]
+
+
+def synthesize_assistant_answer(
+    user_message: str,
+    deterministic_answer: str,
+    cards: list[dict[str, Any]],
+    plan: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Rewrite a verified result for readability without adding facts or tools."""
+    config = PlannerSettings.from_django()
+    base = {
+        "status": "disabled" if not config.enabled or config.mode == "off" or not config.response_synthesis_enabled else "unavailable",
+        "provider": config.provider,
+        "model": config.model,
+        "fallback_used": False,
+    }
+    if base["status"] == "disabled":
+        return base
+    system = (
+        "你是 DMS 门户的结果整理助手。只能依据给定的 deterministic_answer 和 cards 回答，不能补造数量、状态、权限、链接或业务事实。"
+        "请用简洁、自然的中文回应用户原问题；如果问题包含多个只读请求，分段说明每个请求的结果。"
+        "保留空结果和权限过滤提示；不要声称执行了未提供的工具，不要提出写入操作。"
+    )
+    payload = {
+        "user_message": str(user_message or "")[:2000],
+        "intent": plan.get("intent"),
+        "deterministic_answer": str(deterministic_answer or "")[:2400],
+        "cards": cards[:20],
+        "subrequests": plan.get("parameters", {}).get("subrequests", []),
+        "session": _planner_context(context),
+    }
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+    ]
+    errors = []
+    for index, model in enumerate(_provider_models(config)):
+        try:
+            response = _provider_chat(config, messages, model=model)
+            message_payload = response.get("message") if isinstance(response.get("message"), dict) else {}
+            answer = _clean_answer(message_payload.get("content"))
+            if not answer:
+                errors.append({"model": model, "code": "EMPTY_RESPONSE"})
+                continue
+            return {
+                **base,
+                "status": "ok",
+                "model": str(response.get("model") or model),
+                "fallback_used": index > 0,
+                "answer": answer,
+            }
+        except PlannerProviderError as exc:
+            errors.append({"model": model, "code": exc.code, "message": exc.message})
+    return {**base, "status": "error", "attempts": errors}
 
 
 def select_intent(message: str, context: dict[str, Any] | None, rule_intent: str) -> tuple[str, dict[str, Any]]:
@@ -268,7 +374,7 @@ def select_intent(message: str, context: dict[str, Any] | None, rule_intent: str
         # Explicit DMS keywords remain authoritative. The model is used to
         # resolve otherwise ambiguous language, while high-risk and known
         # routes retain the deterministic behavior already covered by tests.
-        if rule_intent in GUARDED_INTENTS or (context and rule_intent != "help" and _planner_context(context).get("has_draft")):
+        if rule_intent in GUARDED_INTENTS or rule_intent in NON_OVERRIDE_INTENTS or (context and rule_intent != "help" and _planner_context(context).get("has_draft")):
             source = "rules_guard"
         elif proposal.get("mode") == "llm" and proposal.get("intent") and proposal.get("intent") != "help":
             selected = str(proposal["intent"])

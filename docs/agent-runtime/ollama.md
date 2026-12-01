@@ -30,6 +30,8 @@ $env:DMS_AGENT_PLANNER_ENABLED = "true"
 $env:DMS_AGENT_PLANNER_MODE = "hybrid" # off / shadow / hybrid / llm
 $env:DMS_AGENT_PLANNER_PROVIDER = "ollama"
 $env:DMS_AGENT_PLANNER_MODEL = "qwen3.5:4b" # 留空时复用 OLLAMA_CHAT_MODEL
+$env:DMS_AGENT_PLANNER_FALLBACK_MODEL = "qwen3:14b" # 主模型不可用时回退
+$env:DMS_AGENT_RESPONSE_SYNTHESIS_ENABLED = "true" # 用模型整理已验证的只读结果
 $env:DMS_AGENT_LOW_RISK_AUTO_EXECUTE = "true" # 仅自动进入低风险填报态，不自动写入/提交
 ```
 
@@ -40,6 +42,28 @@ $env:DMS_AGENT_PLANNER_PROVIDER = "openai_compatible"
 $env:DMS_AGENT_PLANNER_BASE_URL = "http://model-gateway.example/v1"
 $env:DMS_AGENT_PLANNER_MODEL = "your-model"
 $env:DMS_AGENT_PLANNER_API_KEY = "由部署密钥注入"
+
+## Streamable HTTP MCP
+
+DMS 的智能能力中心可以登记 Streamable HTTP MCP 服务，并通过“探测并同步工具”执行：
+
+1. JSON-RPC `initialize`
+2. `notifications/initialized`
+3. 分页 `tools/list`
+
+登记页面只保存地址摘要，不保存或回显 Token。Token 由部署环境注入：
+
+```powershell
+$env:DMS_MCP_SERVER_TOKENS = '{"portal-tools":"<server-token>"}'
+$env:DMS_MCP_CLIENT_ALLOWED_HOSTS = "mcp.example.com"
+$env:DMS_MCP_CLIENT_REQUIRE_HTTPS = "true"
+```
+
+服务探测接口：`POST /api/agent-registry/mcp-servers/<id>/probe/`。探测成功后，会把远端工具的名称、描述和 `inputSchema` 同步到 DMS 工具目录。
+
+只读工具验证接口：`POST /api/agent-registry/mcp-tools/<id>/invoke/`，请求体为 `{ "arguments": {} }`。这个入口只允许 `readonly` 工具；需确认或写入工具必须绑定 `ProcessAction`，由 Agent Runtime 做授权、确认、幂等和审计后再接入。
+
+当前实现的 MCP Client 是 DMS 内部的受控连接器，不会让 Ollama 直接访问任意 URL。模型只能提出结构化工具意图，实际调用仍经过注册表、风险等级和本地策略。
 ```
 
 模式含义：`off` 完全使用 DMS 规则；`shadow` 调用模型但只记录提议；`hybrid` 由模型处理模糊意图、由规则保护明确和高风险意图；`llm` 让模型作为非高风险路由的主选择器，仍保留高风险规则保护。

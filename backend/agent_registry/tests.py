@@ -1,3 +1,6 @@
+import json
+from unittest.mock import patch
+
 from django.test import TestCase
 from django.db import IntegrityError
 from rest_framework.test import APIClient
@@ -5,6 +8,7 @@ from rest_framework.test import APIClient
 from dvadmin.system.models import Users
 
 from .action_services import authorize_process_action
+from .mcp_client import probe_mcp_server
 from .models import AgentDefinition, McpServer, McpTool, ProcessAction, ProcessActionGrant
 
 
@@ -134,6 +138,89 @@ class AgentRegistryApiTests(TestCase):
         McpTool.objects.create(server=server, tool_code="read", name="读取")
         with self.assertRaises(IntegrityError):
             McpTool.objects.create(server=server, tool_code="read", name="重复读取")
+
+    @patch("agent_registry.mcp_client.requests.post")
+    def test_streamable_http_client_initializes_and_lists_tools(self, post):
+        server = McpServer.objects.create(
+            server_code="remote-tools",
+            name="远程工具",
+            transport="streamable_http",
+            endpoint_url="https://mcp.example.test/mcp",
+            auth_mode="none",
+            status="active",
+        )
+
+        def response(payload=None, *, status=200, content_type="application/json"):
+            class FakeResponse:
+                status_code = status
+                headers = {"Content-Type": content_type, "Mcp-Session-Id": "session-1"}
+                content = json.dumps(payload).encode("utf-8") if payload is not None else b""
+                text = content.decode("utf-8")
+
+                @staticmethod
+                def json():
+                    return payload
+
+            return FakeResponse()
+
+        post.side_effect = [
+            response({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": "2025-06-18", "serverInfo": {"name": "demo"}}}),
+            response(None, status=202),
+            response({"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "read_workspace", "description": "读取", "inputSchema": {"type": "object"}}]}}),
+        ]
+
+        result = probe_mcp_server(server)
+
+        self.assertEqual(result["status"], "healthy")
+        self.assertEqual(result["tools"][0]["name"], "read_workspace")
+        self.assertEqual(post.call_count, 3)
+        self.assertEqual(post.call_args_list[0].kwargs["headers"]["Accept"], "application/json, text/event-stream")
+
+    @patch("agent_registry.views.probe_mcp_server")
+    def test_admin_probe_syncs_remote_tool_metadata(self, probe):
+        self.client.force_authenticate(user=self.admin)
+        server = McpServer.objects.create(
+            server_code="sync-tools",
+            name="待同步工具",
+            transport="streamable_http",
+            endpoint_url="https://mcp.example.test/mcp",
+            status="testing",
+        )
+        probe.return_value = {
+            "status": "healthy",
+            "transport": "streamable_http",
+            "endpoint_host": "mcp.example.test",
+            "protocol_version": "2025-06-18",
+            "server_info": {"name": "demo"},
+            "capabilities": {"tools": {}},
+            "tools": [{"name": "read_workspace", "title": "读取工作区", "description": "只读", "inputSchema": {"type": "object"}}],
+        }
+
+        response = self.client.post(f"/api/agent-registry/mcp-servers/{server.id}/probe/", {"sync_tools": True}, format="json")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        server.refresh_from_db()
+        self.assertEqual(server.health_status, "healthy")
+        tool = McpTool.objects.get(server=server, tool_code="read_workspace")
+        self.assertEqual(tool.name, "读取工作区")
+        self.assertEqual(response.data["data"]["synced_tools"][0]["created"], True)
+
+    @patch("agent_registry.views.call_registered_mcp_tool")
+    def test_admin_can_verify_readonly_mcp_tool(self, call_tool):
+        self.client.force_authenticate(user=self.admin)
+        server = McpServer.objects.create(server_code="invoke-tools", name="调用服务", status="active")
+        tool = McpTool.objects.create(server=server, tool_code="read_workspace", name="读取工作区", risk_level="readonly")
+        call_tool.return_value = {"content": [{"type": "text", "text": "ok"}]}
+
+        response = self.client.post(
+            f"/api/agent-registry/mcp-tools/{tool.id}/invoke/",
+            {"arguments": {"scope": "self"}},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        call_tool.assert_called_once_with(tool, {"scope": "self"}, user=self.admin)
+        self.assertEqual(response.data["data"]["result"]["content"][0]["text"], "ok")
 
     def test_admin_can_register_process_action_and_control_grants(self):
         self.client.force_authenticate(user=self.admin)

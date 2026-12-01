@@ -30,7 +30,7 @@ from portal.workspace_search import browse_workspace, search_workspace
 from dvadmin.system.models import Dept
 
 from .models import AgentRun, AgentRunStatus
-from .planner import select_intent
+from .planner import select_intent, synthesize_assistant_answer
 from .probe import build_capability_probe
 from .services import RunTransitionError, append_event, transition_run
 from .tool_registry import validate_tool_request
@@ -43,6 +43,7 @@ SEARCH_SCOPE_KEYWORDS = {
     "bulletins": ("公告", "通知", "资讯", "消息"),
 }
 READ_ONLY_INTENTS = {
+    "compound_readonly",
     "profile",
     "task_center",
     "portal_search",
@@ -98,6 +99,15 @@ def _last_draft(context: dict[str, Any] | None) -> dict[str, Any]:
 
 def _looks_like_form_details(text: str) -> bool:
     return any(keyword in text for keyword in ("耗材：", "耗材:", "物品：", "物品:", "数量", "领用原因", "用途"))
+
+
+def _looks_like_compound_readonly(message: str) -> bool:
+    """Recognize safe multi-query requests before the single-intent router."""
+    text = message.strip().lower()
+    has_task = any(keyword in text for keyword in ("待办", "任务", "已办", "已完成", "工作事项"))
+    has_supply = any(keyword in text for keyword in ("耗材", "库存", "耗材内容", "耗材目录", "耗材台账"))
+    has_write = any(keyword in text for keyword in ("发起", "创建", "新建", "提交", "修改", "删除", "保存", "确认提交"))
+    return has_task and has_supply and not has_write
 
 
 def _parse_draft_form(message: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -222,6 +232,8 @@ def _classify(message: str, context: dict[str, Any] | None = None) -> str:
         return "safety_plan"
     if any(keyword in text for keyword in CAPABILITY_PROBE_KEYWORDS):
         return "capability_probe"
+    if _looks_like_compound_readonly(message):
+        return "compound_readonly"
     if _direct_action(text, DRAFT_SAVE_KEYWORDS):
         return "draft_save"
     if _has_action_context(context):
@@ -371,6 +383,13 @@ def _search_request(message: str) -> tuple[str, str]:
 def _office_supply_search(message: str) -> str:
     query = message.strip().lower()
     for phrase in (
+        "我有哪些待办",
+        "我有什么待办",
+        "整理一下",
+        "整理",
+        "待办",
+        "任务",
+        "内容",
         "查询耗材目录",
         "查看耗材目录",
         "耗材目录",
@@ -393,6 +412,8 @@ def _office_supply_search(message: str) -> str:
         "中的",
         "里面",
         "的",
+        "？",
+        "?",
     ):
         query = query.replace(phrase, " ")
     return re.sub(r"\s+", " ", query).strip()
@@ -611,7 +632,20 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             "requires_confirmation": False,
             "reason": "未识别到业务写入动作",
         }
-    if intent == "task_center":
+    if intent == "compound_readonly":
+        parameters["task_tab"] = _task_tab(message)
+        parameters["query"] = _office_supply_search(message)
+        parameters["subrequests"] = [
+            {"intent": "task_center", "tool": "dms_task_center_list", "tab": parameters["task_tab"]},
+            {"intent": "office_supply_catalog", "tool": "dms_office_supply_catalog_lookup", "query": parameters["query"]},
+        ]
+        steps.extend(
+            [
+                {"id": "task-list", "tool": "dms_task_center_list", "input": {"tab": parameters["task_tab"]}},
+                {"id": "office-supply-catalog", "tool": "dms_office_supply_catalog_lookup", "input": {"query": parameters["query"]}},
+            ]
+        )
+    elif intent == "task_center":
         parameters["tab"] = _task_tab(message)
         steps.append({"id": "task-list", "tool": "dms_task_center_list", "input": {"tab": parameters["tab"]}})
     elif intent == "portal_search":
@@ -662,10 +696,11 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             }
         )
     planner_tool_code = str(planner.get("tool_code") or "")
+    expected_tool = steps[0]["tool"] if len(steps) == 1 else ""
     planner["tool_request"] = (
         validate_tool_request(
             planner_tool_code,
-            expected_tool=steps[0]["tool"] if steps else "",
+            expected_tool=expected_tool,
             policy=policy,
         )
         if planner_tool_code
@@ -769,6 +804,30 @@ def _execute_intent(
 ) -> tuple[str, str, list[dict[str, Any]], str | None]:
     execution_meta = execution_meta if execution_meta is not None else {}
     intent = plan["intent"]
+    if intent == "compound_readonly":
+        task_tab = plan["parameters"].get("task_tab") or "pending"
+        task_payload = build_task_center(user, task_tab)
+        supply_payload = _office_supply_catalog(user, message)
+        task_count = task_payload.get("counts", {}).get(task_tab, len(task_payload.get("items", [])))
+        supply_count = supply_payload.get("total", 0)
+        task_summary = (
+            f"有 {task_count} 项待处理任务" if task_tab == "pending" and task_count else
+            "没有待处理任务" if task_tab == "pending" else
+            f"有 {task_count} 项已处理事项"
+        )
+        supply_summary = (
+            f"耗材目录有 {supply_count} 条可查看记录，展示前 {len(supply_payload.get('items', []))} 条"
+            if supply_count
+            else "耗材目录没有找到匹配记录"
+        )
+        answer = f"我分别整理了两部分：\n1. 待办：{task_summary}。\n2. 耗材：{supply_summary}。"
+        cards = _task_cards(task_payload) + _office_supply_catalog_cards(supply_payload)
+        execution_meta["compound_results"] = {
+            "task_center": {"tab": task_tab, "count": task_count},
+            "office_supply_catalog": {"query": supply_payload.get("query", ""), "total": supply_count, "shown": len(supply_payload.get("items", []))},
+        }
+        return intent, answer, cards, task_tab
+
     if intent == "task_center":
         tab = plan["parameters"]["tab"]
         payload = build_task_center(user, tab)
@@ -1037,7 +1096,6 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
         context = run.session.context if run.session and isinstance(run.session.context, dict) else {}
         plan = plan_assistant_request(message, context, user=user)
         intent = plan["intent"]
-        tool_name = plan["steps"][0]["tool"] if plan["steps"] else None
         if plan.get("planner"):
             append_event(run, "planning.intent_route", plan["planner"])
             tool_request = plan["planner"].get("tool_request") or {}
@@ -1047,11 +1105,25 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
         append_event(run, "policy.evaluated", plan["policy"])
         if plan["policy"]["decision"] in {"preview_only", "deny"}:
             append_event(run, "policy.blocked", {"intent": intent, "reason": plan["policy"]["reason"]})
-        if tool_name:
-            append_event(run, "tool.call", {"tool": tool_name, "intent": intent, "input": plan["steps"][0]["input"]})
+        for step in plan.get("steps", []):
+            append_event(run, "tool.call", {"tool": step["tool"], "intent": intent, "input": step.get("input", {})})
 
         execution_meta: dict[str, Any] = {"command_id": run.request_id or str(run.run_id)}
         intent, answer, cards, task_tab = _execute_intent(user, message, plan, execution_meta)
+        answer_synthesis = {"status": "disabled"}
+        if plan["policy"]["decision"] == "allow" and intent in READ_ONLY_INTENTS:
+            answer_synthesis = synthesize_assistant_answer(message, answer, cards, plan, context)
+            if answer_synthesis.get("status") == "ok" and answer_synthesis.get("answer"):
+                answer = answer_synthesis["answer"]
+                append_event(
+                    run,
+                    "output.model",
+                    {
+                        "provider": answer_synthesis.get("provider"),
+                        "model": answer_synthesis.get("model"),
+                        "fallback_used": answer_synthesis.get("fallback_used", False),
+                    },
+                )
         if run.session:
             session_context = dict(run.session.context or {})
             recent = list(session_context.get("recent_requests") or [])
@@ -1065,11 +1137,11 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
             session_context["recent_requests"] = recent[-6:]
             run.session.context = session_context
             run.session.save(update_fields=["context", "last_activity_at", "update_datetime"])
-        if tool_name:
+        for step in plan.get("steps", []):
             append_event(
                 run,
                 "tool.result",
-                {"tool": tool_name, "intent": intent, "card_count": len(cards), **({"tab": task_tab} if task_tab else {})},
+                {"tool": step["tool"], "intent": intent, "card_count": len(cards), **({"tab": task_tab} if task_tab and step["tool"] == "dms_task_center_list" else {})},
             )
 
         for chunk in _text_chunks(answer):
@@ -1093,6 +1165,12 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
                 "command_id": execution_meta.get("command_id"),
                 "session_state": execution_meta.get("session_state"),
                 "action_authorization": plan["parameters"].get("action_authorization"),
+                "answer_source": "model" if answer_synthesis.get("status") == "ok" else "deterministic",
+                "answer_synthesis": {
+                    key: answer_synthesis.get(key)
+                    for key in ("status", "provider", "model", "fallback_used")
+                    if key in answer_synthesis
+                },
                 **({"tab": task_tab} if task_tab else {}),
             },
         )

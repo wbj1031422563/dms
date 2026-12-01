@@ -1,3 +1,4 @@
+import json
 import os
 
 from application.settings import BASE_DIR
@@ -63,9 +64,21 @@ AGENT_PLANNER_ENABLED = os.environ.get("DMS_AGENT_PLANNER_ENABLED", "true").lowe
 AGENT_PLANNER_MODE = os.environ.get("DMS_AGENT_PLANNER_MODE", "hybrid")
 AGENT_PLANNER_PROVIDER = os.environ.get("DMS_AGENT_PLANNER_PROVIDER", "ollama")
 AGENT_PLANNER_MODEL = os.environ.get("DMS_AGENT_PLANNER_MODEL", "")
+AGENT_PLANNER_FALLBACK_MODEL = os.environ.get("DMS_AGENT_PLANNER_FALLBACK_MODEL", "qwen3:14b")
 AGENT_PLANNER_BASE_URL = os.environ.get("DMS_AGENT_PLANNER_BASE_URL", "")
 AGENT_PLANNER_API_KEY = os.environ.get("DMS_AGENT_PLANNER_API_KEY", "")
 AGENT_PLANNER_TIMEOUT_SECONDS = float(os.environ.get("DMS_AGENT_PLANNER_TIMEOUT_SECONDS", "30"))
+AGENT_RESPONSE_SYNTHESIS_ENABLED = os.environ.get("DMS_AGENT_RESPONSE_SYNTHESIS_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
+
+# Streamable HTTP MCP client. Secrets are injected by deployment environment only.
+MCP_CLIENT_TIMEOUT_SECONDS = float(os.environ.get("DMS_MCP_CLIENT_TIMEOUT_SECONDS", "20"))
+MCP_CLIENT_REQUIRE_HTTPS = os.environ.get("DMS_MCP_CLIENT_REQUIRE_HTTPS", "false").lower() in {"1", "true", "yes", "on"}
+MCP_CLIENT_ALLOWED_HOSTS = tuple(item.strip().lower() for item in os.environ.get("DMS_MCP_CLIENT_ALLOWED_HOSTS", "").split(",") if item.strip())
+MCP_CLIENT_ORIGIN = os.environ.get("DMS_MCP_CLIENT_ORIGIN", "")
+try:
+    MCP_SERVER_TOKENS = json.loads(os.environ.get("DMS_MCP_SERVER_TOKENS", "{}"))
+except json.JSONDecodeError:
+    MCP_SERVER_TOKENS = {}
 AGENT_OPENAI_COMPATIBLE_BASE_URL = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_BASE_URL", "http://127.0.0.1:8001/v1")
 AGENT_OPENAI_COMPATIBLE_MODEL = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_MODEL", "")
 AGENT_OPENAI_COMPATIBLE_API_KEY = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_API_KEY", "")

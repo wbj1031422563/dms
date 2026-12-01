@@ -39,9 +39,22 @@ AGENT_PLANNER_ENABLED = str(_agent_planner_enabled_value).strip().lower() in {"1
 AGENT_PLANNER_MODE = os.getenv("DMS_AGENT_PLANNER_MODE", locals().get("AGENT_PLANNER_MODE", "hybrid"))
 AGENT_PLANNER_PROVIDER = os.getenv("DMS_AGENT_PLANNER_PROVIDER", locals().get("AGENT_PLANNER_PROVIDER", "ollama"))
 AGENT_PLANNER_MODEL = os.getenv("DMS_AGENT_PLANNER_MODEL", locals().get("AGENT_PLANNER_MODEL", ""))
+AGENT_PLANNER_FALLBACK_MODEL = os.getenv("DMS_AGENT_PLANNER_FALLBACK_MODEL", locals().get("AGENT_PLANNER_FALLBACK_MODEL", "qwen3:14b"))
 AGENT_PLANNER_BASE_URL = os.getenv("DMS_AGENT_PLANNER_BASE_URL", locals().get("AGENT_PLANNER_BASE_URL", ""))
 AGENT_PLANNER_API_KEY = os.getenv("DMS_AGENT_PLANNER_API_KEY", locals().get("AGENT_PLANNER_API_KEY", ""))
 AGENT_PLANNER_TIMEOUT_SECONDS = float(os.getenv("DMS_AGENT_PLANNER_TIMEOUT_SECONDS", locals().get("AGENT_PLANNER_TIMEOUT_SECONDS", 30)))
+_agent_response_synthesis_value = os.getenv("DMS_AGENT_RESPONSE_SYNTHESIS_ENABLED", locals().get("AGENT_RESPONSE_SYNTHESIS_ENABLED", True))
+AGENT_RESPONSE_SYNTHESIS_ENABLED = str(_agent_response_synthesis_value).strip().lower() in {"1", "true", "yes", "on"}
+MCP_CLIENT_TIMEOUT_SECONDS = float(os.getenv("DMS_MCP_CLIENT_TIMEOUT_SECONDS", locals().get("MCP_CLIENT_TIMEOUT_SECONDS", 20)))
+_mcp_require_https_value = os.getenv("DMS_MCP_CLIENT_REQUIRE_HTTPS", locals().get("MCP_CLIENT_REQUIRE_HTTPS", False))
+MCP_CLIENT_REQUIRE_HTTPS = str(_mcp_require_https_value).strip().lower() in {"1", "true", "yes", "on"}
+MCP_CLIENT_ALLOWED_HOSTS = tuple(
+    item.strip().lower()
+    for item in str(os.getenv("DMS_MCP_CLIENT_ALLOWED_HOSTS", ",".join(locals().get("MCP_CLIENT_ALLOWED_HOSTS", ())))).split(",")
+    if item.strip()
+)
+MCP_CLIENT_ORIGIN = os.getenv("DMS_MCP_CLIENT_ORIGIN", locals().get("MCP_CLIENT_ORIGIN", ""))
+MCP_SERVER_TOKENS = locals().get("MCP_SERVER_TOKENS", {})
 AGENT_OPENAI_COMPATIBLE_BASE_URL = os.getenv("DMS_AGENT_OPENAI_COMPATIBLE_BASE_URL", locals().get("AGENT_OPENAI_COMPATIBLE_BASE_URL", "http://127.0.0.1:8001/v1"))
 AGENT_OPENAI_COMPATIBLE_MODEL = os.getenv("DMS_AGENT_OPENAI_COMPATIBLE_MODEL", locals().get("AGENT_OPENAI_COMPATIBLE_MODEL", ""))
 AGENT_OPENAI_COMPATIBLE_API_KEY = os.getenv("DMS_AGENT_OPENAI_COMPATIBLE_API_KEY", locals().get("AGENT_OPENAI_COMPATIBLE_API_KEY", ""))

@@ -123,6 +123,34 @@ class AgentRuntimeApiTests(TestCase):
         self.assertIn("output.delta", event_types)
         self.assertIn("run.completed", event_types)
 
+    def test_portal_assistant_executes_compound_readonly_request(self):
+        self.client.force_authenticate(user=self.user)
+        with patch(
+            "agent_runtime.assistant.build_task_center",
+            return_value={"items": [{"id": 1, "title": "耗材审批", "status": "pending", "status_label": "待处理"}], "counts": {"pending": 1}},
+        ) as build_tasks, patch(
+            "agent_runtime.assistant._office_supply_catalog",
+            return_value={
+                "query": "",
+                "total": 1,
+                "items": [{"id": 2, "name": "中性笔", "category_label": "办公用品", "spec": "0.5", "quantity": 10, "unit": "支", "stock_status": "available", "stock_status_label": "有库存", "target": {}}],
+            },
+        ) as supply_catalog:
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": "我有哪些待办？整理一下耗材内容"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "compound_readonly")
+        self.assertEqual([card["kind"] for card in result["cards"]], ["task", "supply"])
+        build_tasks.assert_called_once_with(self.user, "pending")
+        supply_catalog.assert_called_once_with(self.user, "我有哪些待办？整理一下耗材内容")
+        event_types = list(AgentEvent.objects.filter(run__run_id=response.data["data"]["run_id"]).values_list("event_type", flat=True))
+        self.assertEqual(event_types.count("tool.call"), 2)
+        self.assertEqual(event_types.count("tool.result"), 2)
+
     def test_portal_assistant_search_uses_permission_scoped_service(self):
         self.client.force_authenticate(user=self.user)
         with patch(

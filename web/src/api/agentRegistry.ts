@@ -110,6 +110,22 @@ export function createMcpServer(data: Record<string, unknown>) {
 	return request<{ data: McpServer }>({ url: '/api/agent-registry/mcp-servers/', method: 'post', data });
 }
 
+export function probeMcpServer(serverId: number, syncTools = true) {
+	return request<{ data: { server: McpServer; probe: Record<string, unknown>; remote_tools: Array<Record<string, unknown>>; synced_tools: Array<Record<string, unknown>>; skipped_tools: Array<Record<string, unknown>> } }>({
+		url: `/api/agent-registry/mcp-servers/${serverId}/probe/`,
+		method: 'post',
+		data: { sync_tools: syncTools },
+	});
+}
+
+export function invokeReadonlyMcpTool(toolId: number, argumentsValue: Record<string, unknown> = {}) {
+	return request<{ data: { tool: McpTool; result: Record<string, unknown> } }>({
+		url: `/api/agent-registry/mcp-tools/${toolId}/invoke/`,
+		method: 'post',
+		data: { arguments: argumentsValue },
+	});
+}
+
 export function createProcessAction(data: Record<string, unknown>) {
 	return request<{ data: ProcessAction }>({ url: '/api/agent-registry/process-actions/', method: 'post', data });
 }

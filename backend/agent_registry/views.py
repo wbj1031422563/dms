@@ -1,5 +1,6 @@
 from django.db.models import Count
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
@@ -8,6 +9,7 @@ from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 from agent_runtime.models import AgentRun
 
 from .models import AgentDefinition, McpServer, McpTool, ProcessAction, ProcessActionGrant
+from .mcp_client import McpClientError, call_registered_mcp_tool, probe_mcp_server
 from .permissions import AgentRegistryAdminPermission
 from .serializers import (
     AgentDefinitionSerializer,
@@ -120,6 +122,63 @@ class McpServerDetailView(APIView):
         return DetailResponse(data=_server_serializer(instance), msg="MCP 服务已停用")
 
 
+class McpServerProbeView(APIView):
+    """Connect to one registered Streamable HTTP MCP and sync its tool catalog."""
+
+    permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
+
+    def post(self, request, pk):
+        server = get_object_or_404(McpServer, pk=pk)
+        sync_tools = request.data.get("sync_tools", True)
+        if isinstance(sync_tools, str):
+            sync_tools = sync_tools.lower() in {"1", "true", "yes", "on"}
+        try:
+            probe = probe_mcp_server(server)
+        except McpClientError as exc:
+            server.health_status = "unhealthy"
+            server.last_health_checked_at = timezone.now()
+            server.save(update_fields=("health_status", "last_health_checked_at", "update_datetime"))
+            return ErrorResponse(msg=f"{exc.code}: {exc.message}", code=4000, status=400)
+
+        synced = []
+        skipped = []
+        if sync_tools:
+            for remote_tool in probe.get("tools", []):
+                tool_code = str(remote_tool.get("name") or "").strip()
+                if not tool_code or len(tool_code) > 96 or any(char.isupper() or char in " /\\:" for char in tool_code):
+                    skipped.append({"name": tool_code, "reason": "工具名不符合 DMS 工具标识规范"})
+                    continue
+                tool, created = McpTool.objects.update_or_create(
+                    server=server,
+                    tool_code=tool_code,
+                    defaults={
+                        "name": str(remote_tool.get("title") or remote_tool.get("name") or tool_code)[:128],
+                        "input_schema": remote_tool.get("inputSchema") if isinstance(remote_tool.get("inputSchema"), dict) else {},
+                        "description": str(remote_tool.get("description") or "")[:255],
+                    },
+                )
+                # update_or_create cannot use a conditional creator in defaults;
+                # only newly registered metadata is attributed to the probing admin.
+                if created and tool.creator_id != request.user.id:
+                    tool.creator = request.user
+                    tool.save(update_fields=("creator", "update_datetime"))
+                synced.append({"id": tool.id, "tool_code": tool.tool_code, "created": created})
+
+        server.health_status = "healthy"
+        server.last_health_checked_at = timezone.now()
+        server.save(update_fields=("health_status", "last_health_checked_at", "update_datetime"))
+        return DetailResponse(
+            data={
+                "server": _server_serializer(server),
+                "probe": {key: value for key, value in probe.items() if key != "tools"},
+                "remote_tools": probe.get("tools", []),
+                "synced_tools": synced,
+                "skipped_tools": skipped,
+            },
+            msg="MCP 服务连接成功，工具目录已同步" if sync_tools else "MCP 服务连接成功",
+        )
+
+
 class McpToolCollectionView(APIView):
     permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
 
@@ -130,6 +189,28 @@ class McpToolCollectionView(APIView):
         if not serializer.is_valid():
             return ErrorResponse(msg=str(serializer.errors), code=4000, status=400)
         return DetailResponse(data=McpToolSerializer(serializer.save(creator=request.user)).data, msg="MCP 工具已登记")
+
+
+class McpToolInvokeView(APIView):
+    """Admin verification endpoint for registered read-only MCP tools."""
+
+    permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
+
+    def post(self, request, pk):
+        tool = get_object_or_404(McpTool.objects.select_related("server"), pk=pk)
+        if tool.risk_level != "readonly":
+            return ErrorResponse(msg="验证入口只允许调用只读 MCP 工具；写入工具必须绑定 ProcessAction。", code=4000, status=400)
+        arguments = request.data.get("arguments", {})
+        if not isinstance(arguments, dict):
+            return ErrorResponse(msg="arguments 必须是 JSON 对象。", code=4000, status=400)
+        try:
+            result = call_registered_mcp_tool(tool, arguments, user=request.user)
+        except McpClientError as exc:
+            return ErrorResponse(msg=f"{exc.code}: {exc.message}", code=4000, status=400)
+        return DetailResponse(
+            data={"tool": McpToolSerializer(tool).data, "result": result},
+            msg="只读 MCP 工具调用成功",
+        )
 
 
 class ProcessActionCollectionView(APIView):

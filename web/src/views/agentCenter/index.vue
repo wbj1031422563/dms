@@ -94,6 +94,7 @@
 								<p>{{ server.endpoint_host }} · {{ server.transport }} · {{ server.auth_mode }}</p>
 								<div class="agent-center__meta"><span>工具 {{ server.tool_count }} 个</span><span>健康：{{ healthLabel(server.health_status) }}</span><span>{{ server.owner_department || '责任部门待登记' }}</span></div>
 								<div class="agent-center__tool-tags"><el-tag v-for="tool in server.tools" :key="tool.id" size="small" :type="riskType(tool.risk_level)">{{ tool.name }}</el-tag></div>
+								<div class="agent-center__server-footer"><span>探测会执行 initialize 与 tools/list，不会调用业务工具</span><el-button link type="primary" :loading="probingServerId === server.id" @click="probeServer(server)">探测并同步工具</el-button></div>
 							</article>
 						</div>
 					</el-tab-pane>
@@ -195,7 +196,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, type AgentDefinition, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
+import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, probeMcpServer, type AgentDefinition, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
 import { getOllamaProbe, testOllamaToolCall, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
@@ -203,6 +204,7 @@ const saving = ref(false);
 const errorMessage = ref('');
 const ollamaLoading = ref(false);
 const ollamaTestLoading = ref(false);
+const probingServerId = ref<number | null>(null);
 const ollamaProbe = reactive<OllamaProbe>({ provider: 'ollama', enabled: false, base_url: '', status: 'unavailable' });
 const ollamaToolCall = ref<Record<string, any> | null>(null);
 const activeTab = ref('agents');
@@ -280,6 +282,18 @@ async function testOllama() {
 	} catch (error: any) {
 		ElMessage.error(error?.msg || 'Ollama 工具调用测试失败');
 	} finally { ollamaTestLoading.value = false; }
+}
+
+async function probeServer(server: McpServer) {
+	probingServerId.value = server.id;
+	try {
+		const response = await probeMcpServer(server.id);
+		ElMessage.success(`MCP 已连接，发现 ${response.data?.remote_tools?.length || 0} 个工具，已同步 ${response.data?.synced_tools?.length || 0} 个`);
+		await loadCatalog();
+	} catch (error: any) {
+		ElMessage.error(error?.msg || `${server.name} 探测失败`);
+		await loadCatalog();
+	} finally { probingServerId.value = null; }
 }
 
 function openAgentDialog() { Object.assign(agentForm, { code: '', name: '', scene: '', route_code: '', provider: '', stream_protocol: 'sse', status: 'draft' }); agentDialogVisible.value = true; }
@@ -367,6 +381,7 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); });
 .agent-center__tool-tags, .agent-center__grant-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .agent-center__grant-tags { min-height: 24px; }
 .agent-center__action-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
+.agent-center__server-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__tools { display: grid; gap: 8px; }
 .agent-center__tool-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 14px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; }
 .agent-center__tool-row strong, .agent-center__tool-row code, .agent-center__tool-row p { display: block; }
