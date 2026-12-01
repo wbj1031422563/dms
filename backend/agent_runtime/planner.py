@@ -262,6 +262,9 @@ def select_intent(message: str, context: dict[str, Any] | None, rule_intent: str
         # routes retain the deterministic behavior already covered by tests.
         if rule_intent in GUARDED_INTENTS or (context and rule_intent != "help" and _planner_context(context).get("has_draft")):
             source = "rules_guard"
+        elif proposal.get("mode") == "llm" and proposal.get("intent") and proposal.get("intent") != "help":
+            selected = str(proposal["intent"])
+            source = "model"
         elif rule_intent == "help" and proposal.get("intent") and proposal.get("intent") != "help":
             selected = str(proposal["intent"])
             source = "model"

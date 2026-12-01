@@ -41,6 +41,8 @@ $env:DMS_AGENT_PLANNER_MODEL = "your-model"
 $env:DMS_AGENT_PLANNER_API_KEY = "由部署密钥注入"
 ```
 
+模式含义：`off` 完全使用 DMS 规则；`shadow` 调用模型但只记录提议；`hybrid` 由模型处理模糊意图、由规则保护明确和高风险意图；`llm` 让模型作为非高风险路由的主选择器，仍保留高风险规则保护。
+
 切换后仍由同一个 `dms_plan_portal_request` 结构化工具契约输出意图，DMS 的权限、确认、幂等、审计和业务执行层保持不变。
 
 ## 与 MCP、Hook、Skill 的边界
