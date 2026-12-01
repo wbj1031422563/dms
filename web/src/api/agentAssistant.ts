@@ -4,7 +4,7 @@ import { Session } from '/@/utils/storage';
 import type { AgentRun, AgentRunEvent } from '/@/api/agentRuntime';
 
 export interface AssistantCard {
-	kind: 'task' | 'app' | 'bulletin' | 'source' | 'draft' | 'probe' | 'supply' | 'requisition' | 'process_action' | 'process_action_execution';
+	kind: 'task' | 'app' | 'bulletin' | 'source' | 'draft' | 'probe' | 'supply' | 'requisition' | 'navigation' | 'process_action' | 'process_action_execution';
 	[key: string]: any;
 }
 

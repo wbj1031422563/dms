@@ -49,6 +49,7 @@ READ_ONLY_INTENTS = {
     "action_catalog",
     "compound_readonly",
     "profile",
+    "navigation",
     "task_center",
     "portal_search",
     "source_registry",
@@ -56,6 +57,15 @@ READ_ONLY_INTENTS = {
     "office_supply_catalog",
     "office_supply_requisitions",
 }
+NAVIGATION_VERBS = ("打开", "进入", "跳转到", "前往", "带我去", "导航到", "去")
+NAVIGATION_TARGETS = (
+    (("门户首页", "首页", "工作台"), {"path": "/portal-home", "title": "门户首页"}),
+    (("任务中心", "待办中心", "我的待办", "工作任务"), {"path": "/task-center", "title": "任务中心"}),
+    (("智能助手", "助手对话", "ai助手"), {"path": "/agent-assistant", "title": "智能助手"}),
+    (("智能能力中心", "agent中心", "agent管理", "mcp管理"), {"path": "/agent-center", "title": "智能能力中心"}),
+    (("耗材库存", "耗材台账", "耗材目录"), {"path": "/office_supply_catalog", "title": "办公耗材台账"}),
+    (("耗材领用", "耗材申请", "领用申请"), {"path": "/office_supply_requisition", "title": "耗材领用申请"}),
+)
 SAFETY_PLAN_KEYWORDS = ("安全计划", "执行计划", "提交前计划", "合规计划")
 DRAFT_SAVE_KEYWORDS = ("确认保存草稿", "确认创建草稿", "保存草稿")
 FLOW_CONFIRM_KEYWORDS = ("确认", "继续", "下一步", "开始填写")
@@ -96,6 +106,17 @@ LOW_RISK_AUTO_ACTIONS = frozenset({"office_supply.requisition.start"})
 
 def _direct_action(text: str, phrases: tuple[str, ...]) -> bool:
     return any(phrase in text for phrase in phrases)
+
+
+def _navigation_target(message: str) -> dict[str, Any] | None:
+    """Resolve only registered first-party pages; never accept a model-provided URL."""
+    text = str(message or "").strip().lower()
+    if not any(verb in text for verb in NAVIGATION_VERBS):
+        return None
+    for aliases, target in NAVIGATION_TARGETS:
+        if any(alias in text for alias in aliases):
+            return dict(target)
+    return None
 
 
 def _last_action_plan(context: dict[str, Any] | None) -> dict[str, Any]:
@@ -284,6 +305,8 @@ def _classify(message: str, context: dict[str, Any] | None = None) -> str:
         return "capability_probe"
     if any(keyword in text for keyword in IDENTITY_KEYWORDS):
         return "assistant_identity"
+    if _navigation_target(message):
+        return "navigation"
     if any(keyword in text for keyword in ACTION_CATALOG_KEYWORDS):
         return "action_catalog"
     pending_action = _last_pending_action(context)
@@ -612,7 +635,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             planner["intent_source"] = "model_authorized_action"
     parameters: dict[str, Any] = {}
     steps: list[dict[str, Any]] = []
-    if intent in READ_ONLY_INTENTS or intent == "capability_probe":
+    if (intent in READ_ONLY_INTENTS and intent != "navigation") or intent == "capability_probe":
         policy = {
             "risk_level": "readonly",
             "decision": "allow",
@@ -663,6 +686,14 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             "decision": "deny" if not allowed else "allow" if risk_level == "readonly" or confirmed or experimental else "preview_only",
             "requires_confirmation": bool(allowed and risk_level != "readonly" and not confirmed and not experimental),
             "reason": policy_reason,
+        }
+    elif intent == "navigation":
+        parameters["target"] = _navigation_target(message) or {}
+        policy = {
+            "risk_level": "readonly",
+            "decision": "allow",
+            "requires_confirmation": False,
+            "reason": "仅打开已登记的 DMS 内部页面，不执行业务写入",
         }
     elif intent in {"flow_start", "safety_plan"}:
         parameters["action_plan"] = _action_plan(message, context)
@@ -789,6 +820,8 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         steps.append({"id": "capability-scope", "tool": "dms_source_registry_list", "input": {}})
     elif intent == "capability_probe":
         steps.append({"id": "capability-probe", "tool": "dms_capability_probe", "input": {"mode": "dry_run"}})
+    elif intent == "navigation":
+        steps.append({"id": "navigation-resolve", "tool": "dms_internal_navigation", "input": parameters.get("target") or {}})
     elif intent == "action_catalog":
         parameters["query"] = ""
         steps.append({"id": "action-catalog", "tool": "dms_process_action_catalog", "input": {"scope": "current_user"}})
@@ -892,7 +925,16 @@ def _search_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
                     "kind": "app",
                     **{
                         key: item.get(key)
-                        for key in ("id", "name", "system_code", "access_mode", "verification_status")
+                        for key in (
+                            "id",
+                            "name",
+                            "system_code",
+                            "url",
+                            "access_mode",
+                            "release_state",
+                            "verification_status",
+                            "iam_target_system_id",
+                        )
                         if key in item
                     },
                 }
@@ -1000,6 +1042,11 @@ def _execute_intent(
             [],
             None,
         )
+
+    if intent == "navigation":
+        target = plan["parameters"].get("target") or {}
+        title = target.get("title") or "目标页面"
+        return intent, f"已为你打开“{title}”。", [{"kind": "navigation", "id": target.get("path"), "title": title, "target": target}], None
 
     if intent == "task_center":
         tab = plan["parameters"]["tab"]
@@ -1360,7 +1407,7 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
         execution_meta: dict[str, Any] = {"command_id": run.request_id or str(run.run_id)}
         intent, answer, cards, task_tab = _execute_intent(user, message, plan, execution_meta, run=run)
         answer_synthesis = {"status": "disabled"}
-        if plan["policy"]["decision"] == "allow" and (intent in READ_ONLY_INTENTS or intent == "help" or intent == "process_action_execute"):
+        if plan["policy"]["decision"] == "allow" and (intent in READ_ONLY_INTENTS or intent == "help" or intent == "process_action_execute") and intent != "navigation":
             answer_synthesis = synthesize_assistant_answer(message, answer, cards, plan, context)
             if answer_synthesis.get("status") == "ok" and answer_synthesis.get("answer"):
                 answer = answer_synthesis["answer"]

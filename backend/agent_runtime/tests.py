@@ -227,7 +227,22 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         result = response.data["data"]["result"]
         self.assertEqual(result["intent"], "portal_search")
-        self.assertNotIn("url", result["cards"][0])
+        self.assertEqual(result["cards"][0]["url"], "secret")
+
+    def test_portal_assistant_resolves_registered_page_navigation(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "打开任务中心"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "navigation")
+        self.assertEqual(result["cards"][0]["kind"], "navigation")
+        self.assertEqual(result["cards"][0]["target"], {"path": "/task-center", "title": "任务中心"})
+        self.assertEqual(result["policy"]["decision"], "allow")
+        self.assertIn("dms_internal_navigation", [step["tool"] for step in result["plan"]["steps"]])
 
     def test_portal_assistant_returns_current_department(self):
         self.client.force_authenticate(user=self.user)

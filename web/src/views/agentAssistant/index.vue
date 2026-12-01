@@ -53,7 +53,7 @@
 											<strong>{{ cardTitle(card) }}</strong>
 											<small>{{ cardSubtitle(card) }}</small>
 										</span>
-										<el-icon v-if="card.kind === 'task' && card.target?.path"><ArrowRight /></el-icon>
+										<el-icon v-if="isActionableCard(card)"><ArrowRight /></el-icon>
 									</button>
 								</div>
 								<div v-if="message.actionPlan?.steps?.length" class="assistant-action-plan">
@@ -181,6 +181,8 @@ import { ArrowLeft, ArrowRight, ChatDotRound, Connection, Promotion, Refresh, Vi
 import { useRouter } from 'vue-router';
 import { cancelAgentRun, getAssistantRun, heartbeatAgentRun, sendAssistantMessage, streamAgentRunEvents, type AssistantActionPlan, type AssistantCapabilityProbe, type AssistantCard, type AssistantDraftPreview } from '/@/api/agentAssistant';
 import type { AgentRunEvent, AgentRunStatus } from '/@/api/agentRuntime';
+import type { PortalAppLink } from '/@/types/portalWidget';
+import { launchPortalApp } from '/@/views/portalHome/widgets/appLaunch';
 
 type ChatMessage = { id: string; role: 'assistant' | 'user'; content: string; createdAt: Date; cards?: AssistantCard[]; actionPlan?: AssistantActionPlan; draftPreview?: AssistantDraftPreview; capabilityProbe?: AssistantCapabilityProbe; loading?: boolean };
 
@@ -197,7 +199,17 @@ const messageListRef = ref<HTMLElement>();
 const abortController = ref<AbortController>();
 let heartbeatTimer: number | undefined;
 
-const quickPrompts = ['我有哪些待办？', '我能发起哪些流程？', '查询耗材库存', '探测当前 Agent 能力', '找一下耗材相关系统'];
+const quickPrompts = ['打开任务中心', '打开耗材库存', '我有哪些待办？', '我能发起哪些流程？', '探测当前 Agent 能力', '找一下耗材相关系统'];
+const SAFE_INTERNAL_PATHS = new Set([
+	'/portal-home',
+	'/task-center',
+	'/agent-assistant',
+	'/agent-center',
+	'/office_supply',
+	'/office_supply_catalog',
+	'/office_supply_requisition',
+	'/flowTodo',
+]);
 const runtimeSteps = computed(() => [
 	{ key: 'queued', label: '已接收', hint: '创建可追踪运行', done: ['running', 'completed', 'interrupted', 'failed'].includes(status.value) },
 	{ key: 'running', label: '处理中', hint: '调用权限范围内能力', done: ['completed', 'interrupted', 'failed'].includes(status.value) },
@@ -214,7 +226,7 @@ const activityLabel = computed(() => {
 
 function sleep(milliseconds: number) { return new Promise((resolve) => window.setTimeout(resolve, milliseconds)); }
 function formatTime(value: Date) { return value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
-function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', process_action: '流' } as Record<string, string>)[kind] || '•'; }
+function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', process_action: '流' } as Record<string, string>)[kind] || '•'; }
 function probeStatusType(status: string) { return ({ available: 'success', guarded: 'warning', planned: 'info', blocked: 'danger' } as Record<string, any>)[status] || 'info'; }
 function cardTitle(card: AssistantCard) { return card.title || card.name || card.source_code || '未命名结果'; }
 function cardSubtitle(card: AssistantCard) {
@@ -224,12 +236,19 @@ function cardSubtitle(card: AssistantCard) {
 	if (card.kind === 'draft') return `${card.status_label || '待提交'} · 可继续编辑`;
 	if (card.kind === 'supply') return `${card.stock_status_label || '库存未知'} · ${card.quantity ?? 0} ${card.unit || ''}${card.spec ? ` · ${card.spec}` : ''}`;
 	if (card.kind === 'requisition') return `${card.status_label || '状态未知'} · ${card.purpose || '耗材领用申请'}`;
+	if (card.kind === 'navigation') return `${card.target?.path || 'DMS 页面'} · 点击进入`;
 	if (card.kind === 'process_action') return `${card.action_kind || '流程动作'} · ${card.risk_level || '需授权'} · ${card.executor_type || '受控执行'}`;
 	const ready = (card.capabilities || []).filter((item: any) => item.status === 'ready').length;
 	return `${ready} 项能力已就绪`;
 }
 function isActionableCard(card: AssistantCard) {
-	return ['task', 'draft', 'supply', 'requisition'].includes(card.kind) && Boolean(card.target?.path);
+	if (card.kind === 'app') return Boolean(card.url || card.iam_target_system_id);
+	if (card.kind === 'navigation') return isSafeInternalTarget(card.target);
+	return ['task', 'draft', 'supply', 'requisition'].includes(card.kind) && isSafeInternalTarget(card.target);
+}
+function isSafeInternalTarget(target: any) {
+	const path = String(target?.path || '');
+	return SAFE_INTERNAL_PATHS.has(path) && !path.includes('://') && !path.startsWith('//');
 }
 function stepModeLabel(mode: string) {
 	return ({ server_read: '权限查询', draft_only: '本地草稿', user_review: '用户预览', user_confirm: '等待确认', write_after_confirmation: '确认后写入', audit: '审计记录', clarify: '需要补充' } as Record<string, string>)[mode] || mode;
@@ -293,6 +312,8 @@ async function send() {
 		if (current && finalRun.result?.capability_probe) current.capabilityProbe = finalRun.result.capability_probe;
 		if (current && !current.content) current.content = finalRun.result?.answer || '运行已结束，但没有返回可展示内容。';
 		if (current) current.loading = false;
+		const navigationCard = (finalRun.result?.cards || []).find((card: AssistantCard) => card.kind === 'navigation');
+		if (navigationCard) await openCard(navigationCard);
 	} catch (error: any) {
 		if (error?.name === 'AbortError') return;
 		status.value = 'failed';
@@ -327,8 +348,14 @@ function resetConversation() {
 	draft.value = '';
 }
 
-function openCard(card: AssistantCard) {
-	if ((card.kind === 'task' || card.kind === 'draft') && card.target?.path) void router.push({ path: card.target.path, query: card.target.query });
+async function openCard(card: AssistantCard) {
+	if (card.kind === 'app') {
+		launchPortalApp(card as PortalAppLink, router);
+		return;
+	}
+	if (card.target?.path && isSafeInternalTarget(card.target)) {
+		await router.push({ path: card.target.path, query: card.target.query });
+	}
 }
 
 onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(heartbeatTimer); });
