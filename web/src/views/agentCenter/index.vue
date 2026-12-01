@@ -9,6 +9,7 @@
 				</div>
 				<div class="agent-center__actions">
 					<el-button :icon="Refresh" :loading="loading" @click="loadCatalog">刷新状态</el-button>
+					<el-button plain :loading="ollamaLoading" @click="loadOllamaProbe">探测 Ollama</el-button>
 					<el-button type="success" plain @click="openActionDialog">登记流程动作</el-button>
 					<el-button type="primary" @click="openAgentDialog">登记 Agent</el-button>
 				</div>
@@ -32,6 +33,22 @@
 				<template #title>安全边界</template>
 				<template #default>页面只维护元数据、路由和风险等级；密钥由部署配置或密钥中心注入，业务写入工具必须经过人工确认、幂等校验和审计。</template>
 			</el-alert>
+
+			<el-card shadow="never" class="agent-center__provider-card">
+				<div class="agent-center__tabbar">
+					<div><h2>本地模型提供方</h2><span>Ollama 只负责结构化规划提议，工具执行仍由 Agent Runtime 授权</span></div>
+					<div class="agent-center__actions">
+						<el-button plain :loading="ollamaLoading" @click="loadOllamaProbe">刷新模型</el-button>
+						<el-button type="primary" plain :loading="ollamaTestLoading" :disabled="ollamaProbe.status !== 'healthy'" @click="testOllama">测试只读工具调用</el-button>
+					</div>
+				</div>
+				<el-alert v-if="ollamaProbe.status === 'healthy'" :title="`Ollama ${ollamaProbe.version || ''} · 当前聊天模型 ${ollamaProbe.selected_chat_model || '未选择'}`" type="success" :closable="false" show-icon>
+					<template #default>原生 tools：{{ ollamaProbe.native_tool_calling ? '可用' : '未确认' }} · 发现 {{ ollamaProbe.models?.length || 0 }} 个本地模型</template>
+				</el-alert>
+				<el-alert v-else :title="ollamaProbe.error?.message || 'Ollama 尚未完成探测'" type="warning" :closable="false" show-icon />
+				<div v-if="ollamaProbe.models?.length" class="agent-center__model-tags"><el-tag v-for="model in ollamaProbe.models" :key="model" size="small" :type="model === ollamaProbe.selected_chat_model ? 'success' : undefined">{{ model }}</el-tag></div>
+				<p v-if="ollamaToolCall" class="agent-center__tool-result">工具提议：<code>{{ ollamaToolCall.name || '未返回工具' }}</code> · 参数 <code>{{ JSON.stringify(ollamaToolCall.arguments || {}) }}</code></p>
+			</el-card>
 
 			<el-card shadow="never" class="agent-center__card">
 				<el-tabs v-model="activeTab">
@@ -172,10 +189,15 @@ import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, type AgentDefinition, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
+import { getOllamaProbe, testOllamaToolCall, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
 const saving = ref(false);
 const errorMessage = ref('');
+const ollamaLoading = ref(false);
+const ollamaTestLoading = ref(false);
+const ollamaProbe = reactive<OllamaProbe>({ provider: 'ollama', enabled: false, base_url: '', status: 'unavailable' });
+const ollamaToolCall = ref<Record<string, any> | null>(null);
 const activeTab = ref('agents');
 const agents = ref<AgentDefinition[]>([]);
 const servers = ref<McpServer[]>([]);
@@ -231,6 +253,28 @@ async function loadCatalog() {
 	} finally { loading.value = false; }
 }
 
+async function loadOllamaProbe() {
+	ollamaLoading.value = true;
+	try {
+		const response = await getOllamaProbe();
+		Object.assign(ollamaProbe, response.data || {});
+		ollamaToolCall.value = null;
+	} catch (error: any) {
+		Object.assign(ollamaProbe, { status: 'unavailable', error: { message: error?.msg || 'Ollama 探测失败' } });
+	} finally { ollamaLoading.value = false; }
+}
+
+async function testOllama() {
+	ollamaTestLoading.value = true;
+	try {
+		const response = await testOllamaToolCall();
+		ollamaToolCall.value = response.data?.tool_call || null;
+		ElMessage.success(ollamaToolCall.value ? '模型已返回只读工具调用提议' : '模型已响应，但未返回工具调用');
+	} catch (error: any) {
+		ElMessage.error(error?.msg || 'Ollama 工具调用测试失败');
+	} finally { ollamaTestLoading.value = false; }
+}
+
 function openAgentDialog() { Object.assign(agentForm, { code: '', name: '', scene: '', route_code: '', provider: '', stream_protocol: 'sse', status: 'draft' }); agentDialogVisible.value = true; }
 function openServerDialog() { Object.assign(serverForm, { server_code: '', name: '', transport: 'streamable_http', endpoint_url: '', auth_mode: 'none', status: 'draft' }); serverDialogVisible.value = true; }
 function openActionDialog() { Object.assign(actionForm, { action_code: '', name: '', scene: '', system_code: '', flow_code: '', action_kind: 'submit', status: 'draft', risk_level: 'confirm', executor_type: 'domain_service', executor_ref: '', agent: null, mcp_tool: null, confirmation_phrase: '', allow_agent: true }); actionDialogVisible.value = true; }
@@ -277,7 +321,7 @@ async function submitGrant() {
 	} finally { saving.value = false; }
 }
 
-onMounted(() => void loadCatalog());
+onMounted(() => { void loadCatalog(); void loadOllamaProbe(); });
 </script>
 
 <style scoped>
@@ -296,6 +340,9 @@ onMounted(() => void loadCatalog());
 .agent-center__summary-card strong { display: block; margin: 9px 0 4px; color: var(--el-color-primary); font-size: 28px; }
 .agent-center__summary-card span { color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__policy { margin-bottom: 16px; }
+.agent-center__provider-card { margin-bottom: 16px; border-radius: 14px; }
+.agent-center__model-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.agent-center__tool-result { margin: 12px 0 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
 .agent-center__card { border-radius: 14px; }
 .agent-center__tabbar { align-items: center; margin-bottom: 16px; }
 .agent-center__tabbar h2 { margin: 0; color: var(--el-text-color-primary); font-size: 18px; }

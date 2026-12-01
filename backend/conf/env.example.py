@@ -44,6 +44,18 @@ DEBUG = True
 ENABLE_LOGIN_ANALYSIS_LOG = True
 # 登录接口 /api/token/ 是否需要验证码认证，用于测试，正式环境建议取消
 LOGIN_NO_CAPTCHA_AUTH = True
+
+# ================================================= #
+# ****************** 本地 Ollama ****************** #
+# ================================================= #
+# 仅用于 Agent 规划/工具调用提议；MCP 与业务写入仍由 DMS Runtime 授权执行。
+# 本地已验证：qwen3:4b、qwen3:14b 支持原生 tools；bge-m3 继续用于 embedding。
+OLLAMA_ENABLED = True
+OLLAMA_BASE_URL = os.environ.get("DMS_OLLAMA_BASE_URL", "http://127.0.0.1:11434")
+OLLAMA_CHAT_MODEL = os.environ.get("DMS_OLLAMA_CHAT_MODEL", "qwen3:4b")
+OLLAMA_PLANNER_MODEL = os.environ.get("DMS_OLLAMA_PLANNER_MODEL", "qwen3:14b")
+OLLAMA_EMBEDDING_MODEL = os.environ.get("DMS_OLLAMA_EMBEDDING_MODEL", "bge-m3:latest")
+OLLAMA_TIMEOUT_SECONDS = float(os.environ.get("DMS_OLLAMA_TIMEOUT_SECONDS", "30"))
 # 统一认证到 DMS JWT 会话的门面，默认关闭；开启前先完成本地身份映射验收
 # UNIFIED_AUTH_SESSION_ENABLED = False
 # ================================================= #

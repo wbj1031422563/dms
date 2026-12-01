@@ -32,6 +32,20 @@ export interface AgentRunEvent {
 	payload: Record<string, unknown>;
 }
 
+export interface OllamaProbe {
+	provider: 'ollama';
+	enabled: boolean;
+	base_url: string;
+	status: 'healthy' | 'unavailable';
+	version?: string;
+	models?: string[];
+	selected_chat_model?: string;
+	selection?: string;
+	native_tool_calling?: boolean;
+	configured_models?: { chat: string; planner: string; embedding: string };
+	error?: { code: string; message: string };
+}
+
 export function createAgentRun(data: {
 	scene: string;
 	title?: string;
@@ -70,5 +84,17 @@ export function heartbeatAgentRun(runId: string, leaseSeconds = 60) {
 		url: `/api/agent-runtime/runs/${runId}/heartbeat/`,
 		method: 'post',
 		data: { lease_seconds: leaseSeconds },
+	});
+}
+
+export function getOllamaProbe() {
+	return request<{ data: OllamaProbe }>({ url: '/api/agent-runtime/ollama/', method: 'get' });
+}
+
+export function testOllamaToolCall(prompt = '查询我的待办') {
+	return request<{ data: { model: string; selection: string; tool_call: Record<string, unknown> | null; content: string } }>({
+		url: '/api/agent-runtime/ollama/',
+		method: 'post',
+		data: { prompt },
 	});
 }

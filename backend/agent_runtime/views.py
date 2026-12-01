@@ -22,6 +22,7 @@ from .services import (
     start_run,
 )
 from .probe import build_capability_probe
+from .ollama import OllamaError, probe_native_tool_call, probe_ollama
 
 
 class AgentRunCreateSerializer(serializers.Serializer):
@@ -121,6 +122,22 @@ class AgentCapabilityProbeView(APIView):
             data=build_capability_probe(request.user, query=serializer.validated_data["query"]),
             msg="能力探测已完成",
         )
+
+
+class AgentOllamaProbeView(APIView):
+    """Inspect the local Ollama provider and optionally test tool-call shape."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return DetailResponse(data=probe_ollama(), msg="Ollama 能力探测已完成")
+
+    def post(self, request):
+        prompt = str(request.data.get("prompt") or "查询我的待办")[:500]
+        try:
+            return DetailResponse(data=probe_native_tool_call(prompt), msg="Ollama 工具调用测试已完成")
+        except OllamaError as exc:
+            return ErrorResponse(msg=exc.message, code=4000, status=503)
 
 
 class AgentRunDetailView(APIView):
