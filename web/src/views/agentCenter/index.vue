@@ -106,7 +106,7 @@
 						<div v-else class="agent-center__tools">
 							<div v-for="tool in tools" :key="tool.id" class="agent-center__tool-row">
 								<div class="agent-center__tool-main"><strong>{{ tool.name }}</strong><code>{{ tool.tool_code }}</code><p>{{ tool.description || '暂无工具说明' }}</p><div class="agent-center__tool-sync"><el-tag v-if="tool.remote_annotations?.readOnlyHint" size="small" type="success" effect="plain">远端只读声明</el-tag><el-tag v-if="tool.remote_annotations?.destructiveHint" size="small" type="danger" effect="plain">远端破坏性声明</el-tag><span v-if="tool.last_synced_at">最近同步：{{ formatTime(tool.last_synced_at) }}</span><span v-else>尚未完成远端同步</span></div></div>
-								<div class="agent-center__tool-actions"><el-tag :type="riskType(tool.risk_level)" size="small">{{ riskLabel(tool.risk_level) }}</el-tag><el-tag :type="tool.status === 'enabled' ? 'success' : 'info'" size="small" effect="plain">{{ tool.status === 'enabled' ? '已启用' : '已停用' }}</el-tag><el-tag :type="tool.allow_agent ? 'success' : 'warning'" size="small" effect="plain">{{ tool.allow_agent ? 'Agent 可调用' : 'Agent 已禁止' }}</el-tag><el-button link type="primary" @click="openToolPolicyDialog(tool)">编辑策略</el-button></div>
+								<div class="agent-center__tool-actions"><el-tag :type="riskType(tool.risk_level)" size="small">{{ riskLabel(tool.risk_level) }}</el-tag><el-tag :type="tool.status === 'enabled' ? 'success' : 'info'" size="small" effect="plain">{{ tool.status === 'enabled' ? '已启用' : '已停用' }}</el-tag><el-tag :type="tool.allow_agent ? 'success' : 'warning'" size="small" effect="plain">{{ tool.allow_agent ? 'Agent 可调用' : 'Agent 已禁止' }}</el-tag><el-button v-if="tool.risk_level === 'readonly' && tool.status === 'enabled'" link type="success" @click="openToolInvokeDialog(tool)">试调用</el-button><el-button link type="primary" @click="openToolPolicyDialog(tool)">编辑策略</el-button></div>
 							</div>
 						</div>
 					</el-tab-pane>
@@ -245,6 +245,21 @@
 			<template #footer><el-button @click="toolPolicyDialogVisible = false">取消</el-button><el-button type="primary" :loading="toolPolicySaving" @click="submitToolPolicy">保存策略</el-button></template>
 		</el-dialog>
 
+		<el-dialog v-model="toolInvokeDialogVisible" :title="`试调用只读 MCP · ${toolInvokeTool?.name || ''}`" width="760px" destroy-on-close>
+			<template v-if="toolInvokeTool">
+				<el-alert type="warning" :closable="false" show-icon>
+					<template #title>只读验证入口</template>
+					<template #default>本入口只允许调用已启用且标记为“只读”的 MCP 工具。参数会先经过服务端 Schema 校验，调用结果和错误会进入 MCP 调用审计。</template>
+				</el-alert>
+				<div class="agent-center__invoke-grid">
+					<div><h4>输入参数 JSON</h4><el-input v-model="toolInvokeArguments" type="textarea" :rows="10" spellcheck="false" /></div>
+					<div><h4>已登记输入结构</h4><pre>{{ prettyJson(toolInvokeTool.input_schema || {}) }}</pre></div>
+				</div>
+				<div v-if="toolInvokeResult" class="agent-center__invoke-result"><h4>最近一次结果</h4><pre>{{ prettyJson(toolInvokeResult) }}</pre></div>
+			</template>
+			<template #footer><el-button @click="toolInvokeDialogVisible = false">关闭</el-button><el-button type="success" :loading="toolInvokeLoading" @click="submitToolInvoke">执行只读验证</el-button></template>
+		</el-dialog>
+
 		<el-dialog v-model="executionDialogVisible" title="动作执行详情" width="720px" destroy-on-close>
 			<template v-if="executionDetail">
 				<el-descriptions :column="2" border size="small">
@@ -270,7 +285,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getMcpInvocations, probeMcpServer, updateMcpTool, type AgentDefinition, type McpInvocation, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
+import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getMcpInvocations, invokeReadonlyMcpTool, probeMcpServer, updateMcpTool, type AgentDefinition, type McpInvocation, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
 import { getAgentActionExecutions, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
@@ -300,6 +315,11 @@ const actionDialogVisible = ref(false);
 const grantDialogVisible = ref(false);
 const toolPolicyDialogVisible = ref(false);
 const toolPolicySaving = ref(false);
+const toolInvokeDialogVisible = ref(false);
+const toolInvokeLoading = ref(false);
+const toolInvokeResult = ref<Record<string, unknown> | null>(null);
+const toolInvokeArguments = ref('{}');
+const toolInvokeTool = ref<McpTool | null>(null);
 const agentFormRef = ref<FormInstance>();
 const serverFormRef = ref<FormInstance>();
 const actionFormRef = ref<FormInstance>();
@@ -437,6 +457,36 @@ function openToolPolicyDialog(tool: McpTool) {
 	toolPolicyDialogVisible.value = true;
 }
 
+function openToolInvokeDialog(tool: McpTool) {
+	toolInvokeTool.value = tool;
+	toolInvokeArguments.value = '{}';
+	toolInvokeResult.value = null;
+	toolInvokeDialogVisible.value = true;
+}
+
+async function submitToolInvoke() {
+	if (!toolInvokeTool.value) return;
+	let argumentsValue: Record<string, unknown>;
+	try {
+		const parsed = JSON.parse(toolInvokeArguments.value || '{}');
+		if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error('参数必须是 JSON 对象');
+		argumentsValue = parsed as Record<string, unknown>;
+	} catch (error: any) {
+		ElMessage.error(error?.message || '输入参数不是有效的 JSON 对象');
+		return;
+	}
+	toolInvokeLoading.value = true;
+	try {
+		const response = await invokeReadonlyMcpTool(toolInvokeTool.value.id, argumentsValue);
+		toolInvokeResult.value = response.data?.result || {};
+		ElMessage.success('只读 MCP 验证调用成功');
+		await loadMcpInvocations();
+	} catch (error: any) {
+		ElMessage.error(error?.msg || '只读 MCP 验证调用失败');
+		await loadMcpInvocations();
+	} finally { toolInvokeLoading.value = false; }
+}
+
 async function submitAgent() {
 	if (!(await agentFormRef.value?.validate())) return;
 	saving.value = true;
@@ -550,8 +600,12 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecution
 .agent-center__execution-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
 .agent-center__execution-detail-grid h4 { margin: 0 0 8px; color: var(--el-text-color-primary); font-size: 13px; }
 .agent-center__execution-detail-grid pre { min-height: 120px; max-height: 260px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); color: var(--el-text-color-regular); font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.agent-center__invoke-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.agent-center__invoke-grid h4, .agent-center__invoke-result h4 { margin: 0 0 8px; color: var(--el-text-color-primary); font-size: 13px; }
+.agent-center__invoke-grid pre, .agent-center__invoke-result pre { min-height: 220px; max-height: 360px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); color: var(--el-text-color-regular); font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.agent-center__invoke-result { margin-top: 16px; }
 .agent-center__full { width: 100%; }
 @media (max-width: 1000px) { .agent-center__summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid { grid-template-columns: 1fr; } }
-@media (max-width: 480px) { .agent-center__summary { grid-template-columns: 1fr 1fr; } .agent-center__summary-card:last-child { grid-column: 1 / -1; } .agent-center h1 { font-size: 25px; } .agent-center__tool-row { align-items: flex-start; flex-direction: column; } .agent-center__execution-detail-grid { grid-template-columns: 1fr; } }
+@media (max-width: 480px) { .agent-center__summary { grid-template-columns: 1fr 1fr; } .agent-center__summary-card:last-child { grid-column: 1 / -1; } .agent-center h1 { font-size: 25px; } .agent-center__tool-row { align-items: flex-start; flex-direction: column; } .agent-center__execution-detail-grid, .agent-center__invoke-grid { grid-template-columns: 1fr; } }
 </style>

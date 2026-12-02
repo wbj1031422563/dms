@@ -1,8 +1,12 @@
 import json
+from datetime import timedelta
+from io import StringIO
 from unittest.mock import patch
 
+from django.core.management import call_command
 from django.test import TestCase
 from django.db import IntegrityError
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from dvadmin.system.models import Users
@@ -254,6 +258,27 @@ class AgentRegistryApiTests(TestCase):
         response = self.client.get("/api/agent-registry/mcp-invocations/?limit=10")
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["data"]["count"], 2)
+
+    def test_cleanup_command_closes_stale_running_invocations(self):
+        server = McpServer.objects.create(server_code="stale-tools", name="僵尸调用服务")
+        tool = McpTool.objects.create(server=server, tool_code="read", name="读取", risk_level="readonly")
+        invocation = McpInvocation.objects.create(
+            server=server,
+            tool=tool,
+            status="running",
+            started_at=timezone.now() - timedelta(minutes=30),
+        )
+
+        dry_run = StringIO()
+        call_command("cleanup_mcp_invocations", "--stale-seconds", "60", "--dry-run", stdout=dry_run)
+        invocation.refresh_from_db()
+        self.assertEqual(invocation.status, "running")
+        self.assertIn("1 条", dry_run.getvalue())
+
+        call_command("cleanup_mcp_invocations", "--stale-seconds", "60", stdout=StringIO())
+        invocation.refresh_from_db()
+        self.assertEqual(invocation.status, "timeout")
+        self.assertEqual(invocation.error_code, "MCP_AUDIT_STALE")
 
     @patch("agent_registry.views.call_registered_mcp_tool")
     def test_admin_can_verify_readonly_mcp_tool(self, call_tool):

@@ -12,6 +12,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -198,6 +199,45 @@ def _finish_mcp_audit(invocation, *, status: str, result: Any = None, error_code
     except Exception:
         # A telemetry failure must not turn a completed upstream call into an error.
         return
+
+
+def stale_mcp_invocations(*, stale_seconds: int | None = None, now=None):
+    from .models import McpInvocation
+
+    seconds = stale_seconds if stale_seconds is not None else getattr(settings, "MCP_INVOCATION_STALE_SECONDS", 900)
+    try:
+        seconds = max(int(seconds), 1)
+    except (TypeError, ValueError):
+        seconds = 900
+    now = now or timezone.now()
+    return McpInvocation.objects.filter(
+        status="running",
+        started_at__isnull=False,
+        started_at__lt=now - timedelta(seconds=seconds),
+    ).order_by("id")
+
+
+def cleanup_stale_mcp_invocations(*, stale_seconds: int | None = None, now=None) -> int:
+    """Close abandoned audit rows after a worker/process disappears."""
+
+    from .models import McpInvocation
+
+    now = now or timezone.now()
+    stale = list(stale_mcp_invocations(stale_seconds=stale_seconds, now=now))
+    for invocation in stale:
+        invocation.status = "timeout"
+        invocation.error_code = "MCP_AUDIT_STALE"
+        invocation.error_message = "调用进程未回传完成状态，已由回收任务标记为超时。"
+        invocation.result = {"_cleanup": "stale_invocation"}
+        invocation.completed_at = now
+        invocation.duration_ms = max(0, int((now - (invocation.started_at or now)).total_seconds() * 1000))
+        invocation.update_datetime = now
+    if stale:
+        McpInvocation.objects.bulk_update(
+            stale,
+            fields=("status", "error_code", "error_message", "result", "completed_at", "duration_ms", "update_datetime"),
+        )
+    return len(stale)
 
 
 @dataclass(frozen=True)

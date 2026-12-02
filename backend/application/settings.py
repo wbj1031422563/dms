@@ -46,6 +46,7 @@ AGENT_PLANNER_TIMEOUT_SECONDS = float(os.getenv("DMS_AGENT_PLANNER_TIMEOUT_SECON
 _agent_response_synthesis_value = os.getenv("DMS_AGENT_RESPONSE_SYNTHESIS_ENABLED", locals().get("AGENT_RESPONSE_SYNTHESIS_ENABLED", True))
 AGENT_RESPONSE_SYNTHESIS_ENABLED = str(_agent_response_synthesis_value).strip().lower() in {"1", "true", "yes", "on"}
 MCP_CLIENT_TIMEOUT_SECONDS = float(os.getenv("DMS_MCP_CLIENT_TIMEOUT_SECONDS", locals().get("MCP_CLIENT_TIMEOUT_SECONDS", 20)))
+MCP_INVOCATION_STALE_SECONDS = int(os.getenv("DMS_MCP_INVOCATION_STALE_SECONDS", locals().get("MCP_INVOCATION_STALE_SECONDS", 900)))
 _mcp_require_https_value = os.getenv("DMS_MCP_CLIENT_REQUIRE_HTTPS", locals().get("MCP_CLIENT_REQUIRE_HTTPS", False))
 MCP_CLIENT_REQUIRE_HTTPS = str(_mcp_require_https_value).strip().lower() in {"1", "true", "yes", "on"}
 MCP_CLIENT_ALLOWED_HOSTS = tuple(
