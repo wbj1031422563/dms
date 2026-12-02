@@ -20,6 +20,7 @@ dev = [
 
 [project.scripts]
 dms-mcp-gateway = "dms_mcp_gateway.main:main"
+ragflow-mcp-gateway = "dms_mcp_gateway.ragflow_main:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/dms_mcp_gateway"]

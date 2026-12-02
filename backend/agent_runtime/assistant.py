@@ -1456,6 +1456,11 @@ def _ragflow_mcp_call(user, tool_code: str, arguments: dict[str, Any]) -> dict[s
         return {"status": status, "code": exc.code, "cards": [], "payload": {}}
     except Exception:
         return {"status": "unavailable", "code": "RAGFLOW_QUERY_FAILED", "cards": [], "payload": {}}
+    if isinstance(result, dict) and result.get("error"):
+        return {"status": "unavailable", "code": str(result.get("error"))[:96], "cards": [], "payload": {}}
+    error_items = _mcp_json_lines(_mcp_text_content(result))
+    if error_items and error_items[0].get("error"):
+        return {"status": "unavailable", "code": str(error_items[0].get("error"))[:96], "cards": [], "payload": {}}
     return {"status": "ok", "code": "", "result": result, "cards": [], "payload": {}}
 
 

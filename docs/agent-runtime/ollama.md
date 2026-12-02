@@ -66,6 +66,28 @@ $env:DMS_MCP_CLIENT_REQUIRE_HTTPS = "true"
 
 当前实现的 MCP Client 是 DMS 内部的受控连接器，不会让 Ollama 直接访问任意 URL。模型只能提出结构化工具意图，实际调用仍经过注册表、风险等级和本地策略。
 
+### RAGFlow 只读桥接
+
+仓库中的 `mcp_gateway` 现在提供独立的 `ragflow-mcp-gateway` 入口，把 RAGFlow HTTP API 的知识库目录、对话助手目录、文档目录、文档片段、检索和无历史问答统一为六个只读 MCP 工具。RAGFlow API Key 只存在于网关环境变量，DMS 只通过 `ragflow.knowledge.readonly` 的 MCP Token 连接它。
+
+```powershell
+$env:RAGFLOW_BASE_URL = "http://127.0.0.1:9380"
+$env:RAGFLOW_API_KEY = "由部署环境注入"
+$env:MCP_AUTH_TOKEN = "dms-ragflow-mcp-token"
+$env:MCP_PORT = "8200"
+uv run ragflow-mcp-gateway
+```
+
+DMS 侧建议显式执行 `python manage.py configure_ragflow_mcp --endpoint http://127.0.0.1:8200/mcp` 登记测试态服务，完成 Token 注入和“探测并同步工具”后，再用 `--activate` 或智能能力中心启用。外部连接不通过数据库迁移自动创建，避免不同环境的迁移结果不一致。RAGFlow 对话桥接显式使用 `store_history_messages=false`，因此本阶段不会把门户会话写入 RAGFlow 历史。
+
+如果 DMS 和网关一起用 Docker Compose 部署，可显式叠加 `docker-compose.ai.yml`。它会把网关暴露为 `dms-ragflow-mcp:8200`，然后在 DMS 容器内执行：
+
+```powershell
+docker compose exec dvadmin3-django python manage.py configure_ragflow_mcp --endpoint http://dms-ragflow-mcp:8200/mcp --activate
+```
+
+RAGFlow API Key 只进入网关容器，DMS 只接收 MCP Token；主 Compose 不会因为升级而自动开启这条外部调用链路。
+
 ## 业务动作权限
 
 助手现在可以回答“我能发起哪些流程”“我的业务权限”等问题。结果来自已发布、允许 Agent 调用且当前用户命中授权的 `ProcessAction`，不会把未授权动作暴露给模型。

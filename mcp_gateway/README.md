@@ -9,6 +9,52 @@
 - `dms_office_supply_catalog_lookup`：按名称、品牌或规格查询有限条数的在用耗材目录和库存字段。
 - `dms_office_supply_requisition_list`：分页读取当前 DMS 身份可见的耗材领用申请，不提供提交、审批、编辑或删除操作；启用 `dms_jwt`/`iam_token` 时就是调用方用户范围。
 
+## RAGFlow 只读 MCP 桥接
+
+项目同时提供独立的 `ragflow-mcp-gateway`。它把 RAGFlow 官方 HTTP API 的只读能力转换为 Streamable HTTP MCP：
+
+- `ragflow_list_datasets`：知识库目录和解析状态；
+- `ragflow_list_chats`：对话助手目录；
+- `ragflow_list_documents`：选定知识库的文档目录；
+- `ragflow_list_document_chunks`：文档解析片段预览；
+- `ragflow_retrieval`：限定知识库/文档的检索和引用片段；
+- `ragflow_chat_completion`：不保存历史的对话助手问答和引用。
+
+启动方式：
+
+```powershell
+cd mcp_gateway
+$env:RAGFLOW_BASE_URL = "http://127.0.0.1:9380"
+$env:RAGFLOW_API_KEY = "由部署环境注入"
+$env:MCP_AUTH_TOKEN = "dms-ragflow-mcp-token"
+$env:MCP_PORT = "8200"
+uv run ragflow-mcp-gateway
+```
+
+RAGFlow API Key 只由网关持有，不能写成 `.env` 中的无名裸字符串；应使用 `RAGFLOW_API_KEY=...` 或 `DMS_RAGFLOW_API_KEY=...`。DMS 侧通过下面的命令登记 `ragflow.knowledge.readonly`：
+
+```powershell
+cd backend
+python manage.py configure_ragflow_mcp --endpoint http://127.0.0.1:8200/mcp
+# 验证连接后再执行：
+python manage.py configure_ragflow_mcp --endpoint http://127.0.0.1:8200/mcp --activate
+```
+
+命令默认保持 `testing`，不会自动启用外部连接；它只创建六个只读工具，不会保存 RAGFlow API Key。外部连接不通过数据库迁移自动创建，避免不同环境的迁移结果不一致。
+
+### Docker Compose 可选部署
+
+默认 Compose 不会启动外部知识库桥接。需要在同一 Docker 网络中部署时，显式叠加 `docker-compose.ai.yml`：
+
+```powershell
+$env:RAGFLOW_API_KEY = "由部署环境注入"
+$env:RAGFLOW_MCP_AUTH_TOKEN = "dms-ragflow-mcp-token"
+docker compose -f docker-compose.yml -f docker-compose.ai.yml up -d --build dms-ragflow-mcp
+docker compose exec dvadmin3-django python manage.py configure_ragflow_mcp --endpoint http://dms-ragflow-mcp:8200/mcp --activate
+```
+
+覆盖文件会把 `RAGFLOW_API_KEY` 只注入网关，把 `RAGFLOW_MCP_AUTH_TOKEN` 注入 DMS 的 MCP 客户端环境；两者都不会进入 DMS 数据库。若 RagFlow 不在宿主机 `9380`，通过 `RAGFLOW_BASE_URL` 改成容器网络或内网地址。
+
 ## 本地启动
 
 服务独立使用 Python 3.11+，不改变现有 Django Python 3.10 运行时：

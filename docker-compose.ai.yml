@@ -1,0 +1,40 @@
+version: "3"
+
+# Optional AI integration overlay.
+# It is intentionally separate from the default stack: applying this file is
+# an explicit operator decision because it starts an outbound RAGFlow bridge.
+services:
+  dms-ragflow-mcp:
+    build:
+      context: ./mcp_gateway
+      dockerfile: Dockerfile
+    container_name: dms-ragflow-mcp
+    environment:
+      RAGFLOW_BASE_URL: ${RAGFLOW_BASE_URL:-http://host.docker.internal:9380}
+      RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:?Set RAGFLOW_API_KEY in the deployment environment}
+      MCP_AUTH_TOKEN: ${RAGFLOW_MCP_AUTH_TOKEN:?Set RAGFLOW_MCP_AUTH_TOKEN in the deployment environment}
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8200"
+      MCP_PATH: /mcp
+      RAGFLOW_TIMEOUT_SECONDS: ${RAGFLOW_TIMEOUT_SECONDS:-20}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${RAGFLOW_MCP_BIND_PORT:-8200}:8200"
+    restart: unless-stopped
+    networks:
+      - network
+
+  dvadmin3-django:
+    environment:
+      DMS_MCP_TOKEN_RAGFLOW_KNOWLEDGE_READONLY: ${RAGFLOW_MCP_AUTH_TOKEN:?Set RAGFLOW_MCP_AUTH_TOKEN in the deployment environment}
+      DMS_MCP_CLIENT_ALLOWED_HOSTS: dms-ragflow-mcp
+
+  dvadmin3-celery:
+    environment:
+      DMS_MCP_TOKEN_RAGFLOW_KNOWLEDGE_READONLY: ${RAGFLOW_MCP_AUTH_TOKEN:?Set RAGFLOW_MCP_AUTH_TOKEN in the deployment environment}
+      DMS_MCP_CLIENT_ALLOWED_HOSTS: dms-ragflow-mcp
+
+networks:
+  network:
+    name: ${DMS_COMPOSE_NETWORK:-dms_default}
