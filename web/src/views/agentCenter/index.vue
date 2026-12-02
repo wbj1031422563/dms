@@ -171,6 +171,15 @@
 							<div><h2>MCP 调用审计</h2><span>记录 Agent、流程动作和管理员验证的脱敏调用，帮助定位拒绝、超时与上游异常</span></div>
 							<el-button plain :loading="mcpInvocationsLoading" @click="loadMcpInvocations">刷新审计</el-button>
 						</div>
+						<div class="agent-center__audit-filters">
+							<el-select v-model="mcpStatusFilter" clearable placeholder="全部状态" @change="loadMcpInvocations">
+								<el-option label="执行中" value="running" /><el-option label="已完成" value="completed" /><el-option label="已失败" value="failed" /><el-option label="已拒绝" value="denied" /><el-option label="已超时" value="timeout" />
+							</el-select>
+							<el-select v-model="mcpSourceFilter" clearable placeholder="全部来源" @change="loadMcpInvocations">
+								<el-option label="管理员验证" value="admin_invoke" /><el-option label="Agent Runtime" value="agent_runtime" /><el-option label="流程动作" value="process_action" />
+							</el-select>
+							<span class="agent-center__audit-count">当前显示 {{ mcpInvocations.length }} 条</span>
+						</div>
 						<el-empty v-if="!mcpInvocations.length" description="暂无 MCP 调用记录" :image-size="72" />
 						<el-table v-else :data="mcpInvocations" border class="agent-center__executions" size="small">
 							<el-table-column label="工具" min-width="220"><template #default="{ row }"><strong>{{ row.tool_name }}</strong><small>{{ row.server_code }} / {{ row.tool_code }}</small></template></el-table-column>
@@ -399,6 +408,8 @@ const runEvents = ref<AgentRunEvent[]>([]);
 const runEventsLoading = ref(false);
 const runDialogVisible = ref(false);
 const mcpInvocationsLoading = ref(false);
+const mcpStatusFilter = ref('');
+const mcpSourceFilter = ref('');
 const executionDetail = ref<AgentActionExecution | null>(null);
 const executionDialogVisible = ref(false);
 const retryingExecutionId = ref('');
@@ -543,7 +554,7 @@ async function openRunDetail(row: AgentRun) {
 async function loadMcpInvocations() {
 	mcpInvocationsLoading.value = true;
 	try {
-		const response = await getMcpInvocations({ limit: 100 });
+		const response = await getMcpInvocations({ limit: 100, status: mcpStatusFilter.value || undefined, source: mcpSourceFilter.value || undefined });
 		mcpInvocations.value = response.data?.items || [];
 	} catch (error: any) {
 		ElMessage.error(error?.msg || 'MCP 调用审计加载失败');
@@ -744,6 +755,9 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecution
 .agent-center__run-filters { display: flex; align-items: center; gap: 10px; margin: 4px 0 16px; }
 .agent-center__run-filters .el-select { width: 150px; }
 .agent-center__run-filters .el-input { max-width: 320px; }
+.agent-center__audit-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 4px 0 16px; }
+.agent-center__audit-filters .el-select { width: 160px; }
+.agent-center__audit-count { color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__run-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 4px 0 14px; }
 .agent-center__run-summary > div { padding: 12px 14px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }
 .agent-center__run-summary span { display: block; color: var(--el-text-color-secondary); font-size: 12px; }
