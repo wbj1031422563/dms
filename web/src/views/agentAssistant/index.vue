@@ -24,7 +24,10 @@
 							<strong>{{ sessionId ? '当前会话' : '开始一个新会话' }}</strong>
 							<span>{{ activityLabel }}</span>
 						</div>
-						<el-tag v-if="activeRunId" size="small" effect="plain">运行 {{ activeRunId.slice(0, 8) }}</el-tag>
+						<div class="assistant-chat__bar-actions">
+							<el-tag v-if="knowledgeScope" size="small" type="success" effect="plain">知识库：{{ knowledgeScope.dataset_name || knowledgeScope.dataset_id }}</el-tag>
+							<el-tag v-if="activeRunId" size="small" effect="plain">运行 {{ activeRunId.slice(0, 8) }}</el-tag>
+						</div>
 					</div>
 
 					<div ref="messageListRef" class="assistant-chat__messages" aria-live="polite">
@@ -131,6 +134,10 @@
 					</div>
 
 					<div class="assistant-chat__composer">
+						<div v-if="knowledgeScope" class="assistant-knowledge-scope">
+							<span>后续问题将限定在“{{ knowledgeScope.dataset_name || knowledgeScope.dataset_id }}”内检索</span>
+							<el-button link type="primary" size="small" @click="clearKnowledgeScope">清除范围</el-button>
+						</div>
 						<div class="assistant-prompts" aria-label="快捷问题">
 							<button v-for="prompt in quickPrompts" :key="prompt" type="button" @click="usePrompt(prompt)">{{ prompt }}</button>
 						</div>
@@ -244,6 +251,7 @@ const messages = ref<ChatMessage[]>([
 const messageListRef = ref<HTMLElement>();
 const abortController = ref<AbortController>();
 let heartbeatTimer: number | undefined;
+const knowledgeScope = ref<{ dataset_id: string; dataset_name?: string } | null>(null);
 
 const quickPrompts = ['打开任务中心', '打开耗材库存', '我有哪些待办？', '查知识库里的耗材领用规定', '我能发起哪些流程？', '探测当前 Agent 能力', '找一下耗材相关系统'];
 const SAFE_INTERNAL_PATHS = new Set([
@@ -307,7 +315,10 @@ function cardSubtitle(card: AssistantCard) {
 	if (card.kind === 'requisition') return `${card.status_label || '状态未知'} · ${card.purpose || '耗材领用申请'}`;
 	if (card.kind === 'navigation') return `${card.target?.path || 'DMS 页面'} · 点击进入`;
 	if (card.kind === 'process_action') return `${card.action_kind || '流程动作'} · ${card.risk_level || '需授权'} · ${card.executor_type || '受控执行'}`;
-	if (card.kind === 'knowledge_dataset') return `${card.catalog_type || '知识库'} · ${card.description || '当前令牌可访问'}`;
+	if (card.kind === 'knowledge_dataset') {
+		const documentCount = card.metadata?.document_count ?? card.metadata?.doc_count;
+		return `${card.catalog_type || '知识库'} · ${documentCount !== undefined ? `${documentCount} 个文档 · ` : ''}${card.description || '点击后限定范围检索'}`;
+	}
 	if (card.kind === 'knowledge_chat') return `${card.catalog_type || '对话助手'} · ${card.description || '当前令牌可访问'}`;
 	const ready = (card.capabilities || []).filter((item: any) => item.status === 'ready').length;
 	return `${ready} 项能力已就绪`;
@@ -315,6 +326,7 @@ function cardSubtitle(card: AssistantCard) {
 function isActionableCard(card: AssistantCard) {
 	if (card.kind === 'app') return Boolean(card.url || card.iam_target_system_id);
 	if (card.kind === 'navigation') return isSafeInternalTarget(card.target);
+	if (card.kind === 'knowledge_dataset') return Boolean(card.scope?.dataset_id || card.id);
 	return ['task', 'draft', 'supply', 'requisition'].includes(card.kind) && isSafeInternalTarget(card.target);
 }
 function isSafeInternalTarget(target: any) {
@@ -364,6 +376,7 @@ async function send() {
 			session_id: sessionId.value || undefined,
 			request_id: `portal-${Date.now()}`,
 			deadline_seconds: 120,
+			knowledge_scope: knowledgeScope.value,
 		});
 		const run = response.data;
 		sessionId.value = run.session_id || sessionId.value;
@@ -416,11 +429,21 @@ function resetConversation() {
 	sessionId.value = '';
 	activeRunId.value = '';
 	status.value = 'idle';
+	knowledgeScope.value = null;
 	messages.value = [{ id: `welcome-${Date.now()}`, role: 'assistant', content: '已开启新会话。你可以问我待办、系统、公告、制度文档和统一能力。', createdAt: new Date() }];
 	draft.value = '';
 }
 
 async function openCard(card: AssistantCard) {
+	if (card.kind === 'knowledge_dataset') {
+		knowledgeScope.value = {
+			dataset_id: String(card.scope?.dataset_id || card.id),
+			dataset_name: String(card.scope?.dataset_name || card.title || ''),
+		};
+		draft.value = '';
+		ElMessage.success(`已选中知识库“${card.title || card.id}”，请输入问题继续检索`);
+		return;
+	}
 	if (card.kind === 'app') {
 		launchPortalApp(card as PortalAppLink, router);
 		return;
@@ -429,6 +452,11 @@ async function openCard(card: AssistantCard) {
 		await ensureDynamicRoutes(false);
 		await router.push({ path: card.target.path, query: card.target.query });
 	}
+}
+
+function clearKnowledgeScope() {
+	knowledgeScope.value = null;
+	ElMessage.info('已清除知识库范围，后续检索将使用全部可访问知识库');
 }
 
 onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(heartbeatTimer); });
@@ -449,6 +477,7 @@ onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(hea
 .assistant-chat, .assistant-side__card, .assistant-side__notice { border: 1px solid var(--el-border-color-light); border-radius: 16px; background: var(--el-bg-color); box-shadow: 0 12px 34px rgb(31 63 104 / 5%); }
 .assistant-chat { display: flex; min-height: min(720px, calc(100vh - 190px)); flex-direction: column; overflow: hidden; }
 .assistant-chat__bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 17px 20px; border-bottom: 1px solid var(--el-border-color-lighter); }
+.assistant-chat__bar-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 7px; }
 .assistant-chat__bar strong, .assistant-chat__bar span { display: block; }
 .assistant-chat__bar strong { color: var(--el-text-color-primary); font-size: 14px; }
 .assistant-chat__bar span { margin-top: 4px; color: var(--el-text-color-secondary); font-size: 12px; }
@@ -518,6 +547,7 @@ onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(hea
 .assistant-knowledge-drawer__header { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 12px; }.assistant-knowledge-drawer__header strong, .assistant-knowledge-drawer__header small { display: block; }.assistant-knowledge-drawer__header strong { color: var(--el-text-color-primary); font-size: 15px; }.assistant-knowledge-drawer__header small { margin-top: 4px; color: var(--el-text-color-secondary); font-size: 11px; }.assistant-knowledge-drawer { display: grid; gap: 16px; }.assistant-knowledge-drawer__title-row, .assistant-knowledge-drawer__section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }.assistant-knowledge-drawer__title-row h2, .assistant-knowledge-drawer__section-head h3 { margin: 0; color: var(--el-text-color-primary); }.assistant-knowledge-drawer__title-row h2 { font-size: 18px; line-height: 1.35; }.assistant-knowledge-drawer__title-row p { margin: 6px 0 0; color: var(--el-text-color-secondary); font-size: 12px; }.assistant-knowledge-drawer__section-head { align-items: center; }.assistant-knowledge-drawer__section-head h3 { font-size: 14px; }.assistant-knowledge-drawer__section-head small { display: block; margin-top: 4px; color: var(--el-text-color-secondary); font-size: 11px; }.assistant-knowledge-drawer__content { max-height: calc(100vh - 380px); margin: 0; padding: 15px; overflow: auto; border: 1px solid #dbe7f5; border-radius: 11px; background: #f7faff; color: var(--el-text-color-primary); font: 13px/1.8 var(--el-font-family); white-space: pre-wrap; word-break: break-word; }.assistant-knowledge-drawer__citation { padding: 12px 13px; border-left: 3px solid var(--el-color-primary); background: #f7faff; color: var(--el-text-color-secondary); }.assistant-knowledge-drawer__citation span { color: var(--el-text-color-primary); font-size: 12px; font-weight: 700; }.assistant-knowledge-drawer__citation p { margin: 5px 0 0; font-size: 11px; line-height: 1.6; }
 .assistant-empty { display: grid; height: 100%; min-height: 300px; place-items: center; color: var(--el-text-color-placeholder); }
 .assistant-chat__composer { padding: 13px 20px 18px; border-top: 1px solid var(--el-border-color-lighter); background: #fcfdff; }
+.assistant-knowledge-scope { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 9px; padding: 8px 10px; border: 1px solid #cde8d7; border-radius: 9px; background: #f4fbf6; color: #246b46; font-size: 11px; }
 .assistant-prompts { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 10px; }.assistant-prompts button { padding: 7px 11px; border: 1px solid var(--el-border-color); border-radius: 99px; background: var(--el-bg-color); color: var(--el-text-color-secondary); cursor: pointer; font-size: 12px; }.assistant-prompts button:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); }
 .assistant-input-wrap { overflow: hidden; border: 1px solid var(--el-border-color); border-radius: 13px; background: var(--el-bg-color); transition: border-color .2s, box-shadow .2s; }.assistant-input-wrap:focus-within { border-color: var(--el-color-primary); box-shadow: 0 0 0 3px rgb(36 107 254 / 9%); }.assistant-input :deep(.el-textarea__inner) { padding: 13px 13px 4px; border: 0; box-shadow: none; resize: none; }.assistant-input-wrap__footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 9px 8px 13px; color: var(--el-text-color-placeholder); font-size: 11px; }.assistant-input-wrap__footer .el-button { border-radius: 9px; }
 .assistant-side { display: grid; gap: 14px; }.assistant-side__card { overflow: hidden; }.assistant-side__card :deep(.el-card__header) { padding: 15px 16px; border-bottom-color: var(--el-border-color-lighter); }.assistant-side__card :deep(.el-card__body) { padding: 16px; }.assistant-side__title { display: flex; align-items: center; justify-content: space-between; color: var(--el-text-color-primary); font-size: 13px; font-weight: 700; }.assistant-status-track { display: grid; gap: 16px; }.assistant-status-step { position: relative; display: flex; gap: 10px; color: var(--el-text-color-placeholder); }.assistant-status-step:not(:last-child)::after { position: absolute; top: 18px; bottom: -16px; left: 6px; width: 1px; background: var(--el-border-color-lighter); content: ''; }.assistant-status-step__dot { z-index: 1; flex: none; width: 13px; height: 13px; margin-top: 2px; border: 3px solid var(--el-border-color); border-radius: 50%; background: var(--el-bg-color); }.assistant-status-step strong, .assistant-status-step small { display: block; }.assistant-status-step strong { font-size: 12px; }.assistant-status-step small { margin-top: 3px; font-size: 11px; }.assistant-status-step.is-active { color: var(--el-color-primary); }.assistant-status-step.is-active .assistant-status-step__dot { border-color: var(--el-color-primary); background: var(--el-color-primary); box-shadow: 0 0 0 4px rgb(36 107 254 / 10%); }.assistant-status-step.is-done { color: var(--el-color-success); }.assistant-status-step.is-done .assistant-status-step__dot { border-color: var(--el-color-success); background: var(--el-color-success); }

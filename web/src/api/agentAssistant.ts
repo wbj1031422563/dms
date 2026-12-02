@@ -4,7 +4,7 @@ import { Session } from '/@/utils/storage';
 import type { AgentRun, AgentRunEvent } from '/@/api/agentRuntime';
 
 export interface AssistantCard {
-	kind: 'task' | 'app' | 'bulletin' | 'source' | 'draft' | 'probe' | 'supply' | 'requisition' | 'navigation' | 'process_action' | 'process_action_execution' | 'knowledge_source';
+	kind: 'task' | 'app' | 'bulletin' | 'source' | 'draft' | 'probe' | 'supply' | 'requisition' | 'navigation' | 'process_action' | 'process_action_execution' | 'knowledge_source' | 'knowledge_dataset' | 'knowledge_chat';
 	[key: string]: any;
 }
 
@@ -83,6 +83,7 @@ export function sendAssistantMessage(data: {
 	session_id?: string;
 	request_id?: string;
 	deadline_seconds?: number;
+	knowledge_scope?: { dataset_id: string; dataset_name?: string } | null;
 }) {
 	return request<{ data: AssistantRunResult }>({ url: '/api/agent-runtime/assistant/', method: 'post', data });
 }

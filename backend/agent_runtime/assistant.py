@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import json
+import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -270,6 +271,16 @@ def _looks_like_knowledge_query(message: str) -> bool:
     return any(text.startswith(prefix) for prefix in ("如何", "怎么", "什么是", "为什么", "依据什么", "按照什么规定")) and len(text) >= 4
 
 
+def _knowledge_scope(context: dict[str, Any] | None = None) -> dict[str, str]:
+    scope = (context or {}).get("knowledge_scope")
+    if not isinstance(scope, dict):
+        return {}
+    dataset_id = str(scope.get("dataset_id") or "").strip()
+    if not dataset_id or len(dataset_id) > 128 or not all(char.isalnum() or char in "_-" for char in dataset_id):
+        return {}
+    return {"dataset_id": dataset_id, "dataset_name": str(scope.get("dataset_name") or "").strip()[:160]}
+
+
 def _looks_like_knowledge_catalog(message: str) -> str | None:
     """Route RAGFlow catalog discovery separately from document retrieval."""
     text = str(message or "").strip().lower()
@@ -453,6 +464,8 @@ def _classify(message: str, context: dict[str, Any] | None = None, user=None) ->
     knowledge_catalog_intent = _looks_like_knowledge_catalog(message)
     if knowledge_catalog_intent:
         return knowledge_catalog_intent
+    if _knowledge_scope(context) and not any(keyword in text for keyword in ("发起", "创建", "提交", "审批", "修改", "删除", "保存")):
+        return "knowledge_query"
     if _looks_like_knowledge_query(message):
         return "knowledge_query"
     if any(keyword in text for keyword in ("耗材目录", "耗材台账", "耗材库存", "有哪些耗材", "查看耗材", "查询耗材")):
@@ -977,12 +990,20 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         steps.append({"id": "office-supply-requisitions", "tool": "dms_office_supply_requisition_list", "input": {"scope": "mine"}})
     elif intent == "knowledge_query":
         parameters["query"] = _knowledge_query(_contextual_query_message(message, context))
-        parameters["dataset_ids"] = []
+        scope = _knowledge_scope(context)
+        parameters["knowledge_scope"] = scope
+        parameters["dataset_ids"] = [scope["dataset_id"]] if scope else []
         steps.append(
             {
                 "id": "ragflow-retrieval",
                 "tool": "ragflow_retrieval",
-                "input": {"question": parameters["query"], "page": 1, "page_size": 6, "top_k": 64},
+                "input": {
+                    "question": parameters["query"],
+                    "page": 1,
+                    "page_size": 6,
+                    "top_k": 64,
+                    **({"dataset_ids": parameters["dataset_ids"]} if parameters["dataset_ids"] else {}),
+                },
             }
         )
     elif intent == "knowledge_datasets":
@@ -1185,6 +1206,7 @@ def _knowledge_source_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 "score": score,
                 "source": "RAGFlow",
                 "citation": citation,
+                "target": {"path": "/agent-assistant", "query": {"citation": str(citation.get("chunk_id") or "")}},
             }
         )
     return cards
@@ -1248,11 +1270,18 @@ def _ragflow_mcp_call(user, tool_code: str, arguments: dict[str, Any]) -> dict[s
     return {"status": "ok", "code": "", "result": result, "cards": [], "payload": {}}
 
 
-def _ragflow_knowledge_query(user, query: str) -> dict[str, Any]:
+def _ragflow_knowledge_query(user, query: str, dataset_ids: list[str] | None = None) -> dict[str, Any]:
+    scoped_dataset_ids = [str(item).strip() for item in (dataset_ids or []) if str(item).strip()][:20]
     result = _ragflow_mcp_call(
         user,
         "ragflow_retrieval",
-        {"question": query, "page": 1, "page_size": 6, "top_k": 64},
+        {
+            "question": query,
+            "page": 1,
+            "page_size": 6,
+            "top_k": 64,
+            **({"dataset_ids": scoped_dataset_ids} if scoped_dataset_ids else {}),
+        },
     )
     if result.get("status") != "ok":
         return result
@@ -1285,7 +1314,7 @@ def _ragflow_catalog_query(user, tool_code: str, card_kind: str, label: str, arg
     cards = []
     for index, item in enumerate(items[:30]):
         item_id = str(item.get("id") or item.get("dataset_id") or item.get("chat_id") or f"ragflow-{card_kind}-{index}")
-        title = str(item.get("name") or item.get("dataset_name") or item.get("chat_name") or item_id).strip()
+        title = str(item.get("name") or item.get("dataset_name") or item.get("chat_name") or item.get("description") or item_id).strip()
         description = str(item.get("description") or "").strip()
         cards.append(
             {
@@ -1295,6 +1324,12 @@ def _ragflow_catalog_query(user, tool_code: str, card_kind: str, label: str, arg
                 "description": description[:600],
                 "source": "RAGFlow",
                 "catalog_type": label,
+                "scope": {"dataset_id": item_id, "dataset_name": title} if card_kind == "knowledge_dataset" else None,
+                "metadata": {
+                    key: item.get(key)
+                    for key in ("document_count", "doc_count", "status", "create_time", "update_time")
+                    if item.get(key) not in (None, "", [], {})
+                },
             }
         )
     return {"status": "ok", "code": "", "cards": cards, "payload": {"items": items, "total": len(items)}}
@@ -1522,7 +1557,8 @@ def _execute_intent(
 
     if intent == "knowledge_query":
         query = plan["parameters"].get("query") or _knowledge_query(message)
-        result = _ragflow_knowledge_query(user, query)
+        scope = plan["parameters"].get("knowledge_scope") or {}
+        result = _ragflow_knowledge_query(user, query, plan["parameters"].get("dataset_ids") or [])
         payload = result.get("payload") or {}
         cards = result.get("cards") or []
         pagination = payload.get("pagination") if isinstance(payload, dict) else {}
@@ -1533,6 +1569,7 @@ def _execute_intent(
             "status": result.get("status"),
             "source_count": len(cards),
             "total_chunks": total,
+            "scope": scope,
         }
         if result.get("status") == "not_configured":
             answer = "当前智能能力中心还没有启用 RAGFlow 知识检索工具。你可以先在 MCP 管理中完成连接探测和工具授权。"
@@ -1543,7 +1580,8 @@ def _execute_intent(
         elif not cards:
             answer = f"RAGFlow 已完成检索，但没有找到与“{query}”相关的知识片段。可以换一个更具体的关键词继续搜索。"
         else:
-            answer = f"我通过 RAGFlow 找到 {total} 条与“{query}”相关的知识片段，下面展示 {len(cards)} 条来源。回答只依据这些检索结果整理，不会改变业务数据或权限。"
+            scope_hint = f"（限定知识库：{scope.get('dataset_name') or scope.get('dataset_id')}）" if scope else ""
+            answer = f"我通过 RAGFlow 找到 {total} 条与“{query}”相关的知识片段{scope_hint}，下面展示 {len(cards)} 条来源。回答只依据这些检索结果整理，不会改变业务数据或权限。"
         return intent, answer, cards, None
 
     if intent in {"knowledge_datasets", "knowledge_chats"}:
@@ -1561,6 +1599,10 @@ def _execute_intent(
             "catalog_type": "datasets" if is_dataset else "chats",
             "status": result.get("status"),
             "count": len(cards),
+            "items": [
+                {"id": card.get("id"), "title": card.get("title"), "kind": card.get("kind")}
+                for card in cards
+            ],
         }
         if result.get("status") == "not_configured":
             answer = f"当前还没有启用 RAGFlow 的{'知识库' if is_dataset else '对话助手'}目录工具，请先在智能能力中心完成工具授权。"
@@ -1753,11 +1795,37 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
         append_event(run, "policy.evaluated", plan["policy"])
         if plan["policy"]["decision"] in {"preview_only", "deny"}:
             append_event(run, "policy.blocked", {"intent": intent, "reason": plan["policy"]["reason"]})
+        tool_calls = []
+        tool_batch_started = time.perf_counter()
         for step in plan.get("steps", []):
-            append_event(run, "tool.call", {"tool": step["tool"], "intent": intent, "input": step.get("input", {})})
+            call_id = f"{run.run_id}:{len(tool_calls) + 1}"
+            record = {
+                "call_id": call_id,
+                "tool": step["tool"],
+                "intent": intent,
+                "status": "started",
+                "input": step.get("input", {}),
+            }
+            tool_calls.append(record)
+            append_event(run, "tool.call", record)
 
         execution_meta: dict[str, Any] = {"command_id": run.request_id or str(run.run_id)}
-        intent, answer, cards, task_tab = _execute_intent(user, message, plan, execution_meta, run=run)
+        try:
+            intent, answer, cards, task_tab = _execute_intent(user, message, plan, execution_meta, run=run)
+        except Exception as exc:
+            duration_ms = round((time.perf_counter() - tool_batch_started) * 1000)
+            for record in tool_calls:
+                record.update({"status": "failed", "duration_ms": duration_ms, "error_code": "ASSISTANT_TOOL_FAILED"})
+                append_event(run, "tool.result", {**record, "error_message": str(exc)[:256]})
+            execution_meta["tool_calls"] = tool_calls
+            raise
+        duration_ms = round((time.perf_counter() - tool_batch_started) * 1000)
+        for record in tool_calls:
+            record.update({"status": "completed", "duration_ms": duration_ms, "card_count": len(cards)})
+            if task_tab and record["tool"] == "dms_task_center_list":
+                record["tab"] = task_tab
+            append_event(run, "tool.result", record)
+        execution_meta["tool_calls"] = tool_calls
         answer_synthesis = {"status": "disabled"}
         if plan["policy"]["decision"] == "allow" and (intent in READ_ONLY_INTENTS or intent == "help" or intent == "process_action_execute") and intent != "navigation":
             answer_synthesis = synthesize_assistant_answer(message, answer, cards, plan, context)
@@ -1785,13 +1853,6 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
             session_context["recent_requests"] = recent[-6:]
             run.session.context = session_context
             run.session.save(update_fields=["context", "last_activity_at", "update_datetime"])
-        for step in plan.get("steps", []):
-            append_event(
-                run,
-                "tool.result",
-                {"tool": step["tool"], "intent": intent, "card_count": len(cards), **({"tab": task_tab} if task_tab and step["tool"] == "dms_task_center_list" else {})},
-            )
-
         for chunk in _text_chunks(answer):
             append_event(run, "output.delta", {"text": chunk, "format": "text"})
 

@@ -276,13 +276,61 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result["intent"], "knowledge_datasets")
         self.assertEqual(len(result["cards"]), 2)
         self.assertEqual(result["cards"][0]["kind"], "knowledge_dataset")
-        self.assertEqual(result["cards"][0]["title"], "kb-1")
+        self.assertEqual(result["cards"][0]["title"], "耗材制度库")
         call_tool.assert_called_once_with(
             tool,
             {"page": 1, "page_size": 100},
             user=self.user,
             from_agent=True,
         )
+
+    def test_portal_assistant_can_scope_ragflow_retrieval_to_selected_dataset(self):
+        self.client.force_authenticate(user=self.user)
+        server = McpServer.objects.create(
+            server_code="ragflow.knowledge.readonly",
+            name="RAGFlow知识检索",
+            transport="streamable_http",
+            endpoint_url="http://ragflow.example/mcp",
+            auth_mode="token",
+            status="active",
+            health_status="healthy",
+        )
+        tool = McpTool.objects.create(
+            server=server,
+            tool_code="ragflow_retrieval",
+            name="RAGFlow知识检索",
+            risk_level="readonly",
+            status="enabled",
+        )
+        with patch(
+            "agent_runtime.assistant.call_registered_mcp_tool",
+            return_value={"isError": False, "content": [{"type": "text", "text": json.dumps({"chunks": []}, ensure_ascii=False)}]},
+        ) as call_tool:
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {
+                    "message": "耗材领用需要哪些规定？",
+                    "knowledge_scope": {"dataset_id": "kb-1", "dataset_name": "制度库"},
+                },
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "knowledge_query")
+        self.assertEqual(result["execution"]["knowledge"]["scope"]["dataset_id"], "kb-1")
+        call_tool.assert_called_once_with(
+            tool,
+            {"question": "耗材领用需要哪些规定？", "page": 1, "page_size": 6, "top_k": 64, "dataset_ids": ["kb-1"]},
+            user=self.user,
+            from_agent=True,
+        )
+        tool_results = list(
+            AgentEvent.objects.filter(run__run_id=response.data["data"]["run_id"], event_type="tool.result")
+            .values_list("payload", flat=True)
+        )
+        self.assertEqual(tool_results[0]["status"], "completed")
+        self.assertIn("duration_ms", tool_results[0])
 
     def test_read_only_follow_up_reuses_previous_query_context(self):
         context = {

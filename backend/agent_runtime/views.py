@@ -48,6 +48,19 @@ class AgentAssistantChatSerializer(serializers.Serializer):
     session_id = serializers.UUIDField(required=False, allow_null=True, default=None)
     request_id = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
     deadline_seconds = serializers.IntegerField(min_value=1, max_value=600, default=120)
+    knowledge_scope = serializers.JSONField(required=False, allow_null=True, default=None)
+
+    def validate_knowledge_scope(self, value):
+        if value in (None, {}):
+            return None
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("knowledge_scope 必须是 JSON 对象。")
+        dataset_id = str(value.get("dataset_id") or "").strip()
+        if dataset_id and (len(dataset_id) > 128 or not all(char.isalnum() or char in "_-" for char in dataset_id)):
+            raise serializers.ValidationError("knowledge_scope.dataset_id 格式不正确。")
+        if not dataset_id:
+            return None
+        return {"dataset_id": dataset_id, "dataset_name": str(value.get("dataset_name") or "").strip()[:160]}
 
 
 class AgentCapabilityProbeSerializer(serializers.Serializer):
@@ -128,6 +141,14 @@ class AgentAssistantChatView(APIView):
                 request_id=values.get("request_id", ""),
                 deadline_seconds=values.get("deadline_seconds", 120),
             )
+            if "knowledge_scope" in request.data and run.session:
+                session_context = dict(run.session.context or {})
+                if values.get("knowledge_scope"):
+                    session_context["knowledge_scope"] = values["knowledge_scope"]
+                else:
+                    session_context.pop("knowledge_scope", None)
+                run.session.context = session_context
+                run.session.save(update_fields=["context", "last_activity_at", "update_datetime"])
             run = start_run(run)
             run = execute_portal_assistant(run, request.user, values["message"])
         except RunTransitionError as exc:
