@@ -52,6 +52,9 @@
 						</div>
 					</article>
 				</div>
+				<div v-if="hasMore" class="task-center__load-more">
+					<el-button plain :loading="loadingMore" @click="loadMore">加载更多</el-button>
+				</div>
 			</el-card>
 
 			<el-alert class="task-center__note" type="info" :closable="false" show-icon>
@@ -101,9 +104,12 @@ const router = useRouter();
 const tab = ref<TaskCenterTab>('pending');
 const source = ref('');
 const loading = ref(false);
+const loadingMore = ref(false);
 const handling = ref(false);
 const items = ref<PortalTaskItem[]>([]);
 const total = ref(0);
+const offset = ref(0);
+const hasMore = ref(false);
 const counts = ref<Record<TaskCenterTab, number>>({ pending: 0, initiated: 0, completed: 0 });
 const drawerVisible = ref(false);
 const activeTask = ref<PortalTaskItem | null>(null);
@@ -136,21 +142,32 @@ function formatValue(value: unknown) {
 	return String(value);
 }
 
-async function refresh() {
-	loading.value = true;
+async function refresh(append = false) {
+	if (append) loadingMore.value = true;
+	else loading.value = true;
 	try {
-		const res = await getPortalTasks({ tab: tab.value, source: source.value.trim() || undefined, limit: 100 });
+		const res = await getPortalTasks({
+			tab: tab.value,
+			source: source.value.trim() || undefined,
+			limit: 20,
+			offset: append ? offset.value : 0,
+		});
 		const data = res.data;
-		items.value = data?.items || [];
+		const nextItems = data?.items || [];
+		items.value = append ? [...items.value, ...nextItems] : nextItems;
 		total.value = data?.total || 0;
+		offset.value = (data?.offset || 0) + nextItems.length;
+		hasMore.value = Boolean(data?.has_more);
 		counts.value = data?.counts || { pending: 0, initiated: 0, completed: 0 };
 	} catch {
-		items.value = [];
-		total.value = 0;
+		if (!append) {
+			items.value = [];
+			total.value = 0;
+			offset.value = 0;
+			hasMore.value = false;
+		}
 		ElMessage.error('任务中心加载失败，请稍后重试');
-	} finally {
-		loading.value = false;
-	}
+	} finally { loading.value = false; loadingMore.value = false; }
 }
 
 function changeTab(next: TaskCenterTab) {
@@ -158,6 +175,8 @@ function changeTab(next: TaskCenterTab) {
 	tab.value = next;
 	void refresh();
 }
+
+function loadMore() { void refresh(true); }
 
 function openTarget(item: PortalTaskItem) {
 	void router.push({ path: item.target.path, query: item.target.query });
@@ -237,6 +256,7 @@ onMounted(() => void refresh());
 .task-center__item p { margin: 8px 0; color: var(--el-text-color-secondary); }
 .task-center__meta { display: flex; gap: 14px; flex-wrap: wrap; color: var(--el-text-color-placeholder); font-size: 12px; }
 .task-center__item-actions { flex: none; align-self: center; }
+.task-center__load-more { display: flex; justify-content: center; padding: 16px 0 4px; border-top: 1px solid var(--el-border-color-lighter); }
 .task-center__note { margin-top: 16px; }
 .task-center__drawer-head h2 { margin: 12px 0 6px; font-size: 20px; }
 .task-center__drawer-head p { margin: 0 0 18px; color: var(--el-text-color-secondary); }

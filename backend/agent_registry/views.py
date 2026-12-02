@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -51,9 +52,25 @@ class AgentRegistryCatalogView(APIView):
     def get(self, request):
         agents = AgentDefinition.objects.all()
         servers = McpServer.objects.annotate(tool_count=Count("tools")).prefetch_related("tools")
+        server_rows = list(servers)
         tools = McpTool.objects.select_related("server").all()
         actions = ProcessAction.objects.annotate(grant_count=Count("grants")).select_related("agent", "mcp_tool").prefetch_related("grants")
         running = AgentRun.objects.filter(status__in=("queued", "running")).count()
+        active_servers = [server for server in server_rows if server.status == "active"]
+        health_summary = {
+            "total": len(server_rows),
+            "active": len(active_servers),
+            "healthy": sum(server.health_status == "healthy" for server in active_servers),
+            "unknown": sum(server.health_status == "unknown" for server in active_servers),
+            "unhealthy": sum(server.health_status == "unhealthy" for server in active_servers),
+            "discoverable_readonly_tools": tools.filter(
+                server__status="active",
+                server__health_status="healthy",
+                status="enabled",
+                risk_level="readonly",
+                allow_agent=True,
+            ).count(),
+        }
         return DetailResponse(
             data={
                 "summary": {
@@ -64,9 +81,12 @@ class AgentRegistryCatalogView(APIView):
                     "process_actions": actions.count(),
                     "published_actions": actions.filter(status="published", is_enabled=True).count(),
                     "running_runs": running,
+                    "mcp_healthy": health_summary["healthy"],
+                    "mcp_unknown": health_summary["unknown"],
+                    "mcp_unhealthy": health_summary["unhealthy"],
                 },
                 "agents": AgentDefinitionSerializer(agents, many=True).data,
-                "servers": [_server_serializer(server) for server in servers],
+                "servers": [_server_serializer(server) for server in server_rows],
                 "tools": McpToolSerializer(tools, many=True).data,
                 "actions": [_action_serializer(action) for action in actions],
                 "policy": {
@@ -74,6 +94,11 @@ class AgentRegistryCatalogView(APIView):
                     "write_tools_require_confirmation": True,
                     "process_actions_require_grants": True,
                     "streaming_runtime": "agent_runtime",
+                    "mcp_allowed_hosts_configured": bool(getattr(settings, "MCP_CLIENT_ALLOWED_HOSTS", ())),
+                    "rest_allowed_hosts_configured": bool(getattr(settings, "AGENT_ACTION_REST_ALLOWED_HOSTS", ())),
+                    "mcp_require_https": bool(getattr(settings, "MCP_CLIENT_REQUIRE_HTTPS", False)),
+                    "mcp_audit_fail_closed": bool(getattr(settings, "MCP_AUDIT_FAIL_CLOSED", True)),
+                    "health_summary": health_summary,
                 },
             }
         )

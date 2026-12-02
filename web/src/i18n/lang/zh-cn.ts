@@ -81,6 +81,8 @@ export default {
         accessTitle: '您未被授权，没有操作权限~',
         accessMsg: '请联系管理员',
         accessBtn: '重新授权',
+        accessHome: '返回首页',
+        accessLogin: '重新登录',
     },
     layout: {
         configTitle: '布局配置',

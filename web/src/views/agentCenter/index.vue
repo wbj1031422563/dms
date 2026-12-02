@@ -33,6 +33,14 @@
 				<template #title>安全边界</template>
 				<template #default>页面只维护元数据、路由和风险等级；密钥由部署配置或密钥中心注入，业务写入工具必须经过人工确认、幂等校验和审计。</template>
 			</el-alert>
+			<el-alert v-if="catalogPolicy.mcp_allowed_hosts_configured === false" class="agent-center__policy" type="warning" :closable="false" show-icon>
+				<template #title>MCP 出站白名单尚未配置</template>
+				<template #default>当前所有远程 MCP 调用都会被阻断。请在部署环境设置 DMS_MCP_CLIENT_ALLOWED_HOSTS，并在登记服务后执行健康探测。</template>
+			</el-alert>
+			<el-alert v-if="catalogPolicy.health_summary?.unknown" class="agent-center__policy" type="warning" :closable="false" show-icon>
+				<template #title>有 {{ catalogPolicy.health_summary.unknown }} 个启用中的 MCP 尚未探测</template>
+				<template #default>待检查服务不会进入模型可发现路由，也不能被 Agent 或流程动作调用。请在“MCP 服务”页执行“探测并同步工具”。</template>
+			</el-alert>
 
 			<el-card shadow="never" class="agent-center__provider-card">
 				<div class="agent-center__tabbar">
@@ -395,6 +403,7 @@ const executionDetail = ref<AgentActionExecution | null>(null);
 const executionDialogVisible = ref(false);
 const retryingExecutionId = ref('');
 const summary = reactive({ agents: 0, published_agents: 0, mcp_servers: 0, enabled_tools: 0, process_actions: 0, published_actions: 0, running_runs: 0 });
+const catalogPolicy = reactive<Record<string, any>>({ health_summary: {} });
 const agentDialogVisible = ref(false);
 const serverDialogVisible = ref(false);
 const actionDialogVisible = ref(false);
@@ -453,6 +462,7 @@ async function loadCatalog() {
 	try {
 		const response = await getAgentRegistryCatalog();
 		Object.assign(summary, response.data?.summary || {});
+		Object.assign(catalogPolicy, response.data?.policy || {});
 		agents.value = response.data?.agents || [];
 		servers.value = response.data?.servers || [];
 		tools.value = response.data?.tools || [];

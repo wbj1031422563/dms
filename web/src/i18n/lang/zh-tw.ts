@@ -81,6 +81,8 @@ export default {
     accessTitle: '您未被授權，沒有操作權限~',
     accessMsg: '請聯繫管理員',
     accessBtn: '重新授權',
+    accessHome: '返回首頁',
+    accessLogin: '重新登入',
   },
   layout: {
     configTitle: '佈局配置',

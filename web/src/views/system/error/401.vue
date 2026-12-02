@@ -6,8 +6,9 @@
 					<div class="left-item-animation left-item-num">401</div>
 					<div class="left-item-animation left-item-title">{{ $t('message.noAccess.accessTitle') }}</div>
 					<div class="left-item-animation left-item-msg">{{ $t('message.noAccess.accessMsg') }}</div>
-					<div class="left-item-animation left-item-btn">
-						<el-button type="primary" round @click="onSetAuth">{{ $t('message.noAccess.accessBtn') }}</el-button>
+				<div class="left-item-animation left-item-btn">
+					<el-button type="primary" round @click="onBackHome">{{ $t('message.noAccess.accessHome') }}</el-button>
+					<el-button text round @click="onLoginAgain">{{ $t('message.noAccess.accessLogin') }}</el-button>
 					</div>
 				</div>
 			</div>
@@ -25,16 +26,21 @@ import { defineComponent, computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useThemeConfig } from '/@/stores/themeConfig';
 import { useTagsViewRoutes } from '/@/stores/tagsViewRoutes';
+import { useRouter } from 'vue-router';
 import { Session } from '/@/utils/storage';
 
 export default defineComponent({
 	name: '401',
 	setup() {
+		const router = useRouter();
 		const storesThemeConfig = useThemeConfig();
 		const storesTagsViewRoutes = useTagsViewRoutes();
 		const { themeConfig } = storeToRefs(storesThemeConfig);
 		const { isTagsViewCurrenFull } = storeToRefs(storesTagsViewRoutes);
-		const onSetAuth = () => {
+		const onBackHome = () => {
+			router.replace('/home');
+		};
+		const onLoginAgain = () => {
 			// https://gitee.com/lyt-top/vue-next-admin/issues/I5C3JS
 			// 清除缓存/token等
 			Session.clear();
@@ -52,7 +58,8 @@ export default defineComponent({
 			}
 		});
 		return {
-			onSetAuth,
+			onBackHome,
+			onLoginAgain,
 			initTagViewHeight,
 		};
 	},

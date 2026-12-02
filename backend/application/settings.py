@@ -536,6 +536,15 @@ from dvadmin3_celery.settings import *            # celery 异步任务
 
 from dvadmin3_flow.settings import * 
 
+# Agent Runtime 的运行记录和 MCP 审计记录需要周期性回收；Celery Beat
+# 未启动时仍可使用 cleanup_agent_runtime 管理命令手动执行。
+_agent_cleanup_interval = max(float(os.getenv("DMS_AGENT_RUNTIME_CLEANUP_INTERVAL_SECONDS", "60")), 10)
+CELERY_BEAT_SCHEDULE = dict(globals().get("CELERY_BEAT_SCHEDULE") or {})
+CELERY_BEAT_SCHEDULE.setdefault(
+    "agent-runtime-cleanup",
+    {"task": "agent_runtime.cleanup_runtime_state", "schedule": _agent_cleanup_interval},
+)
+
 # 本地无 Redis 时的显式开发降级：只允许通过环境变量打开，生产默认仍使用 Redis。
 # 该模式适合门户/登录页面功能测试，不适合多进程、Celery、WebSocket 和真实 SSO 联调。
 if str(os.getenv("DMS_LOCAL_NO_REDIS", "")).lower() in {"1", "true", "yes"}:

@@ -69,6 +69,7 @@ AGENT_PLANNER_BASE_URL = os.environ.get("DMS_AGENT_PLANNER_BASE_URL", "")
 AGENT_PLANNER_API_KEY = os.environ.get("DMS_AGENT_PLANNER_API_KEY", "")
 AGENT_PLANNER_TIMEOUT_SECONDS = float(os.environ.get("DMS_AGENT_PLANNER_TIMEOUT_SECONDS", "30"))
 AGENT_RESPONSE_SYNTHESIS_ENABLED = os.environ.get("DMS_AGENT_RESPONSE_SYNTHESIS_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
+AGENT_RUNTIME_CLEANUP_INTERVAL_SECONDS = float(os.environ.get("DMS_AGENT_RUNTIME_CLEANUP_INTERVAL_SECONDS", "60"))
 
 # ProcessAction REST 出站目标必须显式加入白名单，模型不能动态拼接目标地址。
 AGENT_ACTION_REST_ALLOWED_HOSTS = tuple(item.strip().lower() for item in os.environ.get("DMS_AGENT_ACTION_REST_ALLOWED_HOSTS", "").split(",") if item.strip())

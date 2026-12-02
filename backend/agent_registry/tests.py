@@ -41,6 +41,24 @@ class AgentRegistryApiTests(TestCase):
         self.assertEqual(forbidden.data["code"], 4000)
         self.assertIn("智能能力管理员", str(forbidden.data["msg"]))
 
+    @override_settings(
+        MCP_CLIENT_ALLOWED_HOSTS=(),
+        AGENT_ACTION_REST_ALLOWED_HOSTS=(),
+        MCP_CLIENT_REQUIRE_HTTPS=True,
+        MCP_AUDIT_FAIL_CLOSED=True,
+    )
+    def test_catalog_reports_outbound_and_mcp_health_policy(self):
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.get(self.catalog_url)
+
+        self.assertEqual(response.status_code, 200, response.data)
+        policy = response.data["data"]["policy"]
+        self.assertFalse(policy["mcp_allowed_hosts_configured"])
+        self.assertFalse(policy["rest_allowed_hosts_configured"])
+        self.assertTrue(policy["mcp_require_https"])
+        self.assertTrue(policy["mcp_audit_fail_closed"])
+        self.assertEqual(policy["health_summary"]["active"], 0)
+
     def test_active_governance_role_grants_access_and_disabled_role_is_revoked(self):
         role = Role.objects.create(name="能力管理员", key="administrator", status=True)
         self.user.role.add(role)

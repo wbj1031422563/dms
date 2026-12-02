@@ -24,3 +24,18 @@ def execute_assistant_run(self, run_id: str, owner_id: int, message: str):
         run = start_run(run)
     run = execute_portal_assistant(run, run.owner, str(message or "")[:2000])
     return {"status": run.status, "run_id": str(run.run_id)}
+
+
+@app.task(name="agent_runtime.cleanup_runtime_state")
+def cleanup_runtime_state():
+    """Reclaim expired streams and close abandoned MCP audit rows."""
+    from django.utils import timezone
+
+    from agent_registry.mcp_client import cleanup_stale_mcp_invocations
+    from .services import reclaim_expired_runs
+
+    now = timezone.now()
+    return {
+        "reclaimed_runs": reclaim_expired_runs(now=now),
+        "cleaned_mcp_invocations": cleanup_stale_mcp_invocations(now=now),
+    }

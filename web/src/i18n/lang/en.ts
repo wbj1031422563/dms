@@ -81,6 +81,8 @@ export default {
     accessTitle: 'You are not authorized, no operation permission~',
     accessMsg: 'Please contact administrator',
     accessBtn: 'Re-authorize',
+    accessHome: 'Back to home',
+    accessLogin: 'Sign in again',
   },
   layout: {
     configTitle: 'Layout Configuration',

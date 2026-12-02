@@ -118,12 +118,12 @@ export interface ProcessAction {
 }
 
 export interface AgentRegistryCatalog {
-	summary: { agents: number; published_agents: number; mcp_servers: number; enabled_tools: number; process_actions: number; published_actions: number; running_runs: number };
+	summary: { agents: number; published_agents: number; mcp_servers: number; enabled_tools: number; process_actions: number; published_actions: number; running_runs: number; mcp_healthy?: number; mcp_unknown?: number; mcp_unhealthy?: number };
 	agents: AgentDefinition[];
 	servers: McpServer[];
 	tools: McpTool[];
 	actions: ProcessAction[];
-	policy: { secrets_in_ui: boolean; write_tools_require_confirmation: boolean; streaming_runtime: string };
+	policy: { secrets_in_ui: boolean; write_tools_require_confirmation: boolean; process_actions_require_grants?: boolean; streaming_runtime: string; mcp_allowed_hosts_configured?: boolean; rest_allowed_hosts_configured?: boolean; mcp_require_https?: boolean; mcp_audit_fail_closed?: boolean; health_summary?: { total: number; active: number; healthy: number; unknown: number; unhealthy: number; discoverable_readonly_tools: number } };
 }
 
 export function getAgentRegistryCatalog() {

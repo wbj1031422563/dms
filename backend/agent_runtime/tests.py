@@ -28,6 +28,7 @@ from .services import (
     start_run,
     transition_run,
 )
+from .tasks import cleanup_runtime_state
 
 
 class AgentRuntimeServiceTests(TestCase):
@@ -116,6 +117,17 @@ class AgentRuntimeServiceTests(TestCase):
         run.refresh_from_db()
         self.assertEqual(run.status, AgentRunStatus.INTERRUPTED)
         self.assertEqual(json.loads(output.getvalue())["reclaimed_runs"], 1)
+
+    def test_periodic_cleanup_task_reclaims_expired_runtime_state(self):
+        run = create_run(owner=self.user, scene="portal.search", deadline_seconds=1)
+        run.deadline_at = timezone.now() - timedelta(seconds=1)
+        run.save(update_fields=["deadline_at", "update_datetime"])
+
+        result = cleanup_runtime_state.run()
+
+        run.refresh_from_db()
+        self.assertEqual(run.status, AgentRunStatus.INTERRUPTED)
+        self.assertEqual(result["reclaimed_runs"], 1)
 
     def test_cancel_is_terminal_and_recorded(self):
         run = create_run(owner=self.user, scene="portal.form")
