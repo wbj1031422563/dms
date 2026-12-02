@@ -494,12 +494,13 @@ onBeforeUnmount(() => loadSequence++);
 .portal-engine__columns--balanced .portal-engine__card-shell,
 .portal-engine__columns--fixed .portal-engine__card-shell {
 	display: block;
-	flex: 1 0 auto;
+	/* 列高由外层统一对齐，卡片自身不再吸收剩余空间，避免模块之间出现大段空白。 */
+	flex: 0 0 auto;
 	min-height: 0;
 }
 .portal-engine__columns--balanced .portal-engine__card,
 .portal-engine__columns--fixed .portal-engine__card {
-	height: 100%;
+	height: auto;
 }
 .portal-engine__column {
 	display: flex;
