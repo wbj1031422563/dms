@@ -204,29 +204,34 @@
 				</aside>
 			</main>
 
-			<el-drawer v-model="knowledgeDrawerVisible" title="RAGFlow 来源详情" direction="rtl" size="min(680px, 92vw)" append-to-body>
+			<el-drawer v-model="knowledgeDrawerVisible" :title="selectedKnowledgeCard?.kind === 'knowledge_document' ? 'RAGFlow 文档详情' : 'RAGFlow 来源详情'" direction="rtl" size="min(680px, 92vw)" append-to-body>
 				<template #header>
 					<div class="assistant-knowledge-drawer__header">
-						<div><strong>RAGFlow 来源详情</strong><small>只读引用 · 内容来自当前用户可访问的知识库</small></div>
+						<div><strong>{{ selectedKnowledgeCard?.kind === 'knowledge_document' ? 'RAGFlow 文档详情' : 'RAGFlow 来源详情' }}</strong><small>只读信息 · 内容来自当前用户可访问的知识库</small></div>
 						<el-tag size="small" type="info">{{ selectedKnowledgeCard ? `引用 ${selectedKnowledgeCard.citation?.rank || '—'}` : '引用' }}</el-tag>
 					</div>
 				</template>
 				<div v-if="selectedKnowledgeCard" class="assistant-knowledge-drawer">
 					<div class="assistant-knowledge-drawer__title-row"><div><h2>{{ selectedKnowledgeCard.title }}</h2><p>{{ selectedKnowledgeCard.dataset_name || '知识库' }} · {{ selectedKnowledgeCard.source || 'RAGFlow' }}</p></div><el-button plain size="small" :icon="CopyDocument" @click="copyKnowledgeSource(selectedKnowledgeCard)">复制片段</el-button></div>
 					<el-descriptions :column="1" border size="small" class="assistant-knowledge-drawer__meta">
-						<el-descriptions-item label="相似度">{{ selectedKnowledgeCard.score !== null && selectedKnowledgeCard.score !== undefined ? Number(selectedKnowledgeCard.score).toFixed(4) : '未返回' }}</el-descriptions-item>
-						<el-descriptions-item label="引用序号">{{ selectedKnowledgeCard.citation?.rank || '—' }}</el-descriptions-item>
+							<el-descriptions-item v-if="selectedKnowledgeCard.kind !== 'knowledge_document'" label="相似度">{{ selectedKnowledgeCard.score !== null && selectedKnowledgeCard.score !== undefined ? Number(selectedKnowledgeCard.score).toFixed(4) : '未返回' }}</el-descriptions-item>
+							<el-descriptions-item v-if="selectedKnowledgeCard.kind !== 'knowledge_document'" label="引用序号">{{ selectedKnowledgeCard.citation?.rank || '—' }}</el-descriptions-item>
 						<el-descriptions-item v-if="selectedKnowledgeCard.citation?.page" label="页码">{{ selectedKnowledgeCard.citation.page }}</el-descriptions-item>
 						<el-descriptions-item v-if="selectedKnowledgeCard.citation?.document_id" label="文档 ID"><code>{{ selectedKnowledgeCard.citation.document_id }}</code></el-descriptions-item>
 						<el-descriptions-item v-if="selectedKnowledgeCard.citation?.chunk_id" label="片段 ID"><code>{{ selectedKnowledgeCard.citation.chunk_id }}</code></el-descriptions-item>
+							<template v-if="selectedKnowledgeCard.kind === 'knowledge_document'">
+								<el-descriptions-item label="文档类型">{{ selectedKnowledgeCard.metadata?.type || '未返回' }}</el-descriptions-item>
+								<el-descriptions-item label="解析状态">{{ selectedKnowledgeCard.metadata?.run || '未返回' }}{{ selectedKnowledgeCard.metadata?.progress !== undefined ? ` · ${selectedKnowledgeCard.metadata.progress}%` : '' }}</el-descriptions-item>
+								<el-descriptions-item label="片段数量">{{ selectedKnowledgeCard.metadata?.chunk_count ?? '未返回' }}</el-descriptions-item>
+							</template>
 					</el-descriptions>
-					<el-alert v-if="selectedKnowledgeCard.score !== null && selectedKnowledgeCard.score !== undefined && Number(selectedKnowledgeCard.score) < 0.5" title="当前片段相关性较低，请先核对原文" type="warning" :closable="false" show-icon>
+					<el-alert v-if="selectedKnowledgeCard.kind !== 'knowledge_document' && selectedKnowledgeCard.score !== null && selectedKnowledgeCard.score !== undefined && Number(selectedKnowledgeCard.score) < 0.5" title="当前片段相关性较低，请先核对原文" type="warning" :closable="false" show-icon>
 						相似度仅用于检索排序；如果问题与来源标题或内容不一致，建议换关键词或缩小检索范围。
 					</el-alert>
-					<div class="assistant-knowledge-drawer__section-head"><div><h3>完整检索片段</h3><small>这是 DMS 本次回答实际使用的 RAGFlow 内容</small></div><el-tag size="small" type="success">只读</el-tag></div>
+					<div class="assistant-knowledge-drawer__section-head"><div><h3>{{ selectedKnowledgeCard.kind === 'knowledge_document' ? '文档摘要' : '完整检索片段' }}</h3><small>{{ selectedKnowledgeCard.kind === 'knowledge_document' ? '当前 MCP 只读取文档元数据，不读取或修改原文件内容' : '这是 DMS 本次回答实际使用的 RAGFlow 内容' }}</small></div><el-tag size="small" type="success">只读</el-tag></div>
 					<pre class="assistant-knowledge-drawer__content">{{ selectedKnowledgeCard.content || selectedKnowledgeCard.snippet || 'RAGFlow 未返回可预览内容' }}</pre>
 					<el-alert v-if="selectedKnowledgeCard.content_truncated" title="片段较长，当前预览已截取前 12000 个字符" type="warning" :closable="false" show-icon />
-					<div class="assistant-knowledge-drawer__citation"><span>引用说明</span><p>回答仅依据该次 RAGFlow 检索结果整理；相似度用于排序参考，不代表业务结论的绝对正确性。需要正式执行流程时，仍需回到业务表单和权限校验。</p></div>
+					<div class="assistant-knowledge-drawer__citation"><span>{{ selectedKnowledgeCard.kind === 'knowledge_document' ? '权限说明' : '引用说明' }}</span><p>{{ selectedKnowledgeCard.kind === 'knowledge_document' ? '当前文档目录遵循 RAGFlow MCP Token 的可访问范围。上传、删除、重新解析等写入操作尚未开放。' : '回答仅依据该次 RAGFlow 检索结果整理；相似度用于排序参考，不代表业务结论的绝对正确性。需要正式执行流程时，仍需回到业务表单和权限校验。' }}</p></div>
 				</div>
 			</el-drawer>
 		</div>
@@ -293,7 +298,7 @@ const activityLabel = computed(() => {
 
 function sleep(milliseconds: number) { return new Promise((resolve) => window.setTimeout(resolve, milliseconds)); }
 function formatTime(value: Date) { return value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
-function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', process_action: '流', knowledge_source: '知', knowledge_dataset: '库', knowledge_chat: '聊' } as Record<string, string>)[kind] || '•'; }
+function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', process_action: '流', knowledge_source: '知', knowledge_dataset: '库', knowledge_chat: '聊', knowledge_document: '文' } as Record<string, string>)[kind] || '•'; }
 function probeStatusType(status: string) { return ({ available: 'success', guarded: 'warning', planned: 'info', blocked: 'danger' } as Record<string, any>)[status] || 'info'; }
 function toolStatusLabel(status?: string) { return ({ completed: '已完成', denied: '已拒绝', failed: '失败', started: '进行中' } as Record<string, string>)[status || ''] || '已处理'; }
 function toolStatusType(status?: string) { return ({ completed: 'success', denied: 'warning', failed: 'danger', started: 'info' } as Record<string, any>)[status || ''] || 'info'; }
@@ -331,6 +336,7 @@ function cardSubtitle(card: AssistantCard) {
 		return `${card.catalog_type || '知识库'} · ${documentCount !== undefined ? `${documentCount} 个文档 · ` : ''}${card.description || '点击后限定范围检索'}`;
 	}
 	if (card.kind === 'knowledge_chat') return `${card.catalog_type || '对话助手'} · ${card.description || '当前令牌可访问'}`;
+	if (card.kind === 'knowledge_document') return `${card.metadata?.type || '文档'} · ${card.metadata?.chunk_count ?? 0} 个片段 · ${card.metadata?.run || '解析状态未知'}`;
 	const ready = (card.capabilities || []).filter((item: any) => item.status === 'ready').length;
 	return `${ready} 项能力已就绪`;
 }
@@ -338,6 +344,7 @@ function isActionableCard(card: AssistantCard) {
 	if (card.kind === 'app') return Boolean(card.url || card.iam_target_system_id);
 	if (card.kind === 'navigation') return isSafeInternalTarget(card.target);
 	if (card.kind === 'knowledge_dataset') return Boolean(card.scope?.dataset_id || card.id);
+	if (card.kind === 'knowledge_document') return true;
 	return ['task', 'draft', 'supply', 'requisition'].includes(card.kind) && isSafeInternalTarget(card.target);
 }
 function isSafeInternalTarget(target: any) {
@@ -454,6 +461,14 @@ async function openCard(card: AssistantCard) {
 		};
 		draft.value = '';
 		ElMessage.success(`已选中知识库“${card.title || card.id}”，请输入问题继续检索`);
+		return;
+	}
+	if (card.kind === 'knowledge_document') {
+		openKnowledgeSource({
+			...card,
+			content: card.description || 'RAGFlow 未返回文档摘要',
+			citation: { document_id: card.id, dataset_id: card.scope?.dataset_id },
+		});
 		return;
 	}
 	if (card.kind === 'app') {

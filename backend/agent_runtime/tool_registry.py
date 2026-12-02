@@ -28,6 +28,7 @@ RUNTIME_TOOL_SPECS = (
     RuntimeToolSpec("ragflow_retrieval", "knowledge_query", "readonly", "mcp_tool", description="通过已登记的 RAGFlow MCP 检索知识片段和来源"),
     RuntimeToolSpec("ragflow_list_datasets", "knowledge_datasets", "readonly", "mcp_tool", description="查看当前 RAGFlow MCP 令牌可访问的知识库目录"),
     RuntimeToolSpec("ragflow_list_chats", "knowledge_chats", "readonly", "mcp_tool", description="查看当前 RAGFlow MCP 令牌可访问的对话助手目录"),
+    RuntimeToolSpec("ragflow_list_documents", "knowledge_documents", "readonly", "mcp_tool", description="查看选定 RAGFlow 知识库中的文档目录和解析状态"),
     RuntimeToolSpec("dms_process_action_catalog", "action_catalog", "readonly", "domain_service", description="查询当前用户已获授权的 Agent 流程动作"),
     RuntimeToolSpec("dms_process_action_execute", "process_action_execute", "confirm", "process_action", description="执行一个已经授权、经过参数校验和确认的流程动作"),
     RuntimeToolSpec(

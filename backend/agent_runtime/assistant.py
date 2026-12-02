@@ -63,6 +63,7 @@ READ_ONLY_INTENTS = {
     "knowledge_query",
     "knowledge_datasets",
     "knowledge_chats",
+    "knowledge_documents",
 }
 NAVIGATION_VERBS = ("打开", "进入", "跳转到", "前往", "带我去", "导航到", "去")
 NAVIGATION_TARGETS = (
@@ -247,7 +248,7 @@ def _contextual_read_intent(message: str, context: dict[str, Any] | None = None)
     if not isinstance(last_request, dict):
         return None
     last_intent = str(last_request.get("intent") or "")
-    return last_intent if last_intent in {"knowledge_query", "knowledge_datasets", "knowledge_chats", "portal_search", "office_supply_catalog", "office_supply_requisitions", "task_center"} else None
+    return last_intent if last_intent in {"knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "portal_search", "office_supply_catalog", "office_supply_requisitions", "task_center"} else None
 
 
 def _contextual_query_message(message: str, context: dict[str, Any] | None = None) -> str:
@@ -288,6 +289,8 @@ def _looks_like_knowledge_catalog(message: str) -> str | None:
         return "knowledge_datasets"
     if any(keyword in text for keyword in ("有哪些对话助手", "有哪些聊天助手", "有哪些机器人", "ragflow助手", "ragflow 里的助手")):
         return "knowledge_chats"
+    if any(keyword in text for keyword in ("有哪些文档", "文档列表", "文件列表", "文档目录", "知识库文档", "解析状态")):
+        return "knowledge_documents"
     return None
 
 
@@ -1010,6 +1013,11 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         steps.append({"id": "ragflow-dataset-catalog", "tool": "ragflow_list_datasets", "input": {"page": 1, "page_size": 100}})
     elif intent == "knowledge_chats":
         steps.append({"id": "ragflow-chat-catalog", "tool": "ragflow_list_chats", "input": {"page": 1, "page_size": 30}})
+    elif intent == "knowledge_documents":
+        scope = _knowledge_scope(context)
+        parameters["knowledge_scope"] = scope
+        if scope:
+            steps.append({"id": "ragflow-document-catalog", "tool": "ragflow_list_documents", "input": {"dataset_id": scope["dataset_id"], "page": 1, "page_size": 100}})
     elif intent == "flow_details":
         steps.append({"id": "catalog-lookup", "tool": "dms_office_supply_catalog_lookup", "input": parameters["draft_form"]})
     elif intent == "draft_save" and policy["decision"] == "allow":
@@ -1313,7 +1321,7 @@ def _ragflow_catalog_query(user, tool_code: str, card_kind: str, label: str, arg
     items = _mcp_json_lines(text)
     cards = []
     for index, item in enumerate(items[:30]):
-        item_id = str(item.get("id") or item.get("dataset_id") or item.get("chat_id") or f"ragflow-{card_kind}-{index}")
+        item_id = str(item.get("id") or item.get("document_id") or item.get("dataset_id") or item.get("chat_id") or f"ragflow-{card_kind}-{index}")
         title = str(item.get("name") or item.get("dataset_name") or item.get("chat_name") or item.get("description") or item_id).strip()
         description = str(item.get("description") or "").strip()
         cards.append(
@@ -1324,10 +1332,10 @@ def _ragflow_catalog_query(user, tool_code: str, card_kind: str, label: str, arg
                 "description": description[:600],
                 "source": "RAGFlow",
                 "catalog_type": label,
-                "scope": {"dataset_id": item_id, "dataset_name": title} if card_kind == "knowledge_dataset" else None,
+                "scope": arguments if card_kind == "knowledge_document" else ({"dataset_id": item_id, "dataset_name": title} if card_kind == "knowledge_dataset" else None),
                 "metadata": {
                     key: item.get(key)
-                    for key in ("document_count", "doc_count", "status", "create_time", "update_time")
+                    for key in ("document_count", "doc_count", "status", "run", "progress", "type", "size", "chunk_count", "create_time", "create_date", "update_time", "update_date")
                     if item.get(key) not in (None, "", [], {})
                 },
             }
@@ -1584,19 +1592,23 @@ def _execute_intent(
             answer = f"我通过 RAGFlow 找到 {total} 条与“{query}”相关的知识片段{scope_hint}，下面展示 {len(cards)} 条来源。回答只依据这些检索结果整理，不会改变业务数据或权限。"
         return intent, answer, cards, None
 
-    if intent in {"knowledge_datasets", "knowledge_chats"}:
+    if intent in {"knowledge_datasets", "knowledge_chats", "knowledge_documents"}:
         is_dataset = intent == "knowledge_datasets"
+        is_chat = intent == "knowledge_chats"
+        is_document = intent == "knowledge_documents"
+        if is_document and not (plan["parameters"].get("knowledge_scope") or {}).get("dataset_id"):
+            return intent, "请先查询并选择一个 RAGFlow 知识库，再查看该知识库的文档目录。", [], None
         result = _ragflow_catalog_query(
             user,
-            "ragflow_list_datasets" if is_dataset else "ragflow_list_chats",
-            "knowledge_dataset" if is_dataset else "knowledge_chat",
-            "知识库" if is_dataset else "对话助手",
-            {"page": 1, "page_size": 100 if is_dataset else 30},
+            "ragflow_list_datasets" if is_dataset else "ragflow_list_chats" if is_chat else "ragflow_list_documents",
+            "knowledge_dataset" if is_dataset else "knowledge_chat" if is_chat else "knowledge_document",
+            "知识库" if is_dataset else "对话助手" if is_chat else "知识库文档",
+            {"page": 1, "page_size": 100 if is_dataset else 30} if not is_document else {"dataset_id": plan["parameters"]["knowledge_scope"]["dataset_id"], "page": 1, "page_size": 100},
         )
         cards = result.get("cards") or []
         execution_meta["knowledge_catalog"] = {
             "provider": "ragflow",
-            "catalog_type": "datasets" if is_dataset else "chats",
+            "catalog_type": "datasets" if is_dataset else "chats" if is_chat else "documents",
             "status": result.get("status"),
             "count": len(cards),
             "items": [
@@ -1605,15 +1617,15 @@ def _execute_intent(
             ],
         }
         if result.get("status") == "not_configured":
-            answer = f"当前还没有启用 RAGFlow 的{'知识库' if is_dataset else '对话助手'}目录工具，请先在智能能力中心完成工具授权。"
+            answer = f"当前还没有启用 RAGFlow 的{'知识库' if is_dataset else '对话助手' if is_chat else '文档目录'}工具，请先在智能能力中心完成工具授权。"
         elif result.get("status") == "denied":
-            answer = f"RAGFlow 已连接，但当前 MCP 工具策略禁止 Agent 查看{'知识库' if is_dataset else '对话助手'}目录。请由智能能力管理员打开对应工具的“允许 Agent 调用”。"
+            answer = f"RAGFlow 已连接，但当前 MCP 工具策略禁止 Agent 查看{'知识库' if is_dataset else '对话助手' if is_chat else '文档'}目录。请由智能能力管理员打开对应工具的“允许 Agent 调用”。"
         elif result.get("status") != "ok":
-            answer = f"RAGFlow 暂时无法返回{'知识库' if is_dataset else '对话助手'}目录，请检查 MCP 健康状态后重试。"
+            answer = f"RAGFlow 暂时无法返回{'知识库' if is_dataset else '对话助手' if is_chat else '文档'}目录，请检查 MCP 健康状态后重试。"
         elif cards:
-            answer = f"当前 RAGFlow MCP 令牌可访问 {len(cards)} 个{'知识库' if is_dataset else '对话助手'}，已按目录权限整理在下方。"
+            answer = f"当前 RAGFlow MCP 令牌可访问 {len(cards)} 个{'知识库' if is_dataset else '对话助手' if is_chat else '文档'}，已按目录权限整理在下方。"
         else:
-            answer = f"当前 RAGFlow MCP 令牌没有返回可访问的{'知识库' if is_dataset else '对话助手'}。"
+            answer = f"当前 RAGFlow MCP 令牌没有返回可访问的{'知识库' if is_dataset else '对话助手' if is_chat else '文档'}。"
         return intent, answer, cards, None
 
     if intent == "flow_submit_request":
