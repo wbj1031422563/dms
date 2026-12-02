@@ -50,11 +50,11 @@ LOGIN_NO_CAPTCHA_AUTH = True
 # ****************** 本地 Ollama ****************** #
 # ================================================= #
 # 仅用于 Agent 规划/工具调用提议；MCP 与业务写入仍由 DMS Runtime 授权执行。
-# 本地已验证：qwen3.5:4b、qwen3:14b 支持原生 tools；bge-m3 继续用于 embedding。
+# 本地默认使用 qwen3.5:4b；bge-m3 继续用于 embedding。所有模型均可通过环境变量覆盖。
 OLLAMA_ENABLED = True
 OLLAMA_BASE_URL = os.environ.get("DMS_OLLAMA_BASE_URL", "http://127.0.0.1:11434")
 OLLAMA_CHAT_MODEL = os.environ.get("DMS_OLLAMA_CHAT_MODEL", "qwen3.5:4b")
-OLLAMA_PLANNER_MODEL = os.environ.get("DMS_OLLAMA_PLANNER_MODEL", "qwen3:14b")
+OLLAMA_PLANNER_MODEL = os.environ.get("DMS_OLLAMA_PLANNER_MODEL", "qwen3.5:4b")
 OLLAMA_EMBEDDING_MODEL = os.environ.get("DMS_OLLAMA_EMBEDDING_MODEL", "bge-m3:latest")
 OLLAMA_TIMEOUT_SECONDS = float(os.environ.get("DMS_OLLAMA_TIMEOUT_SECONDS", "30"))
 OLLAMA_NUM_CTX = int(os.environ.get("DMS_OLLAMA_NUM_CTX", "40960"))
@@ -64,7 +64,7 @@ AGENT_PLANNER_ENABLED = os.environ.get("DMS_AGENT_PLANNER_ENABLED", "true").lowe
 AGENT_PLANNER_MODE = os.environ.get("DMS_AGENT_PLANNER_MODE", "hybrid")
 AGENT_PLANNER_PROVIDER = os.environ.get("DMS_AGENT_PLANNER_PROVIDER", "ollama")
 AGENT_PLANNER_MODEL = os.environ.get("DMS_AGENT_PLANNER_MODEL", "")
-AGENT_PLANNER_FALLBACK_MODEL = os.environ.get("DMS_AGENT_PLANNER_FALLBACK_MODEL", "qwen3:14b")
+AGENT_PLANNER_FALLBACK_MODEL = os.environ.get("DMS_AGENT_PLANNER_FALLBACK_MODEL", "qwen3.5:4b")
 AGENT_PLANNER_BASE_URL = os.environ.get("DMS_AGENT_PLANNER_BASE_URL", "")
 AGENT_PLANNER_API_KEY = os.environ.get("DMS_AGENT_PLANNER_API_KEY", "")
 AGENT_PLANNER_TIMEOUT_SECONDS = float(os.environ.get("DMS_AGENT_PLANNER_TIMEOUT_SECONDS", "30"))

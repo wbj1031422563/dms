@@ -95,6 +95,17 @@ CAPABILITY_PROBE_KEYWORDS = (
     "记忆模块",
     "规划模块",
 )
+CONTEXTUAL_READ_FOLLOW_UPS = (
+    "再查",
+    "继续查",
+    "换个关键词",
+    "换一个关键词",
+    "换个说法",
+    "详细一点",
+    "详细看看",
+    "展开来源",
+    "再看看",
+)
 KNOWLEDGE_QUERY_KEYWORDS = (
     "知识库",
     "知识检索",
@@ -222,6 +233,32 @@ def _looks_like_compound_readonly(message: str) -> bool:
     has_supply = any(keyword in text for keyword in ("耗材", "库存", "耗材内容", "耗材目录", "耗材台账"))
     has_write = any(keyword in text for keyword in ("发起", "创建", "新建", "提交", "修改", "删除", "保存", "确认提交"))
     return has_task and has_supply and not has_write
+
+
+def _contextual_read_intent(message: str, context: dict[str, Any] | None = None) -> str | None:
+    """Keep short read-only follow-ups attached to the previous query."""
+    text = str(message or "").strip().lower()
+    if not any(phrase in text for phrase in CONTEXTUAL_READ_FOLLOW_UPS):
+        return None
+    last_request = (context or {}).get("last_request")
+    if not isinstance(last_request, dict):
+        return None
+    last_intent = str(last_request.get("intent") or "")
+    return last_intent if last_intent in {"knowledge_query", "portal_search", "office_supply_catalog", "office_supply_requisitions", "task_center"} else None
+
+
+def _contextual_query_message(message: str, context: dict[str, Any] | None = None) -> str:
+    """Use an explicit replacement keyword, otherwise reuse the last read query."""
+    text = str(message or "").strip()
+    replacement = re.search(r"(?:换(?:个|一个)?关键词|换(?:个|一个)?说法|换成|改为)\s*[:：]?\s*(.+)$", text, flags=re.IGNORECASE)
+    if replacement and replacement.group(1).strip():
+        return replacement.group(1).strip()
+    last_request = (context or {}).get("last_request")
+    if isinstance(last_request, dict) and any(phrase in text.lower() for phrase in CONTEXTUAL_READ_FOLLOW_UPS):
+        previous = str(last_request.get("message") or "").strip()
+        if previous:
+            return previous
+    return text
 
 
 def _looks_like_knowledge_query(message: str) -> bool:
@@ -364,6 +401,9 @@ def _classify(message: str, context: dict[str, Any] | None = None, user=None) ->
         return "navigation"
     if any(keyword in text for keyword in ACTION_CATALOG_KEYWORDS):
         return "action_catalog"
+    contextual_intent = _contextual_read_intent(message, context)
+    if contextual_intent:
+        return contextual_intent
     pending_action = _last_pending_action(context)
     if pending_action and _action_confirmation_matches(message, pending_action.get("authorization") or {}):
         return "process_action_execute"
@@ -868,7 +908,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         parameters["tab"] = _task_tab(message)
         steps.append({"id": "task-list", "tool": "dms_task_center_list", "input": {"tab": parameters["tab"]}})
     elif intent == "portal_search":
-        scope, query = _search_request(message)
+        scope, query = _search_request(_contextual_query_message(message, context))
         parameters.update({"scope": scope, "query": query})
         steps.append({"id": "workspace-search", "tool": "dms_portal_search", "input": parameters.copy()})
     elif intent == "source_registry":
@@ -916,12 +956,12 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             }
         )
     elif intent == "office_supply_catalog":
-        parameters["query"] = _office_supply_search(message)
+        parameters["query"] = _office_supply_search(_contextual_query_message(message, context))
         steps.append({"id": "office-supply-catalog", "tool": "dms_office_supply_catalog_lookup", "input": {"query": parameters["query"]}})
     elif intent == "office_supply_requisitions":
         steps.append({"id": "office-supply-requisitions", "tool": "dms_office_supply_requisition_list", "input": {"scope": "mine"}})
     elif intent == "knowledge_query":
-        parameters["query"] = _knowledge_query(message)
+        parameters["query"] = _knowledge_query(_contextual_query_message(message, context))
         parameters["dataset_ids"] = []
         steps.append(
             {
@@ -1370,7 +1410,7 @@ def _execute_intent(
         return intent, f"流程动作“{authorization.get('name') or action_code}”已完成，执行结果已记录并可追溯。", [card], None
 
     if intent == "office_supply_catalog":
-        payload = _office_supply_catalog(user, message)
+        payload = _office_supply_catalog(user, plan["parameters"].get("query") or message)
         items = payload.get("items", [])
         if any(keyword in message.lower() for keyword in ("哪些有库存", "有库存的", "可用库存")):
             available_items = [item for item in items if item.get("stock_status") == "available"]

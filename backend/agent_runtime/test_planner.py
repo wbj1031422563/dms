@@ -54,7 +54,7 @@ class PortalPlannerTests(SimpleTestCase):
         AGENT_PLANNER_MODE="hybrid",
         AGENT_PLANNER_PROVIDER="ollama",
         AGENT_PLANNER_MODEL="qwen3.5:4b",
-        AGENT_PLANNER_FALLBACK_MODEL="qwen3:14b",
+        AGENT_PLANNER_FALLBACK_MODEL="qwen3.5:4b",
         AGENT_RESPONSE_SYNTHESIS_ENABLED=True,
     )
     @patch("agent_runtime.planner._provider_chat")

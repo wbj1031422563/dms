@@ -11,6 +11,7 @@ from agent_registry.models import McpServer, McpTool, ProcessActionGrant
 from dvadmin.system.models import Dept, Users
 
 from .models import AgentEvent, AgentRunStatus
+from .assistant import plan_assistant_request
 from .services import (
     RunTransitionError,
     append_event,
@@ -240,6 +241,21 @@ class AgentRuntimeApiTests(TestCase):
             {"question": "知识库里的耗材领用制度", "page": 1, "page_size": 6, "top_k": 64},
             user=self.user,
         )
+
+    def test_read_only_follow_up_reuses_previous_query_context(self):
+        context = {
+            "last_request": {
+                "message": "查询知识库里的耗材领用制度",
+                "intent": "knowledge_query",
+            }
+        }
+        plan = plan_assistant_request("详细一点", context, user=self.user)
+        self.assertEqual(plan["intent"], "knowledge_query")
+        self.assertEqual(plan["parameters"]["query"], "知识库里的耗材领用制度")
+
+        replacement = plan_assistant_request("换个关键词：耗材库存", context, user=self.user)
+        self.assertEqual(replacement["intent"], "knowledge_query")
+        self.assertEqual(replacement["parameters"]["query"], "耗材库存")
 
     def test_action_catalog_exposes_only_authorized_process_actions(self):
         self.client.force_authenticate(user=self.user)

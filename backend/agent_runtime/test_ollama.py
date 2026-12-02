@@ -30,7 +30,7 @@ class OllamaAdapterTests(SimpleTestCase):
         OLLAMA_ENABLED=True,
         OLLAMA_BASE_URL="http://127.0.0.1:11434",
         OLLAMA_CHAT_MODEL="qwen3:4b",
-        OLLAMA_PLANNER_MODEL="qwen3:14b",
+        OLLAMA_PLANNER_MODEL="qwen3.5:4b",
         OLLAMA_EMBEDDING_MODEL="bge-m3:latest",
     )
     @patch("agent_runtime.ollama.requests.request")

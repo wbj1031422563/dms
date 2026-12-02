@@ -17,7 +17,7 @@ from django.conf import settings
 
 DEFAULT_BASE_URL = "http://127.0.0.1:11434"
 DEFAULT_CHAT_MODEL = "qwen3.5:4b"
-DEFAULT_PLANNER_MODEL = "qwen3:14b"
+DEFAULT_PLANNER_MODEL = "qwen3.5:4b"
 DEFAULT_EMBEDDING_MODEL = "bge-m3:latest"
 DEFAULT_NUM_CTX = 40960
 LEGACY_CHAT_MODELS = frozenset({"qwen:14b", "qwen2:7b", "qwen2:14b", "qwen2.5:7b"})

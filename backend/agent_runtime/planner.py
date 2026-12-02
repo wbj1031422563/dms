@@ -131,7 +131,7 @@ class PlannerSettings:
             )
         fallback_model = str(getattr(settings, "AGENT_PLANNER_FALLBACK_MODEL", "") or "").strip()
         if provider == "ollama" and not fallback_model:
-            fallback_model = "qwen3:14b"
+            fallback_model = "qwen3.5:4b"
         mode = str(getattr(settings, "AGENT_PLANNER_MODE", "hybrid") or "hybrid").strip().lower()
         return cls(
             enabled=bool(getattr(settings, "AGENT_PLANNER_ENABLED", False)),
