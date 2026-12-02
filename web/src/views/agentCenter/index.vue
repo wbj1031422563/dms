@@ -60,6 +60,25 @@
 
 			<el-card shadow="never" class="agent-center__card">
 				<el-tabs v-model="activeTab">
+					<el-tab-pane label="助手路由" name="routes">
+						<div class="agent-center__tabbar">
+							<div><h2>助手路由目录</h2><span>按当前用户权限自动汇总内置能力、页面菜单、流程动作和只读 MCP</span></div>
+							<el-button plain :loading="routesLoading" @click="loadRoutes">刷新路由</el-button>
+						</div>
+						<el-alert class="agent-center__route-note" type="info" :closable="false" show-icon>
+							<template #default>新增已发布且已授权的流程动作、已授权菜单或“允许 Agent”的只读 MCP 后，路由会自动出现在这里；每次实际执行仍会重新校验权限。</template>
+						</el-alert>
+						<el-empty v-if="!assistantRoutes.length" description="暂无可发现的助手路由" :image-size="72" />
+						<div v-else class="agent-center__grid">
+							<article v-for="route in assistantRoutes" :key="route.code" class="agent-center__item">
+								<div class="agent-center__item-head"><div><h3>{{ route.title }}</h3><code>{{ route.code }}</code></div><el-tag size="small" :type="riskType(route.risk_level)">{{ riskLabel(route.risk_level) }}</el-tag></div>
+								<p>{{ route.description }}</p>
+								<div class="agent-center__meta"><span>意图：{{ route.intent }}</span><span>执行器：{{ executorLabel(route.executor_type) }}</span><span>来源：{{ route.source }}</span></div>
+								<div class="agent-center__route">工具 {{ route.tool_code || '—' }} <span>{{ route.target?.path || route.action_code || route.route_code || '由运行时解析' }}</span></div>
+							</article>
+						</div>
+					</el-tab-pane>
+
 					<el-tab-pane label="Agent 定义" name="agents">
 						<div class="agent-center__tabbar">
 							<div><h2>Agent 定义</h2><span>先登记能力，再绑定 Agent Runtime 路由</span></div>
@@ -286,7 +305,7 @@ import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getMcpInvocations, invokeReadonlyMcpTool, probeMcpServer, updateMcpTool, type AgentDefinition, type McpInvocation, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
-import { getAgentActionExecutions, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type OllamaProbe } from '/@/api/agentRuntime';
+import { getAgentActionExecutions, getAssistantRouteCatalog, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AssistantRoute, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
 const saving = ref(false);
@@ -298,6 +317,8 @@ const ollamaProbe = reactive<OllamaProbe>({ provider: 'ollama', enabled: false, 
 const ollamaToolCall = ref<Record<string, any> | null>(null);
 const activeTab = ref('agents');
 const agents = ref<AgentDefinition[]>([]);
+const assistantRoutes = ref<AssistantRoute[]>([]);
+const routesLoading = ref(false);
 const servers = ref<McpServer[]>([]);
 const tools = ref<McpTool[]>([]);
 const actions = ref<ProcessAction[]>([]);
@@ -369,9 +390,20 @@ async function loadCatalog() {
 		servers.value = response.data?.servers || [];
 		tools.value = response.data?.tools || [];
 		actions.value = response.data?.actions || [];
+		await loadRoutes();
 	} catch (error: any) {
 		errorMessage.value = error?.msg || '智能能力目录加载失败，请稍后重试';
 	} finally { loading.value = false; }
+}
+
+async function loadRoutes() {
+	routesLoading.value = true;
+	try {
+		const response = await getAssistantRouteCatalog({ limit: 200 });
+		assistantRoutes.value = response.data?.routes || [];
+	} catch (error: any) {
+		ElMessage.error(error?.msg || '助手路由目录加载失败');
+	} finally { routesLoading.value = false; }
 }
 
 async function loadOllamaProbe() {
@@ -582,6 +614,7 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecution
 .agent-center__route { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-regular); font-size: 12px; }
 .agent-center__route span { float: right; color: var(--el-text-color-placeholder); }
 .agent-center__tool-tags, .agent-center__grant-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.agent-center__route-note { margin: 4px 0 16px; }
 .agent-center__grant-tags { min-height: 24px; }
 .agent-center__action-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__server-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }

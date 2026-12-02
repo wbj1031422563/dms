@@ -1,0 +1,292 @@
+"""Declarative, user-scoped route catalog for the DMS assistant.
+
+The assistant used to have three separate discovery paths: hard-coded built-in
+intents, published ProcessActions and a small set of MCP adapters.  This module
+does not grant execution authority.  It creates one safe catalog that the
+planner, capability probe and governance UI can consume.
+
+New functionality should normally be registered as a ProcessAction, a
+published menu, or an enabled read-only MCP tool.  The runtime can then
+discover it without adding another keyword branch to the assistant.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from django.db.utils import OperationalError, ProgrammingError
+
+from agent_registry.action_services import build_agent_action_catalog
+from agent_registry.models import McpTool
+from dvadmin.system.menu_visibility import authorized_web_menus
+
+
+@dataclass(frozen=True)
+class AssistantRouteSpec:
+    code: str
+    intent: str
+    title: str
+    description: str
+    risk_level: str
+    executor_type: str
+    tool_code: str = ""
+    action_code: str = ""
+    route_code: str = ""
+    source: str = "builtin"
+    aliases: tuple[str, ...] = field(default_factory=tuple)
+    target: dict[str, Any] = field(default_factory=dict)
+    input_schema: dict[str, Any] = field(default_factory=dict)
+    output_schema: dict[str, Any] = field(default_factory=dict)
+    model_discoverable: bool = True
+    enabled: bool = True
+
+    def as_dict(self) -> dict[str, Any]:
+        payload = asdict(self)
+        payload["aliases"] = list(self.aliases)
+        return payload
+
+
+BUILTIN_ROUTE_SPECS: tuple[AssistantRouteSpec, ...] = (
+    AssistantRouteSpec(
+        "portal.task_center.read", "task_center", "任务中心查询", "查询当前用户待办、已发起和已完成事项。", "readonly", "domain_service", "dms_task_center_list", aliases=("待办", "任务中心", "我的任务"),
+    ),
+    AssistantRouteSpec(
+        "portal.workspace.search", "portal_search", "门户应用与公告搜索", "在当前用户可见的应用和公告范围内搜索。", "readonly", "domain_service", "dms_portal_search", aliases=("应用", "系统", "公告", "通知"),
+    ),
+    AssistantRouteSpec(
+        "portal.user.profile", "profile", "个人组织归属", "查看当前用户的部门和科室归属。", "readonly", "domain_service", "dms_user_profile", aliases=("部门", "科室", "组织归属"),
+    ),
+    AssistantRouteSpec(
+        "portal.source_registry.read", "source_registry", "统一身份与能力目录", "查看当前用户可见来源、SSO 和系统能力。", "readonly", "domain_service", "dms_source_registry_list", aliases=("SSO", "统一登录", "来源", "能力目录"),
+    ),
+    AssistantRouteSpec(
+        "portal.capability.probe", "capability_probe", "Agent 能力探测", "以 Dry-run 方式盘点可用能力，不执行业务写入。", "readonly", "domain_service", "dms_capability_probe", aliases=("能力探测", "能力清单", "试运行"),
+    ),
+    AssistantRouteSpec(
+        "portal.navigation.internal", "navigation", "DMS 内部页面导航", "打开当前用户已授权的 DMS 内部页面，不接受外部 URL。", "readonly", "navigation", "dms_internal_navigation", aliases=("打开", "进入", "跳转", "导航"),
+    ),
+    AssistantRouteSpec(
+        "portal.office_supply.catalog", "office_supply_catalog", "耗材目录与库存", "查询当前用户可查看的耗材目录和库存状态。", "readonly", "domain_service", "dms_office_supply_catalog_lookup", aliases=("耗材", "库存", "办公用品"),
+    ),
+    AssistantRouteSpec(
+        "portal.office_supply.requisitions", "office_supply_requisitions", "我的耗材申请记录", "查看当前用户作为申请人或创建人的耗材申请记录。", "readonly", "domain_service", "dms_office_supply_requisition_list", aliases=("我的申请", "耗材申请记录"),
+    ),
+    AssistantRouteSpec(
+        "portal.gallery.search", "gallery_search", "图库搜索与安全跳转", "搜索当前可见图库中的相册和图片，并返回内部跳转目标。", "readonly", "domain_service", "dms_gallery_search", aliases=("图库", "相册", "照片", "图片"),
+    ),
+    AssistantRouteSpec(
+        "portal.process_action.catalog", "action_catalog", "授权流程动作目录", "查看当前用户已获授权、允许 Agent 调用的流程动作。", "readonly", "domain_service", "dms_process_action_catalog", aliases=("流程权限", "可发起流程", "动作目录"),
+    ),
+    AssistantRouteSpec(
+        "knowledge.ragflow.query", "knowledge_query", "RAGFlow 知识检索", "通过已登记的只读 RAGFlow MCP 检索知识片段和引用。", "readonly", "mcp_tool", "ragflow_retrieval", source="ragflow", aliases=("知识库", "制度", "规范", "手册", "RAGFlow"),
+    ),
+    AssistantRouteSpec(
+        "knowledge.ragflow.catalog", "knowledge_datasets", "RAGFlow 知识库目录", "读取当前 RAGFlow MCP 令牌可访问的知识库目录。", "readonly", "mcp_tool", "ragflow_list_datasets", source="ragflow", aliases=("知识库列表", "知识集"),
+    ),
+    AssistantRouteSpec(
+        "knowledge.ragflow.documents", "knowledge_documents", "RAGFlow 文档目录", "读取选定知识库中的文档目录和解析状态。", "readonly", "mcp_tool", "ragflow_list_documents", source="ragflow", aliases=("文档目录", "文件列表"),
+    ),
+)
+
+
+def _route_query_matches(route: dict[str, Any], query: str) -> bool:
+    if not query:
+        return True
+    needle = query.casefold()
+    haystack = " ".join(
+        str(route.get(key) or "")
+        for key in ("code", "intent", "title", "description", "tool_code", "action_code", "source")
+    )
+    haystack = f"{haystack} {' '.join(str(item) for item in route.get('aliases') or [])}".casefold()
+    return needle in haystack
+
+
+def _mcp_route_code(tool: McpTool) -> str:
+    return f"mcp.readonly.{tool.server.server_code}.{tool.tool_code}"
+
+
+def _dynamic_mcp_routes() -> list[dict[str, Any]]:
+    routes: list[dict[str, Any]] = []
+    queryset = (
+        McpTool.objects.select_related("server")
+        .filter(server__status="active", status="enabled", risk_level="readonly", allow_agent=True)
+        .order_by("server__server_code", "name", "id")
+    )
+    for tool in queryset:
+        routes.append(
+            AssistantRouteSpec(
+                code=_mcp_route_code(tool),
+                intent="mcp_readonly_query",
+                title=tool.name,
+                description=f"通过 {tool.server.name} 调用已允许 Agent 使用的只读 MCP 工具。",
+                risk_level="readonly",
+                executor_type="mcp_tool",
+                tool_code=tool.tool_code,
+                route_code=_mcp_route_code(tool),
+                source=f"mcp:{tool.server.server_code}",
+                aliases=(tool.name, tool.tool_code, tool.server.name, tool.server.server_code),
+                input_schema=tool.input_schema if isinstance(tool.input_schema, dict) else {},
+                output_schema={},
+            ).as_dict()
+        )
+    return routes
+
+
+def _dynamic_action_routes(user) -> list[dict[str, Any]]:
+    routes: list[dict[str, Any]] = []
+    catalog = build_agent_action_catalog(user)
+    for action in catalog.get("actions", []):
+        if not isinstance(action, dict):
+            continue
+        action_code = str(action.get("action_code") or "").strip()
+        if not action_code:
+            continue
+        route_code = str(action.get("route_code") or "").strip() or f"process-action.{action_code}"
+        routes.append(
+            {
+                "code": f"process_action.{action_code}",
+                "intent": "process_action_execute",
+                "title": str(action.get("name") or action_code),
+                "description": str(action.get("description") or "已授权流程动作。"),
+                "risk_level": str(action.get("risk_level") or "confirm"),
+                "executor_type": str(action.get("executor_type") or "domain_service"),
+                "tool_code": "dms_process_action_execute",
+                "action_code": action_code,
+                "route_code": route_code,
+                "source": "process_action",
+                "aliases": [str(action.get("name") or ""), action_code, str(action.get("system_code") or ""), str(action.get("flow_code") or "")],
+                "target": {},
+                "input_schema": action.get("input_schema") if isinstance(action.get("input_schema"), dict) else {},
+                "output_schema": action.get("output_schema") if isinstance(action.get("output_schema"), dict) else {},
+                "model_discoverable": True,
+                "enabled": True,
+                "confirmation_policy": action.get("confirmation_policy") or {},
+                "idempotent": bool(action.get("idempotent")),
+            }
+        )
+    return routes
+
+
+def _dynamic_menu_routes(user) -> list[dict[str, Any]]:
+    if user is None or not getattr(user, "is_authenticated", False):
+        return []
+    routes: list[dict[str, Any]] = []
+    try:
+        menus = (
+            authorized_web_menus(user)
+            .filter(visible=True, is_catalog=False, is_link=False, is_iframe=False)
+            .exclude(component="")
+            .order_by("sort", "id")
+        )
+        for menu_id, name, web_path in menus.values_list("id", "name", "web_path"):
+            title = str(name or "").strip()
+            path = str(web_path or "").strip()
+            if not title or not path.startswith("/") or path.startswith("//"):
+                continue
+            routes.append(
+                AssistantRouteSpec(
+                    code=f"navigation.menu.{menu_id}",
+                    intent="navigation",
+                    title=title,
+                    description=f"打开已授权门户页面：{title}。",
+                    risk_level="readonly",
+                    executor_type="navigation",
+                    tool_code="dms_internal_navigation",
+                    route_code=path,
+                    source="portal_menu",
+                    aliases=(title, path),
+                    target={"path": path, "title": title, "source": "portal_menu", "authorized": True},
+                ).as_dict()
+            )
+    except (AttributeError, OperationalError, ProgrammingError, TypeError, ValueError):
+        return routes
+    return routes
+
+
+def build_assistant_route_catalog(user, query: str = "", *, limit: int = 200) -> dict[str, Any]:
+    """Build a permission-scoped, non-secret route catalog.
+
+    This is intentionally a discovery contract.  A route being present means
+    only that its local policy allows discovery; execution still re-checks the
+    ProcessAction/MCP policy at the point of use.
+    """
+    query = str(query or "").strip()[:160]
+    limit = max(1, min(int(limit or 200), 500))
+    routes = [item.as_dict() for item in BUILTIN_ROUTE_SPECS]
+    dynamic_counts = {"builtin": len(routes), "process_action": 0, "mcp": 0, "portal_menu": 0}
+    try:
+        action_routes = _dynamic_action_routes(user) if user is not None else []
+        mcp_routes = _dynamic_mcp_routes()
+        menu_routes = _dynamic_menu_routes(user)
+        dynamic_counts["process_action"] = len(action_routes)
+        dynamic_counts["mcp"] = len(mcp_routes)
+        dynamic_counts["portal_menu"] = len(menu_routes)
+        routes.extend(action_routes)
+        routes.extend(mcp_routes)
+        # Built-ins are preferred when a menu has the same path.  The menu
+        # route is still retained when its path is not represented by a
+        # built-in alias, so new pages become assistant-discoverable by default.
+        known_targets = {str(item.get("target", {}).get("path") or "") for item in routes if isinstance(item.get("target"), dict)}
+        routes.extend(item for item in menu_routes if str(item.get("target", {}).get("path") or "") not in known_targets)
+    except (OperationalError, ProgrammingError):
+        # During an incomplete migration the built-in catalog remains usable.
+        pass
+
+    filtered = [item for item in routes if _route_query_matches(item, query)]
+    return {
+        "query": query,
+        "total": len(filtered),
+        "routes": filtered[:limit],
+        "summary": {
+            "total": len(routes),
+            **dynamic_counts,
+            "visible_after_query": len(filtered),
+        },
+        "policy": {
+            "scope": "current_user",
+            "secrets_in_catalog": False,
+            "execution_rechecks_policy": True,
+            "mcp_auto_discovery": "readonly_and_allow_agent_only",
+            "process_action_auto_discovery": "published_enabled_allow_agent_and_granted_only",
+        },
+    }
+
+
+def find_readonly_mcp_route(user, route_code: str) -> tuple[dict[str, Any], McpTool] | None:
+    """Resolve a dynamic MCP route and its model-safe policy boundary."""
+    expected = str(route_code or "").strip()
+    if not expected.startswith("mcp.readonly."):
+        return None
+    for route in build_assistant_route_catalog(user, limit=500).get("routes", []):
+        if route.get("code") != expected or route.get("executor_type") != "mcp_tool":
+            continue
+        tool = (
+            McpTool.objects.select_related("server")
+            .filter(
+                server__status="active",
+                server__server_code=expected.split(".", 3)[2],
+                status="enabled",
+                risk_level="readonly",
+                allow_agent=True,
+                tool_code=route.get("tool_code"),
+            )
+            .first()
+        )
+        if tool is not None:
+            return route, tool
+    return None
+
+
+def validate_assistant_route_request(user, route_code: str, *, policy: dict[str, Any] | None = None) -> dict[str, Any]:
+    route = next(
+        (item for item in build_assistant_route_catalog(user, limit=500).get("routes", []) if item.get("code") == str(route_code or "")),
+        None,
+    )
+    if route is None:
+        return {"accepted": False, "reason": "助手路由不在当前用户的能力目录中。"}
+    if route.get("executor_type") == "mcp_tool" and route.get("risk_level") == "readonly":
+        return {"accepted": True, "reason": "只读 MCP 路由已登记并允许 Agent 调用。", "route": route}
+    if route.get("risk_level") != "readonly" and (policy or {}).get("decision") != "allow":
+        return {"accepted": False, "reason": "该助手路由需要流程动作授权或明确确认。", "route": route}
+    return {"accepted": True, "reason": "助手路由已通过当前策略校验。", "route": route}

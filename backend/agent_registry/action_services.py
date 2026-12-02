@@ -135,7 +135,12 @@ def build_agent_action_catalog(user, query: str = "") -> dict[str, Any]:
                 "risk_level": action.risk_level,
                 "executor_type": action.executor_type,
                 "executor_ref": action.executor_ref,
+                "route_code": action.route_code,
+                "route_version": action.route_version,
+                "input_schema": action.input_schema or {},
+                "output_schema": action.output_schema or {},
                 "confirmation_policy": action.confirmation_policy or {},
+                "authorization_policy": action.authorization_policy or {},
                 "idempotent": bool(action.idempotent),
                 "description": action.description or "",
                 "mcp_tool": {

@@ -7,7 +7,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSupplyRequisition
-from agent_registry.models import McpServer, McpTool, ProcessActionGrant
+from agent_registry.models import McpServer, McpTool, ProcessAction, ProcessActionGrant
 from dvadmin.gallery.models import GalleryAlbum, GalleryImage
 from dvadmin.system.models import Dept, Users
 
@@ -786,6 +786,84 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(data["mode"], "dry_run")
         self.assertEqual(data["simulation"]["tools_called"], 0)
         self.assertGreaterEqual(len(data["layers"]), 4)
+
+    def test_route_catalog_discovers_authorized_actions_and_readonly_mcp_without_secrets(self):
+        server = McpServer.objects.create(
+            server_code="route-tools",
+            name="路由工具服务",
+            endpoint_url="https://secret.example/mcp",
+            status="active",
+        )
+        tool = McpTool.objects.create(
+            server=server,
+            tool_code="read_workspace",
+            name="读取工作区",
+            risk_level="readonly",
+            allow_agent=True,
+            status="enabled",
+            input_schema={"type": "object", "properties": {"query": {"type": "string"}}},
+        )
+        action = ProcessAction.objects.create(
+            action_code="workspace.query",
+            name="工作区查询",
+            scene="workspace",
+            system_code="portal",
+            action_kind="query",
+            status="published",
+            risk_level="readonly",
+            allow_agent=True,
+        )
+        ProcessActionGrant.objects.create(action=action, subject_type="all", subject_key="*", effect="allow")
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.get("/api/agent-runtime/routes/")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        routes = response.data["data"]["routes"]
+        codes = {item["code"] for item in routes}
+        self.assertIn("portal.task_center.read", codes)
+        self.assertIn("process_action.workspace.query", codes)
+        self.assertIn("mcp.readonly.route-tools.read_workspace", codes)
+        self.assertNotIn("endpoint_url", str(response.data))
+        self.assertNotIn("secret.example", str(response.data))
+
+    @override_settings(AGENT_PLANNER_ENABLED=True, AGENT_PLANNER_MODE="hybrid")
+    @patch("agent_runtime.assistant.call_registered_mcp_tool")
+    @patch("agent_runtime.assistant.select_intent")
+    def test_model_can_execute_a_discovered_readonly_mcp_route(self, select_intent, call_tool):
+        server = McpServer.objects.create(server_code="dynamic-tools", name="动态工具", status="active")
+        McpTool.objects.create(
+            server=server,
+            tool_code="read_status",
+            name="读取状态",
+            risk_level="readonly",
+            allow_agent=True,
+            status="enabled",
+            input_schema={"type": "object", "properties": {"query": {"type": "string"}}},
+        )
+        select_intent.return_value = (
+            "mcp_readonly_query",
+            {
+                "status": "ok",
+                "intent": "mcp_readonly_query",
+                "confidence": 0.94,
+                "tool_code": "mcp.readonly.dynamic-tools.read_status",
+                "tool_arguments": {"query": "当前状态"},
+                "intent_source": "model",
+            },
+        )
+        call_tool.return_value = {"content": [{"type": "text", "text": "状态正常"}]}
+        planned = plan_assistant_request("查询当前状态", {}, user=self.user)
+        self.assertEqual(planned["intent"], "mcp_readonly_query", planned)
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.post("/api/agent-runtime/assistant/", {"message": "查询当前状态"}, format="json")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result.get("intent"), "mcp_readonly_query", response.data)
+        self.assertEqual(result["cards"][0]["content"], "状态正常")
+        call_tool.assert_called_once()
 
     def test_portal_assistant_reads_real_office_supply_catalog_rows(self):
         self.client.force_authenticate(user=self.user)

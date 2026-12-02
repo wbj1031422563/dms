@@ -22,6 +22,8 @@ from django.db.utils import OperationalError, ProgrammingError
 from agent_registry.models import AgentDefinition, McpServer, McpTool
 from integration_core.source_registry import build_source_registry
 
+from .route_registry import build_assistant_route_catalog
+
 
 LAYER_DEFINITIONS = {
     "perception": {"label": "感知模块", "description": "接收门户、任务、统一身份和 MCP 信号"},
@@ -132,6 +134,8 @@ def build_capability_probe(user, query: str = "", context: dict[str, Any] | None
             for capability in source.get("capabilities", [])
         )
     )
+    route_catalog = build_assistant_route_catalog(user, query=query, limit=200)
+    route_summary = route_catalog.get("summary") if isinstance(route_catalog, dict) else {}
 
     capabilities = [
         _capability(
@@ -248,6 +252,19 @@ def build_capability_probe(user, query: str = "", context: dict[str, Any] | None
             "增加版本发布、灰度范围和授权变更审计",
         ),
         _capability(
+            "planning.assistant_route_registry",
+            "planning",
+            "助手路由目录",
+            "available" if route_summary.get("total", 0) else "guarded",
+            "readonly",
+            "assistant_route_registry",
+            "Agent Runtime",
+            "把内置能力、已授权流程动作、门户菜单和允许 Agent 的只读 MCP 汇总成用户范围内的可发现路由。",
+            "为新增能力补充输入输出 Schema、版本发布和可观测性",
+            route_count=route_summary.get("total", 0),
+            visible_route_count=route_catalog.get("total", 0),
+        ),
+        _capability(
             "planning.office_supply_draft",
             "planning",
             "耗材领用待提交草稿",
@@ -319,6 +336,7 @@ def build_capability_probe(user, query: str = "", context: dict[str, Any] | None
         ],
         "capabilities": capabilities,
         "trace": trace,
+        "assistant_routes": route_catalog,
         "simulation": {
             "status": "safe",
             "tools_called": 0,

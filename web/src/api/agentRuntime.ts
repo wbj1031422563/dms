@@ -87,6 +87,32 @@ export interface PlannerStatus {
 	tool_allowlist?: Array<{ code: string; skill: string; risk_level: string; executor_type: string; action_code: string; description: string }>;
 }
 
+export interface AssistantRoute {
+	code: string;
+	intent: string;
+	title: string;
+	description: string;
+	risk_level: 'readonly' | 'confirm' | 'write';
+	executor_type: string;
+	tool_code: string;
+	action_code: string;
+	route_code: string;
+	source: string;
+	aliases: string[];
+	target: Record<string, unknown>;
+	input_schema: Record<string, unknown>;
+	model_discoverable: boolean;
+	enabled: boolean;
+}
+
+export interface AssistantRouteCatalog {
+	query: string;
+	total: number;
+	routes: AssistantRoute[];
+	summary: { total: number; builtin: number; process_action: number; mcp: number; portal_menu: number; visible_after_query: number };
+	policy: Record<string, unknown>;
+}
+
 export function createAgentRun(data: {
 	scene: string;
 	title?: string;
@@ -183,4 +209,8 @@ export function getPlannerStatus() {
 
 export function testPlannerIntent(message = '查询我的待办') {
 	return request<{ data: Record<string, unknown> }>({ url: '/api/agent-runtime/planner/', method: 'post', data: { message } });
+}
+
+export function getAssistantRouteCatalog(params: { query?: string; limit?: number } = {}) {
+	return request<{ data: AssistantRouteCatalog }>({ url: '/api/agent-runtime/routes/', method: 'get', params });
 }

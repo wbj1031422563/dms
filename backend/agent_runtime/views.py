@@ -23,6 +23,7 @@ from .services import (
     start_run,
 )
 from .probe import build_capability_probe
+from .route_registry import build_assistant_route_catalog
 from .ollama import OllamaError, probe_native_tool_call, probe_ollama
 from .planner import plan_portal_intent, planner_status
 
@@ -79,6 +80,11 @@ class AgentAssistantChatSerializer(serializers.Serializer):
 class AgentCapabilityProbeSerializer(serializers.Serializer):
     mode = serializers.ChoiceField(choices=("dry_run",), required=False, default="dry_run")
     query = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+
+
+class AgentRouteCatalogQuerySerializer(serializers.Serializer):
+    query = serializers.CharField(max_length=160, required=False, allow_blank=True, default="")
+    limit = serializers.IntegerField(min_value=1, max_value=500, required=False, default=200)
 
 
 class AgentActionExecuteSerializer(serializers.Serializer):
@@ -183,6 +189,24 @@ class AgentCapabilityProbeView(APIView):
         return DetailResponse(
             data=build_capability_probe(request.user, query=serializer.validated_data["query"]),
             msg="能力探测已完成",
+        )
+
+
+class AgentRouteCatalogView(APIView):
+    """Return the current user's discoverable assistant routes."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get_exception_handler(self):
+        return exception_handler
+
+    def get(self, request):
+        serializer = AgentRouteCatalogQuerySerializer(data=request.query_params)
+        serializer.is_valid(raise_exception=True)
+        values = serializer.validated_data
+        return DetailResponse(
+            data=build_assistant_route_catalog(request.user, query=values["query"], limit=values["limit"]),
+            msg="助手路由目录已读取",
         )
 
 

@@ -40,6 +40,7 @@ from .models import AgentRun, AgentRunStatus
 from .action_executor import ActionExecutionError, execute_process_action, is_experimental_execution
 from .planner import select_intent, synthesize_assistant_answer
 from .probe import build_capability_probe
+from .route_registry import find_readonly_mcp_route, build_assistant_route_catalog, validate_assistant_route_request
 from .services import RunTransitionError, append_event, transition_run
 from .tool_registry import validate_tool_request
 
@@ -835,6 +836,8 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             for item in catalog.get("actions", [])[:50]
             if isinstance(item, dict)
         ]
+        route_catalog = build_assistant_route_catalog(user, limit=120)
+        planning_context["available_routes"] = route_catalog.get("routes", [])
     intent, planner = select_intent(message, planning_context, rule_intent)
     proposed_action_code = str(planner.get("action_code") or "").strip()
     if user is not None and planner.get("status") == "ok" and planner.get("intent") == "process_action_execute" and proposed_action_code:
@@ -844,7 +847,23 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             planner["intent_source"] = "model_authorized_action"
     parameters: dict[str, Any] = {}
     steps: list[dict[str, Any]] = []
-    if (intent in READ_ONLY_INTENTS and intent != "navigation") or intent == "capability_probe":
+    if intent == "mcp_readonly_query":
+        route_code = str(planner.get("tool_code") or "").strip()
+        route_validation = validate_assistant_route_request(user, route_code, policy={"decision": "allow"}) if user is not None else {"accepted": False, "reason": "当前用户未建立助手路由上下文。"}
+        parameters.update(
+            {
+                "route_code": route_code,
+                "route": route_validation.get("route") or {},
+                "tool_arguments": planner.get("tool_arguments") if isinstance(planner.get("tool_arguments"), dict) else {},
+            }
+        )
+        policy = {
+            "risk_level": "readonly",
+            "decision": "allow" if route_validation.get("accepted") else "deny",
+            "requires_confirmation": False,
+            "reason": route_validation.get("reason") or "动态助手路由未通过本地策略校验",
+        }
+    elif (intent in READ_ONLY_INTENTS and intent != "navigation") or intent == "capability_probe":
         policy = {
             "risk_level": "readonly",
             "decision": "allow",
@@ -1037,6 +1056,14 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
     elif intent == "action_catalog":
         parameters["query"] = ""
         steps.append({"id": "action-catalog", "tool": "dms_process_action_catalog", "input": {"scope": "current_user"}})
+    elif intent == "mcp_readonly_query" and policy["decision"] == "allow":
+        steps.append(
+            {
+                "id": "mcp-readonly-route",
+                "tool": str(parameters.get("route_code") or ""),
+                "input": parameters.get("tool_arguments") or {},
+            }
+        )
     elif intent == "process_action_execute" and policy["decision"] == "allow":
         steps.append(
             {
@@ -1150,15 +1177,18 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         )
     planner_tool_code = str(planner.get("tool_code") or "")
     expected_tool = steps[0]["tool"] if len(steps) == 1 else ""
-    planner["tool_request"] = (
-        validate_tool_request(
-            planner_tool_code,
-            expected_tool=expected_tool,
-            policy=policy,
+    if planner_tool_code.startswith("mcp.readonly."):
+        planner["tool_request"] = validate_assistant_route_request(user, planner_tool_code, policy=policy) if user is not None else {"accepted": False, "reason": "当前用户未建立助手路由上下文。"}
+    else:
+        planner["tool_request"] = (
+            validate_tool_request(
+                planner_tool_code,
+                expected_tool=expected_tool,
+                policy=policy,
+            )
+            if planner_tool_code
+            else {"accepted": False, "reason": "模型未提出具体工具，使用 DMS 已验证步骤"}
         )
-        if planner_tool_code
-        else {"accepted": False, "reason": "模型未提出具体工具，使用 DMS 已验证步骤"}
-    )
     return {
         "route": ASSISTANT_ROUTE,
         "intent": intent,
@@ -1691,6 +1721,50 @@ def _execute_intent(
         target = plan["parameters"].get("target") or {}
         title = target.get("title") or "目标页面"
         return intent, f"已为你打开“{title}”。", [{"kind": "navigation", "id": target.get("path"), "title": title, "target": target}], None
+
+    if intent == "mcp_readonly_query":
+        route_code = str(plan.get("parameters", {}).get("route_code") or "")
+        resolved = find_readonly_mcp_route(user, route_code)
+        if resolved is None or plan.get("policy", {}).get("decision") != "allow":
+            return intent, "当前动态 MCP 路由未通过用户权限或只读策略校验，本次没有调用外部工具。", [], None
+        route, tool = resolved
+        arguments = plan.get("parameters", {}).get("tool_arguments") or {}
+        try:
+            upstream = call_registered_mcp_tool(
+                tool,
+                arguments,
+                user=user,
+                from_agent=True,
+                source="agent_runtime",
+                run_id=str(run.run_id) if run else "",
+                request_id=str(execution_meta.get("command_id") or ""),
+            )
+        except McpClientError as exc:
+            execution_meta["mcp_route"] = {"route_code": route_code, "status": "failed", "error_code": exc.code}
+            return intent, f"动态 MCP 路由“{route.get('title') or route_code}”调用失败：{exc.message}", [], None
+        except Exception:
+            execution_meta["mcp_route"] = {"route_code": route_code, "status": "failed", "error_code": "MCP_CALL_FAILED"}
+            return intent, f"动态 MCP 路由“{route.get('title') or route_code}”调用失败，请查看 MCP 调用审计。", [], None
+        text = _mcp_text_content(upstream)
+        if not text:
+            try:
+                text = json.dumps(upstream, ensure_ascii=False, indent=2)
+            except (TypeError, ValueError):
+                text = str(upstream or "")
+        content = text[:6000]
+        execution_meta["mcp_route"] = {"route_code": route_code, "tool_code": tool.tool_code, "status": "completed"}
+        card = {
+            "kind": "mcp_result",
+            "id": route_code,
+            "title": route.get("title") or tool.name,
+            "source": route.get("source") or tool.server.server_code,
+            "route_code": route_code,
+            "tool_code": tool.tool_code,
+            "content": content,
+            "truncated": len(text) > len(content),
+            "arguments": arguments,
+        }
+        return intent, f"已通过已登记的只读 MCP 路由“{route.get('title') or tool.name}”完成查询，结果已整理在下方。", [card], None
 
     if intent == "gallery_search":
         query = plan["parameters"].get("query") or _gallery_query(message)
