@@ -1821,7 +1821,18 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
             raise
         duration_ms = round((time.perf_counter() - tool_batch_started) * 1000)
         for record in tool_calls:
-            record.update({"status": "completed", "duration_ms": duration_ms, "card_count": len(cards)})
+            tool_status = "completed"
+            upstream_status = ""
+            if record["tool"].startswith("ragflow_"):
+                knowledge_meta = execution_meta.get("knowledge") or execution_meta.get("knowledge_catalog") or {}
+                upstream_status = str(knowledge_meta.get("status") or "")
+                if upstream_status == "denied":
+                    tool_status = "denied"
+                elif upstream_status and upstream_status != "ok":
+                    tool_status = "failed"
+            record.update({"status": tool_status, "duration_ms": duration_ms, "card_count": len(cards)})
+            if upstream_status:
+                record["upstream_status"] = upstream_status
             if task_tab and record["tool"] == "dms_task_center_list":
                 record["tab"] = task_tab
             append_event(run, "tool.result", record)
