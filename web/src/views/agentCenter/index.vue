@@ -90,7 +90,7 @@
 							<el-button type="primary" plain @click="loadRuns">筛选</el-button>
 						</div>
 						<el-empty v-if="!runs.length" description="暂无匹配的 Agent Runtime 运行" :image-size="72" />
-						<el-table v-else :data="runs" border class="agent-center__executions" size="small">
+						<el-table v-else :data="runs" border class="agent-center__executions" size="small" @row-click="openRunDetail">
 							<el-table-column label="状态" width="110"><template #default="{ row }"><el-tag size="small" :type="executionStatusType(row.status)">{{ executionStatusLabel(row.status) }}{{ row.is_overdue ? ' · 超时' : '' }}</el-tag></template></el-table-column>
 							<el-table-column label="运行" min-width="250"><template #default="{ row }"><strong>{{ row.title || row.scene }}</strong><small>{{ row.run_id }}</small></template></el-table-column>
 							<el-table-column label="所属用户" width="150"><template #default="{ row }">{{ row.owner?.name || '—' }}<small>{{ row.owner?.username || '' }}</small></template></el-table-column>
@@ -323,6 +323,30 @@
 			</template>
 			<template #footer><el-button @click="executionDialogVisible = false">关闭</el-button><el-button v-if="executionDetail?.status === 'failed'" type="danger" :loading="retryingExecutionId === executionDetail.execution_id" @click="retryExecution(executionDetail)">使用新幂等键重试</el-button></template>
 		</el-dialog>
+
+		<el-dialog v-model="runDialogVisible" title="Agent Runtime 运行详情" width="820px" destroy-on-close>
+			<template v-if="runDetail">
+				<el-descriptions :column="3" border size="small">
+					<el-descriptions-item label="运行标题" :span="2">{{ runDetail.title || runDetail.scene }}</el-descriptions-item>
+					<el-descriptions-item label="状态"><el-tag size="small" :type="executionStatusType(runDetail.status)">{{ executionStatusLabel(runDetail.status) }}</el-tag></el-descriptions-item>
+					<el-descriptions-item label="运行编号" :span="3"><code>{{ runDetail.run_id }}</code></el-descriptions-item>
+					<el-descriptions-item label="所属用户">{{ runDetail.owner?.name || '—' }}</el-descriptions-item>
+					<el-descriptions-item label="场景">{{ runDetail.scene }}</el-descriptions-item>
+					<el-descriptions-item label="路由"><code>{{ runDetail.route?.code || '—' }}</code></el-descriptions-item>
+					<el-descriptions-item label="错误码" :span="3">{{ runDetail.error_code || runDetail.termination_reason || '—' }}</el-descriptions-item>
+				</el-descriptions>
+				<div class="agent-center__run-events-head"><h3>事件链</h3><el-tag size="small" effect="plain">{{ runEvents.length }} 条</el-tag></div>
+				<el-skeleton v-if="runEventsLoading" :rows="5" animated />
+				<el-empty v-else-if="!runEvents.length" description="暂无事件" :image-size="56" />
+				<el-timeline v-else class="agent-center__run-events">
+					<el-timeline-item v-for="event in runEvents" :key="event.event_id" :timestamp="formatTime(event.occurred_at)" placement="top">
+						<div class="agent-center__run-event-title"><code>#{{ event.seq }} · {{ event.event_type }}</code><el-tag size="small" effect="plain">{{ executionStatusLabel(event.status) }}</el-tag></div>
+						<pre>{{ prettyJson(event.payload) }}</pre>
+					</el-timeline-item>
+				</el-timeline>
+			</template>
+			<template #footer><el-button @click="runDialogVisible = false">关闭</el-button></template>
+		</el-dialog>
 	</div>
 </template>
 
@@ -331,7 +355,7 @@ import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getMcpInvocations, invokeReadonlyMcpTool, probeMcpServer, updateMcpTool, type AgentDefinition, type McpInvocation, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
-import { cancelAgentRunAsAdmin, getAgentActionExecutions, getAgentRunMonitor, getAssistantRouteCatalog, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AssistantRoute, type OllamaProbe } from '/@/api/agentRuntime';
+import { cancelAgentRunAsAdmin, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAssistantRouteCatalog, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AssistantRoute, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
 const saving = ref(false);
@@ -355,6 +379,10 @@ const executionsLoading = ref(false);
 const runsLoading = ref(false);
 const runStatusFilter = ref('');
 const runSceneFilter = ref('');
+const runDetail = ref<AgentRun | null>(null);
+const runEvents = ref<AgentRunEvent[]>([]);
+const runEventsLoading = ref(false);
+const runDialogVisible = ref(false);
 const mcpInvocationsLoading = ref(false);
 const executionDetail = ref<AgentActionExecution | null>(null);
 const executionDialogVisible = ref(false);
@@ -478,6 +506,20 @@ async function cancelRunAsAdmin(row: AgentRun) {
 	} catch (error: any) {
 		if (error !== 'cancel' && error !== 'close') ElMessage.error(error?.msg || '中断运行失败');
 	}
+}
+
+async function openRunDetail(row: AgentRun) {
+	runDetail.value = row;
+	runEvents.value = [];
+	runDialogVisible.value = true;
+	runEventsLoading.value = true;
+	try {
+		const response = await getAgentRunEventsAsAdmin(row.run_id);
+		runDetail.value = response.data?.run || row;
+		runEvents.value = response.data?.events || [];
+	} catch (error: any) {
+		ElMessage.error(error?.msg || '运行事件加载失败');
+	} finally { runEventsLoading.value = false; }
 }
 
 async function loadMcpInvocations() {
@@ -702,6 +744,11 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecution
 .agent-center__execution-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
 .agent-center__execution-detail-grid h4 { margin: 0 0 8px; color: var(--el-text-color-primary); font-size: 13px; }
 .agent-center__execution-detail-grid pre { min-height: 120px; max-height: 260px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); color: var(--el-text-color-regular); font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.agent-center__run-events-head { display: flex; align-items: center; gap: 10px; margin: 18px 0 10px; }
+.agent-center__run-events-head h3 { margin: 0; color: var(--el-text-color-primary); font-size: 15px; }
+.agent-center__run-events { max-height: 430px; padding: 6px 12px 0 4px; overflow: auto; }
+.agent-center__run-event-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.agent-center__run-events pre { max-height: 180px; margin: 8px 0 0; padding: 10px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); color: var(--el-text-color-regular); font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .agent-center__invoke-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
 .agent-center__invoke-grid h4, .agent-center__invoke-result h4 { margin: 0 0 8px; color: var(--el-text-color-primary); font-size: 13px; }
 .agent-center__invoke-grid pre, .agent-center__invoke-result pre { min-height: 220px; max-height: 360px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); color: var(--el-text-color-regular); font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }

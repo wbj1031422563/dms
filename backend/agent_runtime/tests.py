@@ -152,6 +152,21 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(cancelled.data["data"]["status"], AgentRunStatus.INTERRUPTED)
         self.assertEqual(cancelled.data["data"]["termination_reason"], "admin_timeout_review")
 
+    def test_agent_run_admin_events_returns_full_diagnostic_chain(self):
+        admin = Users.objects.create(username="agent-runtime-events-admin", name="事件管理员", is_staff=True, is_active=True)
+        run = create_run(owner=self.user, scene="portal.assistant", title="事件诊断")
+        run = start_run(run)
+        append_event(run, "tool.call", {"tool": "dms_task_center_list"})
+        transition_run(run, AgentRunStatus.COMPLETED, result={"answer": "已完成"})
+
+        self.client.force_authenticate(user=admin)
+        response = self.client.get(f"/api/agent-runtime/runs/{run.run_id}/admin-events/")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["run"]["status"], AgentRunStatus.COMPLETED)
+        self.assertEqual([item["event_type"] for item in response.data["data"]["events"]], ["run.created", "run.running", "tool.call", "run.completed"])
+        self.assertTrue(response.data["data"]["terminal"])
+
     def test_run_api_requires_authentication(self):
         response = self.client.post("/api/agent-runtime/runs/", {"scene": "portal.search"}, format="json")
         self.assertIn(response.status_code, (401, 403))

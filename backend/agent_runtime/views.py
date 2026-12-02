@@ -202,6 +202,32 @@ class AgentRunAdminCancelView(APIView):
         return DetailResponse(data=serialize_run(run), msg="运行已由管理员中断")
 
 
+class AgentRunAdminEventsView(APIView):
+    """Read an arbitrary run's event chain for capability administrators."""
+
+    permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
+
+    def get(self, request, run_id):
+        run = get_object_or_404(AgentRun.objects.select_related("session"), run_id=run_id)
+        query = AgentEventQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        values = query.validated_data
+        events = list(
+            AgentEvent.objects.filter(run=run, seq__gt=values["after_seq"])
+            .order_by("seq")[: values["limit"]]
+        )
+        return DetailResponse(
+            data={
+                "run": serialize_run(run),
+                "run_id": str(run.run_id),
+                "events": [serialize_event(event) for event in events],
+                "next_seq": events[-1].seq if events else values["after_seq"],
+                "terminal": run.status in {AgentRunStatus.COMPLETED, AgentRunStatus.INTERRUPTED, AgentRunStatus.FAILED},
+            },
+            msg="Agent 运行事件已读取",
+        )
+
+
 class AgentAssistantChatView(APIView):
     """Portal-facing read-only assistant entry backed by Agent Runtime events."""
 

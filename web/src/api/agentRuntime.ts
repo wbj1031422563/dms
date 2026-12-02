@@ -150,6 +150,14 @@ export function cancelAgentRunAsAdmin(runId: string, reason = 'admin_cancelled')
 	});
 }
 
+export function getAgentRunEventsAsAdmin(runId: string, afterSeq = 0, limit = 500) {
+	return request<{ data: { run: AgentRun; run_id: string; events: AgentRunEvent[]; next_seq: number; terminal: boolean } }>({
+		url: `/api/agent-runtime/runs/${runId}/admin-events/`,
+		method: 'get',
+		params: { after_seq: afterSeq, limit },
+	});
+}
+
 export function startAgentRun(runId: string) {
 	return request<{ data: AgentRun }>({ url: `/api/agent-runtime/runs/${runId}/start/`, method: 'post', data: {} });
 }

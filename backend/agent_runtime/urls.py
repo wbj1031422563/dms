@@ -16,6 +16,7 @@ from .views import (
     AgentRunEventsView,
     AgentRunHeartbeatView,
     AgentRunAdminCancelView,
+    AgentRunAdminEventsView,
     AgentRunMonitorView,
     AgentRunStartView,
 )
@@ -37,6 +38,7 @@ urlpatterns = [
     path("api/agent-runtime/runs/<uuid:run_id>/start/", AgentRunStartView.as_view(), name="agent-run-start"),
     path("api/agent-runtime/runs/<uuid:run_id>/cancel/", AgentRunCancelView.as_view(), name="agent-run-cancel"),
     path("api/agent-runtime/runs/<uuid:run_id>/admin-cancel/", AgentRunAdminCancelView.as_view(), name="agent-run-admin-cancel"),
+    path("api/agent-runtime/runs/<uuid:run_id>/admin-events/", AgentRunAdminEventsView.as_view(), name="agent-run-admin-events"),
     path("api/agent-runtime/runs/<uuid:run_id>/heartbeat/", AgentRunHeartbeatView.as_view(), name="agent-run-heartbeat"),
     path("api/agent-runtime/runs/<uuid:run_id>/events/", AgentRunEventsView.as_view(), name="agent-run-events"),
 ]
