@@ -83,6 +83,7 @@ export function sendAssistantMessage(data: {
 	session_id?: string;
 	request_id?: string;
 	deadline_seconds?: number;
+	background?: boolean;
 	knowledge_scope?: { dataset_id?: string; dataset_name?: string; document_id?: string; document_name?: string; chat_id?: string; chat_name?: string } | null;
 }) {
 	return request<{ data: AssistantRunResult }>({ url: '/api/agent-runtime/assistant/', method: 'post', data });
@@ -95,21 +96,25 @@ export async function streamAgentRunEvents(
 	signal?: AbortSignal,
 ) {
 	const token = Session.get('token');
-	const url = getBaseURL(`/api/agent-runtime/runs/${runId}/events/?stream=1&after_seq=${afterSeq}&limit=200`);
-	const response = await fetch(url, {
-		signal,
-		headers: {
-			Accept: 'text/event-stream',
-			...(token ? { Authorization: `JWT ${token}` } : {}),
-		},
-	});
-	if (!response.ok) throw new Error(`流式事件连接失败（${response.status}）`);
-	if (!response.body) throw new Error('浏览器不支持流式响应');
-
-	const reader = response.body.getReader();
-	const decoder = new TextDecoder();
-	let buffer = '';
 	let nextSeq = afterSeq;
+	let terminal = false;
+
+	const waitForRetry = () => new Promise<void>((resolve, reject) => {
+		if (signal?.aborted) {
+			reject(new DOMException('The operation was aborted.', 'AbortError'));
+			return;
+		}
+		const timer = window.setTimeout(() => {
+			signal?.removeEventListener('abort', abort);
+			resolve();
+		}, 350);
+		const abort = () => {
+			window.clearTimeout(timer);
+			signal?.removeEventListener('abort', abort);
+			reject(new DOMException('The operation was aborted.', 'AbortError'));
+		};
+		signal?.addEventListener('abort', abort, { once: true });
+	});
 
 	const consume = async (block: string) => {
 		const lines = block.split(/\r?\n/);
@@ -125,21 +130,44 @@ export async function streamAgentRunEvents(
 		const event = JSON.parse(dataLines.join('\n')) as AgentRunEvent;
 		if (typeof event.seq === 'number') nextSeq = Math.max(nextSeq, event.seq);
 		await onEvent(event);
+		if (event.event_type === 'run.completed' || event.event_type === 'run.interrupted' || event.event_type === 'run.failed') {
+			terminal = true;
+		}
+		if (event.event_type === 'run.snapshot' && ['completed', 'interrupted', 'failed'].includes(String(event.payload?.run?.status || ''))) {
+			terminal = true;
+		}
 	};
 
-	try {
-		while (true) {
-			const chunk = await reader.read();
-			if (chunk.done) break;
-			buffer += decoder.decode(chunk.value, { stream: true });
-			const blocks = buffer.split(/\r?\n\r?\n/);
-			buffer = blocks.pop() || '';
-			for (const block of blocks) await consume(block);
+	while (!terminal) {
+		const url = getBaseURL(`/api/agent-runtime/runs/${runId}/events/?stream=1&after_seq=${nextSeq}&limit=200`);
+		const response = await fetch(url, {
+			signal,
+			headers: {
+				Accept: 'text/event-stream',
+				...(token ? { Authorization: `JWT ${token}` } : {}),
+			},
+		});
+		if (!response.ok) throw new Error(`流式事件连接失败（${response.status}）`);
+		if (!response.body) throw new Error('浏览器不支持流式响应');
+
+		const reader = response.body.getReader();
+		const decoder = new TextDecoder();
+		let buffer = '';
+		try {
+			while (true) {
+				const chunk = await reader.read();
+				if (chunk.done) break;
+				buffer += decoder.decode(chunk.value, { stream: true });
+				const blocks = buffer.split(/\r?\n\r?\n/);
+				buffer = blocks.pop() || '';
+				for (const block of blocks) await consume(block);
+			}
+			buffer += decoder.decode();
+			if (buffer.trim()) await consume(buffer);
+		} finally {
+			reader.releaseLock();
 		}
-		buffer += decoder.decode();
-		if (buffer.trim()) await consume(buffer);
-	} finally {
-		reader.releaseLock();
+		if (!terminal) await waitForRetry();
 	}
 	return { nextSeq };
 }

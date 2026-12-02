@@ -140,6 +140,47 @@ class AgentRuntimeApiTests(TestCase):
         self.assertIn("output.delta", event_types)
         self.assertIn("run.completed", event_types)
 
+    def test_portal_assistant_can_enqueue_background_run(self):
+        self.client.force_authenticate(user=self.user)
+        with patch("agent_runtime.tasks.execute_assistant_run.delay") as enqueue:
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": "查询我的待办", "background": True},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 202, response.data)
+        run_id = response.data["data"]["run_id"]
+        self.assertEqual(response.data["data"]["status"], AgentRunStatus.RUNNING)
+        enqueue.assert_called_once_with(run_id, self.user.id, "查询我的待办")
+        self.assertFalse(AgentEvent.objects.filter(run__run_id=run_id, event_type="run.completed").exists())
+
+    @override_settings(CELERY_TASK_ALWAYS_EAGER=True)
+    def test_portal_assistant_background_run_completes_in_local_eager_mode(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "你是谁", "background": True},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 202, response.data)
+        run_id = response.data["data"]["run_id"]
+        self.assertEqual(response.data["data"]["status"], AgentRunStatus.COMPLETED)
+        self.assertTrue(AgentEvent.objects.filter(run__run_id=run_id, event_type="run.completed").exists())
+
+    def test_portal_assistant_marks_run_failed_when_background_queue_is_unavailable(self):
+        self.client.force_authenticate(user=self.user)
+        with patch("agent_runtime.tasks.execute_assistant_run.delay", side_effect=RuntimeError("broker down")):
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": "查询我的待办", "background": True},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 503, response.data)
+        run_id = response.data["data"]["run_id"]
+        self.assertEqual(response.data["data"]["status"], AgentRunStatus.FAILED)
+        self.assertEqual(response.data["data"]["error_code"], "AGENT_QUEUE_UNAVAILABLE")
+        self.assertTrue(AgentEvent.objects.filter(run__run_id=run_id, event_type="run.failed").exists())
+
     def test_portal_assistant_executes_compound_readonly_request(self):
         self.client.force_authenticate(user=self.user)
         with patch(

@@ -10,7 +10,7 @@ from rest_framework.views import APIView, exception_handler
 
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 
-from .models import AgentActionExecution, AgentEvent, AgentRun
+from .models import AgentActionExecution, AgentEvent, AgentRun, AgentRunStatus
 from .action_executor import ActionExecutionError, execute_process_action, serialize_action_execution
 from .assistant import ASSISTANT_PROVIDER, ASSISTANT_ROUTE, execute_portal_assistant
 from .services import (
@@ -21,6 +21,7 @@ from .services import (
     serialize_event,
     serialize_run,
     start_run,
+    transition_run,
 )
 from .probe import build_capability_probe
 from .route_registry import build_assistant_route_catalog
@@ -49,6 +50,7 @@ class AgentAssistantChatSerializer(serializers.Serializer):
     session_id = serializers.UUIDField(required=False, allow_null=True, default=None)
     request_id = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
     deadline_seconds = serializers.IntegerField(min_value=1, max_value=600, default=120)
+    background = serializers.BooleanField(required=False, default=False)
     knowledge_scope = serializers.JSONField(required=False, allow_null=True, default=None)
 
     def validate_knowledge_scope(self, value):
@@ -169,6 +171,33 @@ class AgentAssistantChatView(APIView):
                 run.session.context = session_context
                 run.session.save(update_fields=["context", "last_activity_at", "update_datetime"])
             run = start_run(run)
+            if values.get("background"):
+                from .tasks import execute_assistant_run
+
+                try:
+                    execute_assistant_run.delay(str(run.run_id), request.user.id, values["message"])
+                except Exception:
+                    run.refresh_from_db()
+                    if run.status not in {
+                        AgentRunStatus.COMPLETED,
+                        AgentRunStatus.INTERRUPTED,
+                        AgentRunStatus.FAILED,
+                    }:
+                        run = transition_run(
+                            run,
+                            AgentRunStatus.FAILED,
+                            reason="queue_submit_failed",
+                            error_code="AGENT_QUEUE_UNAVAILABLE",
+                            result={"answer": "后台助手队列暂时不可用，请稍后重试。"},
+                        )
+                    return ErrorResponse(
+                        msg="后台助手队列暂时不可用，请稍后重试。",
+                        code=5030,
+                        status=503,
+                        data=serialize_run(run),
+                    )
+                run.refresh_from_db()
+                return DetailResponse(data=serialize_run(run), msg="助手运行已排队", status=202)
             run = execute_portal_assistant(run, request.user, values["message"])
         except RunTransitionError as exc:
             return ErrorResponse(msg=str(exc), code=4000, status=400)

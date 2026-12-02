@@ -1,0 +1,26 @@
+"""Durable Celery entry points for Agent Runtime work."""
+
+from application.celery import app
+
+
+@app.task(bind=True, acks_late=True, name="agent_runtime.execute_assistant_run")
+def execute_assistant_run(self, run_id: str, owner_id: int, message: str):
+    """Execute one already-created assistant run in a worker.
+
+    The run row is the source of truth.  A duplicated delivery cannot execute
+    a terminal run again, and the assistant adapter itself records the terminal
+    state and event chain.
+    """
+    from .models import AgentRun, AgentRunStatus
+    from .assistant import execute_portal_assistant
+    from .services import start_run
+
+    run = AgentRun.objects.select_related("session").filter(run_id=run_id, owner_id=owner_id).first()
+    if run is None:
+        return {"status": "missing", "run_id": str(run_id)}
+    if run.status in {AgentRunStatus.COMPLETED, AgentRunStatus.INTERRUPTED, AgentRunStatus.FAILED}:
+        return {"status": run.status, "run_id": str(run.run_id)}
+    if run.status == AgentRunStatus.QUEUED:
+        run = start_run(run)
+    run = execute_portal_assistant(run, run.owner, str(message or "")[:2000])
+    return {"status": run.status, "run_id": str(run.run_id)}

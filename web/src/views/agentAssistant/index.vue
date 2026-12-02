@@ -401,6 +401,7 @@ async function send() {
 			session_id: sessionId.value || undefined,
 			request_id: `portal-${Date.now()}`,
 			deadline_seconds: 120,
+			background: true,
 			knowledge_scope: knowledgeScope.value,
 		});
 		const run = response.data;

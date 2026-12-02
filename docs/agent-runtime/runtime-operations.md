@@ -19,6 +19,20 @@ python manage.py cleanup_agent_runtime --stale-seconds 900
 
 Windows 计划任务、Celery Beat、容器 Cron 或 Kubernetes CronJob 都可以调用同一个管理命令。调度器本身不应直接更新 Agent 表；所有状态迁移仍通过 Agent Runtime service 完成，以保证事件链和终态规则一致。
 
+## 助手后台运行与事件流
+
+门户助手请求可以携带 `background=true`：接口会先创建并启动 `AgentRun`，随后把执行交给 Celery 任务 `agent_runtime.execute_assistant_run`，接口返回 `202` 和运行标识。前端再以 `after_seq` 读取 SSE 事件，直到收到 `run.completed`、`run.interrupted` 或 `run.failed`；连接中断时可以从最后一个序号继续，不会重复执行助手。
+
+```json
+{
+  "message": "查询我的待办",
+  "background": true,
+  "request_id": "portal-unique-request"
+}
+```
+
+本地未配置独立 Redis/Worker 时，项目现有的 Celery eager 配置仍会在当前进程执行任务，保持开发环境可用；生产环境应运行 Celery Worker，并将 `CELERY_BROKER_URL` 配置为可持久化的 Redis 或 RabbitMQ。后台队列提交失败会把运行转为 `failed`，写入 `AGENT_QUEUE_UNAVAILABLE`，不会留下“运行中但无人处理”的悬挂记录。
+
 ## 监控字段
 
 重点关注：
