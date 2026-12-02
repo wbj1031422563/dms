@@ -42,6 +42,15 @@
 									<span v-if="message.content">{{ message.content }}</span>
 									<span v-else class="assistant-typing" aria-label="正在生成"><i></i><i></i><i></i></span>
 								</div>
+								<div v-if="message.toolCalls?.length" class="assistant-tool-trace">
+									<div class="assistant-tool-trace__header"><strong>调用链</strong><small>本次运行的能力状态</small></div>
+									<div v-for="call in message.toolCalls" :key="call.call_id || call.tool" class="assistant-tool-trace__item">
+										<span class="assistant-tool-trace__dot" :class="`is-${call.status || 'completed'}`"></span>
+										<span class="assistant-tool-trace__tool">{{ call.tool }}</span>
+										<el-tag size="small" effect="plain" :type="toolStatusType(call.status)">{{ toolStatusLabel(call.status) }}</el-tag>
+										<small v-if="call.duration_ms !== undefined">{{ call.duration_ms }} ms</small>
+									</div>
+								</div>
 								<div v-if="message.cards?.length" class="assistant-card-list">
 									<template v-for="card in message.cards" :key="`${card.kind}-${card.id || card.source_code || card.title}`">
 										<button
@@ -235,7 +244,7 @@ import type { PortalAppLink } from '/@/types/portalWidget';
 import { ensureDynamicRoutes } from '/@/router';
 import { launchPortalApp } from '/@/views/portalHome/widgets/appLaunch';
 
-type ChatMessage = { id: string; role: 'assistant' | 'user'; content: string; createdAt: Date; cards?: AssistantCard[]; actionPlan?: AssistantActionPlan; draftPreview?: AssistantDraftPreview; capabilityProbe?: AssistantCapabilityProbe; loading?: boolean };
+type ChatMessage = { id: string; role: 'assistant' | 'user'; content: string; createdAt: Date; cards?: AssistantCard[]; actionPlan?: AssistantActionPlan; draftPreview?: AssistantDraftPreview; capabilityProbe?: AssistantCapabilityProbe; toolCalls?: Array<{ call_id?: string; tool: string; status?: string; duration_ms?: number; upstream_status?: string }>; loading?: boolean };
 
 const router = useRouter();
 const draft = ref('');
@@ -286,6 +295,8 @@ function sleep(milliseconds: number) { return new Promise((resolve) => window.se
 function formatTime(value: Date) { return value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
 function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', process_action: '流', knowledge_source: '知', knowledge_dataset: '库', knowledge_chat: '聊' } as Record<string, string>)[kind] || '•'; }
 function probeStatusType(status: string) { return ({ available: 'success', guarded: 'warning', planned: 'info', blocked: 'danger' } as Record<string, any>)[status] || 'info'; }
+function toolStatusLabel(status?: string) { return ({ completed: '已完成', denied: '已拒绝', failed: '失败', started: '进行中' } as Record<string, string>)[status || ''] || '已处理'; }
+function toolStatusType(status?: string) { return ({ completed: 'success', denied: 'warning', failed: 'danger', started: 'info' } as Record<string, any>)[status || ''] || 'info'; }
 function cardTitle(card: AssistantCard) { return card.title || card.name || card.source_code || '未命名结果'; }
 function knowledgeCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'knowledge_source'); }
 function openKnowledgeSource(card: AssistantCard, fallbackRank?: number) {
@@ -395,6 +406,7 @@ async function send() {
 		if (current && finalRun.result?.action_plan) current.actionPlan = finalRun.result.action_plan;
 		if (current && finalRun.result?.draft_preview) current.draftPreview = finalRun.result.draft_preview;
 		if (current && finalRun.result?.capability_probe) current.capabilityProbe = finalRun.result.capability_probe;
+		if (current && finalRun.result?.execution?.tool_calls?.length) current.toolCalls = finalRun.result.execution.tool_calls;
 		if (current && !current.content) current.content = finalRun.result?.answer || '运行已结束，但没有返回可展示内容。';
 		if (current) current.loading = false;
 		const navigationCard = (finalRun.result?.cards || []).find((card: AssistantCard) => card.kind === 'navigation');
@@ -493,6 +505,9 @@ onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(hea
 .assistant-message__bubble { padding: 12px 14px; border: 1px solid var(--el-border-color-lighter); border-radius: 4px 14px 14px 14px; background: #f7faff; color: var(--el-text-color-primary); font-size: 14px; line-height: 1.7; white-space: pre-wrap; word-break: break-word; }
 .assistant-message--user .assistant-message__bubble { border-color: #cfe0ff; border-radius: 14px 4px 14px 14px; background: #edf4ff; }
 .assistant-message__bubble.is-loading { min-width: 54px; }
+.assistant-tool-trace { display: grid; gap: 7px; margin-top: 9px; padding: 10px 11px; border: 1px solid #e3eaf3; border-radius: 10px; background: #fbfcfe; }
+.assistant-tool-trace__header { display: flex; align-items: baseline; gap: 8px; color: var(--el-text-color-primary); }.assistant-tool-trace__header strong { font-size: 11px; }.assistant-tool-trace__header small { color: var(--el-text-color-secondary); font-size: 10px; }
+.assistant-tool-trace__item { display: flex; align-items: center; gap: 7px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-secondary); font-size: 10px; }.assistant-tool-trace__dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--el-color-success); }.assistant-tool-trace__dot.is-denied { background: var(--el-color-warning); }.assistant-tool-trace__dot.is-failed { background: var(--el-color-danger); }.assistant-tool-trace__dot.is-started { background: var(--el-color-primary); }.assistant-tool-trace__tool { min-width: 0; flex: 1; overflow: hidden; color: var(--el-text-color-regular); text-overflow: ellipsis; white-space: nowrap; }
 .assistant-typing { display: inline-flex; align-items: center; gap: 4px; height: 18px; }
 .assistant-typing i { width: 5px; height: 5px; border-radius: 50%; background: var(--el-color-primary); animation: assistant-blink 1s infinite ease-in-out; }
 .assistant-typing i:nth-child(2) { animation-delay: .15s; }.assistant-typing i:nth-child(3) { animation-delay: .3s; }
