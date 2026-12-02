@@ -167,6 +167,27 @@ def append_event(run: AgentRun, event_type: str, payload=None) -> AgentEvent:
         return event
 
 
+def append_normalized_provider_event(
+    run: AgentRun,
+    protocol: str,
+    value,
+    *,
+    event_name: str = "",
+    event_id: str = "",
+) -> AgentEvent | None:
+    """Normalize one upstream message and append it to the durable event chain."""
+    from .stream_protocol import normalize_provider_event
+
+    normalized = normalize_provider_event(protocol, value, event_name=event_name, event_id=event_id)
+    if normalized is None:
+        return None
+    payload = dict(normalized.get("payload") or {})
+    upstream = normalized.get("upstream")
+    if upstream:
+        payload["_upstream"] = upstream
+    return append_event(run, normalized["event_type"], payload)
+
+
 def heartbeat_run(run: AgentRun, *, lease_seconds: int = 60) -> AgentRun:
     now = _now()
     with transaction.atomic():

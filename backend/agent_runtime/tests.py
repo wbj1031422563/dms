@@ -18,6 +18,7 @@ from .assistant import plan_assistant_request
 from .services import (
     RunTransitionError,
     append_event,
+    append_normalized_provider_event,
     cancel_run,
     create_run,
     heartbeat_run,
@@ -43,6 +44,22 @@ class AgentRuntimeServiceTests(TestCase):
         self.assertEqual([event.event_type for event in events], ["run.created", "run.running", "output.delta", "run.completed"])
         self.assertEqual(serialize_event(events[-1])["status"], "completed")
         self.assertEqual(run.result, {"answer": "完成"})
+
+    def test_provider_event_is_normalized_before_persisting(self):
+        run = create_run(owner=self.user, scene="provider.stream")
+        start_run(run)
+
+        event = append_normalized_provider_event(
+            run,
+            "sse",
+            '{"content":"上游回答"}',
+            event_name="delta",
+            event_id="provider-1",
+        )
+
+        self.assertEqual(event.event_type, "output.delta")
+        self.assertEqual(event.payload["text"], "上游回答")
+        self.assertEqual(event.payload["_upstream"], {"protocol": "sse", "event_id": "provider-1"})
 
     def test_invalid_transition_and_terminal_write_are_rejected(self):
         run = create_run(owner=self.user, scene="portal.search")

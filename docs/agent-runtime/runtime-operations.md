@@ -44,6 +44,12 @@ POST /api/agent-runtime/runs/{run_id}/admin-cancel/
 
 监控接口只允许智能能力管理员查看全量运行，返回运行人、路由、截止时间、是否超时和错误码；普通用户不会因为该接口获得其他用户的运行详情。管理员中断会复用 `AgentRun` 状态迁移，并写入 `run.interrupted` 事件，清理任务仍由统一回收命令兜底。
 
+## 上游流式协议归一化
+
+`agent_runtime.stream_protocol` 提供无副作用的协议适配基础：SSE 按 `event/id/data` 解析，NDJSON 按行解析，OpenAI 兼容的 `choices[].delta.content`、工具调用和 `finish_reason` 会被映射到 `output.delta`、`tool.call` 和 `run.completed`。适配器只返回统一事件对象，不直接写数据库；真正落库仍必须通过 `append_event`，因此不同上游不会产生多套会话状态机。
+
+需要落库时使用 `append_normalized_provider_event(run, protocol, value, ...)`，它会把上游协议和事件 ID保存在事件负载的 `_upstream` 字段中，便于断点续读、问题定位和资源回收审计。
+
 ## 监控字段
 
 重点关注：
