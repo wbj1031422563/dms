@@ -5,6 +5,7 @@ import json
 from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.db.models import Count
 from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView, exception_handler
@@ -163,6 +164,13 @@ class AgentRunMonitorView(APIView):
             queryset = queryset.filter(scene=values["scene"])
         total = queryset.count()
         now = timezone.now()
+        status_counts = {row["status"]: row["total"] for row in queryset.values("status").annotate(total=Count("id"))}
+        active_count = sum(status_counts.get(status, 0) for status in (AgentRunStatus.QUEUED, AgentRunStatus.RUNNING))
+        overdue_count = queryset.filter(
+            status__in=(AgentRunStatus.QUEUED, AgentRunStatus.RUNNING),
+            deadline_at__isnull=False,
+            deadline_at__lte=now,
+        ).count()
         items = []
         for run in queryset[: values["limit"]]:
             item = serialize_run(run)
@@ -181,6 +189,13 @@ class AgentRunMonitorView(APIView):
             data={
                 "total": total,
                 "items": items,
+                "summary": {
+                    "total": total,
+                    "active": active_count,
+                    "failed": status_counts.get(AgentRunStatus.FAILED, 0),
+                    "overdue": overdue_count,
+                    "by_status": status_counts,
+                },
                 "query": {"status": values["status"], "scene": values["scene"], "limit": values["limit"]},
             },
             msg="Agent 运行监控已读取",

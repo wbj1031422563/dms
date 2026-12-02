@@ -142,6 +142,8 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(monitor.status_code, 200, monitor.data)
         self.assertEqual(monitor.data["data"]["items"][0]["run_id"], str(run.run_id))
         self.assertEqual(monitor.data["data"]["items"][0]["owner"]["username"], self.user.username)
+        self.assertEqual(monitor.data["data"]["summary"]["active"], 1)
+        self.assertEqual(monitor.data["data"]["summary"]["overdue"], 0)
 
         cancelled = self.client.post(
             f"/api/agent-runtime/runs/{run.run_id}/admin-cancel/",

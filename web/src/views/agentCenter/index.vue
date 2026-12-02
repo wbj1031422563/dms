@@ -84,6 +84,12 @@
 							<div><h2>Agent Runtime 运行监控</h2><span>查看队列、运行、失败和超时状态；管理员取消会写入运行事件链</span></div>
 							<el-button plain :loading="runsLoading" @click="loadRuns">刷新运行</el-button>
 						</div>
+						<div class="agent-center__run-summary">
+							<div><span>当前范围</span><strong>{{ runSummary.total }}</strong></div>
+							<div><span>排队 / 运行</span><strong class="is-warning">{{ runSummary.active }}</strong></div>
+							<div><span>失败</span><strong class="is-danger">{{ runSummary.failed }}</strong></div>
+							<div><span>已超时</span><strong class="is-danger">{{ runSummary.overdue }}</strong></div>
+						</div>
 						<div class="agent-center__run-filters">
 							<el-select v-model="runStatusFilter" clearable placeholder="全部状态" @change="loadRuns"><el-option label="排队中" value="queued" /><el-option label="运行中" value="running" /><el-option label="已完成" value="completed" /><el-option label="已中断" value="interrupted" /><el-option label="已失败" value="failed" /></el-select>
 							<el-input v-model="runSceneFilter" clearable placeholder="按场景筛选，例如 portal.assistant" @keyup.enter="loadRuns" />
@@ -379,6 +385,7 @@ const executionsLoading = ref(false);
 const runsLoading = ref(false);
 const runStatusFilter = ref('');
 const runSceneFilter = ref('');
+const runSummary = reactive({ total: 0, active: 0, failed: 0, overdue: 0, by_status: {} as Record<string, number> });
 const runDetail = ref<AgentRun | null>(null);
 const runEvents = ref<AgentRunEvent[]>([]);
 const runEventsLoading = ref(false);
@@ -492,6 +499,7 @@ async function loadRuns() {
 	try {
 		const response = await getAgentRunMonitor({ status: runStatusFilter.value || undefined, scene: runSceneFilter.value.trim() || undefined, limit: 100 });
 		runs.value = response.data?.items || [];
+		Object.assign(runSummary, response.data?.summary || { total: 0, active: 0, failed: 0, overdue: 0, by_status: {} });
 	} catch (error: any) {
 		ElMessage.error(error?.msg || 'Agent 运行监控加载失败');
 	} finally { runsLoading.value = false; }
@@ -726,6 +734,12 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecution
 .agent-center__run-filters { display: flex; align-items: center; gap: 10px; margin: 4px 0 16px; }
 .agent-center__run-filters .el-select { width: 150px; }
 .agent-center__run-filters .el-input { max-width: 320px; }
+.agent-center__run-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 4px 0 14px; }
+.agent-center__run-summary > div { padding: 12px 14px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }
+.agent-center__run-summary span { display: block; color: var(--el-text-color-secondary); font-size: 12px; }
+.agent-center__run-summary strong { display: block; margin-top: 5px; color: var(--el-text-color-primary); font-size: 22px; }
+.agent-center__run-summary strong.is-warning { color: var(--el-color-warning); }
+.agent-center__run-summary strong.is-danger { color: var(--el-color-danger); }
 .agent-center__grant-tags { min-height: 24px; }
 .agent-center__action-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__server-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
@@ -755,6 +769,6 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecution
 .agent-center__invoke-result { margin-top: 16px; }
 .agent-center__full { width: 100%; }
 @media (max-width: 1000px) { .agent-center__summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid { grid-template-columns: 1fr; } .agent-center__run-filters { align-items: stretch; flex-direction: column; } .agent-center__run-filters .el-select, .agent-center__run-filters .el-input { width: 100%; max-width: none; } }
+@media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid, .agent-center__run-summary { grid-template-columns: 1fr; } .agent-center__run-filters { align-items: stretch; flex-direction: column; } .agent-center__run-filters .el-select, .agent-center__run-filters .el-input { width: 100%; max-width: none; } }
 @media (max-width: 480px) { .agent-center__summary { grid-template-columns: 1fr 1fr; } .agent-center__summary-card:last-child { grid-column: 1 / -1; } .agent-center h1 { font-size: 25px; } .agent-center__tool-row { align-items: flex-start; flex-direction: column; } .agent-center__execution-detail-grid, .agent-center__invoke-grid { grid-template-columns: 1fr; } }
 </style>
