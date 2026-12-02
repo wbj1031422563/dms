@@ -14,6 +14,7 @@ type AdaptiveLayoutSource = {
 const COLUMN_GAP = 16;
 const MIN_COLUMN_WIDTH = 320;
 const MAX_COLUMN_COUNT = 4;
+const STABLE_WIDGET_TYPES = new Set(['app-shortcuts', 'sso-app-grid']);
 
 function readLayoutMode(): PortalLayoutMode {
 	try {
@@ -98,13 +99,30 @@ export function usePortalAdaptiveLayout({ slots, widgets, widgetsBySlot }: Adapt
 			items: [] as AdaptiveWidget[],
 			estimatedHeight: 0,
 		}));
-		// 先放置高卡片，再把其余卡片分配给当前最短列，避免一个大卡片
-		// 最后落到某一列，导致其它列底部留下大块空白。
+		// 入口类组件先固定到原栏位，其余内容卡片再按高度从大到小
+		// 分配给当前最短列，避免一张大卡片最后落位造成明显高差。
 		// 最终在每列内恢复原始顺序，避免内容阅读顺序发生跳变。
 		const ordered = orderedWidgets.value.map((widget, index) => ({ widget, index }));
-		ordered.sort((left, right) => estimateHeight(right.widget) - estimateHeight(left.widget) || left.index - right.index);
 		const columnIndexes = new Map<string, number>();
-		for (const { widget, index } of ordered) {
+		const stable = ordered.filter(({ widget }) => STABLE_WIDGET_TYPES.has(String(widget.type || '')));
+		const movable = ordered
+			.filter(({ widget }) => !STABLE_WIDGET_TYPES.has(String(widget.type || '')))
+			.sort((left, right) => estimateHeight(right.widget) - estimateHeight(left.widget) || left.index - right.index);
+
+		// 入口类组件属于用户导航数据，不参与自动换列；在响应式变窄时
+		// 只将它映射到最近的可用列，不改变组件内部的 appIds 顺序。
+		for (const { widget, index } of stable) {
+			const sourceSlotIndex = normalizedSlots.value.findIndex((slot) => slot.flag === widget.layout?.slot);
+			const targetIndex = Math.min(
+				columns.length - 1,
+				Math.max(0, sourceSlotIndex < 0 ? 0 : Math.floor(sourceSlotIndex * columns.length / normalizedSlots.value.length)),
+			);
+			const target = columns[targetIndex];
+			target.items.push(widget);
+			target.estimatedHeight += estimateHeight(widget);
+			columnIndexes.set(String(widget.id), index);
+		}
+		for (const { widget, index } of movable) {
 			const targetIndex = columns.reduce((shortestIndex, column, index) => {
 				return column.estimatedHeight < columns[shortestIndex].estimatedHeight ? index : shortestIndex;
 			}, 0);

@@ -103,9 +103,10 @@ const isUserWidget = computed(() => String(props.widgetId).startsWith('u'));
 
 /** 已选应用：按 config.appIds 顺序，过滤掉无权限/已删除的（权限一致的核心） */
 const chosenApps = computed(() => {
-	const ids: number[] = Array.isArray(props.config?.appIds) ? props.config.appIds : [];
-	const byId = new Map(permitted.value.map((a) => [a.id, a]));
-	return ids.map((id) => byId.get(id)).filter(Boolean);
+	const ids: Array<string | number> = Array.isArray(props.config?.appIds) ? props.config.appIds : [];
+	const byId = new Map(permitted.value.map((a) => [String(a.id), a]));
+	// API/历史配置可能分别返回 number 和 string，统一比较字符串但保留用户原有顺序。
+	return ids.map((id) => byId.get(String(id))).filter(Boolean);
 });
 
 /** 添加弹窗候选：有权限且未选 */

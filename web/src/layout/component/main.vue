@@ -1,12 +1,11 @@
 <template>
-	<el-main class="layout-main"
-		:style="isFixedHeader ? `height: calc(100% - ${setMainHeight})` : `minHeight: calc(100% - ${setMainHeight})`">
+	<el-main class="layout-main" :style="mainStyle">
 		<el-scrollbar ref="layoutMainScrollbarRef" class="layout-main-scroll layout-backtop-header-fixed"
 			:class="{ 'layout-main-scroll--content-sized': contentSizedRoute }"
 			wrap-class="layout-main-scroll"
 			:view-class="contentSizedRoute ? 'layout-main-scroll layout-main-scroll--content-sized' : 'layout-main-scroll'">
 			<LayoutParentView />
-      <LayoutFooter v-if="isFooter" />
+			<LayoutFooter v-if="isFooter" :class="{ 'layout-footer--content-sized': contentSizedRoute }" />
 		</el-scrollbar>
 		<el-backtop :target="setBacktopClass" />
 	</el-main>
@@ -41,6 +40,10 @@ const isFixedHeader = computed(() => {
 	return themeConfig.value.isFixedHeader;
 });
 const contentSizedRoute = computed(() => ['home', 'portalHome', 'portalTopic'].includes(String(route.name || '')));
+const mainStyle = computed(() => {
+	if (contentSizedRoute.value) return { minHeight: '0', height: 'auto' };
+	return isFixedHeader.value ? { height: `calc(100% - ${setMainHeight.value})` } : { minHeight: `calc(100% - ${setMainHeight.value})` };
+});
 // 设置 Backtop 回到顶部
 const setBacktopClass = computed(() => {
 	if (themeConfig.value.isFixedHeader) return `.layout-backtop-header-fixed .el-scrollbar__wrap`;

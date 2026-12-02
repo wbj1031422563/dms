@@ -88,7 +88,7 @@ body,
 		}
 		// 门户首页使用内容高度，避免短页面被全局 flex: 1 拉伸到底部。
 		.layout-main-scroll--content-sized {
-			flex: 0 0 auto !important;
+			flex: 1 1 auto !important;
 			height: auto !important;
 			min-height: 0 !important;
 			.layout-parent--content-sized {
@@ -96,6 +96,23 @@ body,
 				height: auto !important;
 				min-height: 0 !important;
 			}
+		}
+		.el-scrollbar.layout-main-scroll--content-sized,
+		.el-scrollbar__wrap.layout-main-scroll--content-sized {
+			flex: 1 1 auto !important;
+			height: 100% !important;
+			min-height: 0 !important;
+		}
+		// 门户短页面仍保持完整视口高度，页脚贴近视口底边；长页面则随内容自然下移。
+		.el-scrollbar__view.layout-main-scroll--content-sized {
+			display: flex;
+			flex-direction: column;
+			min-height: 100% !important;
+		}
+		.layout-footer--content-sized {
+			margin-top: auto;
+			padding-bottom: 0 !important;
+			flex: 0 0 auto;
 		}
 	}
 	// 用于界面高度自适应
