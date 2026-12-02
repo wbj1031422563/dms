@@ -1,0 +1,200 @@
+import { computed, onBeforeUnmount, onMounted, ref, watch, type ComputedRef, type Ref } from 'vue';
+
+export type PortalLayoutMode = 'balanced' | 'fixed';
+export type AdaptiveWidget = { id: string | number; title?: string; placeholder?: boolean; layout?: { slot?: string; sort?: number }; [key: string]: any };
+export type AdaptiveSlot = { flag: string; size?: string };
+export type AdaptiveColumn = { flag: string; label: string; size?: string; items: AdaptiveWidget[]; estimatedHeight: number };
+
+type AdaptiveLayoutSource = {
+	slots: ComputedRef<AdaptiveSlot[]>;
+	widgets: Ref<AdaptiveWidget[]>;
+	widgetsBySlot: (flag: string) => AdaptiveWidget[];
+};
+
+const COLUMN_GAP = 16;
+const MIN_COLUMN_WIDTH = 320;
+const MAX_COLUMN_COUNT = 4;
+
+function readLayoutMode(): PortalLayoutMode {
+	try {
+		return window.localStorage.getItem('dms.portal.layout-mode') === 'fixed' ? 'fixed' : 'balanced';
+	} catch {
+		return 'balanced';
+	}
+}
+
+/**
+ * 门户浏览态自适应布局：
+ * - 根据内容区宽度推导可用列数，不把 3 栏写死在 CSS 中；
+ * - 首屏先用估算高度分配，ResizeObserver 获取真实卡片高度后重新均衡；
+ * - 只改变浏览态渲染顺序，个人布局保存仍由 slot/sort 负责。
+ */
+export function usePortalAdaptiveLayout({ slots, widgets, widgetsBySlot }: AdaptiveLayoutSource) {
+	const displayCanvas = ref<HTMLElement | null>(null);
+	const canvasWidth = ref(0);
+	const viewportWidth = ref(0);
+	const viewportHeight = ref(0);
+	const layoutMode = ref<PortalLayoutMode>(readLayoutMode());
+	const measuredHeights = ref(new Map<string, number>());
+	const observedCards = new Map<string, HTMLElement>();
+	const elementKeys = new WeakMap<HTMLElement, string>();
+	let resizeObserver: ResizeObserver | null = null;
+	let observedCanvas: HTMLElement | null = null;
+
+	const normalizedSlots = computed<AdaptiveSlot[]>(() => {
+		if (slots.value.length) return slots.value;
+		return [{ flag: 'center', size: '100%' }];
+	});
+
+	const orderedWidgets = computed(() => {
+		const ordered: AdaptiveWidget[] = [];
+		const seen = new Set<string>();
+		for (const slot of normalizedSlots.value) {
+			for (const widget of widgetsBySlot(slot.flag)) {
+				const key = String(widget.id);
+				if (seen.has(key)) continue;
+				seen.add(key);
+				ordered.push(widget);
+			}
+		}
+		for (const widget of widgets.value) {
+			const key = String(widget.id);
+			if (seen.has(key)) continue;
+			seen.add(key);
+			ordered.push(widget);
+		}
+		return ordered;
+	});
+
+	function estimateHeight(widget: AdaptiveWidget) {
+		const measured = measuredHeights.value.get(String(widget.id));
+		if (measured) return measured;
+		if (widget.placeholder) return 176;
+		const type = String(widget.type || '').toLowerCase();
+		if (type.includes('banner') || type.includes('promotion')) return 210;
+		if (type.includes('profile') || type.includes('shortcut') || type.includes('app')) return 188;
+		return 236;
+	}
+
+	const responsiveColumnCount = computed(() => {
+		const configuredCount = Math.min(MAX_COLUMN_COUNT, Math.max(1, normalizedSlots.value.length));
+		const width = canvasWidth.value || viewportWidth.value;
+		if (!width) return configuredCount;
+		return Math.min(configuredCount, Math.max(1, Math.floor((width + COLUMN_GAP) / (MIN_COLUMN_WIDTH + COLUMN_GAP))));
+	});
+
+	const fixedColumns = computed<AdaptiveColumn[]>(() => normalizedSlots.value.map((slot) => ({
+		flag: slot.flag,
+		label: slot.flag,
+		size: slot.size,
+		items: widgetsBySlot(slot.flag),
+		estimatedHeight: widgetsBySlot(slot.flag).reduce((total, widget) => total + estimateHeight(widget), 0),
+	})));
+
+	const balancedColumns = computed<AdaptiveColumn[]>(() => {
+		const columns = Array.from({ length: responsiveColumnCount.value }, (_, index) => ({
+			flag: `balanced-${index + 1}`,
+			label: `第 ${index + 1} 列`,
+			items: [] as AdaptiveWidget[],
+			estimatedHeight: 0,
+		}));
+		for (const widget of orderedWidgets.value) {
+			const target = columns.reduce((shortest, column) => column.estimatedHeight < shortest.estimatedHeight ? column : shortest, columns[0]);
+			target.items.push(widget);
+			target.estimatedHeight += estimateHeight(widget);
+		}
+		return columns;
+	});
+
+	const displayColumns = computed(() => layoutMode.value === 'balanced' ? balancedColumns.value : fixedColumns.value);
+	const layoutStyle = computed(() => layoutMode.value === 'balanced' ? ({ '--portal-column-count': String(displayColumns.value.length) } as Record<string, string>) : {});
+	const layoutClass = computed(() => layoutMode.value === 'balanced' ? 'portal-engine__columns--balanced' : 'portal-engine__columns--fixed');
+	const layoutSummary = computed(() => {
+		const viewport = viewportWidth.value && viewportHeight.value ? `${viewportWidth.value}×${viewportHeight.value}` : '自适应分辨率';
+		const contentWidth = canvasWidth.value ? `内容区 ${Math.round(canvasWidth.value)}px` : '内容区自适应';
+		return `${viewport} · ${contentWidth} · ${displayColumns.value.length} 列 · ${widgets.value.length} 个模块`;
+});
+
+	function updateViewport() {
+		viewportWidth.value = window.innerWidth;
+		viewportHeight.value = window.innerHeight;
+		if (!displayCanvas.value) canvasWidth.value = Math.max(0, window.innerWidth);
+	}
+
+	function observeCanvas() {
+		if (observedCanvas === displayCanvas.value) return;
+		if (observedCanvas) resizeObserver?.unobserve(observedCanvas);
+		observedCanvas = displayCanvas.value;
+		if (observedCanvas) {
+			resizeObserver?.observe(observedCanvas);
+			canvasWidth.value = observedCanvas.getBoundingClientRect().width;
+		}
+	}
+
+	function updateMeasuredHeight(key: string, height: number) {
+		const normalizedHeight = Math.round(height);
+		if (!normalizedHeight || measuredHeights.value.get(key) === normalizedHeight) return;
+		const next = new Map(measuredHeights.value);
+		next.set(key, normalizedHeight);
+		measuredHeights.value = next;
+	}
+
+	function setCardElement(id: string | number, value: Element | null) {
+		const key = String(id);
+		const element = value instanceof HTMLElement ? value : null;
+		const previous = observedCards.get(key);
+		if (previous && previous !== element) {
+			resizeObserver?.unobserve(previous);
+			elementKeys.delete(previous);
+			observedCards.delete(key);
+		}
+		if (!element) return;
+		observedCards.set(key, element);
+		elementKeys.set(element, key);
+		resizeObserver?.observe(element);
+		updateMeasuredHeight(key, element.getBoundingClientRect().height);
+	}
+
+	onMounted(() => {
+		updateViewport();
+		if (typeof ResizeObserver !== 'undefined') {
+			resizeObserver = new ResizeObserver((entries) => {
+				for (const entry of entries) {
+					if (entry.target === observedCanvas) canvasWidth.value = entry.contentRect.width;
+					else {
+						const key = elementKeys.get(entry.target as HTMLElement);
+						if (key) updateMeasuredHeight(key, entry.contentRect.height);
+					}
+				}
+			});
+			observeCanvas();
+			for (const element of observedCards.values()) resizeObserver.observe(element);
+		}
+		window.addEventListener('resize', updateViewport, { passive: true });
+	});
+
+	watch(displayCanvas, observeCanvas);
+	watch(layoutMode, (value) => {
+		try {
+			window.localStorage.setItem('dms.portal.layout-mode', value);
+		} catch {
+			// 浏览器禁用本地存储时仍保持当前会话的布局模式。
+		}
+	});
+
+	onBeforeUnmount(() => {
+		resizeObserver?.disconnect();
+		resizeObserver = null;
+		window.removeEventListener('resize', updateViewport);
+	});
+
+	return {
+		displayCanvas,
+		layoutMode,
+		displayColumns,
+		layoutStyle,
+		layoutClass,
+		layoutSummary,
+		setCardElement,
+	};
+}

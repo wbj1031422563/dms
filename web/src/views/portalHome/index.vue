@@ -11,6 +11,13 @@
 					</div>
 				</div>
 				<div class="portal-engine__bar-actions">
+					<div v-if="!editMode && !previewMode" class="portal-engine__layout-controls">
+						<el-radio-group v-model="layoutMode" size="small" aria-label="门户布局模式" title="均衡布局只改变浏览态排列，不会修改已保存的个人栏位和排序">
+							<el-radio-button value="balanced">均衡布局</el-radio-button>
+							<el-radio-button value="fixed">固定栏位</el-radio-button>
+						</el-radio-group>
+						<span class="portal-engine__layout-summary">{{ layoutSummary }}</span>
+					</div>
 					<el-button v-if="previewMode" size="small" @click="backToEditor">返回门户维护</el-button>
 					<el-button v-if="topicCode && !previewMode" size="small" @click="goPortalHome">返回门户首页</el-button>
 					<PortalNavigation v-if="!editMode && !previewMode" :groups="navigation" placement="menu" :current-topic="topicCode" />
@@ -63,38 +70,41 @@
 			/>
 
 			<!-- 浏览态：静态渲染 -->
-			<div v-if="!editMode" class="portal-engine__columns">
+			<div v-if="!editMode" ref="displayCanvas" class="portal-engine__columns" :class="layoutClass" :style="layoutStyle">
 				<div
-					v-for="slotDef in slots"
-					:key="slotDef.flag"
+					v-for="column in displayColumns"
+					:key="column.flag"
 					class="portal-engine__column"
-					:style="{ width: slotDef.size || 'auto', flex: slotDef.size ? '0 1 auto' : '1 1 0' }"
+					:style="layoutMode === 'fixed' ? { width: column.size || 'auto', flex: column.size ? '0 1 auto' : '1 1 0' } : undefined"
 				>
-					<PortalCard
-						v-for="w in widgetsBySlot(slotDef.flag)"
-						:key="w.id"
-						:title="w.title"
-						:chrome="w.chrome"
-						:placeholder="w.placeholder"
-						:refreshing="refreshingWidgets.has(String(w.id))"
-						class="portal-engine__card"
-						@refresh="onRefresh(w)"
-						@more="onMore(w)"
-					>
-						<WidgetHost
-							v-if="!w.placeholder"
-							:ref="(el) => setWidgetHost(w.id, el)"
-							:component="resolveWidgetRuntime(w.type, w.runtime)"
-							:type="w.type"
-							:widget-id="w.id"
-							:page-code="page.code"
-							:config="w.config"
+					<div v-if="layoutMode === 'balanced' && displayColumns.length > 1" class="portal-engine__column-meta">
+						<span>{{ column.label }}</span><span>{{ column.items.length }} 个模块</span>
+					</div>
+					<div v-for="w in column.items" :key="w.id" class="portal-engine__card-shell" :ref="(el) => setCardElement(w.id, el)">
+						<PortalCard
+							:title="w.title"
 							:chrome="w.chrome"
-							:data-adapter="w.dataAdapter"
-							:runtime="w.runtime"
-							@saved="load"
-						/>
-					</PortalCard>
+							:placeholder="w.placeholder"
+							:refreshing="refreshingWidgets.has(String(w.id))"
+							class="portal-engine__card"
+							@refresh="onRefresh(w)"
+							@more="onMore(w)"
+						>
+							<WidgetHost
+								v-if="!w.placeholder"
+								:ref="(el) => setWidgetHost(w.id, el)"
+								:component="resolveWidgetRuntime(w.type, w.runtime)"
+								:type="w.type"
+								:widget-id="w.id"
+								:page-code="page.code"
+								:config="w.config"
+								:chrome="w.chrome"
+								:data-adapter="w.dataAdapter"
+								:runtime="w.runtime"
+								@saved="load"
+							/>
+						</PortalCard>
+					</div>
 				</div>
 			</div>
 
@@ -221,6 +231,7 @@ import WidgetHost from './widgets/WidgetHost.vue';
 import { resolveWidgetRuntime } from './widgets/registry';
 import { widgetMoreHandlers } from './widgets/moreHandlers';
 import { reportPortalTelemetry } from '/@/utils/portalTelemetry';
+import { usePortalAdaptiveLayout } from './usePortalAdaptiveLayout';
 
 const router = useRouter();
 const route = useRoute();
@@ -253,6 +264,9 @@ function setWidgetHost(id: string | number, value: unknown) {
 
 const slots = computed(() => page.value?.layoutConfig?.slots || []);
 const unavailableWidgets = computed(() => degraded.value.userWidgets || []);
+const {
+	displayCanvas, layoutMode, displayColumns, layoutStyle, layoutClass, layoutSummary, setCardElement,
+} = usePortalAdaptiveLayout({ slots, widgets, widgetsBySlot });
 const {
 	saving, editMode, editCols, hiddenEdit, versionConflict, dirty, marketVisible, marketKeyword, marketLoading, marketFailed,
 	columnOptions, filteredMarketList, slotLabel, enterEdit, onCancel, reloadAfterConflict, shiftCard, moveCard, hideCard,
@@ -470,6 +484,18 @@ onBeforeUnmount(() => loadSequence++);
 .portal-engine__bar-actions :deep(.el-button) {
 	margin-inline-start: 0;
 }
+.portal-engine__layout-controls {
+	display: flex;
+	align-items: center;
+	gap: var(--dms-space-2);
+	min-width: 0;
+	max-width: 100%;
+}
+.portal-engine__layout-summary {
+	font-size: var(--dms-font-xs);
+	color: var(--dms-text-secondary);
+	white-space: nowrap;
+}
 .portal-engine__bar-tip {
 	margin: var(--dms-space-1) 0 0;
 	font-size: var(--dms-font-sm);
@@ -493,10 +519,31 @@ onBeforeUnmount(() => loadSequence++);
 	gap: var(--dms-card-gap);
 	align-items: flex-start;
 }
+.portal-engine__columns--balanced {
+	display: grid;
+	grid-template-columns: repeat(var(--portal-column-count, 1), minmax(0, 1fr));
+	align-items: start;
+}
+.portal-engine__columns--balanced .portal-engine__column {
+	width: auto !important;
+	flex: none !important;
+}
 .portal-engine__column {
 	display: flex;
 	flex-direction: column;
 	gap: var(--dms-card-gap);
+	min-width: 0;
+}
+.portal-engine__column-meta {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--dms-space-2);
+	padding: 0 var(--dms-space-1) var(--dms-space-1);
+	font-size: var(--dms-font-xs);
+	color: var(--dms-text-secondary);
+}
+.portal-engine__card-shell {
+	width: 100%;
 	min-width: 0;
 }
 .portal-engine__card {
@@ -653,16 +700,16 @@ onBeforeUnmount(() => loadSequence++);
 	.portal-engine__workspace {
 		grid-template-columns: minmax(0, 1fr);
 	}
-	.portal-engine__columns {
+	.portal-engine__columns:not(.portal-engine__columns--balanced) {
 		flex-wrap: wrap;
 	}
-	.portal-engine__column {
+	.portal-engine__columns:not(.portal-engine__columns--balanced) .portal-engine__column {
 		width: 100% !important;
 		flex: none !important;
 	}
 }
 @container (min-width: 640px) and (max-width: 900px) {
-	.portal-engine__columns .portal-engine__column:not(:only-child, :last-child:nth-child(odd)) {
+	.portal-engine__columns:not(.portal-engine__columns--balanced) .portal-engine__column:not(:only-child, :last-child:nth-child(odd)) {
 		width: calc(50% - var(--dms-card-gap) / 2) !important;
 	}
 }
@@ -678,6 +725,14 @@ onBeforeUnmount(() => loadSequence++);
 	}
 	.portal-engine__bar-actions {
 		justify-content: flex-start;
+	}
+	.portal-engine__layout-controls {
+		width: 100%;
+		align-items: flex-start;
+		flex-direction: column;
+	}
+	.portal-engine__layout-summary {
+		white-space: normal;
 	}
 	.portal-engine__bar-actions .el-button {
 		flex: 1 1 auto;
