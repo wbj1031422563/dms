@@ -98,10 +98,23 @@ export function usePortalAdaptiveLayout({ slots, widgets, widgetsBySlot }: Adapt
 			items: [] as AdaptiveWidget[],
 			estimatedHeight: 0,
 		}));
-		for (const widget of orderedWidgets.value) {
-			const target = columns.reduce((shortest, column) => column.estimatedHeight < shortest.estimatedHeight ? column : shortest, columns[0]);
+		// 先放置高卡片，再把其余卡片分配给当前最短列，避免一个大卡片
+		// 最后落到某一列，导致其它列底部留下大块空白。
+		// 最终在每列内恢复原始顺序，避免内容阅读顺序发生跳变。
+		const ordered = orderedWidgets.value.map((widget, index) => ({ widget, index }));
+		ordered.sort((left, right) => estimateHeight(right.widget) - estimateHeight(left.widget) || left.index - right.index);
+		const columnIndexes = new Map<string, number>();
+		for (const { widget, index } of ordered) {
+			const targetIndex = columns.reduce((shortestIndex, column, index) => {
+				return column.estimatedHeight < columns[shortestIndex].estimatedHeight ? index : shortestIndex;
+			}, 0);
+			const target = columns[targetIndex];
 			target.items.push(widget);
 			target.estimatedHeight += estimateHeight(widget);
+			columnIndexes.set(String(widget.id), index);
+		}
+		for (const column of columns) {
+			column.items.sort((left, right) => (columnIndexes.get(String(left.id)) ?? 0) - (columnIndexes.get(String(right.id)) ?? 0));
 		}
 		return columns;
 	});

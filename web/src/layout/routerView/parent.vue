@@ -1,5 +1,5 @@
 <template>
-	<div class="layout-parent">
+	<div class="layout-parent" :class="{ 'layout-parent--content-sized': contentSizedRoute }">
 		<router-view v-slot="{ Component }">
 			<transition :name="setTransitionName" mode="out-in">
 				<keep-alive :include="getKeepAliveNames" v-if="showView">
@@ -59,13 +59,14 @@ const setTransitionName = computed(() => {
 });
 // 获取组件缓存列表(name值)
 const getKeepAliveNames = computed(() => {
-  console.log(cachedViews.value)
 	return themeConfig.value.isTagsview ? cachedViews.value : state.keepAliveNameList;
 });
 // 设置 iframe 显示/隐藏
 const isIframePage = computed(() => {
 	return route.meta.isIframe;
 });
+// 门户首页按内容高度收缩，避免在卡片区域结束后被全局 flex 布局撑出大块空白。
+const contentSizedRoute = computed(() => ['home', 'portalHome', 'portalTopic'].includes(String(route.name || '')));
 // 获取 iframe 组件列表(未进行渲染)
 const getIframeListRoutes = async () => {
 	router.getRoutes().forEach((v) => {

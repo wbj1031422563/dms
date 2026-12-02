@@ -2,7 +2,9 @@
 	<el-main class="layout-main"
 		:style="isFixedHeader ? `height: calc(100% - ${setMainHeight})` : `minHeight: calc(100% - ${setMainHeight})`">
 		<el-scrollbar ref="layoutMainScrollbarRef" class="layout-main-scroll layout-backtop-header-fixed"
-			wrap-class="layout-main-scroll" view-class="layout-main-scroll">
+			:class="{ 'layout-main-scroll--content-sized': contentSizedRoute }"
+			wrap-class="layout-main-scroll"
+			:view-class="contentSizedRoute ? 'layout-main-scroll layout-main-scroll--content-sized' : 'layout-main-scroll'">
 			<LayoutParentView />
       <LayoutFooter v-if="isFooter" />
 		</el-scrollbar>
@@ -38,6 +40,7 @@ const isFooter = computed(() => {
 const isFixedHeader = computed(() => {
 	return themeConfig.value.isFixedHeader;
 });
+const contentSizedRoute = computed(() => ['home', 'portalHome', 'portalTopic'].includes(String(route.name || '')));
 // 设置 Backtop 回到顶部
 const setBacktopClass = computed(() => {
 	if (themeConfig.value.isFixedHeader) return `.layout-backtop-header-fixed .el-scrollbar__wrap`;

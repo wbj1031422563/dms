@@ -86,6 +86,17 @@ body,
 				position: relative;
 			}
 		}
+		// 门户首页使用内容高度，避免短页面被全局 flex: 1 拉伸到底部。
+		.layout-main-scroll--content-sized {
+			flex: 0 0 auto !important;
+			height: auto !important;
+			min-height: 0 !important;
+			.layout-parent--content-sized {
+				flex: 0 0 auto !important;
+				height: auto !important;
+				min-height: 0 !important;
+			}
+		}
 	}
 	// 用于界面高度自适应
 	.layout-padding {
