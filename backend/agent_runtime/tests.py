@@ -231,6 +231,9 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result["plan"]["policy"]["decision"], "allow")
         self.assertEqual(result["cards"][0]["kind"], "knowledge_source")
         self.assertEqual(result["cards"][0]["title"], "耗材管理制度")
+        self.assertEqual(result["cards"][0]["content"], "耗材领用应先提交申请，并按照部门审批规则完成审批。")
+        self.assertEqual(result["cards"][0]["citation"]["rank"], 1)
+        self.assertEqual(result["cards"][0]["citation"]["chunk_id"], "chunk-1")
         self.assertEqual(result["execution"]["knowledge"]["provider"], "ragflow")
         call_tool.assert_called_once_with(
             tool,
@@ -297,6 +300,29 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result["cards"][0]["target"], {"path": "/task-center", "title": "任务中心"})
         self.assertEqual(result["policy"]["decision"], "allow")
         self.assertIn("dms_internal_navigation", [step["tool"] for step in result["plan"]["steps"]])
+
+    def test_portal_assistant_resolves_gallery_and_restored_navigation_aliases(self):
+        self.client.force_authenticate(user=self.user)
+        cases = (
+            ("打开图库", "/gallery/index"),
+            ("跳转到图库中心", "/gallery/index"),
+            ("打开渲库", "/gallery/index"),
+            ("打开日常提示", "/daily_tips/center"),
+            ("打开通知公告管理", "/inform_notic/informNoticManage"),
+            ("打开应用列表", "/portal-home"),
+        )
+        for message, expected_path in cases:
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": message},
+                format="json",
+            )
+            self.assertEqual(response.status_code, 200, response.data)
+            result = response.data["data"]["result"]
+            self.assertEqual(result["intent"], "navigation")
+            self.assertEqual(result["policy"]["decision"], "allow")
+            self.assertEqual(result["cards"][0]["target"]["path"], expected_path)
+            self.assertIn("dms_internal_navigation", [step["tool"] for step in result["plan"]["steps"]])
 
     def test_portal_assistant_returns_current_department(self):
         self.client.force_authenticate(user=self.user)

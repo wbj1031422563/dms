@@ -222,6 +222,38 @@ class AgentRegistryApiTests(TestCase):
         call_tool.assert_called_once_with(tool, {"scope": "self"}, user=self.admin)
         self.assertEqual(response.data["data"]["result"]["content"][0]["text"], "ok")
 
+    def test_admin_can_update_mcp_tool_policy_but_regular_user_cannot(self):
+        server = McpServer.objects.create(server_code="policy-tools", name="策略工具", status="active")
+        tool = McpTool.objects.create(server=server, tool_code="read_workspace", name="读取工作区", risk_level="readonly")
+
+        self.client.force_authenticate(user=self.user)
+        forbidden = self.client.patch(
+            f"/api/agent-registry/mcp-tools/{tool.id}/",
+            {"status": "disabled"},
+            format="json",
+        )
+        self.assertEqual(forbidden.data["code"], 4000, forbidden.data)
+
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.patch(
+            f"/api/agent-registry/mcp-tools/{tool.id}/",
+            {"risk_level": "confirm", "status": "disabled"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        tool.refresh_from_db()
+        self.assertEqual(tool.risk_level, "confirm")
+        self.assertEqual(tool.status, "disabled")
+
+        rebinding = self.client.patch(
+            f"/api/agent-registry/mcp-tools/{tool.id}/",
+            {"tool_code": "write_workspace"},
+            format="json",
+        )
+        self.assertEqual(rebinding.data["code"], 4000, rebinding.data)
+        tool.refresh_from_db()
+        self.assertEqual(tool.tool_code, "read_workspace")
+
     def test_admin_can_register_process_action_and_control_grants(self):
         self.client.force_authenticate(user=self.admin)
         action = self.client.post(

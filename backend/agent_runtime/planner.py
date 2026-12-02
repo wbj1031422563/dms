@@ -29,6 +29,7 @@ PLANNER_INTENTS = (
     "source_registry",
     "capability",
     "capability_probe",
+    "navigation",
     "process_action_execute",
     "office_supply_catalog",
     "office_supply_requisitions",
@@ -57,7 +58,7 @@ GUARDED_INTENTS = frozenset(
         "process_action_execute",
     }
 )
-NON_OVERRIDE_INTENTS = frozenset({"assistant_identity", "compound_readonly", "knowledge_query"})
+NON_OVERRIDE_INTENTS = frozenset({"assistant_identity", "compound_readonly", "knowledge_query", "navigation"})
 PLANNER_MODES = frozenset({"off", "shadow", "hybrid", "llm"})
 
 PLANNER_TOOL = {
@@ -253,6 +254,7 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
         "只从给定 intent 枚举中选择一个。‘查询/查看/搜索’属于只读意图；‘发起/提交/审批/修改/删除’属于流程意图。"
         "如果信息不足，选择 help。confidence 使用 0 到 1 之间的小数。"
         "用户问‘你是谁/你能做什么/介绍一下自己’时选择 assistant_identity。"
+        "用户明确要求打开、进入或跳转到已登记的 DMS 页面时选择 navigation；不能生成外部 URL。"
         "用户问‘我能发起哪些流程/我可以管理哪些流程/我的业务权限’时选择 action_catalog。"
         "用户明确要求执行已登记动作，且 available_actions 中存在匹配项时选择 process_action_execute，并填写 action_code；不能自行发明动作标识。"
         "用户问‘查询耗材库存并告诉我哪些有库存’时选择 office_supply_catalog，query 留空，不要把‘哪些有库存’当作物品名称。"

@@ -10,13 +10,13 @@
 			@select="openByKey"
 		>
 			<el-sub-menu v-for="group in shownGroups" :key="group.name" :index="`group:${group.name}`">
-				<template #title>{{ group.name }}</template>
+				<template #title>{{ displayGroupName(group.name) }}</template>
 				<el-menu-item v-for="item in group.items" :key="itemKey(group, item)" :index="itemKey(group, item)">{{ item.name }}</el-menu-item>
 			</el-sub-menu>
 		</el-menu>
 		<template v-else>
 			<div v-for="group in shownGroups" :key="group.name" class="portal-nav__shortcuts">
-				<span class="portal-nav__label">{{ group.name }}</span>
+				<span class="portal-nav__label">{{ displayGroupName(group.name) }}</span>
 				<el-button v-for="item in group.items" :key="`${item.kind}:${item.id}`" size="small" @click="open(item)">{{ item.name }}</el-button>
 			</div>
 		</template>
@@ -43,6 +43,10 @@ const shownGroups = computed(() =>
 
 function itemKey(group: NavigationGroup<NavigationEntry>, item: NavigationEntry) {
 	return `${group.name}:${item.kind}:${item.id}`;
+}
+
+function displayGroupName(name: string) {
+	return name === '功能导航' ? '快捷入口' : name;
 }
 
 function openByKey(key: string) {

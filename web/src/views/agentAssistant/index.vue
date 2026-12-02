@@ -59,17 +59,18 @@
 								</div>
 								<div v-if="knowledgeCards(message.cards).length" class="assistant-knowledge-sources">
 									<div class="assistant-knowledge-sources__header">
-										<strong>RAGFlow 来源</strong>
-										<el-tag size="small" type="info">只读引用</el-tag>
+										<div><strong>RAGFlow 来源</strong><small>点击来源查看完整片段与引用定位</small></div>
+								<div class="assistant-knowledge-sources__actions"><el-tag size="small" type="info">只读引用</el-tag><el-button link type="primary" size="small" @click="openKnowledgeSource(knowledgeCards(message.cards)[0], 1)">查看首条</el-button></div>
 									</div>
-									<article v-for="(card, index) in knowledgeCards(message.cards)" :key="`knowledge-${card.id || index}`" class="assistant-knowledge-source">
+										<button v-for="(card, index) in knowledgeCards(message.cards)" :key="`knowledge-${card.id || index}`" type="button" class="assistant-knowledge-source" :aria-label="`查看第 ${index + 1} 条 RAGFlow 引用：${card.title}`" @click="openKnowledgeSource(card, index + 1)">
 										<span class="assistant-knowledge-source__index">{{ String(index + 1).padStart(2, '0') }}</span>
 										<div class="assistant-knowledge-source__body">
 											<strong>{{ card.title }}</strong>
 											<small>{{ card.dataset_name || '知识库' }} · {{ card.source || 'RAGFlow' }}{{ card.score ? ` · 相似度 ${Number(card.score).toFixed(2)}` : '' }}</small>
 											<p>{{ card.snippet || '未返回片段摘要' }}</p>
 										</div>
-									</article>
+										<el-icon class="assistant-knowledge-source__arrow" aria-hidden="true"><ArrowRight /></el-icon>
+									</button>
 								</div>
 								<div v-if="message.actionPlan?.steps?.length" class="assistant-action-plan">
 									<div class="assistant-action-plan__header">
@@ -186,6 +187,32 @@
 					</el-alert>
 				</aside>
 			</main>
+
+			<el-drawer v-model="knowledgeDrawerVisible" title="RAGFlow 来源详情" direction="rtl" size="min(680px, 92vw)" append-to-body>
+				<template #header>
+					<div class="assistant-knowledge-drawer__header">
+						<div><strong>RAGFlow 来源详情</strong><small>只读引用 · 内容来自当前用户可访问的知识库</small></div>
+						<el-tag size="small" type="info">{{ selectedKnowledgeCard ? `引用 ${selectedKnowledgeCard.citation?.rank || '—'}` : '引用' }}</el-tag>
+					</div>
+				</template>
+				<div v-if="selectedKnowledgeCard" class="assistant-knowledge-drawer">
+					<div class="assistant-knowledge-drawer__title-row"><div><h2>{{ selectedKnowledgeCard.title }}</h2><p>{{ selectedKnowledgeCard.dataset_name || '知识库' }} · {{ selectedKnowledgeCard.source || 'RAGFlow' }}</p></div><el-button plain size="small" :icon="CopyDocument" @click="copyKnowledgeSource(selectedKnowledgeCard)">复制片段</el-button></div>
+					<el-descriptions :column="1" border size="small" class="assistant-knowledge-drawer__meta">
+						<el-descriptions-item label="相似度">{{ selectedKnowledgeCard.score !== null && selectedKnowledgeCard.score !== undefined ? Number(selectedKnowledgeCard.score).toFixed(4) : '未返回' }}</el-descriptions-item>
+						<el-descriptions-item label="引用序号">{{ selectedKnowledgeCard.citation?.rank || '—' }}</el-descriptions-item>
+						<el-descriptions-item v-if="selectedKnowledgeCard.citation?.page" label="页码">{{ selectedKnowledgeCard.citation.page }}</el-descriptions-item>
+						<el-descriptions-item v-if="selectedKnowledgeCard.citation?.document_id" label="文档 ID"><code>{{ selectedKnowledgeCard.citation.document_id }}</code></el-descriptions-item>
+						<el-descriptions-item v-if="selectedKnowledgeCard.citation?.chunk_id" label="片段 ID"><code>{{ selectedKnowledgeCard.citation.chunk_id }}</code></el-descriptions-item>
+					</el-descriptions>
+					<el-alert v-if="selectedKnowledgeCard.score !== null && selectedKnowledgeCard.score !== undefined && Number(selectedKnowledgeCard.score) < 0.5" title="当前片段相关性较低，请先核对原文" type="warning" :closable="false" show-icon>
+						相似度仅用于检索排序；如果问题与来源标题或内容不一致，建议换关键词或缩小检索范围。
+					</el-alert>
+					<div class="assistant-knowledge-drawer__section-head"><div><h3>完整检索片段</h3><small>这是 DMS 本次回答实际使用的 RAGFlow 内容</small></div><el-tag size="small" type="success">只读</el-tag></div>
+					<pre class="assistant-knowledge-drawer__content">{{ selectedKnowledgeCard.content || selectedKnowledgeCard.snippet || 'RAGFlow 未返回可预览内容' }}</pre>
+					<el-alert v-if="selectedKnowledgeCard.content_truncated" title="片段较长，当前预览已截取前 12000 个字符" type="warning" :closable="false" show-icon />
+					<div class="assistant-knowledge-drawer__citation"><span>引用说明</span><p>回答仅依据该次 RAGFlow 检索结果整理；相似度用于排序参考，不代表业务结论的绝对正确性。需要正式执行流程时，仍需回到业务表单和权限校验。</p></div>
+				</div>
+			</el-drawer>
 		</div>
 	</div>
 </template>
@@ -193,11 +220,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { ElMessage } from 'element-plus';
-import { ArrowLeft, ArrowRight, ChatDotRound, Connection, Promotion, Refresh, VideoPause } from '@element-plus/icons-vue';
+import { ArrowLeft, ArrowRight, ChatDotRound, Connection, CopyDocument, Promotion, Refresh, VideoPause } from '@element-plus/icons-vue';
 import { useRouter } from 'vue-router';
 import { cancelAgentRun, getAssistantRun, heartbeatAgentRun, sendAssistantMessage, streamAgentRunEvents, type AssistantActionPlan, type AssistantCapabilityProbe, type AssistantCard, type AssistantDraftPreview } from '/@/api/agentAssistant';
 import type { AgentRunEvent, AgentRunStatus } from '/@/api/agentRuntime';
 import type { PortalAppLink } from '/@/types/portalWidget';
+import { ensureDynamicRoutes } from '/@/router';
 import { launchPortalApp } from '/@/views/portalHome/widgets/appLaunch';
 
 type ChatMessage = { id: string; role: 'assistant' | 'user'; content: string; createdAt: Date; cards?: AssistantCard[]; actionPlan?: AssistantActionPlan; draftPreview?: AssistantDraftPreview; capabilityProbe?: AssistantCapabilityProbe; loading?: boolean };
@@ -208,6 +236,8 @@ const sessionId = ref('');
 const activeRunId = ref('');
 const status = ref<AgentRunStatus | 'idle'>('idle');
 const sending = ref(false);
+const knowledgeDrawerVisible = ref(false);
+const selectedKnowledgeCard = ref<AssistantCard | null>(null);
 const messages = ref<ChatMessage[]>([
 	{ id: 'welcome', role: 'assistant', content: '你好，我是 DMS 智能助手。你可以让我查待办、找系统、看公告、检索制度文档，或者了解当前哪些系统已经接入统一能力。', createdAt: new Date() },
 ]);
@@ -225,6 +255,10 @@ const SAFE_INTERNAL_PATHS = new Set([
 	'/office_supply_catalog',
 	'/office_supply_requisition',
 	'/flowTodo',
+	'/gallery/index',
+	'/gallery/manage',
+	'/daily_tips/center',
+	'/inform_notic/informNoticManage',
 ]);
 const runtimeSteps = computed(() => [
 	{ key: 'queued', label: '已接收', hint: '创建可追踪运行', done: ['running', 'completed', 'interrupted', 'failed'].includes(status.value) },
@@ -246,6 +280,24 @@ function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '
 function probeStatusType(status: string) { return ({ available: 'success', guarded: 'warning', planned: 'info', blocked: 'danger' } as Record<string, any>)[status] || 'info'; }
 function cardTitle(card: AssistantCard) { return card.title || card.name || card.source_code || '未命名结果'; }
 function knowledgeCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'knowledge_source'); }
+function openKnowledgeSource(card: AssistantCard, fallbackRank?: number) {
+	selectedKnowledgeCard.value = {
+		...card,
+		citation: {
+			...(card.citation || {}),
+			rank: card.citation?.rank || fallbackRank,
+		},
+	};
+	knowledgeDrawerVisible.value = true;
+}
+async function copyKnowledgeSource(card: AssistantCard) {
+	const content = String(card.content || card.snippet || '').trim();
+	if (!content) return;
+	try {
+		await navigator.clipboard.writeText(content);
+		ElMessage.success('引用片段已复制');
+	} catch { ElMessage.warning('当前浏览器不允许直接复制，请手动选择文本'); }
+}
 function cardSubtitle(card: AssistantCard) {
 	if (card.kind === 'task') return `${card.source || '任务'} · ${card.status_label || '状态未知'}`;
 	if (card.kind === 'app') return `${card.system_code || '应用'} · ${card.verification_status || '待确认'}`;
@@ -265,7 +317,8 @@ function isActionableCard(card: AssistantCard) {
 }
 function isSafeInternalTarget(target: any) {
 	const path = String(target?.path || '');
-	return SAFE_INTERNAL_PATHS.has(path) && !path.includes('://') && !path.startsWith('//');
+	const isAuthorizedPortalMenu = target?.source === 'portal_menu' && target?.authorized === true;
+	return (SAFE_INTERNAL_PATHS.has(path) || isAuthorizedPortalMenu) && path.startsWith('/') && !path.includes('://') && !path.startsWith('//');
 }
 function stepModeLabel(mode: string) {
 	return ({ server_read: '权限查询', draft_only: '本地草稿', user_review: '用户预览', user_confirm: '等待确认', write_after_confirmation: '确认后写入', audit: '审计记录', clarify: '需要补充' } as Record<string, string>)[mode] || mode;
@@ -371,6 +424,7 @@ async function openCard(card: AssistantCard) {
 		return;
 	}
 	if (card.target?.path && isSafeInternalTarget(card.target)) {
+		await ensureDynamicRoutes(false);
 		await router.push({ path: card.target.path, query: card.target.query });
 	}
 }
@@ -448,15 +502,18 @@ onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(hea
 .assistant-result-card__icon { display: grid; flex: none; width: 27px; height: 27px; place-items: center; border-radius: 8px; background: #f0f5ff; color: var(--el-color-primary); font-size: 11px; font-weight: 800; }
 .assistant-result-card__content { min-width: 0; flex: 1; }.assistant-result-card__content strong, .assistant-result-card__content small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.assistant-result-card__content small { margin-top: 3px; color: var(--el-text-color-secondary); font-size: 11px; }
 .assistant-knowledge-sources { margin-top: 10px; padding: 12px 13px; border: 1px solid #d7e5f5; border-radius: 12px; background: linear-gradient(180deg, #f8fbff, #f4f8fd); }
-.assistant-knowledge-sources__header { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--el-text-color-primary); font-size: 12px; }
-.assistant-knowledge-source { display: flex; gap: 10px; padding: 11px 0 2px; border-top: 1px solid #e5edf7; }
+.assistant-knowledge-sources__header { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--el-text-color-primary); font-size: 12px; }.assistant-knowledge-sources__header strong, .assistant-knowledge-sources__header small { display: block; }.assistant-knowledge-sources__header small { margin-top: 3px; color: var(--el-text-color-secondary); font-size: 10px; }.assistant-knowledge-sources__actions { display: flex; align-items: center; gap: 7px; }
+.assistant-knowledge-source { display: flex; width: 100%; align-items: flex-start; gap: 10px; padding: 11px 7px 9px 0; border: 0; border-top: 1px solid #e5edf7; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .assistant-knowledge-source:first-of-type { margin-top: 10px; border-top: 0; }
+.assistant-knowledge-source:hover { border-radius: 9px; background: rgb(255 255 255 / 70%); }.assistant-knowledge-source:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
 .assistant-knowledge-source__index { display: grid; flex: none; width: 25px; height: 25px; place-items: center; border-radius: 8px; background: #e7f0ff; color: var(--el-color-primary); font-size: 10px; font-weight: 800; }
-.assistant-knowledge-source__body { min-width: 0; }
+.assistant-knowledge-source__body { min-width: 0; flex: 1; }
 .assistant-knowledge-source__body strong, .assistant-knowledge-source__body small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-knowledge-source__body strong { color: var(--el-text-color-primary); font-size: 12px; }
 .assistant-knowledge-source__body small { margin-top: 3px; color: var(--el-text-color-secondary); font-size: 10px; }
 .assistant-knowledge-source__body p { display: -webkit-box; margin: 6px 0 0; overflow: hidden; color: var(--el-text-color-regular); font-size: 11px; line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.assistant-knowledge-source__arrow { flex: none; margin-top: 5px; color: var(--el-color-primary); }
+.assistant-knowledge-drawer__header { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 12px; }.assistant-knowledge-drawer__header strong, .assistant-knowledge-drawer__header small { display: block; }.assistant-knowledge-drawer__header strong { color: var(--el-text-color-primary); font-size: 15px; }.assistant-knowledge-drawer__header small { margin-top: 4px; color: var(--el-text-color-secondary); font-size: 11px; }.assistant-knowledge-drawer { display: grid; gap: 16px; }.assistant-knowledge-drawer__title-row, .assistant-knowledge-drawer__section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }.assistant-knowledge-drawer__title-row h2, .assistant-knowledge-drawer__section-head h3 { margin: 0; color: var(--el-text-color-primary); }.assistant-knowledge-drawer__title-row h2 { font-size: 18px; line-height: 1.35; }.assistant-knowledge-drawer__title-row p { margin: 6px 0 0; color: var(--el-text-color-secondary); font-size: 12px; }.assistant-knowledge-drawer__section-head { align-items: center; }.assistant-knowledge-drawer__section-head h3 { font-size: 14px; }.assistant-knowledge-drawer__section-head small { display: block; margin-top: 4px; color: var(--el-text-color-secondary); font-size: 11px; }.assistant-knowledge-drawer__content { max-height: calc(100vh - 380px); margin: 0; padding: 15px; overflow: auto; border: 1px solid #dbe7f5; border-radius: 11px; background: #f7faff; color: var(--el-text-color-primary); font: 13px/1.8 var(--el-font-family); white-space: pre-wrap; word-break: break-word; }.assistant-knowledge-drawer__citation { padding: 12px 13px; border-left: 3px solid var(--el-color-primary); background: #f7faff; color: var(--el-text-color-secondary); }.assistant-knowledge-drawer__citation span { color: var(--el-text-color-primary); font-size: 12px; font-weight: 700; }.assistant-knowledge-drawer__citation p { margin: 5px 0 0; font-size: 11px; line-height: 1.6; }
 .assistant-empty { display: grid; height: 100%; min-height: 300px; place-items: center; color: var(--el-text-color-placeholder); }
 .assistant-chat__composer { padding: 13px 20px 18px; border-top: 1px solid var(--el-border-color-lighter); background: #fcfdff; }
 .assistant-prompts { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 10px; }.assistant-prompts button { padding: 7px 11px; border: 1px solid var(--el-border-color); border-radius: 99px; background: var(--el-bg-color); color: var(--el-text-color-secondary); cursor: pointer; font-size: 12px; }.assistant-prompts button:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); }

@@ -108,7 +108,7 @@ def _default_groups(user):
         if INTERNAL_PATH.fullmatch(path or ""):
             menu_items.append({"kind": "menu", "id": pk, "name": name, "path": path})
     if menu_items:
-        groups.append({"name": "功能导航", "placement": "menu", "items": menu_items[:20]})
+        groups.append({"name": "快捷入口", "placement": "menu", "items": menu_items[:20]})
     return groups
 
 

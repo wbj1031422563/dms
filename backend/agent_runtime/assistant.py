@@ -30,6 +30,7 @@ from agent_registry.models import McpTool
 from integration_core.source_registry import build_source_registry
 from portal.task_center import build_task_center
 from portal.workspace_search import browse_workspace, search_workspace
+from dvadmin.system.menu_visibility import authorized_web_menus
 from dvadmin.system.models import Dept
 
 from .models import AgentRun, AgentRunStatus
@@ -66,6 +67,11 @@ NAVIGATION_TARGETS = (
     (("任务中心", "待办中心", "我的待办", "工作任务"), {"path": "/task-center", "title": "任务中心"}),
     (("智能助手", "助手对话", "ai助手"), {"path": "/agent-assistant", "title": "智能助手"}),
     (("智能能力中心", "agent中心", "agent管理", "mcp管理"), {"path": "/agent-center", "title": "智能能力中心"}),
+    (("图库管理", "图库后台", "图库管理中心"), {"path": "/gallery/manage", "title": "图库管理"}),
+    (("图库", "图库中心", "图片图库", "图片库", "渲库"), {"path": "/gallery/index", "title": "图片图库"}),
+    (("应用列表", "应用中心", "系统应用", "应用入口"), {"path": "/portal-home", "title": "应用入口"}),
+    (("日常提示", "贴士中心", "每日提示", "工作提示"), {"path": "/daily_tips/center", "title": "贴士中心"}),
+    (("通知管理", "通知公告管理", "公告管理", "通知中心"), {"path": "/inform_notic/informNoticManage", "title": "通知公告管理"}),
     (("耗材库存", "耗材台账", "耗材目录"), {"path": "/office_supply_catalog", "title": "办公耗材台账"}),
     (("耗材领用", "耗材申请", "领用申请"), {"path": "/office_supply_requisition", "title": "耗材领用申请"}),
 )
@@ -127,14 +133,32 @@ def _direct_action(text: str, phrases: tuple[str, ...]) -> bool:
     return any(phrase in text for phrase in phrases)
 
 
-def _navigation_target(message: str) -> dict[str, Any] | None:
-    """Resolve only registered first-party pages; never accept a model-provided URL."""
+def _navigation_target(message: str, user=None) -> dict[str, Any] | None:
+    """Resolve registered first-party pages and user-visible menu entries only."""
     text = str(message or "").strip().lower()
     if not any(verb in text for verb in NAVIGATION_VERBS):
         return None
     for aliases, target in NAVIGATION_TARGETS:
         if any(alias in text for alias in aliases):
             return dict(target)
+    if user is None:
+        return None
+    try:
+        menus = (
+            authorized_web_menus(user)
+            .filter(visible=True, is_catalog=False, is_link=False, is_iframe=False)
+            .exclude(component="")
+            .order_by("sort", "id")
+        )
+        for name, path in menus.values_list("name", "web_path"):
+            menu_name = str(name or "").strip()
+            menu_path = str(path or "").strip()
+            if not menu_name or not re.fullmatch(r"/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?", menu_path):
+                continue
+            if menu_name.lower() in text or menu_path.lower() in text:
+                return {"path": menu_path, "title": menu_name, "source": "portal_menu", "authorized": True}
+    except (AttributeError, TypeError, ValueError):
+        return None
     return None
 
 
@@ -328,7 +352,7 @@ def _save_draft(user, preview: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _classify(message: str, context: dict[str, Any] | None = None) -> str:
+def _classify(message: str, context: dict[str, Any] | None = None, user=None) -> str:
     text = message.strip().lower()
     if any(keyword in text for keyword in SAFETY_PLAN_KEYWORDS):
         return "safety_plan"
@@ -336,7 +360,7 @@ def _classify(message: str, context: dict[str, Any] | None = None) -> str:
         return "capability_probe"
     if any(keyword in text for keyword in IDENTITY_KEYWORDS):
         return "assistant_identity"
-    if _navigation_target(message):
+    if _navigation_target(message, user=user):
         return "navigation"
     if any(keyword in text for keyword in ACTION_CATALOG_KEYWORDS):
         return "action_catalog"
@@ -644,7 +668,7 @@ def _office_supply_requisition_cards(payload: dict[str, Any]) -> list[dict[str, 
 
 def plan_assistant_request(message: str, context: dict[str, Any] | None = None, user=None) -> dict[str, Any]:
     """Turn a natural-language portal request into a small, auditable plan."""
-    rule_intent = _classify(message, context)
+    rule_intent = _classify(message, context, user=user)
     planning_context = dict(context or {})
     if user is not None and bool(getattr(settings, "AGENT_PLANNER_ENABLED", False)):
         catalog = build_agent_action_catalog(user)
@@ -721,7 +745,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             "reason": policy_reason,
         }
     elif intent == "navigation":
-        parameters["target"] = _navigation_target(message) or {}
+        parameters["target"] = _navigation_target(message, user=user) or {}
         policy = {
             "risk_level": "readonly",
             "decision": "allow",
@@ -1070,13 +1094,25 @@ def _knowledge_source_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
         raw_snippet = chunk.get("content") or chunk.get("content_with_weight") or chunk.get("highlight") or ""
         if isinstance(raw_snippet, (dict, list)):
             raw_snippet = json.dumps(raw_snippet, ensure_ascii=False)
-        snippet = re.sub(r"\s+", " ", str(raw_snippet)).strip()[:520]
+        content = str(raw_snippet).strip()
+        normalized_content = re.sub(r"\s+", " ", content).strip()
+        snippet = normalized_content[:520]
         dataset_name = str(chunk.get("dataset_name") or "").strip()
         document_name = str(chunk.get("document_name") or chunk.get("document_keyword") or "").strip()
         title = document_name or dataset_name or "RAGFlow 知识片段"
-        score = chunk.get("similarity")
-        if score is None:
-            score = chunk.get("score") or chunk.get("vector_similarity")
+        score = next(
+            (chunk.get(key) for key in ("similarity", "score", "vector_similarity") if chunk.get(key) is not None),
+            None,
+        )
+        citation = {
+            "rank": index + 1,
+            "chunk_id": chunk.get("chunk_id") or chunk.get("id"),
+            "document_id": chunk.get("document_id") or chunk.get("doc_id"),
+            "dataset_id": chunk.get("dataset_id"),
+            "page": chunk.get("page") or chunk.get("page_num") or chunk.get("page_number"),
+            "position": chunk.get("position") or chunk.get("positions") or chunk.get("location"),
+        }
+        citation = {key: value for key, value in citation.items() if value not in (None, "", [], {})}
         cards.append(
             {
                 "kind": "knowledge_source",
@@ -1085,8 +1121,11 @@ def _knowledge_source_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
                 "dataset_name": dataset_name[:160],
                 "document_name": document_name[:160],
                 "snippet": snippet,
+                "content": content[:12000],
+                "content_truncated": len(content) > 12000,
                 "score": score,
                 "source": "RAGFlow",
+                "citation": citation,
             }
         )
     return cards

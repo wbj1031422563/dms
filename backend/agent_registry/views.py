@@ -191,6 +191,27 @@ class McpToolCollectionView(APIView):
         return DetailResponse(data=McpToolSerializer(serializer.save(creator=request.user)).data, msg="MCP 工具已登记")
 
 
+class McpToolDetailView(APIView):
+    """管理员调整 MCP 工具的风险边界或启用状态。"""
+
+    permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
+
+    def patch(self, request, pk):
+        unsupported_fields = set(request.data.keys()) - {"risk_level", "status"}
+        if unsupported_fields:
+            return ErrorResponse(
+                msg=f"策略编辑仅允许修改 risk_level、status，不允许修改：{', '.join(sorted(unsupported_fields))}",
+                code=4000,
+                status=400,
+            )
+        tool = get_object_or_404(McpTool.objects.select_related("server"), pk=pk)
+        serializer = McpToolSerializer(tool, data=request.data, partial=True)
+        if not serializer.is_valid():
+            return ErrorResponse(msg=str(serializer.errors), code=4000, status=400)
+        tool = serializer.save()
+        return DetailResponse(data=McpToolSerializer(tool).data, msg="MCP 工具策略已更新")
+
+
 class McpToolInvokeView(APIView):
     """Admin verification endpoint for registered read-only MCP tools."""
 

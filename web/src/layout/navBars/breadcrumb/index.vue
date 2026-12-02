@@ -101,6 +101,44 @@ onUnmounted(() => {
 	height: 50px;
 	display: flex;
 	align-items: center;
+	min-width: 0;
 	background: var(--next-bg-topBar);
+
+	// 横向布局下折叠态 Logo 原来使用 width: 100%，会把整个导航挤成 0px，
+	// 结果是菜单仍存在于无障碍树中，但用户在页面顶部看不到也无法操作。
+	:deep(.layout-logo) {
+		flex: 0 0 260px;
+		width: 260px;
+		height: 50px;
+	}
+	:deep(.layout-logo-size) {
+		flex: 0 0 72px;
+		width: 72px;
+		height: 50px;
+	}
+	:deep(.layout-logo-size-img) {
+		height: 42px;
+	}
+
+	// 让菜单树占据 Logo 与右侧搜索/用户操作之间的可用空间，并支持横向滚动。
+	:deep(.nav-h-wrap) {
+		flex: 1 1 auto;
+		min-width: 0;
+		height: 50px;
+		margin-right: 8px;
+	}
+	:deep(.nav-h-scroll),
+	:deep(.nav-h-scroll > .el-menu.el-menu--horizontal) {
+		height: 50px;
+	}
+	:deep(.nav-h-scroll > .el-menu.el-menu--horizontal > .el-menu-item),
+	:deep(.nav-h-scroll > .el-menu.el-menu--horizontal > .el-sub-menu),
+	:deep(.nav-h-scroll > .el-menu.el-menu--horizontal > .el-sub-menu > .el-sub-menu__title) {
+		height: 50px !important;
+		line-height: 50px !important;
+	}
+	:deep(.layout-navbars-breadcrumb-user) {
+		flex: 0 0 auto !important;
+	}
 }
 </style>

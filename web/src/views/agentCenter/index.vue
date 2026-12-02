@@ -105,8 +105,8 @@
 						<el-empty v-if="!tools.length" description="还没有登记 MCP 工具" :image-size="72" />
 						<div v-else class="agent-center__tools">
 							<div v-for="tool in tools" :key="tool.id" class="agent-center__tool-row">
-								<div><strong>{{ tool.name }}</strong><code>{{ tool.tool_code }}</code><p>{{ tool.description || '暂无工具说明' }}</p></div>
-								<el-tag :type="riskType(tool.risk_level)" size="small">{{ riskLabel(tool.risk_level) }}</el-tag>
+								<div class="agent-center__tool-main"><strong>{{ tool.name }}</strong><code>{{ tool.tool_code }}</code><p>{{ tool.description || '暂无工具说明' }}</p></div>
+								<div class="agent-center__tool-actions"><el-tag :type="riskType(tool.risk_level)" size="small">{{ riskLabel(tool.risk_level) }}</el-tag><el-tag :type="tool.status === 'enabled' ? 'success' : 'info'" size="small" effect="plain">{{ tool.status === 'enabled' ? '已启用' : '已停用' }}</el-tag><el-button link type="primary" @click="openToolPolicyDialog(tool)">编辑策略</el-button></div>
 							</div>
 						</div>
 					</el-tab-pane>
@@ -211,6 +211,22 @@
 			<template #footer><el-button @click="grantDialogVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="submitGrant">保存授权</el-button></template>
 		</el-dialog>
 
+		<el-dialog v-model="toolPolicyDialogVisible" title="编辑 MCP 工具策略" width="520px" destroy-on-close>
+			<template v-if="toolPolicyForm.tool_id">
+				<el-alert type="info" :closable="false" show-icon>
+					<template #title>工具权限由服务状态、工具状态和风险等级共同决定</template>
+					<template #default>只读工具可以在登录用户权限范围内调用；需确认或业务写入工具必须绑定流程动作，并通过授权和确认链路执行。</template>
+				</el-alert>
+				<el-form class="agent-center__tool-policy-form" label-width="96px">
+					<el-form-item label="工具名称"><el-input :model-value="toolPolicyForm.tool_name" disabled /></el-form-item>
+					<el-form-item label="工具标识"><el-input :model-value="toolPolicyForm.tool_code" disabled /></el-form-item>
+					<el-form-item label="风险等级"><el-select v-model="toolPolicyForm.risk_level" class="agent-center__full"><el-option label="只读 · 可直接查询" value="readonly" /><el-option label="需确认 · 需人工确认" value="confirm" /><el-option label="业务写入 · 必须绑定动作" value="write" /></el-select></el-form-item>
+					<el-form-item label="工具状态"><el-select v-model="toolPolicyForm.status" class="agent-center__full"><el-option label="已启用" value="enabled" /><el-option label="已停用" value="disabled" /></el-select></el-form-item>
+				</el-form>
+			</template>
+			<template #footer><el-button @click="toolPolicyDialogVisible = false">取消</el-button><el-button type="primary" :loading="toolPolicySaving" @click="submitToolPolicy">保存策略</el-button></template>
+		</el-dialog>
+
 		<el-dialog v-model="executionDialogVisible" title="动作执行详情" width="720px" destroy-on-close>
 			<template v-if="executionDetail">
 				<el-descriptions :column="2" border size="small">
@@ -236,7 +252,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, probeMcpServer, type AgentDefinition, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
+import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, probeMcpServer, updateMcpTool, type AgentDefinition, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
 import { getAgentActionExecutions, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
@@ -262,6 +278,8 @@ const agentDialogVisible = ref(false);
 const serverDialogVisible = ref(false);
 const actionDialogVisible = ref(false);
 const grantDialogVisible = ref(false);
+const toolPolicyDialogVisible = ref(false);
+const toolPolicySaving = ref(false);
 const agentFormRef = ref<FormInstance>();
 const serverFormRef = ref<FormInstance>();
 const actionFormRef = ref<FormInstance>();
@@ -270,6 +288,7 @@ const agentForm = reactive<Record<string, any>>({ code: '', name: '', scene: '',
 const serverForm = reactive<Record<string, any>>({ server_code: '', name: '', transport: 'streamable_http', endpoint_url: '', auth_mode: 'none', status: 'draft' });
 const actionForm = reactive<Record<string, any>>({ action_code: '', name: '', scene: '', system_code: '', flow_code: '', action_kind: 'submit', status: 'draft', risk_level: 'confirm', executor_type: 'domain_service', executor_ref: '', agent: null, mcp_tool: null, confirmation_phrase: '', allow_agent: true });
 const grantForm = reactive<Record<string, any>>({ action_id: 0, action_name: '', subject_type: 'all', subject_key: '*', effect: 'allow', description: '' });
+const toolPolicyForm = reactive<Record<string, any>>({ tool_id: 0, tool_name: '', tool_code: '', risk_level: 'readonly', status: 'enabled' });
 const agentRules: FormRules = { code: [{ required: true, message: '请输入 Agent 标识', trigger: 'blur' }], name: [{ required: true, message: '请输入 Agent 名称', trigger: 'blur' }], scene: [{ required: true, message: '请输入业务场景', trigger: 'blur' }] };
 const serverRules: FormRules = { server_code: [{ required: true, message: '请输入 MCP 标识', trigger: 'blur' }], name: [{ required: true, message: '请输入服务名称', trigger: 'blur' }] };
 const actionRules: FormRules = { action_code: [{ required: true, message: '请输入动作标识', trigger: 'blur' }], name: [{ required: true, message: '请输入动作名称', trigger: 'blur' }], scene: [{ required: true, message: '请输入业务场景', trigger: 'blur' }], system_code: [{ required: true, message: '请输入子系统标识', trigger: 'blur' }] };
@@ -380,6 +399,10 @@ function openAgentDialog() { Object.assign(agentForm, { code: '', name: '', scen
 function openServerDialog() { Object.assign(serverForm, { server_code: '', name: '', transport: 'streamable_http', endpoint_url: '', auth_mode: 'none', status: 'draft' }); serverDialogVisible.value = true; }
 function openActionDialog() { Object.assign(actionForm, { action_code: '', name: '', scene: '', system_code: '', flow_code: '', action_kind: 'submit', status: 'draft', risk_level: 'confirm', executor_type: 'domain_service', executor_ref: '', agent: null, mcp_tool: null, confirmation_phrase: '', allow_agent: true }); actionDialogVisible.value = true; }
 function openGrantDialog(action: ProcessAction) { Object.assign(grantForm, { action_id: action.id, action_name: action.name, subject_type: 'all', subject_key: '*', effect: 'allow', description: '' }); grantDialogVisible.value = true; }
+function openToolPolicyDialog(tool: McpTool) {
+	Object.assign(toolPolicyForm, { tool_id: tool.id, tool_name: tool.name, tool_code: tool.tool_code, risk_level: tool.risk_level, status: tool.status });
+	toolPolicyDialogVisible.value = true;
+}
 
 async function submitAgent() {
 	if (!(await agentFormRef.value?.validate())) return;
@@ -420,6 +443,22 @@ async function submitGrant() {
 		grantDialogVisible.value = false;
 		await loadCatalog();
 	} finally { saving.value = false; }
+}
+
+async function submitToolPolicy() {
+	if (!toolPolicyForm.tool_id) return;
+	toolPolicySaving.value = true;
+	try {
+		await updateMcpTool(Number(toolPolicyForm.tool_id), {
+			risk_level: toolPolicyForm.risk_level,
+			status: toolPolicyForm.status,
+		});
+		ElMessage.success('MCP 工具策略已更新');
+		toolPolicyDialogVisible.value = false;
+		await loadCatalog();
+	} catch (error: any) {
+		ElMessage.error(error?.msg || 'MCP 工具策略更新失败');
+	} finally { toolPolicySaving.value = false; }
 }
 
 onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecutions(); });
@@ -464,8 +503,11 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecution
 .agent-center__server-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__tools { display: grid; gap: 8px; }
 .agent-center__tool-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 13px 14px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; }
+.agent-center__tool-main { min-width: 0; }
 .agent-center__tool-row strong, .agent-center__tool-row code, .agent-center__tool-row p { display: block; }
 .agent-center__tool-row p { margin: 5px 0 0; color: var(--el-text-color-secondary); font-size: 12px; }
+.agent-center__tool-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.agent-center__tool-policy-form { margin-top: 18px; }
 .agent-center__executions :deep(.cell) { line-height: 1.45; }
 .agent-center__executions strong, .agent-center__executions small { display: block; }
 .agent-center__executions small { margin-top: 4px; color: var(--el-text-color-placeholder); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }

@@ -126,6 +126,14 @@ export function invokeReadonlyMcpTool(toolId: number, argumentsValue: Record<str
 	});
 }
 
+export function updateMcpTool(toolId: number, data: { risk_level?: McpTool['risk_level']; status?: McpTool['status'] }) {
+	return request<{ data: McpTool }>({
+		url: `/api/agent-registry/mcp-tools/${toolId}/`,
+		method: 'patch',
+		data,
+	});
+}
+
 export function createProcessAction(data: Record<string, unknown>) {
 	return request<{ data: ProcessAction }>({ url: '/api/agent-registry/process-actions/', method: 'post', data });
 }

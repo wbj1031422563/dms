@@ -21,6 +21,7 @@ RUNTIME_TOOL_SPECS = (
     RuntimeToolSpec("dms_portal_search", "portal_search", "readonly", "domain_service", description="搜索当前用户可见的门户应用和公告"),
     RuntimeToolSpec("dms_source_registry_list", "source_registry", "readonly", "domain_service", description="查询统一身份、SSO 和能力目录"),
     RuntimeToolSpec("dms_capability_probe", "capability_probe", "readonly", "domain_service", description="盘点当前用户可用能力"),
+    RuntimeToolSpec("dms_internal_navigation", "navigation", "readonly", "domain_service", description="打开已登记的 DMS 内部页面，不接受外部 URL"),
     RuntimeToolSpec("dms_user_profile", "profile", "readonly", "domain_service", description="查询当前用户组织归属"),
     RuntimeToolSpec("dms_office_supply_catalog_lookup", "office_supply_catalog", "readonly", "domain_service", description="查询耗材目录和库存"),
     RuntimeToolSpec("dms_office_supply_requisition_list", "office_supply_requisitions", "readonly", "domain_service", description="查询当前用户耗材申请记录"),

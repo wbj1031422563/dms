@@ -6,7 +6,7 @@
 				<div class="portal-engine__identity">
 					<el-icon class="portal-engine__identity-icon" aria-hidden="true"><Grid /></el-icon>
 					<div>
-						<h1 class="portal-engine__bar-title">{{ editMode ? '编辑我的首页' : page.name }}</h1>
+					<h1 class="portal-engine__bar-title">{{ editMode ? '编辑我的首页' : pageTitle }}</h1>
 						<p v-if="editMode" class="portal-engine__bar-tip">拖动卡片或使用排序按钮。所有改动在保存后生效。</p>
 					</div>
 				</div>
@@ -239,6 +239,12 @@ const fallbackEnabled = ref(true);
 type WidgetHostHandle = { reload: () => Promise<void> };
 const widgetHosts = new Map<string, WidgetHostHandle>();
 const refreshingWidgets = ref(new Set<string>());
+
+// 草稿是后台发布状态，不应把内部实现状态暴露在普通用户首页标题中。
+const pageTitle = computed(() => {
+	const rawTitle = String(page.value?.name || '首页').trim();
+	return rawTitle.replace(/\s*[（(]草稿[）)]\s*$/, '') || '首页';
+});
 
 function setWidgetHost(id: string | number, value: unknown) {
 	if (value && typeof (value as WidgetHostHandle).reload === 'function') widgetHosts.set(String(id), value as WidgetHostHandle);
