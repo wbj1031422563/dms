@@ -263,6 +263,7 @@ class AgentRegistryApiTests(TestCase):
     @override_settings(
         MCP_CIRCUIT_FAILURE_THRESHOLD=2,
         MCP_CIRCUIT_OPEN_SECONDS=60,
+        MCP_RETRY_ATTEMPTS=0,
         CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "agent-registry-circuit-tests"}},
     )
     @patch("agent_registry.mcp_client.StreamableHttpMcpClient.call_tool")
@@ -295,6 +296,80 @@ class AgentRegistryApiTests(TestCase):
         result = call_registered_mcp_tool(tool, {}, user=self.user, from_agent=True)
         self.assertEqual(result["content"][0]["text"], "recovered")
         self.assertEqual(mcp_circuit_status(server)["state"], "closed")
+        cache.clear()
+
+    @override_settings(
+        MCP_RETRY_ATTEMPTS=1,
+        MCP_RETRY_BACKOFF_SECONDS=0,
+        CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "agent-registry-retry-tests"}},
+    )
+    @patch("agent_registry.mcp_client.StreamableHttpMcpClient.call_tool")
+    def test_readonly_mcp_call_retries_transient_failure_once(self, call_tool):
+        cache.clear()
+        server = McpServer.objects.create(server_code="retry-tools", name="重试服务", endpoint_url="http://mcp.example.test/mcp", status="active")
+        tool = McpTool.objects.create(server=server, tool_code="read", name="读取", risk_level="readonly", allow_agent=True)
+        call_tool.side_effect = [
+            McpClientError("MCP_TIMEOUT", "temporary timeout"),
+            {"content": [{"type": "text", "text": "recovered"}]},
+        ]
+
+        result = call_registered_mcp_tool(tool, {}, user=self.user, from_agent=True)
+
+        self.assertEqual(result["content"][0]["text"], "recovered")
+        self.assertEqual(call_tool.call_count, 2)
+        self.assertEqual(McpInvocation.objects.get(tool=tool).status, "completed")
+        cache.clear()
+
+    @override_settings(
+        MCP_RETRY_ATTEMPTS=2,
+        MCP_RETRY_BACKOFF_SECONDS=0,
+        CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "agent-registry-write-retry-tests"}},
+    )
+    @patch("agent_registry.mcp_client.StreamableHttpMcpClient.call_tool")
+    def test_write_mcp_call_does_not_retry_by_default(self, call_tool):
+        cache.clear()
+        server = McpServer.objects.create(server_code="write-retry-tools", name="写入重试服务", endpoint_url="http://mcp.example.test/mcp", status="active")
+        tool = McpTool.objects.create(server=server, tool_code="submit", name="提交", risk_level="write", allow_agent=True)
+        action = ProcessAction.objects.create(
+            action_code="office.submit",
+            name="提交办公申请",
+            scene="office",
+            system_code="portal",
+            status="published",
+            risk_level="write",
+            executor_type="mcp_tool",
+            mcp_tool=tool,
+        )
+        ProcessActionGrant.objects.create(action=action, subject_type="all", subject_key="*", effect="allow")
+        call_tool.side_effect = McpClientError("MCP_TIMEOUT", "temporary timeout")
+
+        with self.assertRaises(McpClientError) as context:
+            call_registered_mcp_tool(tool, {}, user=self.user, action_code="office.submit", from_agent=True)
+
+        self.assertEqual(context.exception.code, "MCP_TIMEOUT")
+        self.assertEqual(call_tool.call_count, 1)
+        cache.clear()
+
+    @override_settings(
+        MCP_RATE_LIMIT_PER_MINUTE=1,
+        MCP_RATE_LIMIT_WINDOW_SECONDS=60,
+        MCP_RETRY_ATTEMPTS=0,
+        CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "agent-registry-rate-tests"}},
+    )
+    @patch("agent_registry.mcp_client.StreamableHttpMcpClient.call_tool")
+    def test_mcp_call_is_rate_limited_per_user_and_server(self, call_tool):
+        cache.clear()
+        server = McpServer.objects.create(server_code="rate-tools", name="限流服务", endpoint_url="http://mcp.example.test/mcp", status="active")
+        tool = McpTool.objects.create(server=server, tool_code="read", name="读取", risk_level="readonly", allow_agent=True)
+        call_tool.return_value = {"content": [{"type": "text", "text": "ok"}]}
+
+        call_registered_mcp_tool(tool, {}, user=self.user, from_agent=True)
+        with self.assertRaises(McpClientError) as context:
+            call_registered_mcp_tool(tool, {}, user=self.user, from_agent=True)
+
+        self.assertEqual(context.exception.code, "MCP_RATE_LIMITED")
+        self.assertEqual(call_tool.call_count, 1)
+        self.assertEqual(McpInvocation.objects.filter(tool=tool, status="denied", error_code="MCP_RATE_LIMITED").count(), 1)
         cache.clear()
 
     def test_cleanup_command_closes_stale_running_invocations(self):

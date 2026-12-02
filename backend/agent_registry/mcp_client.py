@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
@@ -43,10 +44,16 @@ _AUDIT_JSON_LIMIT = 16 * 1024
 _MCP_UPSTREAM_FAILURE_CODES = frozenset({
     "MCP_TIMEOUT",
     "MCP_UNAVAILABLE",
+    "MCP_UPSTREAM_RETRYABLE",
     "MCP_HTTP_ERROR",
     "MCP_INVALID_RESPONSE",
     "MCP_RPC_ERROR",
     "MCP_CALL_FAILED",
+})
+_MCP_RETRYABLE_FAILURE_CODES = frozenset({
+    "MCP_TIMEOUT",
+    "MCP_UNAVAILABLE",
+    "MCP_UPSTREAM_RETRYABLE",
 })
 
 
@@ -304,6 +311,62 @@ def clear_mcp_circuit(server) -> None:
         return
 
 
+def _mcp_rate_limit_cache_key(server, user) -> str:
+    actor_id = getattr(user, "pk", None) or "anonymous"
+    return f"dms:mcp:rate:{getattr(server, 'pk', '') or getattr(server, 'server_code', '')}:{actor_id}"
+
+
+def _consume_mcp_rate_limit(server, user) -> dict[str, Any]:
+    """Consume one per-user/server request slot, failing open on cache outages."""
+    try:
+        limit = int(getattr(settings, "MCP_RATE_LIMIT_PER_MINUTE", 60))
+        window = max(1, int(getattr(settings, "MCP_RATE_LIMIT_WINDOW_SECONDS", 60)))
+    except (TypeError, ValueError):
+        limit, window = 60, 60
+    if limit <= 0:
+        return {"allowed": True, "retry_after_seconds": 0}
+    key = _mcp_rate_limit_cache_key(server, user)
+    try:
+        created = cache.add(key, 1, timeout=window)
+        count = 1 if created else cache.incr(key)
+    except Exception:
+        # Rate limiting is protective telemetry; a cache outage must not turn
+        # a locally authorized call into an availability incident.
+        return {"allowed": True, "retry_after_seconds": 0}
+    if count <= limit:
+        return {"allowed": True, "retry_after_seconds": 0}
+    return {"allowed": False, "retry_after_seconds": window}
+
+
+def _mcp_retry_attempts(tool) -> int:
+    if str(getattr(tool, "risk_level", "confirm")) != "readonly" and not bool(
+        getattr(settings, "MCP_RETRY_WRITE_ENABLED", False)
+    ):
+        return 0
+    try:
+        return min(max(int(getattr(settings, "MCP_RETRY_ATTEMPTS", 1)), 0), 3)
+    except (TypeError, ValueError):
+        return 1
+
+
+def _call_mcp_tool_with_retry(server, tool, payload: dict[str, Any]) -> dict[str, Any]:
+    attempts = _mcp_retry_attempts(tool)
+    try:
+        backoff_seconds = max(float(getattr(settings, "MCP_RETRY_BACKOFF_SECONDS", 0.25)), 0)
+    except (TypeError, ValueError):
+        backoff_seconds = 0.25
+    for attempt in range(attempts + 1):
+        try:
+            return StreamableHttpMcpClient(server).call_tool(tool.tool_code, payload)
+        except McpClientError as exc:
+            if exc.code not in _MCP_RETRYABLE_FAILURE_CODES or attempt >= attempts:
+                raise
+            delay = backoff_seconds * (2 ** attempt)
+            if delay:
+                time.sleep(delay)
+    raise McpClientError("MCP_CALL_FAILED", "MCP 工具调用失败，请查看调用审计和服务健康状态。")
+
+
 @dataclass(frozen=True)
 class McpClientSettings:
     timeout_seconds: float
@@ -419,6 +482,8 @@ class StreamableHttpMcpClient:
         response_session = response.headers.get("Mcp-Session-Id") or response.headers.get("mcp-session-id")
         if response_session:
             self.session_id = response_session
+        if response.status_code in {408, 425, 429} or response.status_code >= 500:
+            raise McpClientError("MCP_UPSTREAM_RETRYABLE", f"MCP 服务返回可重试的 HTTP {response.status_code}。")
         if response.status_code >= 400:
             raise McpClientError("MCP_HTTP_ERROR", f"MCP 服务返回 HTTP {response.status_code}。")
         if response.status_code == 202 or not response.content:
@@ -551,12 +616,18 @@ def call_registered_mcp_tool(
                 "MCP_CIRCUIT_OPEN",
                 f"MCP 服务连续异常，已暂时熔断，请在 {circuit['retry_after_seconds']} 秒后重试或先执行健康探测。",
             )
-        result = StreamableHttpMcpClient(server).call_tool(tool.tool_code, payload)
+        rate_limit = _consume_mcp_rate_limit(server, user)
+        if not rate_limit["allowed"]:
+            raise McpClientError(
+                "MCP_RATE_LIMITED",
+                f"MCP 服务请求过于频繁，请在 {rate_limit['retry_after_seconds']} 秒后重试。",
+            )
+        result = _call_mcp_tool_with_retry(server, tool, payload)
         clear_mcp_circuit(server)
     except McpClientError as exc:
         if exc.code in _MCP_UPSTREAM_FAILURE_CODES:
             _record_mcp_circuit_failure(server)
-        denied_codes = {"MCP_AGENT_DENIED", "MCP_ACTION_REQUIRED", "MCP_ACTION_DENIED", "MCP_SERVER_INACTIVE", "MCP_TOOL_DISABLED", "MCP_ARGUMENTS_INVALID", "MCP_CIRCUIT_OPEN"}
+        denied_codes = {"MCP_AGENT_DENIED", "MCP_ACTION_REQUIRED", "MCP_ACTION_DENIED", "MCP_SERVER_INACTIVE", "MCP_TOOL_DISABLED", "MCP_ARGUMENTS_INVALID", "MCP_CIRCUIT_OPEN", "MCP_RATE_LIMITED"}
         audit_status = "denied" if exc.code in denied_codes else "timeout" if exc.code == "MCP_TIMEOUT" else "failed"
         _finish_mcp_audit(invocation, status=audit_status, error_code=exc.code, error_message=exc.message)
         raise
