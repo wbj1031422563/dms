@@ -25,6 +25,8 @@ from business_flow.modules.office_supplies.dict_category import office_supply_ca
 from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSupplyRequisition
 from business_flow.modules.office_supplies.serializers import OfficeSupplyRequisitionCreateUpdateSerializer
 from business_flow.modules.office_supplies.services import submit_requisition_for_agent
+from dvadmin.gallery.models import GalleryAlbum, GalleryImage
+from dvadmin.gallery.storage import build_gallery_file_url
 from agent_registry.action_services import authorize_process_action, build_agent_action_catalog, get_process_action
 from agent_registry.mcp_client import McpClientError, call_registered_mcp_tool
 from agent_registry.models import McpTool
@@ -65,6 +67,8 @@ READ_ONLY_INTENTS = {
     "knowledge_chats",
     "knowledge_documents",
     "knowledge_document_preview",
+    "knowledge_chat_query",
+    "gallery_search",
 }
 NAVIGATION_VERBS = ("打开", "进入", "跳转到", "前往", "带我去", "导航到", "去")
 NAVIGATION_TARGETS = (
@@ -73,7 +77,7 @@ NAVIGATION_TARGETS = (
     (("智能助手", "助手对话", "ai助手"), {"path": "/agent-assistant", "title": "智能助手"}),
     (("智能能力中心", "agent中心", "agent管理", "mcp管理"), {"path": "/agent-center", "title": "智能能力中心"}),
     (("图库管理", "图库后台", "图库管理中心"), {"path": "/gallery/manage", "title": "图库管理"}),
-    (("图库", "图库中心", "图片图库", "图片库", "渲库"), {"path": "/gallery/index", "title": "图片图库"}),
+    (("图库", "图库中心", "图片图库", "图片库", "渲库"), {"path": "/gallery", "title": "图片图库"}),
     (("应用列表", "应用中心", "系统应用", "应用入口"), {"path": "/portal-home", "title": "应用入口"}),
     (("日常提示", "贴士中心", "每日提示", "工作提示"), {"path": "/daily_tips/center", "title": "贴士中心"}),
     (("通知管理", "通知公告管理", "公告管理", "通知中心"), {"path": "/inform_notic/informNoticManage", "title": "通知公告管理"}),
@@ -178,6 +182,24 @@ def _navigation_target(message: str, user=None) -> dict[str, Any] | None:
     return None
 
 
+def _gallery_query(message: str) -> str:
+    """Extract a human-friendly album/image keyword from a gallery request."""
+    text = str(message or "").strip().lower()
+    text = re.sub(r"^(?:请|请帮我|帮我|麻烦|我想|帮忙)\s*", "", text)
+    text = re.sub(r"(?:图库中心|图库|图片库|相册库)", " ", text)
+    text = re.sub(r"(?:打开|进入|跳转到|前往|导航到|找到|找一下|查找|搜索|检索|筛选|看看|查看)", " ", text)
+    text = re.sub(r"(?:里面|其中|当中|中|里|的|相册|照片|图片|图像|媒体)", " ", text)
+    text = re.sub(r"[，。！？?：:、,;；\s]+", " ", text).strip()
+    return text[:80]
+
+
+def _looks_like_gallery_request(message: str) -> bool:
+    text = str(message or "").strip().lower()
+    has_gallery = any(keyword in text for keyword in ("图库", "图片库", "相册库", "图库中心"))
+    has_specific_target = any(keyword in text for keyword in ("相册", "照片", "图片", "图像", "媒体")) or bool(_gallery_query(message))
+    return has_gallery and has_specific_target
+
+
 def _last_action_plan(context: dict[str, Any] | None) -> dict[str, Any]:
     context = context or {}
     last_request = context.get("last_request")
@@ -249,7 +271,7 @@ def _contextual_read_intent(message: str, context: dict[str, Any] | None = None)
     if not isinstance(last_request, dict):
         return None
     last_intent = str(last_request.get("intent") or "")
-    return last_intent if last_intent in {"knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "knowledge_document_preview", "portal_search", "office_supply_catalog", "office_supply_requisitions", "task_center"} else None
+    return last_intent if last_intent in {"knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "knowledge_document_preview", "knowledge_chat_query", "gallery_search", "portal_search", "office_supply_catalog", "office_supply_requisitions", "task_center"} else None
 
 
 def _contextual_query_message(message: str, context: dict[str, Any] | None = None) -> str:
@@ -288,6 +310,20 @@ def _knowledge_scope(context: dict[str, Any] | None = None) -> dict[str, str]:
         "dataset_name": str(scope.get("dataset_name") or "").strip()[:160],
         "document_id": document_id,
         "document_name": str(scope.get("document_name") or "").strip()[:160],
+    }
+
+
+def _knowledge_chat_scope(context: dict[str, Any] | None = None) -> dict[str, str]:
+    """Return the selected RAGFlow chat assistant without trusting client labels."""
+    scope = (context or {}).get("knowledge_scope")
+    if not isinstance(scope, dict):
+        return {}
+    chat_id = str(scope.get("chat_id") or "").strip()
+    if not chat_id or len(chat_id) > 128 or not all(char.isalnum() or char in "_-" for char in chat_id):
+        return {}
+    return {
+        "chat_id": chat_id,
+        "chat_name": str(scope.get("chat_name") or "").strip()[:160],
     }
 
 
@@ -458,6 +494,8 @@ def _classify(message: str, context: dict[str, Any] | None = None, user=None) ->
         return "capability_probe"
     if any(keyword in text for keyword in IDENTITY_KEYWORDS):
         return "assistant_identity"
+    if _looks_like_gallery_request(message):
+        return "gallery_search"
     if _navigation_target(message, user=user):
         return "navigation"
     if any(keyword in text for keyword in ACTION_CATALOG_KEYWORDS):
@@ -504,6 +542,12 @@ def _classify(message: str, context: dict[str, Any] | None = None, user=None) ->
         return "knowledge_document_preview"
     if knowledge_catalog_intent:
         return knowledge_catalog_intent
+    chat_scope = _knowledge_chat_scope(context)
+    if chat_scope and not any(keyword in text for keyword in ("发起", "创建", "提交", "审批", "修改", "删除", "保存")):
+        if _looks_like_knowledge_query(message) or any(keyword in text for keyword in ("提问", "咨询", "请回答", "问一下", "问问")) or not any(
+            keyword in text for keyword in ("待办", "任务", "我的部门", "所属部门", "系统", "应用", "公告", "通知", "sso", "权限")
+        ):
+            return "knowledge_chat_query"
     if _knowledge_scope(context) and not any(keyword in text for keyword in ("发起", "创建", "提交", "审批", "修改", "删除", "保存")):
         return "knowledge_query"
     if _looks_like_knowledge_query(message):
@@ -979,6 +1023,9 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         scope, query = _search_request(_contextual_query_message(message, context))
         parameters.update({"scope": scope, "query": query})
         steps.append({"id": "workspace-search", "tool": "dms_portal_search", "input": parameters.copy()})
+    elif intent == "gallery_search":
+        parameters["query"] = _gallery_query(_contextual_query_message(message, context))
+        steps.append({"id": "gallery-search", "tool": "dms_gallery_search", "input": {"query": parameters["query"]}})
     elif intent == "source_registry":
         steps.append({"id": "source-registry", "tool": "dms_source_registry_list", "input": {}})
     elif intent == "capability":
@@ -1072,6 +1119,22 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
                         "page": 1,
                         "page_size": 20,
                         **({"keywords": parameters["keywords"]} if parameters["keywords"] else {}),
+                    },
+                }
+            )
+    elif intent == "knowledge_chat_query":
+        scope = _knowledge_chat_scope(context)
+        parameters["knowledge_scope"] = scope
+        parameters["query"] = _knowledge_query(_contextual_query_message(message, context))
+        if scope.get("chat_id"):
+            steps.append(
+                {
+                    "id": "ragflow-chat-completion",
+                    "tool": "ragflow_chat_completion",
+                    "input": {
+                        "chat_id": scope["chat_id"],
+                        "question": parameters["query"],
+                        "quote": True,
                     },
                 }
             )
@@ -1427,6 +1490,52 @@ def _ragflow_document_preview_query(user, scope: dict[str, str], keywords: str =
     return {"status": "ok", "code": "", "cards": cards, "payload": payload}
 
 
+def _ragflow_chat_query(user, query: str, scope: dict[str, str]) -> dict[str, Any]:
+    result = _ragflow_mcp_call(
+        user,
+        "ragflow_chat_completion",
+        {
+            "chat_id": scope["chat_id"],
+            "question": query[:2000],
+            "quote": True,
+        },
+    )
+    if result.get("status") != "ok":
+        return result
+    mcp_result = result.get("result") or {}
+    text = _mcp_text_content(mcp_result)
+    if isinstance(mcp_result, dict) and mcp_result.get("isError"):
+        return {"status": "query_failed", "code": "RAGFLOW_CHAT_QUERY_FAILED", "cards": [], "payload": {}}
+    try:
+        payload = json.loads(text) if text else {}
+    except (TypeError, ValueError):
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    reference = payload.get("reference") if isinstance(payload.get("reference"), dict) else {}
+    raw_chunks = reference.get("chunks", [])
+    if isinstance(raw_chunks, dict):
+        raw_chunks = list(raw_chunks.values())
+    if not isinstance(raw_chunks, list):
+        raw_chunks = []
+    normalized_chunks = []
+    for chunk in raw_chunks:
+        if not isinstance(chunk, dict):
+            continue
+        normalized_chunks.append(
+            {
+                **chunk,
+                "document_name": chunk.get("document_name") or chunk.get("document_keyword") or chunk.get("docnm_kwd") or chunk.get("docnm"),
+                "dataset_name": chunk.get("dataset_name") or chunk.get("kb_name") or chunk.get("knowledgebase_name"),
+            }
+        )
+    cards = _knowledge_source_cards({"chunks": normalized_chunks})
+    payload["chat_id"] = payload.get("chat_id") or scope["chat_id"]
+    payload["answer"] = str(payload.get("answer") or payload.get("content") or "").strip()
+    payload["reference"] = reference
+    return {"status": "ok", "code": "", "cards": cards, "payload": payload}
+
+
 def _ragflow_catalog_query(user, tool_code: str, card_kind: str, label: str, arguments: dict[str, Any]) -> dict[str, Any]:
     result = _ragflow_mcp_call(user, tool_code, arguments)
     if result.get("status") != "ok":
@@ -1458,6 +1567,83 @@ def _ragflow_catalog_query(user, tool_code: str, card_kind: str, label: str, arg
             }
         )
     return {"status": "ok", "code": "", "cards": cards, "payload": {"items": items, "total": len(items)}}
+
+
+def _gallery_media_url(image: GalleryImage, field_name: str) -> str:
+    try:
+        field = getattr(image, field_name, None)
+        path = getattr(field, "name", None) if field else None
+    except Exception:
+        path = None
+    return build_gallery_file_url(path, request=None) if path else ""
+
+
+def _gallery_search(user, query: str) -> dict[str, Any]:
+    """Search only enabled public gallery content and return safe navigation cards."""
+    if not user or not getattr(user, "is_authenticated", False):
+        return {"status": "denied", "query": query, "albums": [], "images": []}
+    keyword = str(query or "").strip()[:80]
+    album_filters = Q(status=True, is_public=True)
+    image_filters = Q(album__status=True, album__is_public=True)
+    if keyword:
+        album_filters &= Q(name__icontains=keyword) | Q(slug__icontains=keyword) | Q(description__icontains=keyword)
+        image_filters &= (
+            Q(title__icontains=keyword)
+            | Q(caption__icontains=keyword)
+            | Q(alt_text__icontains=keyword)
+            | Q(tags__icontains=keyword)
+            | Q(machine_type__icontains=keyword)
+            | Q(platform__icontains=keyword)
+            | Q(scene__icontains=keyword)
+            | Q(album__name__icontains=keyword)
+        )
+    albums = list(GalleryAlbum.objects.filter(album_filters).prefetch_related("images")[:12])
+    images = list(GalleryImage.objects.filter(image_filters).select_related("album")[:24])
+    album_cards = []
+    for album in albums:
+        try:
+            cover = album.cover_image
+        except GalleryImage.DoesNotExist:
+            cover = None
+        if cover is None:
+            cover = album.images.order_by("-is_cover", "id").first()
+        album_cards.append(
+            {
+                "kind": "gallery_album",
+                "id": str(album.id),
+                "title": album.name,
+                "description": album.description or "",
+                "snippet": f"{album.images.count()} 张图片",
+                "source": "DMS 图库",
+                "metadata": {"image_count": album.images.count(), "is_public": True},
+                "target": {"path": "/gallery", "query": {"album_id": str(album.id)}, "source": "gallery_search", "authorized": True},
+                "cover_url": _gallery_media_url(cover, "thumbnail") if cover else "",
+            }
+        )
+    image_cards = []
+    for image in images:
+        image_cards.append(
+            {
+                "kind": "gallery_image",
+                "id": str(image.id),
+                "title": image.title or f"图库图片 {image.id}",
+                "description": image.caption or image.alt_text or "",
+                "snippet": image.caption or image.tags or image.scene or "图库图片",
+                "source": "DMS 图库",
+                "album_id": str(image.album_id),
+                "album_name": image.album.name if image.album_id else "",
+                "image_url": _gallery_media_url(image, "image"),
+                "thumbnail_url": _gallery_media_url(image, "thumbnail"),
+                "metadata": {"media_type": image.media_type, "tags": image.tags, "scene": image.scene},
+                "target": {
+                    "path": "/gallery",
+                    "query": {"album_id": str(image.album_id), "image_id": str(image.id)},
+                    "source": "gallery_search",
+                    "authorized": True,
+                },
+            }
+        )
+    return {"status": "ok", "query": keyword, "albums": album_cards, "images": image_cards}
 
 
 def _execute_intent(
@@ -1505,6 +1691,41 @@ def _execute_intent(
         target = plan["parameters"].get("target") or {}
         title = target.get("title") or "目标页面"
         return intent, f"已为你打开“{title}”。", [{"kind": "navigation", "id": target.get("path"), "title": title, "target": target}], None
+
+    if intent == "gallery_search":
+        query = plan["parameters"].get("query") or _gallery_query(message)
+        payload = _gallery_search(user, query)
+        album_cards = payload.get("albums") or []
+        image_cards = payload.get("images") or []
+        cards = album_cards + image_cards
+        execution_meta["gallery_search"] = {
+            "status": payload.get("status"),
+            "query": query,
+            "album_count": len(album_cards),
+            "image_count": len(image_cards),
+            "scope": "public_enabled_gallery",
+        }
+        if payload.get("status") == "denied":
+            return intent, "当前账号没有可查询的图库范围。", [], None
+        if not query:
+            return intent, "请告诉我相册名称、机型或图片关键词，例如“打开图库里的小麦机相册”。", [], None
+        if not cards:
+            return intent, f"我在当前可见图库中没有找到与“{query}”匹配的相册或图片。可以换一个机型、标签或相册名称继续搜索。", [], None
+        if any(verb in str(message or "") for verb in ("打开", "进入", "跳转", "前往")) and len(album_cards) == 1:
+            album = album_cards[0]
+            cards = [
+                {
+                    "kind": "navigation",
+                    "id": album["target"]["path"],
+                    "title": album["title"],
+                    "target": album["target"],
+                },
+                *cards,
+            ]
+            answer = f"已定位到图库相册“{album['title']}”，正在打开；相册共 {album['metadata'].get('image_count', 0)} 张图片。"
+        else:
+            answer = f"我在当前可见图库中找到 {len(album_cards)} 个相册和 {len(image_cards)} 张匹配图片，结果已整理在下方。点击相册或图片卡片即可进入图库查看。"
+        return intent, answer, cards, None
 
     if intent == "task_center":
         tab = plan["parameters"]["tab"]
@@ -1745,6 +1966,37 @@ def _execute_intent(
         else:
             keyword_hint = f"（关键词：{plan['parameters'].get('keywords')}）" if plan["parameters"].get("keywords") else ""
             answer = f"已读取文档“{scope.get('document_name') or (payload.get('document') or {}).get('name') or scope['document_id']}”{keyword_hint}的 {total} 个解析片段，下面可以展开查看内容和引用位置。"
+        return intent, answer, cards, None
+
+    if intent == "knowledge_chat_query":
+        scope = plan["parameters"].get("knowledge_scope") or {}
+        if not scope.get("chat_id"):
+            return intent, "请先查询并选择一个 RAGFlow 对话助手，再向它提问。", [], None
+        query = plan["parameters"].get("query") or _knowledge_query(message)
+        result = _ragflow_chat_query(user, query, scope)
+        cards = result.get("cards") or []
+        payload = result.get("payload") or {}
+        answer_text = str(payload.get("answer") or "").strip()
+        execution_meta["knowledge_chat"] = {
+            "provider": "ragflow",
+            "status": result.get("status"),
+            "chat_id": scope.get("chat_id"),
+            "chat_name": scope.get("chat_name", ""),
+            "query": query,
+            "source_count": len(cards),
+        }
+        if result.get("status") == "not_configured":
+            answer = "当前还没有启用 RAGFlow 对话助手问答工具，请先在智能能力中心完成工具授权。"
+        elif result.get("status") == "denied":
+            answer = "RAGFlow 已连接，但当前 MCP 工具策略禁止 Agent 调用对话助手。请由智能能力管理员打开对应的只读问答工具。"
+        elif result.get("status") != "ok":
+            answer = "RAGFlow 对话助手暂时无法回答。本次没有写入聊天历史或业务数据，你可以稍后重试或检查 MCP 健康状态。"
+        elif not answer_text:
+            answer = "RAGFlow 对话助手没有返回可用回答。你可以换一种问法，或先确认该助手已经配置模型和知识库。"
+        else:
+            answer = answer_text
+            if cards:
+                answer += "\n\n引用来源已整理在下方，可点击查看详细片段。"
         return intent, answer, cards, None
 
     if intent in {"knowledge_datasets", "knowledge_chats", "knowledge_documents"}:
@@ -1991,7 +2243,13 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
             tool_status = "completed"
             upstream_status = ""
             if record["tool"].startswith("ragflow_"):
-                knowledge_meta = execution_meta.get("knowledge") or execution_meta.get("knowledge_catalog") or {}
+                knowledge_meta = (
+                    execution_meta.get("knowledge")
+                    or execution_meta.get("knowledge_catalog")
+                    or execution_meta.get("knowledge_document_preview")
+                    or execution_meta.get("knowledge_chat")
+                    or {}
+                )
                 upstream_status = str(knowledge_meta.get("status") or "")
                 if upstream_status == "denied":
                     tool_status = "denied"

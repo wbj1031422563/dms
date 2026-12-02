@@ -38,6 +38,8 @@ PLANNER_INTENTS = (
     "knowledge_chats",
     "knowledge_documents",
     "knowledge_document_preview",
+    "knowledge_chat_query",
+    "gallery_search",
     "flow_start",
     "safety_plan",
     "flow_submit_request",
@@ -62,7 +64,7 @@ GUARDED_INTENTS = frozenset(
         "process_action_execute",
     }
 )
-NON_OVERRIDE_INTENTS = frozenset({"assistant_identity", "compound_readonly", "knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "knowledge_document_preview", "navigation"})
+NON_OVERRIDE_INTENTS = frozenset({"assistant_identity", "compound_readonly", "knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "knowledge_document_preview", "knowledge_chat_query", "gallery_search", "navigation"})
 PLANNER_MODES = frozenset({"off", "shadow", "hybrid", "llm"})
 
 PLANNER_TOOL = {
@@ -270,6 +272,8 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
         "用户询问 RAGFlow 中有哪些对话助手、聊天助手或机器人时选择 knowledge_chats，工具使用 ragflow_list_chats；"
         "用户询问选定知识库有哪些文档、文件目录或解析状态时选择 knowledge_documents，工具使用 ragflow_list_documents；"
         "用户明确要求预览、查看或展开选定文档的内容、解析片段、原文位置时选择 knowledge_document_preview，工具使用 ragflow_list_document_chunks；"
+        "用户已选择 RAGFlow 对话助手并提出知识问题时选择 knowledge_chat_query，工具使用 ragflow_chat_completion；该工具不保存聊天历史，只返回回答和引用。"
+        "用户要找图库中的相册、图片或照片，或要打开带有具体名称的图库相册时选择 gallery_search，工具使用 DMS 只读图库搜索；结果卡片可跳转到已授权的图库内部页面。"
     )
     user_payload = {"message": message[:2000], "session": _planner_context(context)}
     messages = [

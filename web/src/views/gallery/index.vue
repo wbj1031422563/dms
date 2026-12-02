@@ -330,6 +330,7 @@
 
 <script lang="ts" setup>
 import { ref, computed, onMounted, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { Search } from '@element-plus/icons-vue';
 import * as api from './api';
@@ -375,6 +376,7 @@ const enterpriseList = ref<any[]>([]);
 const machineTypeList = ref<any[]>([]);
 const platformList = ref<any[]>([]);
 const themeList = ref<any[]>([]);
+const route = useRoute();
 
 const enterpriseOptions = computed(() =>
   enterpriseList.value.filter((e) => e.status !== false)
@@ -485,9 +487,8 @@ async function loadAlbums() {
   try {
     const res = await api.GetPublicAlbumList({ limit: 100 });
     albums.value = (res?.data ?? []) as any[];
-  } catch (e) {
+  } catch {
     albumsError.value = true;
-    console.error('加载相册失败', e);
   } finally {
     albumsLoading.value = false;
   }
@@ -514,9 +515,8 @@ async function loadFilterOptions() {
     machineTypeList.value = normalizeList(mtRes);
     platformList.value = normalizeList(pfRes);
     themeList.value = normalizeList(thRes);
-  } catch (e) {
+  } catch {
     filterOptionsError.value = true;
-    console.error('加载筛选选项失败', e);
   }
 }
 
@@ -547,12 +547,11 @@ async function loadImages() {
     images.value = (res?.data ?? []) as any[];
     total.value = res?.total ?? 0;
     clearSelection();
-  } catch (e) {
+  } catch {
     if (requestId !== imageRequest) return;
     imagesError.value = true;
     clearSelection();
     ElMessage.error('加载图片失败');
-    console.error(e);
   } finally {
     if (requestId === imageRequest) loading.value = false;
   }
@@ -739,8 +738,7 @@ async function downloadOne(img: any) {
     }
     const base = sanitizeFileName(img?.title || `image_${img?.id || ''}`) || 'image';
     saveAs(blob, `${base}.${ext}`);
-  } catch (e) {
-    console.error(e);
+  } catch {
     ElMessage.error('下载失败');
   } finally {
     downloading.value = false;
@@ -770,8 +768,8 @@ async function downloadImagesAsZip(list: any[], zipName: string) {
         const base = sanitizeFileName(img?.title || `image_${img?.id || ''}`) || `image_${img?.id || ''}`;
         folder.file(`${base}.${ext2}`, blob);
         ok += 1;
-      } catch (e) {
-        console.warn('下载单张失败', img?.id, e);
+      } catch {
+        // 单张失败不阻断其余文件打包。
       }
     }
     if (!ok) {
@@ -781,8 +779,7 @@ async function downloadImagesAsZip(list: any[], zipName: string) {
     const content = await zip.generateAsync({ type: 'blob' });
     saveAs(content, `${sanitizeFileName(zipName)}.zip`);
     ElMessage.success(`已打包下载 ${ok} 张图片`);
-  } catch (e) {
-    console.error(e);
+  } catch {
     ElMessage.error('批量下载失败');
   } finally {
     downloading.value = false;
@@ -810,15 +807,38 @@ async function downloadAlbumAsZip(album: any) {
     const list = (res?.data ?? []) as any[];
     downloading.value = false;
     await downloadImagesAsZip(list, `相册_${album?.name || albumId}`);
-  } catch (e) {
+  } catch {
     downloading.value = false;
-    console.error(e);
     ElMessage.error('获取相册图片失败');
   }
 }
 
-onMounted(() => {
-  loadAlbums();
+async function applyRouteTarget() {
+  const albumId = Number(route.query.album_id);
+  const imageId = Number(route.query.image_id);
+  const querySearch = String(route.query.search || '').trim();
+  if (Number.isFinite(albumId) && albumId > 0) {
+    selectedAlbum.value = albumId;
+    showAllImages.value = true;
+    resetImageFilters();
+    await loadImages();
+    if (Number.isFinite(imageId) && imageId > 0) {
+      const index = images.value.findIndex((item) => Number(item.id) === imageId);
+      if (index >= 0) openPreview(index);
+    }
+    return;
+  }
+  if (querySearch) {
+    showAllImages.value = true;
+    resetImageFilters();
+    searchKeyword.value = querySearch;
+    await loadImages();
+  }
+}
+
+onMounted(async () => {
+  await loadAlbums();
+  await applyRouteTarget();
   loadFilterOptions();
 });
 

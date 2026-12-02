@@ -25,7 +25,7 @@
 							<span>{{ activityLabel }}</span>
 						</div>
 						<div class="assistant-chat__bar-actions">
-									<el-tag v-if="knowledgeScope" size="small" type="success" effect="plain">{{ knowledgeScope.document_id ? `文档：${knowledgeScope.document_name || knowledgeScope.document_id}` : `知识库：${knowledgeScope.dataset_name || knowledgeScope.dataset_id}` }}</el-tag>
+							<el-tag v-if="knowledgeScope" size="small" type="success" effect="plain">{{ knowledgeScope.chat_id ? `助手：${knowledgeScope.chat_name || knowledgeScope.chat_id}` : knowledgeScope.document_id ? `文档：${knowledgeScope.document_name || knowledgeScope.document_id}` : `知识库：${knowledgeScope.dataset_name || knowledgeScope.dataset_id}` }}</el-tag>
 							<el-tag v-if="activeRunId" size="small" effect="plain">运行 {{ activeRunId.slice(0, 8) }}</el-tag>
 						</div>
 					</div>
@@ -144,7 +144,7 @@
 
 					<div class="assistant-chat__composer">
 						<div v-if="knowledgeScope" class="assistant-knowledge-scope">
-							<span>{{ knowledgeScope.document_id ? `后续问题将限定在“${knowledgeScope.document_name || knowledgeScope.document_id}”文档内检索` : `后续问题将限定在“${knowledgeScope.dataset_name || knowledgeScope.dataset_id}”知识库内检索` }}</span>
+							<span>{{ knowledgeScope.chat_id ? `后续问题将交给“${knowledgeScope.chat_name || knowledgeScope.chat_id}”对话助手回答` : knowledgeScope.document_id ? `后续问题将限定在“${knowledgeScope.document_name || knowledgeScope.document_id}”文档内检索` : `后续问题将限定在“${knowledgeScope.dataset_name || knowledgeScope.dataset_id}”知识库内检索` }}</span>
 							<div class="assistant-knowledge-scope__actions"><el-button v-if="knowledgeScope.document_id" link type="primary" size="small" @click="prepareDocumentSearch">文档内搜索</el-button><el-button link type="primary" size="small" @click="clearKnowledgeScope">清除范围</el-button></div>
 						</div>
 						<div class="assistant-prompts" aria-label="快捷问题">
@@ -266,7 +266,7 @@ const messages = ref<ChatMessage[]>([
 const messageListRef = ref<HTMLElement>();
 const abortController = ref<AbortController>();
 let heartbeatTimer: number | undefined;
-const knowledgeScope = ref<{ dataset_id: string; dataset_name?: string; document_id?: string; document_name?: string } | null>(null);
+const knowledgeScope = ref<{ dataset_id?: string; dataset_name?: string; document_id?: string; document_name?: string; chat_id?: string; chat_name?: string } | null>(null);
 
 const quickPrompts = ['打开任务中心', '打开耗材库存', '我有哪些待办？', '查知识库里的耗材领用规定', '我能发起哪些流程？', '探测当前 Agent 能力', '找一下耗材相关系统'];
 const SAFE_INTERNAL_PATHS = new Set([
@@ -278,6 +278,7 @@ const SAFE_INTERNAL_PATHS = new Set([
 	'/office_supply_catalog',
 	'/office_supply_requisition',
 	'/flowTodo',
+	'/gallery',
 	'/gallery/index',
 	'/gallery/manage',
 	'/daily_tips/center',
@@ -299,7 +300,7 @@ const activityLabel = computed(() => {
 
 function sleep(milliseconds: number) { return new Promise((resolve) => window.setTimeout(resolve, milliseconds)); }
 function formatTime(value: Date) { return value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
-function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', process_action: '流', knowledge_source: '知', knowledge_dataset: '库', knowledge_chat: '聊', knowledge_document: '文' } as Record<string, string>)[kind] || '•'; }
+function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', process_action: '流', knowledge_source: '知', knowledge_dataset: '库', knowledge_chat: '聊', knowledge_document: '文', gallery_album: '册', gallery_image: '图' } as Record<string, string>)[kind] || '•'; }
 function probeStatusType(status: string) { return ({ available: 'success', guarded: 'warning', planned: 'info', blocked: 'danger' } as Record<string, any>)[status] || 'info'; }
 function toolStatusLabel(status?: string) { return ({ completed: '已完成', denied: '已拒绝', failed: '失败', started: '进行中' } as Record<string, string>)[status || ''] || '已处理'; }
 function toolStatusType(status?: string) { return ({ completed: 'success', denied: 'warning', failed: 'danger', started: 'info' } as Record<string, any>)[status || ''] || 'info'; }
@@ -339,6 +340,8 @@ function cardSubtitle(card: AssistantCard) {
 	}
 	if (card.kind === 'knowledge_chat') return `${card.catalog_type || '对话助手'} · ${card.description || '当前令牌可访问'}`;
 	if (card.kind === 'knowledge_document') return `${card.metadata?.type || '文档'} · ${card.metadata?.chunk_count ?? 0} 个片段 · ${card.metadata?.run || '解析状态未知'}`;
+	if (card.kind === 'gallery_album') return `图库相册 · ${card.metadata?.image_count ?? 0} 张图片 · 点击进入`;
+	if (card.kind === 'gallery_image') return `图库图片 · ${card.album_name || '未命名相册'} · 点击查看`;
 	const ready = (card.capabilities || []).filter((item: any) => item.status === 'ready').length;
 	return `${ready} 项能力已就绪`;
 }
@@ -346,7 +349,9 @@ function isActionableCard(card: AssistantCard) {
 	if (card.kind === 'app') return Boolean(card.url || card.iam_target_system_id);
 	if (card.kind === 'navigation') return isSafeInternalTarget(card.target);
 	if (card.kind === 'knowledge_dataset') return Boolean(card.scope?.dataset_id || card.id);
+	if (card.kind === 'knowledge_chat') return Boolean(card.id);
 	if (card.kind === 'knowledge_document') return true;
+	if (card.kind === 'gallery_album' || card.kind === 'gallery_image') return isSafeInternalTarget(card.target);
 	return ['task', 'draft', 'supply', 'requisition'].includes(card.kind) && isSafeInternalTarget(card.target);
 }
 function isSafeInternalTarget(target: any) {
@@ -479,6 +484,15 @@ async function openCard(card: AssistantCard) {
 		});
 		return;
 	}
+	if (card.kind === 'knowledge_chat') {
+		knowledgeScope.value = {
+			chat_id: String(card.id || ''),
+			chat_name: String(card.title || ''),
+		};
+		draft.value = '';
+		ElMessage.success(`已选中对话助手“${card.title || card.id}”，请输入问题`);
+		return;
+	}
 	if (card.kind === 'app') {
 		launchPortalApp(card as PortalAppLink, router);
 		return;
@@ -504,7 +518,7 @@ function prepareDocumentSearch() {
 
 function clearKnowledgeScope() {
 	knowledgeScope.value = null;
-	ElMessage.info('已清除知识库和文档范围，后续检索将使用全部可访问知识库');
+	ElMessage.info('已清除知识库、文档和对话助手范围，后续检索将使用默认范围');
 }
 
 onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(heartbeatTimer); });

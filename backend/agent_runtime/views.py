@@ -58,7 +58,10 @@ class AgentAssistantChatSerializer(serializers.Serializer):
         dataset_id = str(value.get("dataset_id") or "").strip()
         if dataset_id and (len(dataset_id) > 128 or not all(char.isalnum() or char in "_-" for char in dataset_id)):
             raise serializers.ValidationError("knowledge_scope.dataset_id 格式不正确。")
-        if not dataset_id:
+        chat_id = str(value.get("chat_id") or "").strip()
+        if chat_id and (len(chat_id) > 128 or not all(char.isalnum() or char in "_-" for char in chat_id)):
+            raise serializers.ValidationError("knowledge_scope.chat_id 格式不正确。")
+        if not dataset_id and not chat_id:
             return None
         document_id = str(value.get("document_id") or "").strip()
         if document_id and (len(document_id) > 128 or not all(char.isalnum() or char in "_-" for char in document_id)):
@@ -68,6 +71,8 @@ class AgentAssistantChatSerializer(serializers.Serializer):
             "dataset_name": str(value.get("dataset_name") or "").strip()[:160],
             "document_id": document_id,
             "document_name": str(value.get("document_name") or "").strip()[:160],
+            "chat_id": chat_id,
+            "chat_name": str(value.get("chat_name") or "").strip()[:160],
         }
 
 

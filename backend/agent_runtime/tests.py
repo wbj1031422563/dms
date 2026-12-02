@@ -8,6 +8,7 @@ from rest_framework.test import APIClient
 
 from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSupplyRequisition
 from agent_registry.models import McpServer, McpTool, ProcessActionGrant
+from dvadmin.gallery.models import GalleryAlbum, GalleryImage
 from dvadmin.system.models import Dept, Users
 
 from .models import AgentEvent, AgentRunStatus
@@ -442,6 +443,68 @@ class AgentRuntimeApiTests(TestCase):
             from_agent=True,
         )
 
+    def test_portal_assistant_queries_selected_ragflow_chat_without_history_write(self):
+        self.client.force_authenticate(user=self.user)
+        server = McpServer.objects.create(
+            server_code="ragflow.knowledge.readonly",
+            name="RAGFlow知识检索",
+            transport="streamable_http",
+            endpoint_url="http://ragflow.example/mcp",
+            auth_mode="token",
+            status="active",
+            health_status="healthy",
+        )
+        tool = McpTool.objects.create(
+            server=server,
+            tool_code="ragflow_chat_completion",
+            name="RAGFlow对话助手问答",
+            risk_level="readonly",
+            status="enabled",
+            allow_agent=True,
+        )
+        payload = {
+            "chat_id": "chat-1",
+            "session_id": "session-1",
+            "answer": "耗材领用需要先提交申请，并完成部门审批。",
+            "reference": {
+                "chunks": [
+                    {
+                        "id": "chunk-1",
+                        "content": "耗材领用需要先提交申请，并完成部门审批。",
+                        "docnm_kwd": "耗材管理制度.pdf",
+                        "kb_name": "制度库",
+                        "positions": [[2, 1, 1, 1, 1]],
+                    }
+                ]
+            },
+        }
+        with patch(
+            "agent_runtime.assistant.call_registered_mcp_tool",
+            return_value={"isError": False, "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]},
+        ) as call_tool:
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {
+                    "message": "耗材领用需要哪些规定？",
+                    "knowledge_scope": {"chat_id": "chat-1", "chat_name": "制度助手"},
+                },
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "knowledge_chat_query")
+        self.assertIn("耗材领用需要先提交申请", result["answer"])
+        self.assertEqual(result["cards"][0]["kind"], "knowledge_source")
+        self.assertEqual(result["cards"][0]["title"], "耗材管理制度.pdf")
+        self.assertEqual(result["execution"]["knowledge_chat"]["chat_id"], "chat-1")
+        self.assertEqual(result["execution"]["knowledge_chat"]["source_count"], 1)
+        call_tool.assert_called_once_with(
+            tool,
+            {"chat_id": "chat-1", "question": "耗材领用需要哪些规定？", "quote": True},
+            user=self.user,
+            from_agent=True,
+        )
+
     def test_read_only_follow_up_reuses_previous_query_context(self):
         context = {
             "last_request": {
@@ -520,9 +583,9 @@ class AgentRuntimeApiTests(TestCase):
     def test_portal_assistant_resolves_gallery_and_restored_navigation_aliases(self):
         self.client.force_authenticate(user=self.user)
         cases = (
-            ("打开图库", "/gallery/index"),
-            ("跳转到图库中心", "/gallery/index"),
-            ("打开渲库", "/gallery/index"),
+            ("打开图库", "/gallery"),
+            ("跳转到图库中心", "/gallery"),
+            ("打开渲库", "/gallery"),
             ("打开日常提示", "/daily_tips/center"),
             ("打开通知公告管理", "/inform_notic/informNoticManage"),
             ("打开应用列表", "/portal-home"),
@@ -539,6 +602,47 @@ class AgentRuntimeApiTests(TestCase):
             self.assertEqual(result["policy"]["decision"], "allow")
             self.assertEqual(result["cards"][0]["target"]["path"], expected_path)
             self.assertIn("dms_internal_navigation", [step["tool"] for step in result["plan"]["steps"]])
+
+    def test_portal_assistant_searches_public_gallery_and_builds_safe_album_target(self):
+        self.client.force_authenticate(user=self.user)
+        album = GalleryAlbum.objects.create(
+            name="小麦机展示",
+            slug="wheat-machine-showcase",
+            description="小麦机产品图片",
+            is_public=True,
+            status=True,
+        )
+        image = GalleryImage.objects.create(
+            album=album,
+            title="小麦机田间作业",
+            caption="小麦机作业照片",
+            tags="小麦机,田间",
+            machine_type="小麦机",
+            scene="田间作业",
+        )
+
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "找到图库中小麦机照片"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "gallery_search")
+        self.assertEqual(result["execution"]["gallery_search"]["query"], "小麦机")
+        self.assertTrue(any(card["id"] == str(image.id) and card["kind"] == "gallery_image" for card in result["cards"]))
+
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "打开图库里面小麦机相册"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "gallery_search")
+        self.assertEqual(result["cards"][0]["kind"], "navigation")
+        self.assertEqual(result["cards"][0]["target"]["path"], "/gallery")
+        self.assertEqual(result["cards"][0]["target"]["query"]["album_id"], str(album.id))
 
     def test_portal_assistant_returns_current_department(self):
         self.client.force_authenticate(user=self.user)
