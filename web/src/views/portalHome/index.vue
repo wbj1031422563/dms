@@ -66,7 +66,7 @@
 					v-for="column in displayColumns"
 					:key="column.flag"
 					class="portal-engine__column"
-					:style="layoutMode === 'fixed' ? { width: column.size || 'auto', flex: column.size ? '0 1 auto' : '1 1 0' } : undefined"
+					:style="getColumnStyle(column)"
 				>
 					<div v-for="w in column.items" :key="w.id" class="portal-engine__card-shell" :ref="(el) => setCardElement(w.id, el)">
 						<PortalCard
@@ -251,7 +251,7 @@ function setWidgetHost(id: string | number, value: unknown) {
 const slots = computed(() => page.value?.layoutConfig?.slots || []);
 const unavailableWidgets = computed(() => degraded.value.userWidgets || []);
 const {
-	displayCanvas, layoutMode, displayColumns, layoutStyle, layoutClass, setCardElement,
+	displayCanvas, displayColumns, getColumnStyle, layoutStyle, layoutClass, setCardElement,
 } = usePortalAdaptiveLayout({ slots, widgets, widgetsBySlot });
 const {
 	saving, editMode, editCols, hiddenEdit, versionConflict, dirty, marketVisible, marketKeyword, marketLoading, marketFailed,
@@ -485,16 +485,21 @@ onBeforeUnmount(() => loadSequence++);
 .portal-engine__columns--balanced {
 	display: grid;
 	grid-template-columns: repeat(var(--portal-column-count, 1), minmax(0, 1fr));
-	align-items: start;
+	align-items: stretch;
 }
 .portal-engine__columns--balanced .portal-engine__column {
 	width: auto !important;
 	flex: none !important;
 }
-.portal-engine__columns--balanced .portal-engine__card-shell {
+.portal-engine__columns--balanced .portal-engine__card-shell,
+.portal-engine__columns--fixed .portal-engine__card-shell {
 	display: block;
-	flex: none;
+	flex: 1 0 auto;
 	min-height: 0;
+}
+.portal-engine__columns--balanced .portal-engine__card,
+.portal-engine__columns--fixed .portal-engine__card {
+	height: 100%;
 }
 .portal-engine__column {
 	display: flex;
@@ -666,6 +671,15 @@ onBeforeUnmount(() => loadSequence++);
 	.portal-engine__columns:not(.portal-engine__columns--balanced) .portal-engine__column {
 		width: 100% !important;
 		flex: none !important;
+	}
+	.portal-engine__columns--fixed .portal-engine__column {
+		min-height: 0 !important;
+	}
+	.portal-engine__columns--fixed .portal-engine__card-shell {
+		flex: none;
+	}
+	.portal-engine__columns--fixed .portal-engine__card {
+		height: auto;
 	}
 }
 @container (min-width: 640px) and (max-width: 900px) {

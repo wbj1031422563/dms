@@ -138,6 +138,32 @@ export function usePortalAdaptiveLayout({ slots, widgets, widgetsBySlot }: Adapt
 	});
 
 	const displayColumns = computed(() => layoutMode.value === 'balanced' ? balancedColumns.value : fixedColumns.value);
+
+	/**
+	 * 不论是自动均衡还是保留原栏位，浏览态都使用统一的列高。
+	 * 目标高度取当前所有列中最高的一列，短列通过卡片的 flex-grow 吸收剩余空间，
+	 * 这样新增一个卡片后，其他列不会停留在原来的矮高度。
+	 */
+	const displayColumnHeight = computed(() => {
+		const heights = displayColumns.value.map((column) => {
+			const cardsHeight = column.items.reduce((total, widget) => total + estimateHeight(widget), 0);
+			const gapsHeight = Math.max(0, column.items.length - 1) * COLUMN_GAP;
+			return cardsHeight + gapsHeight;
+		});
+		return Math.max(0, ...heights);
+	});
+
+	function getColumnStyle(column: AdaptiveColumn) {
+		const style: Record<string, string> = {
+			minHeight: displayColumnHeight.value ? `${displayColumnHeight.value}px` : '0px',
+		};
+		if (layoutMode.value === 'fixed') {
+			style.width = column.size || 'auto';
+			style.flex = column.size ? '0 1 auto' : '1 1 0';
+		}
+		return style;
+	}
+
 	const layoutStyle = computed(() => layoutMode.value === 'balanced' ? ({ '--portal-column-count': String(displayColumns.value.length) } as Record<string, string>) : {});
 	const layoutClass = computed(() => layoutMode.value === 'balanced' ? 'portal-engine__columns--balanced' : 'portal-engine__columns--fixed');
 	const layoutSummary = computed(() => {
@@ -223,6 +249,7 @@ export function usePortalAdaptiveLayout({ slots, widgets, widgetsBySlot }: Adapt
 		displayCanvas,
 		layoutMode,
 		displayColumns,
+		getColumnStyle,
 		layoutStyle,
 		layoutClass,
 		layoutSummary,
