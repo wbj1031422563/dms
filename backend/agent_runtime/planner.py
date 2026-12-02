@@ -296,6 +296,7 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
         "用户明确要求打开、进入或跳转到已登记的 DMS 页面时选择 navigation；不能生成外部 URL。"
         "用户问‘我能发起哪些流程/我可以管理哪些流程/我的业务权限’时选择 action_catalog。"
         "用户明确要求执行已登记动作，且 available_actions 中存在匹配项时选择 process_action_execute，并填写 action_code；不能自行发明动作标识。"
+        "如果 available_actions 提供了 input_schema，按用户话语提取能确定的字段到 arguments；缺少必填字段时不要猜值，保留为空并让 Runtime 返回待补充字段。"
         "用户问‘查询耗材库存并告诉我哪些有库存’时选择 office_supply_catalog，query 留空，不要把‘哪些有库存’当作物品名称。"
         "工具提议要与意图一致：查询待办用 dms_task_center_list，搜索门户用 dms_portal_search，"
         "查询耗材库存用 dms_office_supply_catalog_lookup，发起耗材领用用 dms_process_action_start。"

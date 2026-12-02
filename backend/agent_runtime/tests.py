@@ -1,7 +1,9 @@
 from datetime import timedelta
 import json
+from io import StringIO
 from unittest.mock import patch
 
+from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -63,6 +65,18 @@ class AgentRuntimeServiceTests(TestCase):
         run.refresh_from_db()
         self.assertEqual(run.status, AgentRunStatus.INTERRUPTED)
         self.assertEqual(run.termination_reason, "timeout")
+
+    def test_cleanup_agent_runtime_command_reclaims_expired_runs(self):
+        run = create_run(owner=self.user, scene="portal.search", deadline_seconds=1)
+        run.deadline_at = timezone.now() - timedelta(seconds=1)
+        run.save(update_fields=["deadline_at", "update_datetime"])
+        output = StringIO()
+
+        call_command("cleanup_agent_runtime", stdout=output)
+
+        run.refresh_from_db()
+        self.assertEqual(run.status, AgentRunStatus.INTERRUPTED)
+        self.assertEqual(json.loads(output.getvalue())["reclaimed_runs"], 1)
 
     def test_cancel_is_terminal_and_recorded(self):
         run = create_run(owner=self.user, scene="portal.form")
@@ -801,7 +815,7 @@ class AgentRuntimeApiTests(TestCase):
             risk_level="readonly",
             allow_agent=True,
             status="enabled",
-            input_schema={"type": "object", "properties": {"query": {"type": "string"}}},
+            input_schema={"type": "object", "properties": {"query": {"type": "string", "default": "secret-example"}}},
         )
         action = ProcessAction.objects.create(
             action_code="workspace.query",
@@ -826,6 +840,7 @@ class AgentRuntimeApiTests(TestCase):
         self.assertIn("mcp.readonly.route-tools.read_workspace", codes)
         self.assertNotIn("endpoint_url", str(response.data))
         self.assertNotIn("secret.example", str(response.data))
+        self.assertNotIn("secret-example", str(response.data))
 
     @override_settings(AGENT_PLANNER_ENABLED=True, AGENT_PLANNER_MODE="hybrid")
     @patch("agent_runtime.assistant.call_registered_mcp_tool")
@@ -864,6 +879,40 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result.get("intent"), "mcp_readonly_query", response.data)
         self.assertEqual(result["cards"][0]["content"], "状态正常")
         call_tool.assert_called_once()
+
+    @override_settings(AGENT_PLANNER_ENABLED=True, AGENT_PLANNER_MODE="hybrid")
+    @patch("agent_runtime.assistant.select_intent")
+    def test_model_action_arguments_are_carried_into_the_verified_plan(self, select_intent):
+        action = ProcessAction.objects.create(
+            action_code="vehicle.request.create",
+            name="创建用车申请",
+            scene="vehicle",
+            system_code="vehicle",
+            action_kind="start",
+            status="published",
+            risk_level="confirm",
+            allow_agent=True,
+            input_schema={"type": "object", "required": ["vehicle_id"], "properties": {"vehicle_id": {"type": "integer"}}},
+        )
+        ProcessActionGrant.objects.create(action=action, subject_type="all", subject_key="*", effect="allow")
+        select_intent.return_value = (
+            "process_action_execute",
+            {
+                "status": "ok",
+                "intent": "process_action_execute",
+                "confidence": 0.92,
+                "tool_code": "dms_process_action_execute",
+                "tool_arguments": {"vehicle_id": 42},
+                "action_code": "vehicle.request.create",
+                "intent_source": "model_authorized_action",
+            },
+        )
+
+        plan = plan_assistant_request("帮我创建用车申请", {}, user=self.user)
+
+        self.assertEqual(plan["intent"], "process_action_execute")
+        self.assertEqual(plan["parameters"]["action_input"], {"vehicle_id": 42})
+        self.assertEqual(plan["policy"]["decision"], "preview_only")
 
     def test_portal_assistant_reads_real_office_supply_catalog_rows(self):
         self.client.force_authenticate(user=self.user)

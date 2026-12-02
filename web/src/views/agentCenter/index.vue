@@ -160,7 +160,7 @@
 									<el-tag :type="statusType(action.status)" size="small">{{ statusLabel(action.status) }}</el-tag>
 								</div>
 								<p>{{ action.description || '暂无动作说明' }}</p>
-								<div class="agent-center__meta"><span>动作阶段：{{ actionKindLabel(action.action_kind) }}</span><span>子系统：{{ action.system_code }}</span><span>子流程：{{ action.flow_code || '未绑定' }}</span><span>授权 {{ action.grant_count }} 条</span></div>
+								<div class="agent-center__meta"><span>动作阶段：{{ actionKindLabel(action.action_kind) }}</span><span>子系统：{{ action.system_code }}</span><span>子流程：{{ action.flow_code || '未绑定' }}</span><span>路由：{{ action.route_code || '运行时默认' }}</span><span>授权 {{ action.grant_count }} 条</span></div>
 								<div class="agent-center__tool-tags"><el-tag size="small" :type="riskType(action.risk_level)">{{ riskLabel(action.risk_level) }}</el-tag><el-tag size="small" type="info">{{ executorLabel(action.executor_type) }}</el-tag><el-tag v-if="action.agent_name" size="small" type="success">Agent：{{ action.agent_name }}</el-tag><el-tag v-if="action.mcp_tool_name" size="small" type="warning">MCP：{{ action.mcp_tool_name }}</el-tag><el-tag v-else-if="action.allow_agent" size="small" type="success">Agent 可调用</el-tag></div>
 								<div class="agent-center__grant-tags"><el-tag v-for="grant in action.grants" :key="grant.id" size="small" effect="plain" :type="grant.effect === 'allow' ? 'success' : 'danger'">{{ grant.effect === 'allow' ? '允许' : '禁止' }} · {{ grant.subject_label }} {{ grant.subject_key }}</el-tag></div>
 								<div class="agent-center__action-footer"><span>确认：{{ action.confirmation_policy?.phrase || '按策略确认' }}</span><el-button link type="primary" @click="openGrantDialog(action)">添加授权</el-button></div>
@@ -226,10 +226,14 @@
 				<el-form-item label="动作阶段"><el-select v-model="actionForm.action_kind" class="agent-center__full"><el-option label="发起流程" value="start" /><el-option label="创建草稿" value="draft" /><el-option label="提交审批" value="submit" /><el-option label="审批通过" value="approve" /><el-option label="审批驳回" value="reject" /><el-option label="撤销流程" value="cancel" /><el-option label="查询" value="query" /></el-select></el-form-item>
 				<el-form-item label="执行方式"><el-select v-model="actionForm.executor_type" class="agent-center__full"><el-option label="DMS 领域服务" value="domain_service" /><el-option label="DMS REST API" value="rest_api" /><el-option label="MCP 工具" value="mcp_tool" /><el-option label="Agent 路由" value="agent_route" /></el-select></el-form-item>
 				<el-form-item label="执行适配器"><el-input v-model="actionForm.executor_ref" placeholder="例如 domain.module.service" /></el-form-item>
+				<el-form-item label="路由标识"><el-input v-model="actionForm.route_code" placeholder="例如 vehicle.request.submit" /></el-form-item>
+				<el-form-item label="路由版本"><el-input v-model="actionForm.route_version" placeholder="例如 1" /></el-form-item>
 				<el-form-item label="绑定 Agent"><el-select v-model="actionForm.agent" clearable class="agent-center__full" placeholder="可选，绑定负责编排的 Agent"><el-option v-for="agent in agents" :key="agent.id" :label="`${agent.name} · ${agent.code}`" :value="agent.id" /></el-select></el-form-item>
 				<el-form-item label="绑定 MCP 工具"><el-select v-model="actionForm.mcp_tool" clearable class="agent-center__full" placeholder="MCP 工具执行方式下必须选择"><el-option v-for="tool in tools" :key="tool.id" :label="`${tool.name} · ${tool.tool_code}`" :value="tool.id" /></el-select></el-form-item>
 				<el-form-item label="风险等级"><el-select v-model="actionForm.risk_level" class="agent-center__full"><el-option label="只读" value="readonly" /><el-option label="需确认" value="confirm" /><el-option label="业务写入" value="write" /></el-select></el-form-item>
 				<el-form-item label="确认口令"><el-input v-model="actionForm.confirmation_phrase" placeholder="例如 确认提交用车申请" /></el-form-item>
+				<el-form-item label="输入 Schema"><el-input v-model="actionForm.input_schema_json" type="textarea" :rows="5" spellcheck="false" placeholder='例如 {"type":"object","required":["id"]}' /></el-form-item>
+				<el-form-item label="输出 Schema"><el-input v-model="actionForm.output_schema_json" type="textarea" :rows="4" spellcheck="false" placeholder='例如 {"type":"object"}' /></el-form-item>
 				<el-form-item label="状态"><el-select v-model="actionForm.status" class="agent-center__full"><el-option label="草稿" value="draft" /><el-option label="测试中" value="testing" /><el-option label="已发布" value="published" /></el-select></el-form-item>
 				<el-form-item label="允许 Agent"><el-switch v-model="actionForm.allow_agent" /></el-form-item>
 			</el-form>
@@ -347,7 +351,7 @@ const actionFormRef = ref<FormInstance>();
 const grantFormRef = ref<FormInstance>();
 const agentForm = reactive<Record<string, any>>({ code: '', name: '', scene: '', route_code: '', provider: '', stream_protocol: 'sse', status: 'draft' });
 const serverForm = reactive<Record<string, any>>({ server_code: '', name: '', transport: 'streamable_http', endpoint_url: '', auth_mode: 'none', status: 'draft' });
-const actionForm = reactive<Record<string, any>>({ action_code: '', name: '', scene: '', system_code: '', flow_code: '', action_kind: 'submit', status: 'draft', risk_level: 'confirm', executor_type: 'domain_service', executor_ref: '', agent: null, mcp_tool: null, confirmation_phrase: '', allow_agent: true });
+const actionForm = reactive<Record<string, any>>({ action_code: '', name: '', scene: '', system_code: '', flow_code: '', action_kind: 'submit', status: 'draft', risk_level: 'confirm', executor_type: 'domain_service', executor_ref: '', route_code: '', route_version: '1', input_schema_json: '{}', output_schema_json: '{}', agent: null, mcp_tool: null, confirmation_phrase: '', allow_agent: true });
 const grantForm = reactive<Record<string, any>>({ action_id: 0, action_name: '', subject_type: 'all', subject_key: '*', effect: 'allow', description: '' });
 const toolPolicyForm = reactive<Record<string, any>>({ tool_id: 0, tool_name: '', tool_code: '', risk_level: 'readonly', status: 'enabled', allow_agent: true });
 const agentRules: FormRules = { code: [{ required: true, message: '请输入 Agent 标识', trigger: 'blur' }], name: [{ required: true, message: '请输入 Agent 名称', trigger: 'blur' }], scene: [{ required: true, message: '请输入业务场景', trigger: 'blur' }] };
@@ -482,7 +486,7 @@ async function probeServer(server: McpServer) {
 
 function openAgentDialog() { Object.assign(agentForm, { code: '', name: '', scene: '', route_code: '', provider: '', stream_protocol: 'sse', status: 'draft' }); agentDialogVisible.value = true; }
 function openServerDialog() { Object.assign(serverForm, { server_code: '', name: '', transport: 'streamable_http', endpoint_url: '', auth_mode: 'none', status: 'draft' }); serverDialogVisible.value = true; }
-function openActionDialog() { Object.assign(actionForm, { action_code: '', name: '', scene: '', system_code: '', flow_code: '', action_kind: 'submit', status: 'draft', risk_level: 'confirm', executor_type: 'domain_service', executor_ref: '', agent: null, mcp_tool: null, confirmation_phrase: '', allow_agent: true }); actionDialogVisible.value = true; }
+function openActionDialog() { Object.assign(actionForm, { action_code: '', name: '', scene: '', system_code: '', flow_code: '', action_kind: 'submit', status: 'draft', risk_level: 'confirm', executor_type: 'domain_service', executor_ref: '', route_code: '', route_version: '1', input_schema_json: '{}', output_schema_json: '{}', agent: null, mcp_tool: null, confirmation_phrase: '', allow_agent: true }); actionDialogVisible.value = true; }
 function openGrantDialog(action: ProcessAction) { Object.assign(grantForm, { action_id: action.id, action_name: action.name, subject_type: 'all', subject_key: '*', effect: 'allow', description: '' }); grantDialogVisible.value = true; }
 function openToolPolicyDialog(tool: McpTool) {
 	Object.assign(toolPolicyForm, { tool_id: tool.id, tool_name: tool.name, tool_code: tool.tool_code, risk_level: tool.risk_level, status: tool.status, allow_agent: tool.allow_agent !== false });
@@ -533,10 +537,23 @@ async function submitServer() {
 
 async function submitAction() {
 	if (!(await actionFormRef.value?.validate())) return;
+	let inputSchema: Record<string, unknown>;
+	let outputSchema: Record<string, unknown>;
+	try {
+		inputSchema = JSON.parse(actionForm.input_schema_json || '{}');
+		outputSchema = JSON.parse(actionForm.output_schema_json || '{}');
+		if (!inputSchema || Array.isArray(inputSchema) || typeof inputSchema !== 'object') throw new Error('输入 Schema 必须是 JSON 对象');
+		if (!outputSchema || Array.isArray(outputSchema) || typeof outputSchema !== 'object') throw new Error('输出 Schema 必须是 JSON 对象');
+	} catch (error: any) {
+		ElMessage.error(error?.message || 'Schema 不是有效的 JSON 对象');
+		return;
+	}
 	saving.value = true;
 	try {
-		const { confirmation_phrase, ...payload } = actionForm;
+		const { confirmation_phrase, input_schema_json: _input_schema_json, output_schema_json: _output_schema_json, ...payload } = actionForm;
 		payload.confirmation_policy = confirmation_phrase ? { mode: 'explicit_phrase', phrase: confirmation_phrase, two_step: true } : {};
+		payload.input_schema = inputSchema;
+		payload.output_schema = outputSchema;
 		await createProcessAction(payload);
 		ElMessage.success('流程动作已登记');
 		actionDialogVisible.value = false;

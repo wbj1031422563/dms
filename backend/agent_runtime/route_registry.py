@@ -22,6 +22,32 @@ from agent_registry.models import McpTool
 from dvadmin.system.menu_visibility import authorized_web_menus
 
 
+_HIDDEN_SCHEMA_KEYS = {"default", "example", "examples", "const"}
+
+
+def _safe_schema(value: Any, *, depth: int = 0) -> Any:
+    """Keep schemas useful for planning without echoing example credentials."""
+    if depth > 5:
+        return "[schema depth truncated]"
+    if isinstance(value, dict):
+        output = {}
+        for key, item in list(value.items())[:50]:
+            if str(key).lower() in _HIDDEN_SCHEMA_KEYS:
+                continue
+            output[str(key)] = _safe_schema(item, depth=depth + 1)
+        if len(value) > 50:
+            output["_truncated"] = True
+        return output
+    if isinstance(value, list):
+        output = [_safe_schema(item, depth=depth + 1) for item in value[:50]]
+        if len(value) > 50:
+            output.append("[schema collection truncated]")
+        return output
+    if isinstance(value, str):
+        return value[:500]
+    return value
+
+
 @dataclass(frozen=True)
 class AssistantRouteSpec:
     code: str
@@ -126,7 +152,7 @@ def _dynamic_mcp_routes() -> list[dict[str, Any]]:
                 route_code=_mcp_route_code(tool),
                 source=f"mcp:{tool.server.server_code}",
                 aliases=(tool.name, tool.tool_code, tool.server.name, tool.server.server_code),
-                input_schema=tool.input_schema if isinstance(tool.input_schema, dict) else {},
+                input_schema=_safe_schema(tool.input_schema if isinstance(tool.input_schema, dict) else {}),
                 output_schema={},
             ).as_dict()
         )
@@ -157,8 +183,8 @@ def _dynamic_action_routes(user) -> list[dict[str, Any]]:
                 "source": "process_action",
                 "aliases": [str(action.get("name") or ""), action_code, str(action.get("system_code") or ""), str(action.get("flow_code") or "")],
                 "target": {},
-                "input_schema": action.get("input_schema") if isinstance(action.get("input_schema"), dict) else {},
-                "output_schema": action.get("output_schema") if isinstance(action.get("output_schema"), dict) else {},
+                "input_schema": _safe_schema(action.get("input_schema") if isinstance(action.get("input_schema"), dict) else {}),
+                "output_schema": _safe_schema(action.get("output_schema") if isinstance(action.get("output_schema"), dict) else {}),
                 "model_discoverable": True,
                 "enabled": True,
                 "confirmation_policy": action.get("confirmation_policy") or {},

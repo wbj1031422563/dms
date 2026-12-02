@@ -243,6 +243,22 @@ def _extract_action_input(message: str, context: dict[str, Any] | None = None) -
     return value if isinstance(value, dict) else dict(previous)
 
 
+def _missing_action_fields(schema: dict[str, Any] | None, payload: dict[str, Any]) -> list[dict[str, str]]:
+    """Return required top-level fields without executing the action."""
+    schema = schema if isinstance(schema, dict) else {}
+    if schema.get("type") != "object":
+        return []
+    properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    missing = []
+    for field_name in schema.get("required") or []:
+        key = str(field_name)
+        if key in payload and payload.get(key) not in (None, ""):
+            continue
+        description = properties.get(key) if isinstance(properties.get(key), dict) else {}
+        missing.append({"name": key, "label": str(description.get("title") or description.get("description") or key)[:120]})
+    return missing
+
+
 def _action_confirmation_matches(message: str, authorization: dict[str, Any]) -> bool:
     policy = authorization.get("confirmation_policy") if isinstance(authorization, dict) else {}
     phrase = str((policy or {}).get("phrase") or "").strip()
@@ -505,8 +521,11 @@ def _classify(message: str, context: dict[str, Any] | None = None, user=None) ->
     if contextual_intent:
         return contextual_intent
     pending_action = _last_pending_action(context)
-    if pending_action and _action_confirmation_matches(message, pending_action.get("authorization") or {}):
-        return "process_action_execute"
+    if pending_action:
+        if _action_confirmation_matches(message, pending_action.get("authorization") or {}):
+            return "process_action_execute"
+        if re.search(r"(?:参数|入参|输入)\s*[:：]\s*\{", text, flags=re.DOTALL):
+            return "process_action_execute"
     if _extract_action_code(message) and any(keyword in text for keyword in ACTION_EXECUTE_KEYWORDS):
         return "process_action_execute"
     if _looks_like_compound_readonly(message):
@@ -832,6 +851,13 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
                 "action_kind": item.get("action_kind"),
                 "risk_level": item.get("risk_level"),
                 "executor_type": item.get("executor_type"),
+                "description": item.get("description") or "",
+                "scene": item.get("scene") or "",
+                "system_code": item.get("system_code") or "",
+                "flow_code": item.get("flow_code") or "",
+                "route_code": item.get("route_code") or "",
+                "input_schema": item.get("input_schema") or {},
+                "confirmation_policy": item.get("confirmation_policy") or {},
             }
             for item in catalog.get("actions", [])[:50]
             if isinstance(item, dict)
@@ -879,7 +905,10 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             "action_code": "",
             "reason": "没有识别到已登记的动作标识",
         }
-        action_input = _extract_action_input(message, context)
+        model_action_input = planner.get("tool_arguments") if isinstance(planner.get("tool_arguments"), dict) else {}
+        explicit_action_input = _extract_action_input(message, context)
+        action_input = {**model_action_input, **explicit_action_input}
+        missing_input_fields = _missing_action_fields(action.input_schema if action else {}, action_input)
         confirmed = _action_confirmation_matches(message, authorization)
         parameters.update(
             {
@@ -887,6 +916,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
                 "action_input": action_input,
                 "action_authorization": authorization,
                 "action_confirmed": confirmed,
+                "missing_input_fields": missing_input_fields,
                 "action_plan": {
                     "action_code": action_code,
                     "title": authorization.get("name") or (action.name if action else "待识别流程动作"),
@@ -900,6 +930,8 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         experimental = is_experimental_execution()
         if not allowed:
             policy_reason = authorization.get("reason")
+        elif missing_input_fields:
+            policy_reason = "还缺少必填参数：" + "、".join(item["label"] for item in missing_input_fields)
         elif risk_level == "readonly":
             policy_reason = "只读动作可以直接执行"
         elif confirmed:
@@ -911,8 +943,8 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             policy_reason = f"该动作需要明确输入“{phrase}”后才能执行"
         policy = {
             "risk_level": risk_level,
-            "decision": "deny" if not allowed else "allow" if risk_level == "readonly" or confirmed or experimental else "preview_only",
-            "requires_confirmation": bool(allowed and risk_level != "readonly" and not confirmed and not experimental),
+            "decision": "deny" if not allowed else "preview_only" if missing_input_fields else "allow" if risk_level == "readonly" or confirmed or experimental else "preview_only",
+            "requires_confirmation": bool(allowed and not missing_input_fields and risk_level != "readonly" and not confirmed and not experimental),
             "reason": policy_reason,
         }
     elif intent == "navigation":
@@ -1897,16 +1929,31 @@ def _execute_intent(
         action_code = plan["parameters"].get("action_code") or ""
         authorization = plan["parameters"].get("action_authorization") or {}
         action_input = plan["parameters"].get("action_input") or {}
+        missing_input_fields = plan["parameters"].get("missing_input_fields") or []
         if plan["policy"]["decision"] != "allow":
             pending = {
                 "action_code": action_code,
                 "input": action_input,
                 "authorization": authorization,
+                "missing_input_fields": missing_input_fields,
             }
             execution_meta["pending_action"] = pending
             execution_meta["session_state"] = "action_confirmation_pending"
             if not authorization.get("allowed"):
                 return intent, f"当前不能执行流程动作“{action_code or '未识别动作'}”：{plan['policy']['reason']}。本次没有执行写入。", [], None
+            if missing_input_fields:
+                labels = "、".join(str(item.get("label") or item.get("name")) for item in missing_input_fields if isinstance(item, dict))
+                card = {
+                    "kind": "process_action",
+                    "id": action_code,
+                    "title": authorization.get("name") or action_code,
+                    "action_code": action_code,
+                    "risk_level": authorization.get("risk_level"),
+                    "executor_type": authorization.get("executor_type"),
+                    "missing_input_fields": missing_input_fields,
+                    "description": "请补充必填参数后再确认执行",
+                }
+                return intent, f"已识别流程动作“{authorization.get('name') or action_code}”，还需要补充：{labels or '必填参数'}。可以发送“参数：{{...}}”补充 JSON 参数；补齐后再输入确认口令。", [card], None
             phrase = str((authorization.get("confirmation_policy") or {}).get("phrase") or "确认执行")
             card = {
                 "kind": "process_action",
