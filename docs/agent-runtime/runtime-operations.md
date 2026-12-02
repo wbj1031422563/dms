@@ -50,6 +50,8 @@ POST /api/agent-runtime/runs/{run_id}/admin-cancel/
 
 需要落库时使用 `append_normalized_provider_event(run, protocol, value, ...)`，它会把上游协议和事件 ID保存在事件负载的 `_upstream` 字段中，便于断点续读、问题定位和资源回收审计。
 
+MCP 熔断状态使用 Django Cache 保存：默认连续 3 次上游超时、连接失败、HTTP/RPC 或响应解析错误后暂时打开 60 秒，可通过 `DMS_MCP_CIRCUIT_FAILURE_THRESHOLD` 和 `DMS_MCP_CIRCUIT_OPEN_SECONDS` 调整。健康探测成功或一次正常工具调用会关闭熔断；缓存不可用时熔断降级为关闭状态，但不会阻断已有的本地权限校验和审计。
+
 ## 监控字段
 
 重点关注：

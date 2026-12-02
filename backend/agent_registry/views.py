@@ -9,7 +9,7 @@ from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 from agent_runtime.models import AgentRun
 
 from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant
-from .mcp_client import McpClientError, call_registered_mcp_tool, probe_mcp_server
+from .mcp_client import McpClientError, call_registered_mcp_tool, mcp_circuit_status, probe_mcp_server
 from .permissions import AgentRegistryAdminPermission
 from .serializers import (
     AgentDefinitionSerializer,
@@ -25,6 +25,7 @@ def _server_serializer(server):
     data = McpServerSerializer(server, context={"request": None}).data
     data["tools"] = McpToolSerializer(server.tools.all(), many=True).data
     data["tool_count"] = len(data["tools"])
+    data["circuit"] = mcp_circuit_status(server)
     return data
 
 

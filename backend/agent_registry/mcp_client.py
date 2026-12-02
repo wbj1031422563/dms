@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import requests
+from django.core.cache import cache
 from django.conf import settings
 from django.utils import timezone
 
@@ -39,6 +40,14 @@ _SENSITIVE_AUDIT_KEYS = {
 _AUDIT_VALUE_LIMIT = 2000
 _AUDIT_COLLECTION_LIMIT = 100
 _AUDIT_JSON_LIMIT = 16 * 1024
+_MCP_UPSTREAM_FAILURE_CODES = frozenset({
+    "MCP_TIMEOUT",
+    "MCP_UNAVAILABLE",
+    "MCP_HTTP_ERROR",
+    "MCP_INVALID_RESPONSE",
+    "MCP_RPC_ERROR",
+    "MCP_CALL_FAILED",
+})
 
 
 def _is_sensitive_audit_key(key: Any) -> bool:
@@ -240,6 +249,61 @@ def cleanup_stale_mcp_invocations(*, stale_seconds: int | None = None, now=None)
     return len(stale)
 
 
+def _mcp_circuit_cache_key(server) -> str:
+    return f"dms:mcp:circuit:{getattr(server, 'pk', '') or getattr(server, 'server_code', '')}"
+
+
+def mcp_circuit_status(server) -> dict[str, Any]:
+    """Return safe circuit state metadata without exposing endpoint credentials."""
+    try:
+        state = cache.get(_mcp_circuit_cache_key(server))
+    except Exception:
+        # Circuit protection is best-effort telemetry; a cache outage must not
+        # turn a locally authorized MCP call or the governance page into a 500.
+        return {"state": "closed", "failures": 0, "retry_after_seconds": 0}
+    if not isinstance(state, dict):
+        return {"state": "closed", "failures": 0, "retry_after_seconds": 0}
+    now_timestamp = timezone.now().timestamp()
+    opened_until = float(state.get("opened_until") or 0)
+    retry_after = max(0, int(opened_until - now_timestamp))
+    return {
+        "state": "open" if retry_after > 0 else "closed",
+        "failures": max(0, int(state.get("failures") or 0)),
+        "retry_after_seconds": retry_after,
+    }
+
+
+def _record_mcp_circuit_failure(server) -> dict[str, Any]:
+    current = mcp_circuit_status(server)
+    failures = current["failures"] + 1
+    try:
+        threshold = max(1, int(getattr(settings, "MCP_CIRCUIT_FAILURE_THRESHOLD", 3)))
+    except (TypeError, ValueError):
+        threshold = 3
+    try:
+        open_seconds = max(1, int(getattr(settings, "MCP_CIRCUIT_OPEN_SECONDS", 60)))
+    except (TypeError, ValueError):
+        open_seconds = 60
+    opened_until = timezone.now().timestamp() + open_seconds if failures >= threshold else 0
+    try:
+        cache.set(
+            _mcp_circuit_cache_key(server),
+            {"failures": failures, "opened_until": opened_until},
+            timeout=max(open_seconds, 60),
+        )
+    except Exception:
+        return {"state": "closed", "failures": 0, "retry_after_seconds": 0}
+    return mcp_circuit_status(server)
+
+
+def clear_mcp_circuit(server) -> None:
+    """Close a circuit after a successful call or an explicit health probe."""
+    try:
+        cache.delete(_mcp_circuit_cache_key(server))
+    except Exception:
+        return
+
+
 @dataclass(frozen=True)
 class McpClientSettings:
     timeout_seconds: float
@@ -423,6 +487,7 @@ def probe_mcp_server(server) -> dict[str, Any]:
     client = StreamableHttpMcpClient(server)
     initialize_result = client.initialize()
     tools = client.list_tools()
+    clear_mcp_circuit(server)
     return {
         "status": "healthy",
         "transport": server.transport,
@@ -480,9 +545,18 @@ def call_registered_mcp_tool(
             if not authorization.get("allowed"):
                 raise McpClientError("MCP_ACTION_DENIED", authorization.get("reason") or "当前用户未获得 MCP 动作授权。")
         _validate_mcp_arguments(getattr(tool, "input_schema", {}), payload)
+        circuit = mcp_circuit_status(server)
+        if circuit["state"] == "open":
+            raise McpClientError(
+                "MCP_CIRCUIT_OPEN",
+                f"MCP 服务连续异常，已暂时熔断，请在 {circuit['retry_after_seconds']} 秒后重试或先执行健康探测。",
+            )
         result = StreamableHttpMcpClient(server).call_tool(tool.tool_code, payload)
+        clear_mcp_circuit(server)
     except McpClientError as exc:
-        denied_codes = {"MCP_AGENT_DENIED", "MCP_ACTION_REQUIRED", "MCP_ACTION_DENIED", "MCP_SERVER_INACTIVE", "MCP_TOOL_DISABLED", "MCP_ARGUMENTS_INVALID"}
+        if exc.code in _MCP_UPSTREAM_FAILURE_CODES:
+            _record_mcp_circuit_failure(server)
+        denied_codes = {"MCP_AGENT_DENIED", "MCP_ACTION_REQUIRED", "MCP_ACTION_DENIED", "MCP_SERVER_INACTIVE", "MCP_TOOL_DISABLED", "MCP_ARGUMENTS_INVALID", "MCP_CIRCUIT_OPEN"}
         audit_status = "denied" if exc.code in denied_codes else "timeout" if exc.code == "MCP_TIMEOUT" else "failed"
         _finish_mcp_audit(invocation, status=audit_status, error_code=exc.code, error_message=exc.message)
         raise

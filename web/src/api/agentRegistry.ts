@@ -65,6 +65,7 @@ export interface McpServer {
 	owner_name: string;
 	owner_department: string;
 	health_status: 'unknown' | 'healthy' | 'unhealthy';
+	circuit?: { state: 'closed' | 'open'; failures: number; retry_after_seconds: number };
 	tool_count: number;
 	tools: McpTool[];
 }

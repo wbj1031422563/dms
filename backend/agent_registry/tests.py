@@ -4,7 +4,8 @@ from io import StringIO
 from unittest.mock import patch
 
 from django.core.management import call_command
-from django.test import TestCase
+from django.core.cache import cache
+from django.test import TestCase, override_settings
 from django.db import IntegrityError
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -12,7 +13,7 @@ from rest_framework.test import APIClient
 from dvadmin.system.models import Users
 
 from .action_services import authorize_process_action
-from .mcp_client import McpClientError, call_registered_mcp_tool, probe_mcp_server
+from .mcp_client import McpClientError, call_registered_mcp_tool, clear_mcp_circuit, mcp_circuit_status, probe_mcp_server
 from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant
 
 
@@ -258,6 +259,43 @@ class AgentRegistryApiTests(TestCase):
         response = self.client.get("/api/agent-registry/mcp-invocations/?limit=10")
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["data"]["count"], 2)
+
+    @override_settings(
+        MCP_CIRCUIT_FAILURE_THRESHOLD=2,
+        MCP_CIRCUIT_OPEN_SECONDS=60,
+        CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "agent-registry-circuit-tests"}},
+    )
+    @patch("agent_registry.mcp_client.StreamableHttpMcpClient.call_tool")
+    def test_registered_mcp_call_opens_circuit_after_repeated_upstream_failures(self, call_tool):
+        cache.clear()
+        server = McpServer.objects.create(
+            server_code="circuit-tools",
+            name="熔断测试服务",
+            endpoint_url="http://mcp.example.test/mcp",
+            status="active",
+        )
+        tool = McpTool.objects.create(server=server, tool_code="read", name="读取", risk_level="readonly", allow_agent=True)
+        call_tool.side_effect = McpClientError("MCP_TIMEOUT", "upstream timeout")
+
+        for _ in range(2):
+            with self.assertRaises(McpClientError) as context:
+                call_registered_mcp_tool(tool, {}, user=self.user, from_agent=True)
+            self.assertEqual(context.exception.code, "MCP_TIMEOUT")
+
+        self.assertEqual(mcp_circuit_status(server)["state"], "open")
+        with self.assertRaises(McpClientError) as context:
+            call_registered_mcp_tool(tool, {}, user=self.user, from_agent=True)
+        self.assertEqual(context.exception.code, "MCP_CIRCUIT_OPEN")
+        self.assertEqual(call_tool.call_count, 2)
+        self.assertEqual(McpInvocation.objects.filter(tool=tool, status="denied", error_code="MCP_CIRCUIT_OPEN").count(), 1)
+
+        clear_mcp_circuit(server)
+        call_tool.side_effect = None
+        call_tool.return_value = {"content": [{"type": "text", "text": "recovered"}]}
+        result = call_registered_mcp_tool(tool, {}, user=self.user, from_agent=True)
+        self.assertEqual(result["content"][0]["text"], "recovered")
+        self.assertEqual(mcp_circuit_status(server)["state"], "closed")
+        cache.clear()
 
     def test_cleanup_command_closes_stale_running_invocations(self):
         server = McpServer.objects.create(server_code="stale-tools", name="僵尸调用服务")

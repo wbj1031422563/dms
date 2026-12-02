@@ -140,7 +140,7 @@
 									<el-tag :type="statusType(server.status)" size="small">{{ statusLabel(server.status) }}</el-tag>
 								</div>
 								<p>{{ server.endpoint_host }} · {{ server.transport }} · {{ server.auth_mode }}</p>
-								<div class="agent-center__meta"><span>工具 {{ server.tool_count }} 个</span><span>健康：{{ healthLabel(server.health_status) }}</span><span>{{ server.owner_department || '责任部门待登记' }}</span></div>
+								<div class="agent-center__meta"><span>工具 {{ server.tool_count }} 个</span><span>健康：{{ healthLabel(server.health_status) }}</span><span>{{ server.owner_department || '责任部门待登记' }}</span><el-tag v-if="server.circuit?.state === 'open'" size="small" type="danger">熔断中 · {{ server.circuit.retry_after_seconds }} 秒</el-tag></div>
 								<div class="agent-center__tool-tags"><el-tag v-for="tool in server.tools" :key="tool.id" size="small" :type="riskType(tool.risk_level)">{{ tool.name }}</el-tag></div>
 								<div class="agent-center__server-footer"><span>探测会执行 initialize 与 tools/list，不会调用业务工具</span><el-button link type="primary" :loading="probingServerId === server.id" @click="probeServer(server)">探测并同步工具</el-button></div>
 							</article>
