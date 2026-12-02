@@ -417,7 +417,7 @@ class AgentRuntimeApiTests(TestCase):
             response = self.client.post(
                 "/api/agent-runtime/assistant/",
                 {
-                    "message": "查看当前文档内容",
+                    "message": "在当前文档中搜索运营管理",
                     "knowledge_scope": {
                         "dataset_id": "kb-1",
                         "dataset_name": "制度库",
@@ -437,7 +437,7 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result["execution"]["knowledge_document_preview"]["chunk_count"], 12)
         call_tool.assert_called_once_with(
             tool,
-            {"dataset_id": "kb-1", "document_id": "doc-1", "page": 1, "page_size": 20},
+            {"dataset_id": "kb-1", "document_id": "doc-1", "page": 1, "page_size": 20, "keywords": "运营管理"},
             user=self.user,
             from_agent=True,
         )

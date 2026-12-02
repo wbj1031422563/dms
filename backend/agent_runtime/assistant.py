@@ -294,7 +294,27 @@ def _knowledge_scope(context: dict[str, Any] | None = None) -> dict[str, str]:
 def _looks_like_knowledge_document_preview(message: str) -> bool:
     text = str(message or "").strip().lower()
     preview_terms = ("预览文档", "预览当前文档", "查看文档内容", "查看当前文档", "展开文档", "文档片段", "文档原文", "原文位置", "引用位置")
-    return any(term in text for term in preview_terms)
+    document_search = any(
+        re.search(pattern, text, flags=re.IGNORECASE)
+        for pattern in (
+            r"(?:在)?(?:当前)?文档(?:中|内|里)(?:搜索|查找|检索)",
+            r"(?:搜索|查找|检索)(?:当前文档|文档(?:片段|内容)?)(?:中|内|里)?",
+        )
+    )
+    return any(term in text for term in preview_terms) or bool(document_search)
+
+
+def _knowledge_document_keywords(message: str) -> str:
+    text = str(message or "").strip()
+    patterns = (
+        r"(?:在)?(?:当前)?文档(?:中|内|里)(?:搜索|查找|检索)\s*[:：]?\s*(.+)$",
+        r"(?:搜索|查找|检索)(?:当前文档|文档(?:片段|内容)?)(?:中|内|里)?\s*[:：]?\s*(.+)$",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, text, flags=re.IGNORECASE)
+        if match and match.group(1).strip():
+            return match.group(1).strip()[:500]
+    return ""
 
 
 def _looks_like_knowledge_catalog(message: str) -> str | None:
@@ -1040,6 +1060,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
     elif intent == "knowledge_document_preview":
         scope = _knowledge_scope(context)
         parameters["knowledge_scope"] = scope
+        parameters["keywords"] = _knowledge_document_keywords(message)
         if scope.get("dataset_id") and scope.get("document_id"):
             steps.append(
                 {
@@ -1050,6 +1071,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
                         "document_id": scope["document_id"],
                         "page": 1,
                         "page_size": 20,
+                        **({"keywords": parameters["keywords"]} if parameters["keywords"] else {}),
                     },
                 }
             )
@@ -1352,16 +1374,19 @@ def _ragflow_knowledge_query(
     return {"status": "ok", "code": "", "cards": cards, "payload": payload}
 
 
-def _ragflow_document_preview_query(user, scope: dict[str, str]) -> dict[str, Any]:
+def _ragflow_document_preview_query(user, scope: dict[str, str], keywords: str = "") -> dict[str, Any]:
+    arguments = {
+        "dataset_id": scope["dataset_id"],
+        "document_id": scope["document_id"],
+        "page": 1,
+        "page_size": 20,
+    }
+    if keywords:
+        arguments["keywords"] = keywords[:500]
     result = _ragflow_mcp_call(
         user,
         "ragflow_list_document_chunks",
-        {
-            "dataset_id": scope["dataset_id"],
-            "document_id": scope["document_id"],
-            "page": 1,
-            "page_size": 20,
-        },
+        arguments,
     )
     if result.get("status") != "ok":
         return result
@@ -1695,7 +1720,7 @@ def _execute_intent(
             return intent, "请先查询并选择一个 RAGFlow 知识库，再选择要预览的文档。", [], None
         if not scope.get("document_id"):
             return intent, "请先在知识库文档目录中选择一个文档，再预览它的解析片段。", [], None
-        result = _ragflow_document_preview_query(user, scope)
+        result = _ragflow_document_preview_query(user, scope, plan["parameters"].get("keywords", ""))
         cards = result.get("cards") or []
         payload = result.get("payload") or {}
         pagination = payload.get("pagination") if isinstance(payload, dict) else {}
@@ -1706,6 +1731,7 @@ def _execute_intent(
             "dataset_id": scope.get("dataset_id"),
             "document_id": scope.get("document_id"),
             "document_name": scope.get("document_name") or (payload.get("document") or {}).get("name", ""),
+            "keywords": plan["parameters"].get("keywords", ""),
             "chunk_count": total,
         }
         if result.get("status") == "not_configured":
@@ -1717,7 +1743,8 @@ def _execute_intent(
         elif not cards:
             answer = "该文档当前没有可预览的解析片段，可能仍在解析中或尚未建立索引。"
         else:
-            answer = f"已读取文档“{scope.get('document_name') or (payload.get('document') or {}).get('name') or scope['document_id']}”的 {total} 个解析片段，下面可以展开查看内容和引用位置。"
+            keyword_hint = f"（关键词：{plan['parameters'].get('keywords')}）" if plan["parameters"].get("keywords") else ""
+            answer = f"已读取文档“{scope.get('document_name') or (payload.get('document') or {}).get('name') or scope['document_id']}”{keyword_hint}的 {total} 个解析片段，下面可以展开查看内容和引用位置。"
         return intent, answer, cards, None
 
     if intent in {"knowledge_datasets", "knowledge_chats", "knowledge_documents"}:
