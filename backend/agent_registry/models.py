@@ -1,3 +1,6 @@
+import uuid
+
+from django.conf import settings
 from django.db import models
 
 from dvadmin.utils.models import CoreModel, table_prefix
@@ -91,10 +94,12 @@ class McpTool(CoreModel):
     server = models.ForeignKey(McpServer, on_delete=models.CASCADE, db_constraint=False, related_name="tools", verbose_name="所属 MCP")
     tool_code = models.CharField(max_length=96, verbose_name="工具标识")
     name = models.CharField(max_length=128, verbose_name="工具名称")
-    risk_level = models.CharField(max_length=16, choices=RISK_CHOICES, default="readonly", verbose_name="风险等级")
+    risk_level = models.CharField(max_length=16, choices=RISK_CHOICES, default="confirm", verbose_name="风险等级")
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="enabled", verbose_name="状态")
-    allow_agent = models.BooleanField(default=True, verbose_name="允许 Agent 调用")
+    allow_agent = models.BooleanField(default=False, verbose_name="允许 Agent 调用")
     input_schema = models.JSONField(default=dict, blank=True, verbose_name="输入结构")
+    remote_annotations = models.JSONField(default=dict, blank=True, verbose_name="远端工具注解")
+    last_synced_at = models.DateTimeField(null=True, blank=True, verbose_name="最近同步时间")
 
     class Meta:
         db_table = table_prefix + "mcp_tool"
@@ -104,6 +109,70 @@ class McpTool(CoreModel):
         constraints = [
             models.UniqueConstraint(fields=("server", "tool_code"), name="mcp_tool_server_code_unique"),
         ]
+
+
+class McpInvocation(CoreModel):
+    """A redacted, queryable audit record for every registered MCP call."""
+
+    STATUS_CHOICES = (
+        ("running", "执行中"),
+        ("completed", "已完成"),
+        ("failed", "已失败"),
+        ("denied", "已拒绝"),
+        ("timeout", "已超时"),
+    )
+    SOURCE_CHOICES = (
+        ("admin_invoke", "管理员验证"),
+        ("agent_runtime", "Agent Runtime"),
+        ("process_action", "流程动作"),
+    )
+
+    invocation_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True, verbose_name="调用标识")
+    server = models.ForeignKey(
+        McpServer,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        db_constraint=False,
+        related_name="invocations",
+        verbose_name="MCP 服务",
+    )
+    tool = models.ForeignKey(
+        McpTool,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        db_constraint=False,
+        related_name="invocations",
+        verbose_name="MCP 工具",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        db_constraint=False,
+        related_name="agent_mcp_invocations",
+        verbose_name="调用人",
+    )
+    source = models.CharField(max_length=32, choices=SOURCE_CHOICES, default="agent_runtime", db_index=True, verbose_name="调用来源")
+    run_id = models.CharField(max_length=64, blank=True, default="", db_index=True, verbose_name="运行标识")
+    action_code = models.CharField(max_length=96, blank=True, default="", db_index=True, verbose_name="流程动作")
+    request_id = models.CharField(max_length=96, blank=True, default="", db_index=True, verbose_name="请求标识")
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="running", db_index=True, verbose_name="状态")
+    arguments = models.JSONField(default=dict, blank=True, verbose_name="脱敏输入")
+    result = models.JSONField(default=dict, blank=True, verbose_name="脱敏结果")
+    error_code = models.CharField(max_length=64, blank=True, default="", verbose_name="错误编码")
+    error_message = models.CharField(max_length=512, blank=True, default="", verbose_name="错误说明")
+    started_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name="开始时间")
+    completed_at = models.DateTimeField(null=True, blank=True, verbose_name="完成时间")
+    duration_ms = models.PositiveIntegerField(null=True, blank=True, verbose_name="耗时毫秒")
+
+    class Meta:
+        db_table = table_prefix + "mcp_invocation"
+        verbose_name = "MCP 调用审计"
+        verbose_name_plural = verbose_name
+        ordering = ("-create_datetime", "-id")
 
 
 class ProcessAction(CoreModel):

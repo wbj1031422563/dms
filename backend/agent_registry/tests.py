@@ -8,8 +8,8 @@ from rest_framework.test import APIClient
 from dvadmin.system.models import Users
 
 from .action_services import authorize_process_action
-from .mcp_client import probe_mcp_server
-from .models import AgentDefinition, McpServer, McpTool, ProcessAction, ProcessActionGrant
+from .mcp_client import McpClientError, call_registered_mcp_tool, probe_mcp_server
+from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant
 
 
 class AgentRegistryApiTests(TestCase):
@@ -193,7 +193,7 @@ class AgentRegistryApiTests(TestCase):
             "protocol_version": "2025-06-18",
             "server_info": {"name": "demo"},
             "capabilities": {"tools": {}},
-            "tools": [{"name": "read_workspace", "title": "读取工作区", "description": "只读", "inputSchema": {"type": "object"}}],
+            "tools": [{"name": "read_workspace", "title": "读取工作区", "description": "只读", "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True, "idempotentHint": True}}],
         }
 
         response = self.client.post(f"/api/agent-registry/mcp-servers/{server.id}/probe/", {"sync_tools": True}, format="json")
@@ -203,7 +203,57 @@ class AgentRegistryApiTests(TestCase):
         self.assertEqual(server.health_status, "healthy")
         tool = McpTool.objects.get(server=server, tool_code="read_workspace")
         self.assertEqual(tool.name, "读取工作区")
+        self.assertEqual(tool.risk_level, "readonly")
+        self.assertTrue(tool.allow_agent)
+        self.assertTrue(tool.remote_annotations["readOnlyHint"])
+        self.assertIsNotNone(tool.last_synced_at)
         self.assertEqual(response.data["data"]["synced_tools"][0]["created"], True)
+
+    @patch("agent_registry.mcp_client.StreamableHttpMcpClient.call_tool")
+    def test_registered_mcp_call_validates_arguments_and_records_redacted_audit(self, call_tool):
+        server = McpServer.objects.create(
+            server_code="audit-tools",
+            name="审计服务",
+            endpoint_url="http://mcp.example.test/mcp",
+            status="active",
+        )
+        tool = McpTool.objects.create(
+            server=server,
+            tool_code="query_workspace",
+            name="查询工作区",
+            risk_level="readonly",
+            allow_agent=True,
+            input_schema={
+                "type": "object",
+                "required": ["query"],
+                "properties": {"query": {"type": "string", "minLength": 2}},
+            },
+        )
+        call_tool.return_value = {"content": [{"type": "text", "text": "ok"}]}
+
+        result = call_registered_mcp_tool(
+            tool,
+            {"query": "ok", "api_key": "do-not-store"},
+            user=self.user,
+            from_agent=True,
+        )
+
+        self.assertEqual(result["content"][0]["text"], "ok")
+        completed = McpInvocation.objects.get(tool=tool, status="completed")
+        self.assertEqual(completed.source, "agent_runtime")
+        self.assertEqual(completed.arguments["api_key"], "[redacted]")
+        self.assertEqual(completed.result["content"][0]["text"], "ok")
+
+        with self.assertRaises(McpClientError) as context:
+            call_registered_mcp_tool(tool, {"query": ""}, user=self.user, from_agent=True)
+        self.assertEqual(context.exception.code, "MCP_ARGUMENTS_INVALID")
+        denied = McpInvocation.objects.get(tool=tool, status="denied")
+        self.assertEqual(denied.error_code, "MCP_ARGUMENTS_INVALID")
+
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.get("/api/agent-registry/mcp-invocations/?limit=10")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["count"], 2)
 
     @patch("agent_registry.views.call_registered_mcp_tool")
     def test_admin_can_verify_readonly_mcp_tool(self, call_tool):

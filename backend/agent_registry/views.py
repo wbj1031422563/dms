@@ -8,12 +8,13 @@ from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 
 from agent_runtime.models import AgentRun
 
-from .models import AgentDefinition, McpServer, McpTool, ProcessAction, ProcessActionGrant
+from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant
 from .mcp_client import McpClientError, call_registered_mcp_tool, probe_mcp_server
 from .permissions import AgentRegistryAdminPermission
 from .serializers import (
     AgentDefinitionSerializer,
     McpServerSerializer,
+    McpInvocationSerializer,
     McpToolSerializer,
     ProcessActionGrantSerializer,
     ProcessActionSerializer,
@@ -31,6 +32,16 @@ def _action_serializer(action):
     data = ProcessActionSerializer(action).data
     data["grants"] = ProcessActionGrantSerializer(action.grants.all(), many=True).data
     return data
+
+
+def _remote_tool_policy(remote_tool):
+    annotations = remote_tool.get("annotations") if isinstance(remote_tool.get("annotations"), dict) else {}
+    if annotations.get("destructiveHint") is True:
+        return "write", False
+    if annotations.get("readOnlyHint") is True:
+        return "readonly", True
+    # An unannotated remote tool is not safe to expose to a model by default.
+    return "confirm", False
 
 
 class AgentRegistryCatalogView(APIView):
@@ -148,21 +159,28 @@ class McpServerProbeView(APIView):
                 if not tool_code or len(tool_code) > 96 or any(char.isupper() or char in " /\\:" for char in tool_code):
                     skipped.append({"name": tool_code, "reason": "工具名不符合 DMS 工具标识规范"})
                     continue
+                inferred_risk, inferred_allow_agent = _remote_tool_policy(remote_tool)
                 tool, created = McpTool.objects.update_or_create(
                     server=server,
                     tool_code=tool_code,
                     defaults={
                         "name": str(remote_tool.get("title") or remote_tool.get("name") or tool_code)[:128],
                         "input_schema": remote_tool.get("inputSchema") if isinstance(remote_tool.get("inputSchema"), dict) else {},
+                        "remote_annotations": remote_tool.get("annotations") if isinstance(remote_tool.get("annotations"), dict) else {},
+                        "last_synced_at": timezone.now(),
                         "description": str(remote_tool.get("description") or "")[:255],
                     },
                 )
+                if created:
+                    tool.risk_level = inferred_risk
+                    tool.allow_agent = inferred_allow_agent
+                    tool.save(update_fields=("risk_level", "allow_agent", "update_datetime"))
                 # update_or_create cannot use a conditional creator in defaults;
                 # only newly registered metadata is attributed to the probing admin.
                 if created and tool.creator_id != request.user.id:
                     tool.creator = request.user
                     tool.save(update_fields=("creator", "update_datetime"))
-                synced.append({"id": tool.id, "tool_code": tool.tool_code, "created": created})
+                synced.append({"id": tool.id, "tool_code": tool.tool_code, "created": created, "risk_level": tool.risk_level, "allow_agent": tool.allow_agent})
 
         server.health_status = "healthy"
         server.last_health_checked_at = timezone.now()
@@ -232,6 +250,27 @@ class McpToolInvokeView(APIView):
             data={"tool": McpToolSerializer(tool).data, "result": result},
             msg="只读 MCP 工具调用成功",
         )
+
+
+class McpInvocationCollectionView(APIView):
+    """Admin-only, redacted MCP invocation history for troubleshooting and governance."""
+
+    permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
+
+    def get(self, request):
+        try:
+            limit = min(max(int(request.query_params.get("limit", 100)), 1), 200)
+        except (TypeError, ValueError):
+            limit = 100
+        queryset = McpInvocation.objects.select_related("server", "tool", "actor").order_by("-id")
+        status = str(request.query_params.get("status") or "").strip()
+        source = str(request.query_params.get("source") or "").strip()
+        if status:
+            queryset = queryset.filter(status=status)
+        if source:
+            queryset = queryset.filter(source=source)
+        items = list(queryset[:limit])
+        return DetailResponse(data={"items": McpInvocationSerializer(items, many=True).data, "count": len(items), "limit": limit})
 
 
 class ProcessActionCollectionView(APIView):

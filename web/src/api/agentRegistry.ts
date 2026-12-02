@@ -25,7 +25,33 @@ export interface McpTool {
 	risk_level: 'readonly' | 'confirm' | 'write';
 	status: 'enabled' | 'disabled';
 	allow_agent: boolean;
+	input_schema?: Record<string, unknown>;
+	remote_annotations?: Record<string, unknown>;
+	last_synced_at?: string | null;
 	description: string;
+}
+
+export interface McpInvocation {
+	id: number;
+	invocation_id: string;
+	server_code: string;
+	server_name: string;
+	tool_code: string;
+	tool_name: string;
+	actor_name: string;
+	source: 'admin_invoke' | 'agent_runtime' | 'process_action';
+	run_id: string;
+	action_code: string;
+	request_id: string;
+	status: 'running' | 'completed' | 'failed' | 'denied' | 'timeout';
+	arguments: Record<string, unknown>;
+	result: Record<string, unknown>;
+	error_code: string;
+	error_message: string;
+	started_at: string | null;
+	completed_at: string | null;
+	duration_ms: number | null;
+	create_datetime: string | null;
 }
 
 export interface McpServer {
@@ -132,6 +158,14 @@ export function updateMcpTool(toolId: number, data: { risk_level?: McpTool['risk
 		url: `/api/agent-registry/mcp-tools/${toolId}/`,
 		method: 'patch',
 		data,
+	});
+}
+
+export function getMcpInvocations(params: { limit?: number; status?: string; source?: string } = {}) {
+	return request<{ data: { items: McpInvocation[]; count: number; limit: number } }>({
+		url: '/api/agent-registry/mcp-invocations/',
+		method: 'get',
+		params,
 	});
 }
 

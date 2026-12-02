@@ -105,10 +105,27 @@
 						<el-empty v-if="!tools.length" description="还没有登记 MCP 工具" :image-size="72" />
 						<div v-else class="agent-center__tools">
 							<div v-for="tool in tools" :key="tool.id" class="agent-center__tool-row">
-								<div class="agent-center__tool-main"><strong>{{ tool.name }}</strong><code>{{ tool.tool_code }}</code><p>{{ tool.description || '暂无工具说明' }}</p></div>
+								<div class="agent-center__tool-main"><strong>{{ tool.name }}</strong><code>{{ tool.tool_code }}</code><p>{{ tool.description || '暂无工具说明' }}</p><div class="agent-center__tool-sync"><el-tag v-if="tool.remote_annotations?.readOnlyHint" size="small" type="success" effect="plain">远端只读声明</el-tag><el-tag v-if="tool.remote_annotations?.destructiveHint" size="small" type="danger" effect="plain">远端破坏性声明</el-tag><span v-if="tool.last_synced_at">最近同步：{{ formatTime(tool.last_synced_at) }}</span><span v-else>尚未完成远端同步</span></div></div>
 								<div class="agent-center__tool-actions"><el-tag :type="riskType(tool.risk_level)" size="small">{{ riskLabel(tool.risk_level) }}</el-tag><el-tag :type="tool.status === 'enabled' ? 'success' : 'info'" size="small" effect="plain">{{ tool.status === 'enabled' ? '已启用' : '已停用' }}</el-tag><el-tag :type="tool.allow_agent ? 'success' : 'warning'" size="small" effect="plain">{{ tool.allow_agent ? 'Agent 可调用' : 'Agent 已禁止' }}</el-tag><el-button link type="primary" @click="openToolPolicyDialog(tool)">编辑策略</el-button></div>
 							</div>
 						</div>
+					</el-tab-pane>
+
+					<el-tab-pane label="MCP 调用审计" name="mcpInvocations">
+						<div class="agent-center__tabbar">
+							<div><h2>MCP 调用审计</h2><span>记录 Agent、流程动作和管理员验证的脱敏调用，帮助定位拒绝、超时与上游异常</span></div>
+							<el-button plain :loading="mcpInvocationsLoading" @click="loadMcpInvocations">刷新审计</el-button>
+						</div>
+						<el-empty v-if="!mcpInvocations.length" description="暂无 MCP 调用记录" :image-size="72" />
+						<el-table v-else :data="mcpInvocations" border class="agent-center__executions" size="small">
+							<el-table-column label="工具" min-width="220"><template #default="{ row }"><strong>{{ row.tool_name }}</strong><small>{{ row.server_code }} / {{ row.tool_code }}</small></template></el-table-column>
+							<el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small" :type="mcpInvocationStatusType(row.status)">{{ mcpInvocationStatusLabel(row.status) }}</el-tag></template></el-table-column>
+							<el-table-column label="来源" width="130"><template #default="{ row }">{{ mcpInvocationSourceLabel(row.source) }}</template></el-table-column>
+							<el-table-column label="调用人" width="120"><template #default="{ row }">{{ row.actor_name }}</template></el-table-column>
+							<el-table-column label="耗时" width="90"><template #default="{ row }">{{ row.duration_ms == null ? '—' : `${row.duration_ms} ms` }}</template></el-table-column>
+							<el-table-column label="错误" min-width="190"><template #default="{ row }"><span v-if="row.error_message" class="agent-center__execution-error">{{ row.error_code }} · {{ row.error_message }}</span><code v-else>{{ compactJson(row.result) }}</code></template></el-table-column>
+							<el-table-column label="开始时间" width="170"><template #default="{ row }">{{ formatTime(row.started_at) }}</template></el-table-column>
+						</el-table>
 					</el-tab-pane>
 
 					<el-tab-pane label="流程动作" name="actions">
@@ -253,7 +270,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, probeMcpServer, updateMcpTool, type AgentDefinition, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
+import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getMcpInvocations, probeMcpServer, updateMcpTool, type AgentDefinition, type McpInvocation, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
 import { getAgentActionExecutions, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
@@ -270,7 +287,9 @@ const servers = ref<McpServer[]>([]);
 const tools = ref<McpTool[]>([]);
 const actions = ref<ProcessAction[]>([]);
 const executions = ref<AgentActionExecution[]>([]);
+const mcpInvocations = ref<McpInvocation[]>([]);
 const executionsLoading = ref(false);
+const mcpInvocationsLoading = ref(false);
 const executionDetail = ref<AgentActionExecution | null>(null);
 const executionDialogVisible = ref(false);
 const retryingExecutionId = ref('');
@@ -313,6 +332,9 @@ function executorLabel(type: string) { return ({ domain_service: 'DMS 领域服�
 function actionKindLabel(kind: string) { return ({ start: '发起流程', draft: '创建草稿', submit: '提交审批', approve: '审批通过', reject: '审批驳回', cancel: '撤销流程', query: '查询' } as Record<string, string>)[kind] || kind; }
 function executionStatusLabel(status: string) { return ({ queued: '排队中', running: '执行中', completed: '已完成', interrupted: '已中断', failed: '已失败' } as Record<string, string>)[status] || status; }
 function executionStatusType(status: string) { return status === 'completed' ? 'success' : status === 'failed' ? 'danger' : status === 'interrupted' ? 'info' : 'warning'; }
+function mcpInvocationStatusLabel(status: string) { return ({ running: '执行中', completed: '已完成', failed: '已失败', denied: '已拒绝', timeout: '已超时' } as Record<string, string>)[status] || status; }
+function mcpInvocationStatusType(status: string) { return status === 'completed' ? 'success' : status === 'denied' ? 'warning' : status === 'timeout' || status === 'failed' ? 'danger' : 'info'; }
+function mcpInvocationSourceLabel(source: string) { return ({ admin_invoke: '管理员验证', agent_runtime: 'Agent Runtime', process_action: '流程动作' } as Record<string, string>)[source] || source; }
 function compactJson(value: Record<string, unknown>) { const text = JSON.stringify(value || {}); return text.length > 180 ? `${text.slice(0, 177)}...` : text; }
 function prettyJson(value: Record<string, unknown>) { return JSON.stringify(value || {}, null, 2); }
 function formatTime(value: string | null) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'; }
@@ -351,6 +373,16 @@ async function loadExecutions() {
 	} catch (error: any) {
 		ElMessage.error(error?.msg || '执行记录加载失败');
 	} finally { executionsLoading.value = false; }
+}
+
+async function loadMcpInvocations() {
+	mcpInvocationsLoading.value = true;
+	try {
+		const response = await getMcpInvocations({ limit: 100 });
+		mcpInvocations.value = response.data?.items || [];
+	} catch (error: any) {
+		ElMessage.error(error?.msg || 'MCP 调用审计加载失败');
+	} finally { mcpInvocationsLoading.value = false; }
 }
 
 function openExecutionDetail(row: AgentActionExecution) {
@@ -463,7 +495,7 @@ async function submitToolPolicy() {
 	} finally { toolPolicySaving.value = false; }
 }
 
-onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecutions(); });
+onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); });
 </script>
 
 <style scoped>
@@ -508,6 +540,7 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecution
 .agent-center__tool-main { min-width: 0; }
 .agent-center__tool-row strong, .agent-center__tool-row code, .agent-center__tool-row p { display: block; }
 .agent-center__tool-row p { margin: 5px 0 0; color: var(--el-text-color-secondary); font-size: 12px; }
+.agent-center__tool-sync { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; color: var(--el-text-color-placeholder); font-size: 11px; }
 .agent-center__tool-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .agent-center__tool-policy-form { margin-top: 18px; }
 .agent-center__executions :deep(.cell) { line-height: 1.45; }

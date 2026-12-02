@@ -211,7 +211,7 @@ def _rest_route(action, payload: dict[str, Any], user, execution_id: str) -> Any
         return {"status_code": response.status_code, "text": response.text[:4000]}
 
 
-def _dispatch(action, payload: dict[str, Any], user, execution_id: str) -> Any:
+def _dispatch(action, payload: dict[str, Any], user, execution_id: str, run: AgentRun | None = None) -> Any:
     if action.executor_type == "domain_service":
         return _domain_service(action, payload, user)
     if action.executor_type == "rest_api":
@@ -220,7 +220,14 @@ def _dispatch(action, payload: dict[str, Any], user, execution_id: str) -> Any:
         if not action.mcp_tool_id or not action.mcp_tool:
             raise ActionExecutionError("ACTION_MCP_NOT_BOUND", "当前动作没有绑定 MCP 工具。")
         try:
-            return call_registered_mcp_tool(action.mcp_tool, payload, user=user, action_code=action.action_code)
+            return call_registered_mcp_tool(
+                action.mcp_tool,
+                payload,
+                user=user,
+                action_code=action.action_code,
+                run_id=str(run.run_id) if run is not None else "",
+                request_id=execution_id,
+            )
         except McpClientError as exc:
             raise ActionExecutionError(exc.code, exc.message) from exc
     if action.executor_type == "agent_route":
@@ -335,7 +342,7 @@ def execute_process_action(
         )
     _emit_action_event(run, "action.execution.started", {"execution_id": str(execution.execution_id), "action_code": action.action_code, "executor_type": action.executor_type})
     try:
-        result = _safe_output(_dispatch(action, payload, user, str(execution.execution_id)))
+        result = _safe_output(_dispatch(action, payload, user, str(execution.execution_id), run))
         validate_action_payload(action.output_schema or {}, result, label="动作输出")
     except ActionExecutionError as exc:
         execution.status = AgentActionExecutionStatus.FAILED

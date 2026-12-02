@@ -129,7 +129,14 @@ class ProcessActionExecutorTests(TestCase):
                 idempotency_key="mcp-1",
             )
         self.assertEqual(result["execution"]["output"], {"ok": True})
-        call_tool.assert_called_once_with(tool, {"value": "MCP"}, user=self.user, action_code="demo.mcp.submit")
+        call_tool.assert_called_once_with(
+            tool,
+            {"value": "MCP"},
+            user=self.user,
+            action_code="demo.mcp.submit",
+            run_id="",
+            request_id=call_tool.call_args.kwargs["request_id"],
+        )
 
     @override_settings(AGENT_EXECUTION_MODE="experimental", AGENT_ACTION_DOMAIN_HANDLERS={"tests.echo_action": lambda payload, user: {"ok": payload["value"]}})
     def test_experimental_mode_auto_confirms_but_keeps_authorization_and_idempotency(self):

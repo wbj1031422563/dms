@@ -2,7 +2,7 @@ import re
 
 from rest_framework import serializers
 
-from .models import AgentDefinition, McpServer, McpTool, ProcessAction, ProcessActionGrant
+from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant
 
 
 CODE_PATTERN = re.compile(r"^[a-z][a-z0-9._-]{2,63}$")
@@ -57,11 +57,49 @@ class McpToolSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = McpTool
-        fields = ("id", "server", "server_id", "tool_code", "name", "risk_level", "status", "allow_agent", "input_schema", "description")
+        fields = (
+            "id", "server", "server_id", "tool_code", "name", "risk_level", "status", "allow_agent",
+            "input_schema", "remote_annotations", "last_synced_at", "description",
+        )
         extra_kwargs = {"server": {"write_only": True}}
+        read_only_fields = ("remote_annotations", "last_synced_at")
 
     def validate_tool_code(self, value):
         return _validate_code(value, "工具标识")
+
+
+class McpInvocationSerializer(serializers.ModelSerializer):
+    server_code = serializers.SerializerMethodField()
+    server_name = serializers.SerializerMethodField()
+    tool_code = serializers.SerializerMethodField()
+    tool_name = serializers.SerializerMethodField()
+    actor_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = McpInvocation
+        fields = (
+            "id", "invocation_id", "server_code", "server_name", "tool_code", "tool_name", "actor_name",
+            "source", "run_id", "action_code", "request_id", "status", "arguments", "result",
+            "error_code", "error_message", "started_at", "completed_at", "duration_ms", "create_datetime",
+        )
+        read_only_fields = fields
+
+    def get_server_code(self, obj):
+        return obj.server.server_code if obj.server_id and obj.server else "—"
+
+    def get_server_name(self, obj):
+        return obj.server.name if obj.server_id and obj.server else "已删除服务"
+
+    def get_tool_code(self, obj):
+        return obj.tool.tool_code if obj.tool_id and obj.tool else "—"
+
+    def get_tool_name(self, obj):
+        return obj.tool.name if obj.tool_id and obj.tool else "已删除工具"
+
+    def get_actor_name(self, obj):
+        if not obj.actor_id or not obj.actor:
+            return "系统"
+        return getattr(obj.actor, "name", None) or getattr(obj.actor, "username", None) or str(obj.actor_id)
 
 
 class ProcessActionGrantSerializer(serializers.ModelSerializer):
