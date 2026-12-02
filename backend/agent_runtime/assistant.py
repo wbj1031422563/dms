@@ -1425,6 +1425,33 @@ def _mcp_json_lines(text: str) -> list[dict[str, Any]]:
     return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
 
 
+def _mcp_json_payload(result: dict[str, Any] | None) -> dict[str, Any]:
+    """Unwrap MCP structured content without trusting arbitrary free-form text."""
+    if not isinstance(result, dict):
+        return {}
+    structured = result.get("structuredContent")
+    if isinstance(structured, dict):
+        return structured
+    if isinstance(structured, list):
+        return {"items": [item for item in structured if isinstance(item, dict)]}
+    if "content" not in result:
+        return result
+    parsed = _mcp_json_lines(_mcp_text_content(result))
+    if len(parsed) == 1:
+        return parsed[0]
+    if parsed:
+        return {"items": parsed}
+    return {}
+
+
+def _mcp_payload_items(payload: dict[str, Any], *keys: str) -> list[dict[str, Any]]:
+    for key in keys:
+        value = payload.get(key)
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, dict)]
+    return []
+
+
 def _ragflow_tool(user, tool_code: str):
     tool = (
         McpTool.objects.select_related("server")
@@ -1472,6 +1499,20 @@ def _ragflow_knowledge_query(
 ) -> dict[str, Any]:
     scoped_dataset_ids = [str(item).strip() for item in (dataset_ids or []) if str(item).strip()][:20]
     scoped_document_ids = [str(item).strip() for item in (document_ids or []) if str(item).strip()][:20]
+    if not scoped_dataset_ids and _ragflow_tool(user, "ragflow_list_datasets") is not None:
+        catalog = _ragflow_mcp_call(
+            user,
+            "ragflow_list_datasets",
+            {"page": 1, "page_size": 100},
+        )
+        if catalog.get("status") != "ok":
+            return catalog
+        catalog_payload = _mcp_json_payload(catalog.get("result"))
+        datasets = _mcp_payload_items(catalog_payload, "items", "datasets", "data")
+        scoped_dataset_ids = [str(item.get("id") or item.get("dataset_id") or "").strip() for item in datasets]
+        scoped_dataset_ids = [item for item in scoped_dataset_ids if item][:20]
+        if not scoped_dataset_ids:
+            return {"status": "no_datasets", "code": "RAGFLOW_NO_DATASETS", "cards": [], "payload": {}}
     result = _ragflow_mcp_call(
         user,
         "ragflow_retrieval",
@@ -1493,12 +1534,7 @@ def _ragflow_knowledge_query(
         if "No accessible datasets found" in text:
             return {"status": "no_datasets", "code": "RAGFLOW_NO_DATASETS", "cards": [], "payload": {}}
         return {"status": "query_failed", "code": "RAGFLOW_QUERY_FAILED", "cards": [], "payload": {}}
-    try:
-        payload = json.loads(text) if text else {}
-    except (TypeError, ValueError):
-        payload = {}
-    if not isinstance(payload, dict):
-        payload = {}
+    payload = _mcp_json_payload(mcp_result)
     cards = _knowledge_source_cards(payload)
     return {"status": "ok", "code": "", "cards": cards, "payload": payload}
 
@@ -1520,15 +1556,9 @@ def _ragflow_document_preview_query(user, scope: dict[str, str], keywords: str =
     if result.get("status") != "ok":
         return result
     mcp_result = result.get("result") or {}
-    text = _mcp_text_content(mcp_result)
     if isinstance(mcp_result, dict) and mcp_result.get("isError"):
         return {"status": "query_failed", "code": "RAGFLOW_DOCUMENT_PREVIEW_FAILED", "cards": [], "payload": {}}
-    try:
-        payload = json.loads(text) if text else {}
-    except (TypeError, ValueError):
-        payload = {}
-    if not isinstance(payload, dict):
-        payload = {}
+    payload = _mcp_json_payload(mcp_result)
     document = payload.get("document") if isinstance(payload.get("document"), dict) else {}
     chunks = payload.get("chunks") if isinstance(payload.get("chunks"), list) else []
     cards = _knowledge_source_cards(
@@ -1569,15 +1599,9 @@ def _ragflow_chat_query(user, query: str, scope: dict[str, str]) -> dict[str, An
     if result.get("status") != "ok":
         return result
     mcp_result = result.get("result") or {}
-    text = _mcp_text_content(mcp_result)
     if isinstance(mcp_result, dict) and mcp_result.get("isError"):
         return {"status": "query_failed", "code": "RAGFLOW_CHAT_QUERY_FAILED", "cards": [], "payload": {}}
-    try:
-        payload = json.loads(text) if text else {}
-    except (TypeError, ValueError):
-        payload = {}
-    if not isinstance(payload, dict):
-        payload = {}
+    payload = _mcp_json_payload(mcp_result)
     reference = payload.get("reference") if isinstance(payload.get("reference"), dict) else {}
     raw_chunks = reference.get("chunks", [])
     if isinstance(raw_chunks, dict):
@@ -1607,10 +1631,12 @@ def _ragflow_catalog_query(user, tool_code: str, card_kind: str, label: str, arg
     if result.get("status") != "ok":
         return result
     mcp_result = result.get("result") or {}
-    text = _mcp_text_content(mcp_result)
     if isinstance(mcp_result, dict) and mcp_result.get("isError"):
         return {"status": "query_failed", "code": "RAGFLOW_CATALOG_FAILED", "cards": [], "payload": {}}
-    items = _mcp_json_lines(text)
+    payload = _mcp_json_payload(mcp_result)
+    items = _mcp_payload_items(payload, "items", "datasets", "chats", "documents", "docs", "chunks", "data")
+    if not items and any(key in payload for key in ("id", "dataset_id", "chat_id", "document_id", "name")):
+        items = [payload]
     cards = []
     for index, item in enumerate(items[:30]):
         item_id = str(item.get("id") or item.get("document_id") or item.get("dataset_id") or item.get("chat_id") or f"ragflow-{card_kind}-{index}")

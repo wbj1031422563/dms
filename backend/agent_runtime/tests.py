@@ -366,6 +366,59 @@ class AgentRuntimeApiTests(TestCase):
             from_agent=True,
         )
 
+    def test_portal_assistant_auto_scopes_unbounded_knowledge_query_to_visible_datasets(self):
+        self.client.force_authenticate(user=self.user)
+        server = McpServer.objects.create(
+            server_code="ragflow.knowledge.readonly",
+            name="RAGFlow知识检索",
+            transport="streamable_http",
+            endpoint_url="http://ragflow.example/mcp",
+            auth_mode="token",
+            status="active",
+            health_status="healthy",
+        )
+        McpTool.objects.create(
+            server=server,
+            tool_code="ragflow_list_datasets",
+            name="RAGFlow知识库目录",
+            risk_level="readonly",
+            status="enabled",
+            allow_agent=True,
+        )
+        retrieval_tool = McpTool.objects.create(
+            server=server,
+            tool_code="ragflow_retrieval",
+            name="RAGFlow知识检索",
+            risk_level="readonly",
+            status="enabled",
+            allow_agent=True,
+        )
+        responses = [
+            {
+                "isError": False,
+                "content": [{"type": "text", "text": json.dumps({"items": [{"id": "kb-1", "name": "制度库"}, {"id": "kb-2", "name": "规范库"}]}, ensure_ascii=False)}],
+            },
+            {
+                "isError": False,
+                "content": [{"type": "text", "text": json.dumps({"chunks": [{"id": "chunk-1", "content": "耗材领用需要先提交申请。"}]}, ensure_ascii=False)}],
+            },
+        ]
+        with patch("agent_runtime.assistant.call_registered_mcp_tool", side_effect=responses) as call_tool:
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": "查询知识库里的耗材领用制度"},
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "knowledge_query")
+        self.assertEqual(result["cards"][0]["content"], "耗材领用需要先提交申请。")
+        self.assertEqual(len(call_tool.call_args_list), 2)
+        self.assertEqual(call_tool.call_args_list[0].args[1], {"page": 1, "page_size": 100})
+        self.assertEqual(call_tool.call_args_list[1].args[0].tool_code, retrieval_tool.tool_code)
+        self.assertEqual(call_tool.call_args_list[1].args[1]["dataset_ids"], ["kb-1", "kb-2"])
+
     def test_portal_assistant_discovers_ragflow_dataset_catalog(self):
         self.client.force_authenticate(user=self.user)
         server = McpServer.objects.create(
@@ -389,7 +442,7 @@ class AgentRuntimeApiTests(TestCase):
             "agent_runtime.assistant.call_registered_mcp_tool",
             return_value={
                 "isError": False,
-                "content": [{"type": "text", "text": '{"id":"kb-1","description":"耗材制度库"}\n{"id":"kb-2","description":"办公规范库"}'}],
+                "content": [{"type": "text", "text": json.dumps({"items": [{"id": "kb-1", "description": "耗材制度库"}, {"id": "kb-2", "description": "办公规范库"}]}, ensure_ascii=False)}],
             },
         ) as call_tool:
             response = self.client.post("/api/agent-runtime/assistant/", {"message": "查询有哪些知识库"}, format="json")

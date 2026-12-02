@@ -86,7 +86,7 @@ DMS 侧建议显式执行 `python manage.py configure_ragflow_mcp --endpoint htt
 docker compose exec dvadmin3-django python manage.py configure_ragflow_mcp --endpoint http://dms-ragflow-mcp:8200/mcp --activate
 ```
 
-RAGFlow API Key 只进入网关容器，DMS 只接收 MCP Token；主 Compose 不会因为升级而自动开启这条外部调用链路。
+RAGFlow API Key 只进入网关容器，DMS 只接收 MCP Token；主 Compose 不会因为升级而自动开启这条外部调用链路。用户不提供知识库范围时，助手会先通过只读目录工具读取当前 Token 可见的知识库，再自动带范围检索；如果目录工具未授权，会明确提示需要先打开该只读能力。
 
 ## 业务动作权限
 
