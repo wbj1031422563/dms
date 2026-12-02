@@ -79,6 +79,28 @@
 						</div>
 					</el-tab-pane>
 
+					<el-tab-pane label="运行监控" name="runs">
+						<div class="agent-center__tabbar">
+							<div><h2>Agent Runtime 运行监控</h2><span>查看队列、运行、失败和超时状态；管理员取消会写入运行事件链</span></div>
+							<el-button plain :loading="runsLoading" @click="loadRuns">刷新运行</el-button>
+						</div>
+						<div class="agent-center__run-filters">
+							<el-select v-model="runStatusFilter" clearable placeholder="全部状态" @change="loadRuns"><el-option label="排队中" value="queued" /><el-option label="运行中" value="running" /><el-option label="已完成" value="completed" /><el-option label="已中断" value="interrupted" /><el-option label="已失败" value="failed" /></el-select>
+							<el-input v-model="runSceneFilter" clearable placeholder="按场景筛选，例如 portal.assistant" @keyup.enter="loadRuns" />
+							<el-button type="primary" plain @click="loadRuns">筛选</el-button>
+						</div>
+						<el-empty v-if="!runs.length" description="暂无匹配的 Agent Runtime 运行" :image-size="72" />
+						<el-table v-else :data="runs" border class="agent-center__executions" size="small">
+							<el-table-column label="状态" width="110"><template #default="{ row }"><el-tag size="small" :type="executionStatusType(row.status)">{{ executionStatusLabel(row.status) }}{{ row.is_overdue ? ' · 超时' : '' }}</el-tag></template></el-table-column>
+							<el-table-column label="运行" min-width="250"><template #default="{ row }"><strong>{{ row.title || row.scene }}</strong><small>{{ row.run_id }}</small></template></el-table-column>
+							<el-table-column label="所属用户" width="150"><template #default="{ row }">{{ row.owner?.name || '—' }}<small>{{ row.owner?.username || '' }}</small></template></el-table-column>
+							<el-table-column label="路由 / 场景" min-width="220"><template #default="{ row }"><code>{{ row.route?.code || '—' }}</code><small>{{ row.scene }}</small></template></el-table-column>
+							<el-table-column label="截止时间" width="180"><template #default="{ row }">{{ formatTime(row.deadline_at) }}</template></el-table-column>
+							<el-table-column label="错误" min-width="190"><template #default="{ row }"><span v-if="row.error_code || row.termination_reason" class="agent-center__execution-error">{{ row.error_code || row.termination_reason }}</span><span v-else>—</span></template></el-table-column>
+							<el-table-column label="操作" width="100" fixed="right"><template #default="{ row }"><el-button v-if="row.status === 'queued' || row.status === 'running'" link type="danger" @click="cancelRunAsAdmin(row)">中断</el-button><span v-else>—</span></template></el-table-column>
+						</el-table>
+					</el-tab-pane>
+
 					<el-tab-pane label="Agent 定义" name="agents">
 						<div class="agent-center__tabbar">
 							<div><h2>Agent 定义</h2><span>先登记能力，再绑定 Agent Runtime 路由</span></div>
@@ -309,7 +331,7 @@ import { onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getMcpInvocations, invokeReadonlyMcpTool, probeMcpServer, updateMcpTool, type AgentDefinition, type McpInvocation, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
-import { getAgentActionExecutions, getAssistantRouteCatalog, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AssistantRoute, type OllamaProbe } from '/@/api/agentRuntime';
+import { cancelAgentRunAsAdmin, getAgentActionExecutions, getAgentRunMonitor, getAssistantRouteCatalog, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AssistantRoute, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
 const saving = ref(false);
@@ -327,8 +349,12 @@ const servers = ref<McpServer[]>([]);
 const tools = ref<McpTool[]>([]);
 const actions = ref<ProcessAction[]>([]);
 const executions = ref<AgentActionExecution[]>([]);
+const runs = ref<AgentRun[]>([]);
 const mcpInvocations = ref<McpInvocation[]>([]);
 const executionsLoading = ref(false);
+const runsLoading = ref(false);
+const runStatusFilter = ref('');
+const runSceneFilter = ref('');
 const mcpInvocationsLoading = ref(false);
 const executionDetail = ref<AgentActionExecution | null>(null);
 const executionDialogVisible = ref(false);
@@ -431,6 +457,27 @@ async function loadExecutions() {
 	} catch (error: any) {
 		ElMessage.error(error?.msg || '执行记录加载失败');
 	} finally { executionsLoading.value = false; }
+}
+
+async function loadRuns() {
+	runsLoading.value = true;
+	try {
+		const response = await getAgentRunMonitor({ status: runStatusFilter.value || undefined, scene: runSceneFilter.value.trim() || undefined, limit: 100 });
+		runs.value = response.data?.items || [];
+	} catch (error: any) {
+		ElMessage.error(error?.msg || 'Agent 运行监控加载失败');
+	} finally { runsLoading.value = false; }
+}
+
+async function cancelRunAsAdmin(row: AgentRun) {
+	try {
+		await ElMessageBox.confirm(`确定中断“${row.title || row.scene}”吗？这会写入管理员中断事件。`, '中断 Agent 运行', { type: 'warning', confirmButtonText: '确认中断', cancelButtonText: '取消' });
+		await cancelAgentRunAsAdmin(row.run_id, 'admin_cancelled_from_agent_center');
+		ElMessage.success('运行已中断');
+		await Promise.all([loadRuns(), loadCatalog()]);
+	} catch (error: any) {
+		if (error !== 'cancel' && error !== 'close') ElMessage.error(error?.msg || '中断运行失败');
+	}
 }
 
 async function loadMcpInvocations() {
@@ -596,7 +643,7 @@ async function submitToolPolicy() {
 	} finally { toolPolicySaving.value = false; }
 }
 
-onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); });
+onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); void loadRuns(); });
 </script>
 
 <style scoped>
@@ -634,6 +681,9 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecution
 .agent-center__route span { float: right; color: var(--el-text-color-placeholder); }
 .agent-center__tool-tags, .agent-center__grant-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .agent-center__route-note { margin: 4px 0 16px; }
+.agent-center__run-filters { display: flex; align-items: center; gap: 10px; margin: 4px 0 16px; }
+.agent-center__run-filters .el-select { width: 150px; }
+.agent-center__run-filters .el-input { max-width: 320px; }
 .agent-center__grant-tags { min-height: 24px; }
 .agent-center__action-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__server-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
@@ -658,6 +708,6 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecution
 .agent-center__invoke-result { margin-top: 16px; }
 .agent-center__full { width: 100%; }
 @media (max-width: 1000px) { .agent-center__summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid { grid-template-columns: 1fr; } .agent-center__run-filters { align-items: stretch; flex-direction: column; } .agent-center__run-filters .el-select, .agent-center__run-filters .el-input { width: 100%; max-width: none; } }
 @media (max-width: 480px) { .agent-center__summary { grid-template-columns: 1fr 1fr; } .agent-center__summary-card:last-child { grid-column: 1 / -1; } .agent-center h1 { font-size: 25px; } .agent-center__tool-row { align-items: flex-start; flex-direction: column; } .agent-center__execution-detail-grid, .agent-center__invoke-grid { grid-template-columns: 1fr; } }
 </style>

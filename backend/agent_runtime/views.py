@@ -4,11 +4,14 @@ import json
 
 from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView, exception_handler
 
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse
+
+from agent_registry.permissions import AgentRegistryAdminPermission
 
 from .models import AgentActionExecution, AgentEvent, AgentRun, AgentRunStatus
 from .action_executor import ActionExecutionError, execute_process_action, serialize_action_execution
@@ -43,6 +46,12 @@ class AgentRunCreateSerializer(serializers.Serializer):
 class AgentEventQuerySerializer(serializers.Serializer):
     after_seq = serializers.IntegerField(min_value=0, required=False, default=0)
     limit = serializers.IntegerField(min_value=1, max_value=1000, required=False, default=200)
+
+
+class AgentRunMonitorQuerySerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=[("", "全部")] + list(AgentRunStatus.choices), required=False, default="")
+    scene = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
+    limit = serializers.IntegerField(min_value=1, max_value=200, required=False, default=100)
 
 
 class AgentAssistantChatSerializer(serializers.Serializer):
@@ -136,6 +145,61 @@ class AgentRunCollectionView(APIView):
         except RunTransitionError as exc:
             return ErrorResponse(msg=str(exc), code=4000, status=400)
         return DetailResponse(data=serialize_run(run), msg="运行已创建")
+
+
+class AgentRunMonitorView(APIView):
+    """Admin-only overview of durable Agent Runtime runs."""
+
+    permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
+
+    def get(self, request):
+        query = AgentRunMonitorQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        values = query.validated_data
+        queryset = AgentRun.objects.select_related("owner", "session").order_by("-create_datetime", "-id")
+        if values["status"]:
+            queryset = queryset.filter(status=values["status"])
+        if values["scene"]:
+            queryset = queryset.filter(scene=values["scene"])
+        total = queryset.count()
+        now = timezone.now()
+        items = []
+        for run in queryset[: values["limit"]]:
+            item = serialize_run(run)
+            item["owner"] = {
+                "id": run.owner_id,
+                "name": str(getattr(run.owner, "name", "") or getattr(run.owner, "username", "") or run.owner_id),
+                "username": str(getattr(run.owner, "username", "") or ""),
+            }
+            item["is_overdue"] = bool(
+                run.status in {AgentRunStatus.QUEUED, AgentRunStatus.RUNNING}
+                and run.deadline_at
+                and run.deadline_at <= now
+            )
+            items.append(item)
+        return DetailResponse(
+            data={
+                "total": total,
+                "items": items,
+                "query": {"status": values["status"], "scene": values["scene"], "limit": values["limit"]},
+            },
+            msg="Agent 运行监控已读取",
+        )
+
+
+class AgentRunAdminCancelView(APIView):
+    """Allow capability administrators to stop a stuck run with an audit reason."""
+
+    permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
+
+    def post(self, request, run_id):
+        run = get_object_or_404(AgentRun.objects.select_related("session"), run_id=run_id)
+        reason = str(request.data.get("reason") or "admin_cancelled")[:64]
+        try:
+            run = cancel_run(run, reason=reason)
+        except RunTransitionError as exc:
+            return ErrorResponse(msg=str(exc), code=4000, status=400)
+        return DetailResponse(data=serialize_run(run), msg="运行已由管理员中断")
 
 
 class AgentAssistantChatView(APIView):

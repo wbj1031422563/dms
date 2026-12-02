@@ -19,6 +19,8 @@ export interface AgentRun {
 	termination_reason: string;
 	error_code: string;
 	result: Record<string, unknown>;
+	owner?: { id: number; name: string; username?: string };
+	is_overdue?: boolean;
 }
 
 export interface AgentRunEvent {
@@ -130,6 +132,22 @@ export function createAgentRun(data: {
 
 export function getAgentRun(runId: string) {
 	return request<{ data: AgentRun }>({ url: `/api/agent-runtime/runs/${runId}/`, method: 'get' });
+}
+
+export function getAgentRunMonitor(params: { status?: string; scene?: string; limit?: number } = {}) {
+	return request<{ data: { total: number; items: AgentRun[]; query: { status: string; scene: string; limit: number } } }>({
+		url: '/api/agent-runtime/runs/monitor/',
+		method: 'get',
+		params,
+	});
+}
+
+export function cancelAgentRunAsAdmin(runId: string, reason = 'admin_cancelled') {
+	return request<{ data: AgentRun }>({
+		url: `/api/agent-runtime/runs/${runId}/admin-cancel/`,
+		method: 'post',
+		data: { reason },
+	});
 }
 
 export function startAgentRun(runId: string) {

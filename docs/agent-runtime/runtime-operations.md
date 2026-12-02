@@ -33,6 +33,17 @@ Windows 计划任务、Celery Beat、容器 Cron 或 Kubernetes CronJob 都可�
 
 本地未配置独立 Redis/Worker 时，项目现有的 Celery eager 配置仍会在当前进程执行任务，保持开发环境可用；生产环境应运行 Celery Worker，并将 `CELERY_BROKER_URL` 配置为可持久化的 Redis 或 RabbitMQ。后台队列提交失败会把运行转为 `failed`，写入 `AGENT_QUEUE_UNAVAILABLE`，不会留下“运行中但无人处理”的悬挂记录。
 
+## 运行监控
+
+智能能力中心的“运行监控”使用管理员接口：
+
+```text
+GET  /api/agent-runtime/runs/monitor/?status=running&scene=portal.assistant
+POST /api/agent-runtime/runs/{run_id}/admin-cancel/
+```
+
+监控接口只允许智能能力管理员查看全量运行，返回运行人、路由、截止时间、是否超时和错误码；普通用户不会因为该接口获得其他用户的运行详情。管理员中断会复用 `AgentRun` 状态迁移，并写入 `run.interrupted` 事件，清理任务仍由统一回收命令兜底。
+
 ## 监控字段
 
 重点关注：

@@ -128,6 +128,30 @@ class AgentRuntimeApiTests(TestCase):
         self.client.force_authenticate(user=self.other)
         self.assertEqual(self.client.get(f"/api/agent-runtime/runs/{run_id}/").status_code, 404)
 
+    def test_agent_run_monitor_is_admin_scoped_and_can_cancel_stuck_run(self):
+        admin = Users.objects.create(username="agent-runtime-admin", name="能力管理员", is_staff=True, is_active=True)
+        run = create_run(owner=self.user, scene="portal.assistant", title="监控测试")
+
+        self.client.force_authenticate(user=self.user)
+        denied = self.client.get("/api/agent-runtime/runs/monitor/")
+        self.assertEqual(denied.data["code"], 4000, denied.data)
+        self.assertIn("管理员", str(denied.data["msg"]))
+
+        self.client.force_authenticate(user=admin)
+        monitor = self.client.get("/api/agent-runtime/runs/monitor/", {"status": "queued", "scene": "portal.assistant"})
+        self.assertEqual(monitor.status_code, 200, monitor.data)
+        self.assertEqual(monitor.data["data"]["items"][0]["run_id"], str(run.run_id))
+        self.assertEqual(monitor.data["data"]["items"][0]["owner"]["username"], self.user.username)
+
+        cancelled = self.client.post(
+            f"/api/agent-runtime/runs/{run.run_id}/admin-cancel/",
+            {"reason": "admin_timeout_review"},
+            format="json",
+        )
+        self.assertEqual(cancelled.status_code, 200, cancelled.data)
+        self.assertEqual(cancelled.data["data"]["status"], AgentRunStatus.INTERRUPTED)
+        self.assertEqual(cancelled.data["data"]["termination_reason"], "admin_timeout_review")
+
     def test_run_api_requires_authentication(self):
         response = self.client.post("/api/agent-runtime/runs/", {"scene": "portal.search"}, format="json")
         self.assertIn(response.status_code, (401, 403))
