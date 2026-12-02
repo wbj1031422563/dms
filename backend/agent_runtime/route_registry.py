@@ -305,11 +305,15 @@ def find_readonly_mcp_route(user, route_code: str) -> tuple[dict[str, Any], McpT
             continue
         if route.get("model_discoverable") is False:
             return None
+        source = str(route.get("source") or "")
+        server_code = source.removeprefix("mcp:") if source.startswith("mcp:") else ""
+        if not server_code:
+            return None
         tool = (
             McpTool.objects.select_related("server")
             .filter(
                 server__status="active",
-                server__server_code=expected.split(".", 3)[2],
+                server__server_code=server_code,
                 status="enabled",
                 risk_level="readonly",
                 allow_agent=True,

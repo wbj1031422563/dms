@@ -48,6 +48,8 @@ GET /api/agent-runtime/routes/
 
 每次真实调用仍会重新检查服务状态、工具状态、Agent 开关和输入 Schema，并写入 `McpInvocation` 审计。确认级和写入级 MCP 不会因为出现在远端 `tools/list` 中就获得模型执行权限。
 
+动态路由解析必须以目录中的完整 `source` 和 `tool_code` 为准；`server_code` 可以包含点号（例如 `ragflow.knowledge.readonly`），不能通过固定层级的字符串 `split` 推断服务归属。
+
 ## 推荐扩展流程
 
 1. 在智能能力中心登记 Agent/MCP/流程动作；

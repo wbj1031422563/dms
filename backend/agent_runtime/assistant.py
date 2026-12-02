@@ -18,6 +18,7 @@ from typing import Any
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.conf import settings
 from django.db import transaction
+from django.db.utils import OperationalError, ProgrammingError
 from django.db.models import Q
 from rest_framework import serializers
 
@@ -33,7 +34,6 @@ from agent_registry.models import McpTool
 from integration_core.source_registry import build_source_registry
 from portal.task_center import build_task_center
 from portal.workspace_search import browse_workspace, search_workspace
-from dvadmin.system.menu_visibility import authorized_web_menus
 from dvadmin.system.models import Dept
 
 from .models import AgentRun, AgentRunStatus
@@ -165,20 +165,19 @@ def _navigation_target(message: str, user=None) -> dict[str, Any] | None:
     if user is None:
         return None
     try:
-        menus = (
-            authorized_web_menus(user)
-            .filter(visible=True, is_catalog=False, is_link=False, is_iframe=False)
-            .exclude(component="")
-            .order_by("sort", "id")
-        )
-        for name, path in menus.values_list("name", "web_path"):
-            menu_name = str(name or "").strip()
-            menu_path = str(path or "").strip()
-            if not menu_name or not re.fullmatch(r"/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?", menu_path):
+        route_catalog = build_assistant_route_catalog(user, limit=500)
+        for route in route_catalog.get("routes", []):
+            if not isinstance(route, dict) or route.get("intent") != "navigation" or route.get("source") != "portal_menu":
                 continue
-            if menu_name.lower() in text or menu_path.lower() in text:
+            target = route.get("target") if isinstance(route.get("target"), dict) else {}
+            menu_name = str(route.get("title") or target.get("title") or "").strip()
+            menu_path = str(target.get("path") or route.get("route_code") or "").strip()
+            aliases = [menu_name, menu_path, *(route.get("aliases") or [])]
+            if not menu_path or not re.fullmatch(r"/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?", menu_path):
+                continue
+            if any(alias and str(alias).lower() in text for alias in aliases):
                 return {"path": menu_path, "title": menu_name, "source": "portal_menu", "authorized": True}
-    except (AttributeError, TypeError, ValueError):
+    except (AttributeError, OperationalError, ProgrammingError, TypeError, ValueError):
         return None
     return None
 

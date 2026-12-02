@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSupplyRequisition
 from agent_registry.models import McpServer, McpTool, ProcessAction, ProcessActionGrant
 from dvadmin.gallery.models import GalleryAlbum, GalleryImage
-from dvadmin.system.models import Dept, Users
+from dvadmin.system.models import Dept, Menu, Role, RoleMenuPermission, Users
 
 from .models import AgentEvent, AgentRunStatus
 from .assistant import plan_assistant_request
@@ -635,6 +635,24 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result["policy"]["decision"], "allow")
         self.assertIn("dms_internal_navigation", [step["tool"] for step in result["plan"]["steps"]])
 
+    def test_portal_assistant_discovers_new_authorized_menu_navigation(self):
+        role = Role.objects.create(name="动态菜单角色", key="dynamic-menu-role")
+        self.user.role.add(role)
+        menu = Menu.objects.create(name="知识门户", web_path="/knowledge_hub", component="/knowledge/index")
+        RoleMenuPermission.objects.create(role=role, menu=menu)
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "打开知识门户"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "navigation")
+        self.assertEqual(result["cards"][0]["target"]["path"], "/knowledge_hub")
+
     def test_portal_assistant_resolves_gallery_and_restored_navigation_aliases(self):
         self.client.force_authenticate(user=self.user)
         cases = (
@@ -887,7 +905,7 @@ class AgentRuntimeApiTests(TestCase):
     @patch("agent_runtime.assistant.call_registered_mcp_tool")
     @patch("agent_runtime.assistant.select_intent")
     def test_model_can_execute_a_discovered_readonly_mcp_route(self, select_intent, call_tool):
-        server = McpServer.objects.create(server_code="dynamic-tools", name="动态工具", status="active")
+        server = McpServer.objects.create(server_code="dynamic.tools", name="动态工具", status="active")
         McpTool.objects.create(
             server=server,
             tool_code="read_status",
@@ -903,7 +921,7 @@ class AgentRuntimeApiTests(TestCase):
                 "status": "ok",
                 "intent": "mcp_readonly_query",
                 "confidence": 0.94,
-                "tool_code": "mcp.readonly.dynamic-tools.read_status",
+                "tool_code": "mcp.readonly.dynamic.tools.read_status",
                 "tool_arguments": {"query": "当前状态"},
                 "intent_source": "model",
             },
