@@ -110,7 +110,16 @@ class AgentRuntimeApiTests(TestCase):
         )
         self.assertEqual(stream.status_code, 200)
         self.assertIn("text/event-stream", stream["Content-Type"])
-        self.assertIn("event: run.created", b"".join(stream.streaming_content).decode("utf-8"))
+        self.assertEqual(stream["X-Agent-Event-Schema"], "1.0")
+        self.assertEqual(stream["X-Agent-Run-Status"], "queued")
+        stream_body = b"".join(stream.streaming_content).decode("utf-8")
+        self.assertIn("retry: 1000", stream_body)
+        self.assertIn("event: run.created", stream_body)
+        resumed = self.client.get(
+            f"/api/agent-runtime/runs/{run_id}/events/?stream=1",
+            HTTP_LAST_EVENT_ID="1",
+        )
+        self.assertNotIn("event: run.created", b"".join(resumed.streaming_content).decode("utf-8"))
         self.assertEqual(self.client.post(f"/api/agent-runtime/runs/{run_id}/start/").status_code, 200)
         cancelled = self.client.post(f"/api/agent-runtime/runs/{run_id}/cancel/", {"reason": "用户取消"}, format="json")
         self.assertEqual(cancelled.status_code, 200)

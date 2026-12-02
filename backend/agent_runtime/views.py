@@ -419,6 +419,11 @@ class AgentRunEventsView(APIView):
         query = AgentEventQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         after_seq = query.validated_data["after_seq"]
+        if after_seq == 0:
+            try:
+                after_seq = max(0, int(request.headers.get("Last-Event-ID") or 0))
+            except (TypeError, ValueError):
+                after_seq = 0
         limit = query.validated_data["limit"]
         events = list(
             AgentEvent.objects.filter(run=run, seq__gt=after_seq)
@@ -436,6 +441,7 @@ class AgentRunEventsView(APIView):
             return DetailResponse(data=payload)
 
         def stream():
+            yield "retry: 1000\n\n"
             for event in payload["events"]:
                 yield f"id: {event['seq']}\nevent: {event['event_type']}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
             if payload["terminal"] and not payload["events"]:
@@ -444,4 +450,6 @@ class AgentRunEventsView(APIView):
         response = StreamingHttpResponse(stream(), content_type="text/event-stream")
         response["Cache-Control"] = "no-cache"
         response["X-Accel-Buffering"] = "no"
+        response["X-Agent-Event-Schema"] = "1.0"
+        response["X-Agent-Run-Status"] = str(run.status)
         return response

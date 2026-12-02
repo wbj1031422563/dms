@@ -144,6 +144,7 @@ export async function streamAgentRunEvents(
 			signal,
 			headers: {
 				Accept: 'text/event-stream',
+				...(nextSeq > 0 ? { 'Last-Event-ID': String(nextSeq) } : {}),
 				...(token ? { Authorization: `JWT ${token}` } : {}),
 			},
 		});

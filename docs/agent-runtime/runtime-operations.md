@@ -21,7 +21,7 @@ Windows 计划任务、Celery Beat、容器 Cron 或 Kubernetes CronJob 都可�
 
 ## 助手后台运行与事件流
 
-门户助手请求可以携带 `background=true`：接口会先创建并启动 `AgentRun`，随后把执行交给 Celery 任务 `agent_runtime.execute_assistant_run`，接口返回 `202` 和运行标识。前端再以 `after_seq` 读取 SSE 事件，直到收到 `run.completed`、`run.interrupted` 或 `run.failed`；连接中断时可以从最后一个序号继续，不会重复执行助手。
+门户助手请求可以携带 `background=true`：接口会先创建并启动 `AgentRun`，随后把执行交给 Celery 任务 `agent_runtime.execute_assistant_run`，接口返回 `202` 和运行标识。前端再以 `after_seq` 读取 SSE 事件，直到收到 `run.completed`、`run.interrupted` 或 `run.failed`；连接中断时可以从最后一个序号继续，不会重复执行助手。事件接口同时支持标准 SSE `Last-Event-ID` 请求头，并返回 `X-Agent-Event-Schema: 1.0`。
 
 ```json
 {
