@@ -11,16 +11,8 @@
 					</div>
 				</div>
 				<div class="portal-engine__bar-actions">
-					<div v-if="!editMode && !previewMode" class="portal-engine__layout-controls">
-						<el-radio-group v-model="layoutMode" size="small" aria-label="门户布局模式" title="均衡布局只改变浏览态排列，不会修改已保存的个人栏位和排序">
-							<el-radio-button value="balanced">均衡布局</el-radio-button>
-							<el-radio-button value="fixed">固定栏位</el-radio-button>
-						</el-radio-group>
-						<span class="portal-engine__layout-summary">{{ layoutSummary }}</span>
-					</div>
 					<el-button v-if="previewMode" size="small" @click="backToEditor">返回门户维护</el-button>
 					<el-button v-if="topicCode && !previewMode" size="small" @click="goPortalHome">返回门户首页</el-button>
-					<PortalNavigation v-if="!editMode && !previewMode" :groups="navigation" placement="menu" :current-topic="topicCode" />
 					<template v-if="!topicCode && !editMode && !previewMode">
 						<PortalWorkspaceSearch />
 						<el-button :icon="ChatDotRound" aria-label="智能助手" @click="router.push('/agent-assistant')">智能助手</el-button>
@@ -43,7 +35,6 @@
 				<template #title>管理员已更新首页。当前调整仍在，可重新加载最新布局后再编辑。</template>
 				<el-button link type="primary" @click="reloadAfterConflict">重新加载并重新编辑</el-button>
 			</el-alert>
-			<PortalNavigation v-if="!editMode && !previewMode" :groups="navigation" placement="shortcuts" :current-topic="topicCode" class="portal-engine__shortcuts" />
 			<el-alert
 				v-if="previewMode"
 				title="管理员草稿预览"
@@ -77,9 +68,6 @@
 					class="portal-engine__column"
 					:style="layoutMode === 'fixed' ? { width: column.size || 'auto', flex: column.size ? '0 1 auto' : '1 1 0' } : undefined"
 				>
-					<div v-if="layoutMode === 'balanced' && displayColumns.length > 1" class="portal-engine__column-meta">
-						<span>{{ column.label }}</span><span>{{ column.items.length }} 个模块</span>
-					</div>
 					<div v-for="w in column.items" :key="w.id" class="portal-engine__card-shell" :ref="(el) => setCardElement(w.id, el)">
 						<PortalCard
 							:title="w.title"
@@ -216,10 +204,9 @@ import { useRoute, useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import { Bell, ChatDotRound, EditPen, Grid, List, Plus, Rank } from '@element-plus/icons-vue';
 import { VueDraggable } from 'vue-draggable-plus';
-import { getPortalHome, getPortalNavigation, type NavigationEntry, type NavigationGroup } from '/@/api/portal';
+import { getPortalHome } from '/@/api/portal';
 import { ensureDynamicRoutes } from '/@/router';
 import { messageCenterStore } from '/@/stores/messageCenter';
-import PortalNavigation from './PortalNavigation.vue';
 import PortalWorkspaceSearch from './PortalWorkspaceSearch.vue';
 import { usePortalPersonalLayout, type EditWidget } from './usePortalPersonalLayout';
 import PageDialog from '/@/components/page/PageDialog.vue';
@@ -237,7 +224,6 @@ const router = useRouter();
 const route = useRoute();
 const messages = messageCenterStore();
 const topicCode = computed(() => (route.name === 'portalTopic' ? String(route.params.code || '') : ''));
-const navigation = ref<NavigationGroup<NavigationEntry>[]>([]);
 let loadSequence = 0;
 const loading = ref(false);
 const page = ref<any>(null);
@@ -265,7 +251,7 @@ function setWidgetHost(id: string | number, value: unknown) {
 const slots = computed(() => page.value?.layoutConfig?.slots || []);
 const unavailableWidgets = computed(() => degraded.value.userWidgets || []);
 const {
-	displayCanvas, layoutMode, displayColumns, layoutStyle, layoutClass, layoutSummary, setCardElement,
+	displayCanvas, layoutMode, displayColumns, layoutStyle, layoutClass, setCardElement,
 } = usePortalAdaptiveLayout({ slots, widgets, widgetsBySlot });
 const {
 	saving, editMode, editCols, hiddenEdit, versionConflict, dirty, marketVisible, marketKeyword, marketLoading, marketFailed,
@@ -304,14 +290,6 @@ async function load() {
 		}).catch(() => {});
 	}
 	const pageCode = isDraftPreview ? `${code}__draft` : code;
-	navigation.value = [];
-	if (!isDraftPreview) {
-		void getPortalNavigation()
-			.then((result) => {
-				if (sequence === loadSequence && Array.isArray(result.data?.groups)) navigation.value = result.data.groups;
-			})
-			.catch(() => {});
-	}
 	try {
 		const res = await getPortalHome(code, isDraftPreview);
 		if (sequence !== loadSequence) return;
@@ -484,18 +462,6 @@ onBeforeUnmount(() => loadSequence++);
 .portal-engine__bar-actions :deep(.el-button) {
 	margin-inline-start: 0;
 }
-.portal-engine__layout-controls {
-	display: flex;
-	align-items: center;
-	gap: var(--dms-space-2);
-	min-width: 0;
-	max-width: 100%;
-}
-.portal-engine__layout-summary {
-	font-size: var(--dms-font-xs);
-	color: var(--dms-text-secondary);
-	white-space: nowrap;
-}
 .portal-engine__bar-tip {
 	margin: var(--dms-space-1) 0 0;
 	font-size: var(--dms-font-sm);
@@ -509,9 +475,6 @@ onBeforeUnmount(() => loadSequence++);
 	margin-bottom: var(--dms-space-3);
 }
 .portal-engine__preview-tip {
-	margin-bottom: var(--dms-space-3);
-}
-.portal-engine__shortcuts {
 	margin-bottom: var(--dms-space-3);
 }
 .portal-engine__columns {
@@ -538,14 +501,6 @@ onBeforeUnmount(() => loadSequence++);
 	flex-direction: column;
 	gap: var(--dms-card-gap);
 	min-width: 0;
-}
-.portal-engine__column-meta {
-	display: flex;
-	justify-content: space-between;
-	gap: var(--dms-space-2);
-	padding: 0 var(--dms-space-1) var(--dms-space-1);
-	font-size: var(--dms-font-xs);
-	color: var(--dms-text-secondary);
 }
 .portal-engine__card-shell {
 	width: 100%;
@@ -730,14 +685,6 @@ onBeforeUnmount(() => loadSequence++);
 	}
 	.portal-engine__bar-actions {
 		justify-content: flex-start;
-	}
-	.portal-engine__layout-controls {
-		width: 100%;
-		align-items: flex-start;
-		flex-direction: column;
-	}
-	.portal-engine__layout-summary {
-		white-space: normal;
 	}
 	.portal-engine__bar-actions .el-button {
 		flex: 1 1 auto;
