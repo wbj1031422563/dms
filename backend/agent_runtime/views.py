@@ -60,7 +60,15 @@ class AgentAssistantChatSerializer(serializers.Serializer):
             raise serializers.ValidationError("knowledge_scope.dataset_id 格式不正确。")
         if not dataset_id:
             return None
-        return {"dataset_id": dataset_id, "dataset_name": str(value.get("dataset_name") or "").strip()[:160]}
+        document_id = str(value.get("document_id") or "").strip()
+        if document_id and (len(document_id) > 128 or not all(char.isalnum() or char in "_-" for char in document_id)):
+            raise serializers.ValidationError("knowledge_scope.document_id 格式不正确。")
+        return {
+            "dataset_id": dataset_id,
+            "dataset_name": str(value.get("dataset_name") or "").strip()[:160],
+            "document_id": document_id,
+            "document_name": str(value.get("document_name") or "").strip()[:160],
+        }
 
 
 class AgentCapabilityProbeSerializer(serializers.Serializer):

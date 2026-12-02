@@ -25,7 +25,7 @@
 							<span>{{ activityLabel }}</span>
 						</div>
 						<div class="assistant-chat__bar-actions">
-							<el-tag v-if="knowledgeScope" size="small" type="success" effect="plain">知识库：{{ knowledgeScope.dataset_name || knowledgeScope.dataset_id }}</el-tag>
+									<el-tag v-if="knowledgeScope" size="small" type="success" effect="plain">{{ knowledgeScope.document_id ? `文档：${knowledgeScope.document_name || knowledgeScope.document_id}` : `知识库：${knowledgeScope.dataset_name || knowledgeScope.dataset_id}` }}</el-tag>
 							<el-tag v-if="activeRunId" size="small" effect="plain">运行 {{ activeRunId.slice(0, 8) }}</el-tag>
 						</div>
 					</div>
@@ -144,7 +144,7 @@
 
 					<div class="assistant-chat__composer">
 						<div v-if="knowledgeScope" class="assistant-knowledge-scope">
-							<span>后续问题将限定在“{{ knowledgeScope.dataset_name || knowledgeScope.dataset_id }}”内检索</span>
+							<span>{{ knowledgeScope.document_id ? `后续问题将限定在“${knowledgeScope.document_name || knowledgeScope.document_id}”文档内检索` : `后续问题将限定在“${knowledgeScope.dataset_name || knowledgeScope.dataset_id}”知识库内检索` }}</span>
 							<el-button link type="primary" size="small" @click="clearKnowledgeScope">清除范围</el-button>
 						</div>
 						<div class="assistant-prompts" aria-label="快捷问题">
@@ -212,13 +212,14 @@
 					</div>
 				</template>
 				<div v-if="selectedKnowledgeCard" class="assistant-knowledge-drawer">
-					<div class="assistant-knowledge-drawer__title-row"><div><h2>{{ selectedKnowledgeCard.title }}</h2><p>{{ selectedKnowledgeCard.dataset_name || '知识库' }} · {{ selectedKnowledgeCard.source || 'RAGFlow' }}</p></div><el-button plain size="small" :icon="CopyDocument" @click="copyKnowledgeSource(selectedKnowledgeCard)">复制片段</el-button></div>
+					<div class="assistant-knowledge-drawer__title-row"><div><h2>{{ selectedKnowledgeCard.title }}</h2><p>{{ selectedKnowledgeCard.dataset_name || '知识库' }} · {{ selectedKnowledgeCard.source || 'RAGFlow' }}</p></div><div class="assistant-knowledge-drawer__actions"><el-button v-if="selectedKnowledgeCard.kind === 'knowledge_document'" type="primary" plain size="small" @click="previewKnowledgeDocument">查看文档片段</el-button><el-button plain size="small" :icon="CopyDocument" @click="copyKnowledgeSource(selectedKnowledgeCard)">复制片段</el-button></div></div>
 					<el-descriptions :column="1" border size="small" class="assistant-knowledge-drawer__meta">
 							<el-descriptions-item v-if="selectedKnowledgeCard.kind !== 'knowledge_document'" label="相似度">{{ selectedKnowledgeCard.score !== null && selectedKnowledgeCard.score !== undefined ? Number(selectedKnowledgeCard.score).toFixed(4) : '未返回' }}</el-descriptions-item>
 							<el-descriptions-item v-if="selectedKnowledgeCard.kind !== 'knowledge_document'" label="引用序号">{{ selectedKnowledgeCard.citation?.rank || '—' }}</el-descriptions-item>
 						<el-descriptions-item v-if="selectedKnowledgeCard.citation?.page" label="页码">{{ selectedKnowledgeCard.citation.page }}</el-descriptions-item>
 						<el-descriptions-item v-if="selectedKnowledgeCard.citation?.document_id" label="文档 ID"><code>{{ selectedKnowledgeCard.citation.document_id }}</code></el-descriptions-item>
 						<el-descriptions-item v-if="selectedKnowledgeCard.citation?.chunk_id" label="片段 ID"><code>{{ selectedKnowledgeCard.citation.chunk_id }}</code></el-descriptions-item>
+						<el-descriptions-item v-if="selectedKnowledgeCard.citation?.position" label="原文位置">{{ formatCitationPosition(selectedKnowledgeCard.citation.position) }}</el-descriptions-item>
 							<template v-if="selectedKnowledgeCard.kind === 'knowledge_document'">
 								<el-descriptions-item label="文档类型">{{ selectedKnowledgeCard.metadata?.type || '未返回' }}</el-descriptions-item>
 								<el-descriptions-item label="解析状态">{{ selectedKnowledgeCard.metadata?.run || '未返回' }}{{ selectedKnowledgeCard.metadata?.progress !== undefined ? ` · ${selectedKnowledgeCard.metadata.progress}%` : '' }}</el-descriptions-item>
@@ -265,7 +266,7 @@ const messages = ref<ChatMessage[]>([
 const messageListRef = ref<HTMLElement>();
 const abortController = ref<AbortController>();
 let heartbeatTimer: number | undefined;
-const knowledgeScope = ref<{ dataset_id: string; dataset_name?: string } | null>(null);
+const knowledgeScope = ref<{ dataset_id: string; dataset_name?: string; document_id?: string; document_name?: string } | null>(null);
 
 const quickPrompts = ['打开任务中心', '打开耗材库存', '我有哪些待办？', '查知识库里的耗材领用规定', '我能发起哪些流程？', '探测当前 Agent 能力', '找一下耗材相关系统'];
 const SAFE_INTERNAL_PATHS = new Set([
@@ -304,6 +305,7 @@ function toolStatusLabel(status?: string) { return ({ completed: '已完成', de
 function toolStatusType(status?: string) { return ({ completed: 'success', denied: 'warning', failed: 'danger', started: 'info' } as Record<string, any>)[status || ''] || 'info'; }
 function cardTitle(card: AssistantCard) { return card.title || card.name || card.source_code || '未命名结果'; }
 function knowledgeCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'knowledge_source'); }
+function formatCitationPosition(position: unknown) { return Array.isArray(position) ? position.join(', ') : String(position || '未返回'); }
 function openKnowledgeSource(card: AssistantCard, fallbackRank?: number) {
 	selectedKnowledgeCard.value = {
 		...card,
@@ -464,6 +466,12 @@ async function openCard(card: AssistantCard) {
 		return;
 	}
 	if (card.kind === 'knowledge_document') {
+		knowledgeScope.value = {
+			dataset_id: String(card.scope?.dataset_id || knowledgeScope.value?.dataset_id || ''),
+			dataset_name: String(card.scope?.dataset_name || knowledgeScope.value?.dataset_name || ''),
+			document_id: String(card.id || ''),
+			document_name: String(card.title || ''),
+		};
 		openKnowledgeSource({
 			...card,
 			content: card.description || 'RAGFlow 未返回文档摘要',
@@ -481,9 +489,17 @@ async function openCard(card: AssistantCard) {
 	}
 }
 
+function previewKnowledgeDocument() {
+	const card = selectedKnowledgeCard.value;
+	if (!card || card.kind !== 'knowledge_document') return;
+	knowledgeDrawerVisible.value = false;
+	draft.value = '查看当前文档内容';
+	void send();
+}
+
 function clearKnowledgeScope() {
 	knowledgeScope.value = null;
-	ElMessage.info('已清除知识库范围，后续检索将使用全部可访问知识库');
+	ElMessage.info('已清除知识库和文档范围，后续检索将使用全部可访问知识库');
 }
 
 onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(heartbeatTimer); });

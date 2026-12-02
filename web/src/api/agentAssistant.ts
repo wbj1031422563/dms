@@ -83,7 +83,7 @@ export function sendAssistantMessage(data: {
 	session_id?: string;
 	request_id?: string;
 	deadline_seconds?: number;
-	knowledge_scope?: { dataset_id: string; dataset_name?: string } | null;
+	knowledge_scope?: { dataset_id: string; dataset_name?: string; document_id?: string; document_name?: string } | null;
 }) {
 	return request<{ data: AssistantRunResult }>({ url: '/api/agent-runtime/assistant/', method: 'post', data });
 }

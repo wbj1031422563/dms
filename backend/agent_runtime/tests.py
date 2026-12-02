@@ -379,6 +379,69 @@ class AgentRuntimeApiTests(TestCase):
             from_agent=True,
         )
 
+    def test_portal_assistant_previews_selected_ragflow_document_chunks(self):
+        self.client.force_authenticate(user=self.user)
+        server = McpServer.objects.create(
+            server_code="ragflow.knowledge.readonly",
+            name="RAGFlow知识检索",
+            transport="streamable_http",
+            endpoint_url="http://ragflow.example/mcp",
+            auth_mode="token",
+            status="active",
+            health_status="healthy",
+        )
+        tool = McpTool.objects.create(
+            server=server,
+            tool_code="ragflow_list_document_chunks",
+            name="RAGFlow文档片段预览",
+            risk_level="readonly",
+            status="enabled",
+            allow_agent=True,
+        )
+        payload = {
+            "document": {"id": "doc-1", "name": "耗材管理制度.pdf", "type": "pdf", "progress": 100},
+            "chunks": [
+                {
+                    "id": "chunk-1",
+                    "content": "耗材领用应先提交申请。",
+                    "document_name": "耗材管理制度.pdf",
+                    "positions": [1, 2],
+                }
+            ],
+            "pagination": {"total_chunks": 12},
+        }
+        with patch(
+            "agent_runtime.assistant.call_registered_mcp_tool",
+            return_value={"isError": False, "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]},
+        ) as call_tool:
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {
+                    "message": "查看当前文档内容",
+                    "knowledge_scope": {
+                        "dataset_id": "kb-1",
+                        "dataset_name": "制度库",
+                        "document_id": "doc-1",
+                        "document_name": "耗材管理制度.pdf",
+                    },
+                },
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "knowledge_document_preview")
+        self.assertEqual(result["cards"][0]["kind"], "knowledge_source")
+        self.assertEqual(result["cards"][0]["citation"]["document_id"], "doc-1")
+        self.assertEqual(result["cards"][0]["citation"]["position"], [1, 2])
+        self.assertEqual(result["execution"]["knowledge_document_preview"]["chunk_count"], 12)
+        call_tool.assert_called_once_with(
+            tool,
+            {"dataset_id": "kb-1", "document_id": "doc-1", "page": 1, "page_size": 20},
+            user=self.user,
+            from_agent=True,
+        )
+
     def test_read_only_follow_up_reuses_previous_query_context(self):
         context = {
             "last_request": {

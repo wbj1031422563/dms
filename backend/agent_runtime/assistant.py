@@ -64,6 +64,7 @@ READ_ONLY_INTENTS = {
     "knowledge_datasets",
     "knowledge_chats",
     "knowledge_documents",
+    "knowledge_document_preview",
 }
 NAVIGATION_VERBS = ("打开", "进入", "跳转到", "前往", "带我去", "导航到", "去")
 NAVIGATION_TARGETS = (
@@ -248,7 +249,7 @@ def _contextual_read_intent(message: str, context: dict[str, Any] | None = None)
     if not isinstance(last_request, dict):
         return None
     last_intent = str(last_request.get("intent") or "")
-    return last_intent if last_intent in {"knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "portal_search", "office_supply_catalog", "office_supply_requisitions", "task_center"} else None
+    return last_intent if last_intent in {"knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "knowledge_document_preview", "portal_search", "office_supply_catalog", "office_supply_requisitions", "task_center"} else None
 
 
 def _contextual_query_message(message: str, context: dict[str, Any] | None = None) -> str:
@@ -279,7 +280,21 @@ def _knowledge_scope(context: dict[str, Any] | None = None) -> dict[str, str]:
     dataset_id = str(scope.get("dataset_id") or "").strip()
     if not dataset_id or len(dataset_id) > 128 or not all(char.isalnum() or char in "_-" for char in dataset_id):
         return {}
-    return {"dataset_id": dataset_id, "dataset_name": str(scope.get("dataset_name") or "").strip()[:160]}
+    document_id = str(scope.get("document_id") or "").strip()
+    if document_id and (len(document_id) > 128 or not all(char.isalnum() or char in "_-" for char in document_id)):
+        document_id = ""
+    return {
+        "dataset_id": dataset_id,
+        "dataset_name": str(scope.get("dataset_name") or "").strip()[:160],
+        "document_id": document_id,
+        "document_name": str(scope.get("document_name") or "").strip()[:160],
+    }
+
+
+def _looks_like_knowledge_document_preview(message: str) -> bool:
+    text = str(message or "").strip().lower()
+    preview_terms = ("预览文档", "预览当前文档", "查看文档内容", "查看当前文档", "展开文档", "文档片段", "文档原文", "原文位置", "引用位置")
+    return any(term in text for term in preview_terms)
 
 
 def _looks_like_knowledge_catalog(message: str) -> str | None:
@@ -465,6 +480,8 @@ def _classify(message: str, context: dict[str, Any] | None = None, user=None) ->
     if _direct_action(text, ("修改这个", "删除这个", "更新这个", "保存这个", "帮我修改", "帮我删除", "写入数据")):
         return "business_write"
     knowledge_catalog_intent = _looks_like_knowledge_catalog(message)
+    if _looks_like_knowledge_document_preview(message):
+        return "knowledge_document_preview"
     if knowledge_catalog_intent:
         return knowledge_catalog_intent
     if _knowledge_scope(context) and not any(keyword in text for keyword in ("发起", "创建", "提交", "审批", "修改", "删除", "保存")):
@@ -996,6 +1013,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         scope = _knowledge_scope(context)
         parameters["knowledge_scope"] = scope
         parameters["dataset_ids"] = [scope["dataset_id"]] if scope else []
+        parameters["document_ids"] = [scope["document_id"]] if scope.get("document_id") else []
         steps.append(
             {
                 "id": "ragflow-retrieval",
@@ -1006,6 +1024,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
                     "page_size": 6,
                     "top_k": 64,
                     **({"dataset_ids": parameters["dataset_ids"]} if parameters["dataset_ids"] else {}),
+                    **({"document_ids": parameters["document_ids"]} if parameters["document_ids"] else {}),
                 },
             }
         )
@@ -1018,6 +1037,22 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         parameters["knowledge_scope"] = scope
         if scope:
             steps.append({"id": "ragflow-document-catalog", "tool": "ragflow_list_documents", "input": {"dataset_id": scope["dataset_id"], "page": 1, "page_size": 100}})
+    elif intent == "knowledge_document_preview":
+        scope = _knowledge_scope(context)
+        parameters["knowledge_scope"] = scope
+        if scope.get("dataset_id") and scope.get("document_id"):
+            steps.append(
+                {
+                    "id": "ragflow-document-preview",
+                    "tool": "ragflow_list_document_chunks",
+                    "input": {
+                        "dataset_id": scope["dataset_id"],
+                        "document_id": scope["document_id"],
+                        "page": 1,
+                        "page_size": 20,
+                    },
+                }
+            )
     elif intent == "flow_details":
         steps.append({"id": "catalog-lookup", "tool": "dms_office_supply_catalog_lookup", "input": parameters["draft_form"]})
     elif intent == "draft_save" and policy["decision"] == "allow":
@@ -1278,8 +1313,14 @@ def _ragflow_mcp_call(user, tool_code: str, arguments: dict[str, Any]) -> dict[s
     return {"status": "ok", "code": "", "result": result, "cards": [], "payload": {}}
 
 
-def _ragflow_knowledge_query(user, query: str, dataset_ids: list[str] | None = None) -> dict[str, Any]:
+def _ragflow_knowledge_query(
+    user,
+    query: str,
+    dataset_ids: list[str] | None = None,
+    document_ids: list[str] | None = None,
+) -> dict[str, Any]:
     scoped_dataset_ids = [str(item).strip() for item in (dataset_ids or []) if str(item).strip()][:20]
+    scoped_document_ids = [str(item).strip() for item in (document_ids or []) if str(item).strip()][:20]
     result = _ragflow_mcp_call(
         user,
         "ragflow_retrieval",
@@ -1289,6 +1330,7 @@ def _ragflow_knowledge_query(user, query: str, dataset_ids: list[str] | None = N
             "page_size": 6,
             "top_k": 64,
             **({"dataset_ids": scoped_dataset_ids} if scoped_dataset_ids else {}),
+            **({"document_ids": scoped_document_ids} if scoped_document_ids else {}),
         },
     )
     if result.get("status") != "ok":
@@ -1307,6 +1349,56 @@ def _ragflow_knowledge_query(user, query: str, dataset_ids: list[str] | None = N
     if not isinstance(payload, dict):
         payload = {}
     cards = _knowledge_source_cards(payload)
+    return {"status": "ok", "code": "", "cards": cards, "payload": payload}
+
+
+def _ragflow_document_preview_query(user, scope: dict[str, str]) -> dict[str, Any]:
+    result = _ragflow_mcp_call(
+        user,
+        "ragflow_list_document_chunks",
+        {
+            "dataset_id": scope["dataset_id"],
+            "document_id": scope["document_id"],
+            "page": 1,
+            "page_size": 20,
+        },
+    )
+    if result.get("status") != "ok":
+        return result
+    mcp_result = result.get("result") or {}
+    text = _mcp_text_content(mcp_result)
+    if isinstance(mcp_result, dict) and mcp_result.get("isError"):
+        return {"status": "query_failed", "code": "RAGFLOW_DOCUMENT_PREVIEW_FAILED", "cards": [], "payload": {}}
+    try:
+        payload = json.loads(text) if text else {}
+    except (TypeError, ValueError):
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    document = payload.get("document") if isinstance(payload.get("document"), dict) else {}
+    chunks = payload.get("chunks") if isinstance(payload.get("chunks"), list) else []
+    cards = _knowledge_source_cards(
+        {
+            "chunks": [
+                {
+                    **chunk,
+                    "dataset_name": scope.get("dataset_name", ""),
+                    "document_name": chunk.get("document_name") or scope.get("document_name") or document.get("name", ""),
+                }
+                for chunk in chunks
+                if isinstance(chunk, dict)
+            ]
+        }
+    )
+    for card in cards:
+        card["citation"]["dataset_id"] = scope["dataset_id"]
+        card["citation"]["document_id"] = scope["document_id"]
+    payload["document"] = {
+        **document,
+        "id": document.get("id") or scope["document_id"],
+        "name": document.get("name") or scope.get("document_name", ""),
+        "dataset_id": document.get("dataset_id") or scope["dataset_id"],
+    }
     return {"status": "ok", "code": "", "cards": cards, "payload": payload}
 
 
@@ -1566,7 +1658,12 @@ def _execute_intent(
     if intent == "knowledge_query":
         query = plan["parameters"].get("query") or _knowledge_query(message)
         scope = plan["parameters"].get("knowledge_scope") or {}
-        result = _ragflow_knowledge_query(user, query, plan["parameters"].get("dataset_ids") or [])
+        result = _ragflow_knowledge_query(
+            user,
+            query,
+            plan["parameters"].get("dataset_ids") or [],
+            plan["parameters"].get("document_ids") or [],
+        )
         payload = result.get("payload") or {}
         cards = result.get("cards") or []
         pagination = payload.get("pagination") if isinstance(payload, dict) else {}
@@ -1590,6 +1687,37 @@ def _execute_intent(
         else:
             scope_hint = f"（限定知识库：{scope.get('dataset_name') or scope.get('dataset_id')}）" if scope else ""
             answer = f"我通过 RAGFlow 找到 {total} 条与“{query}”相关的知识片段{scope_hint}，下面展示 {len(cards)} 条来源。回答只依据这些检索结果整理，不会改变业务数据或权限。"
+        return intent, answer, cards, None
+
+    if intent == "knowledge_document_preview":
+        scope = plan["parameters"].get("knowledge_scope") or {}
+        if not scope.get("dataset_id"):
+            return intent, "请先查询并选择一个 RAGFlow 知识库，再选择要预览的文档。", [], None
+        if not scope.get("document_id"):
+            return intent, "请先在知识库文档目录中选择一个文档，再预览它的解析片段。", [], None
+        result = _ragflow_document_preview_query(user, scope)
+        cards = result.get("cards") or []
+        payload = result.get("payload") or {}
+        pagination = payload.get("pagination") if isinstance(payload, dict) else {}
+        total = pagination.get("total_chunks", len(cards)) if isinstance(pagination, dict) else len(cards)
+        execution_meta["knowledge_document_preview"] = {
+            "provider": "ragflow",
+            "status": result.get("status"),
+            "dataset_id": scope.get("dataset_id"),
+            "document_id": scope.get("document_id"),
+            "document_name": scope.get("document_name") or (payload.get("document") or {}).get("name", ""),
+            "chunk_count": total,
+        }
+        if result.get("status") == "not_configured":
+            answer = "当前还没有启用 RAGFlow 文档片段预览工具，请先在智能能力中心完成工具授权。"
+        elif result.get("status") == "denied":
+            answer = "RAGFlow 已连接，但当前 MCP 工具策略禁止 Agent 读取文档片段。请由智能能力管理员打开只读预览工具。"
+        elif result.get("status") != "ok":
+            answer = "RAGFlow 暂时无法返回该文档的解析片段，请检查文档解析状态或稍后重试。"
+        elif not cards:
+            answer = "该文档当前没有可预览的解析片段，可能仍在解析中或尚未建立索引。"
+        else:
+            answer = f"已读取文档“{scope.get('document_name') or (payload.get('document') or {}).get('name') or scope['document_id']}”的 {total} 个解析片段，下面可以展开查看内容和引用位置。"
         return intent, answer, cards, None
 
     if intent in {"knowledge_datasets", "knowledge_chats", "knowledge_documents"}:
