@@ -522,11 +522,19 @@ onBeforeUnmount(() => loadSequence++);
 .portal-engine__columns--balanced {
 	display: grid;
 	grid-template-columns: repeat(var(--portal-column-count, 1), minmax(0, 1fr));
-	align-items: start;
+	align-items: stretch;
 }
 .portal-engine__columns--balanced .portal-engine__column {
 	width: auto !important;
 	flex: none !important;
+}
+.portal-engine__columns--balanced .portal-engine__card-shell {
+	display: flex;
+	flex: 1 1 0;
+	min-height: min-content;
+}
+.portal-engine__columns--balanced .portal-engine__card-shell :deep(.portal-card) {
+	height: 100%;
 }
 .portal-engine__column {
 	display: flex;
