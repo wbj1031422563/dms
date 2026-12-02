@@ -89,7 +89,7 @@
 
 					<el-tab-pane label="运行监控" name="runs">
 						<div class="agent-center__tabbar">
-							<div><h2>Agent Runtime 运行监控</h2><span>查看队列、运行、失败和超时状态；管理员取消会写入运行事件链</span></div>
+							<div><h2>Agent Runtime 运行监控</h2><span>查看队列、运行、失败和超时状态；管理员取消会写入运行事件链</span><small v-if="lastRunRefreshAt" class="agent-center__refresh-note">自动刷新已开启 · 最近更新 {{ formatTime(lastRunRefreshAt) }}</small></div>
 							<el-button plain :loading="runsLoading" @click="loadRuns">刷新运行</el-button>
 						</div>
 						<div class="agent-center__run-summary">
@@ -383,7 +383,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getMcpInvocations, invokeReadonlyMcpTool, probeMcpServer, updateMcpTool, type AgentDefinition, type McpInvocation, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
@@ -418,6 +418,7 @@ const runDetail = ref<AgentRun | null>(null);
 const runEvents = ref<AgentRunEvent[]>([]);
 const runEventsLoading = ref(false);
 const runDialogVisible = ref(false);
+const lastRunRefreshAt = ref<string | null>(null);
 const mcpInvocationsLoading = ref(false);
 const mcpStatusFilter = ref('');
 const mcpSourceFilter = ref('');
@@ -450,6 +451,7 @@ const agentRules: FormRules = { code: [{ required: true, message: '请输入 Age
 const serverRules: FormRules = { server_code: [{ required: true, message: '请输入 MCP 标识', trigger: 'blur' }], name: [{ required: true, message: '请输入服务名称', trigger: 'blur' }] };
 const actionRules: FormRules = { action_code: [{ required: true, message: '请输入动作标识', trigger: 'blur' }], name: [{ required: true, message: '请输入动作名称', trigger: 'blur' }], scene: [{ required: true, message: '请输入业务场景', trigger: 'blur' }], system_code: [{ required: true, message: '请输入子系统标识', trigger: 'blur' }] };
 const grantRules: FormRules = { subject_key: [{ required: true, message: '请输入主体标识', trigger: 'blur' }] };
+let runtimeRefreshTimer: number | undefined;
 const summaryCards = [
 	{ key: 'agents', label: 'Agent 定义', hint: '已登记能力' },
 	{ key: 'published_agents', label: '已发布 Agent', hint: '可参与路由' },
@@ -532,6 +534,7 @@ async function loadRuns() {
 		const response = await getAgentRunMonitor({ status: runStatusFilter.value || undefined, scene: runSceneFilter.value.trim() || undefined, limit: 100 });
 		runs.value = response.data?.items || [];
 		Object.assign(runSummary, response.data?.summary || { total: 0, active: 0, failed: 0, overdue: 0, by_status: {} });
+		lastRunRefreshAt.value = new Date().toISOString();
 	} catch (error: any) {
 		ElMessage.error(error?.msg || 'Agent 运行监控加载失败');
 	} finally { runsLoading.value = false; }
@@ -725,7 +728,13 @@ async function submitToolPolicy() {
 	} finally { toolPolicySaving.value = false; }
 }
 
-onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); void loadRuns(); });
+onMounted(() => {
+	void loadCatalog(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); void loadRuns();
+	runtimeRefreshTimer = window.setInterval(() => {
+		if (activeTab.value === 'runs' && !runsLoading.value) void loadRuns();
+	}, 30000);
+});
+onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRefreshTimer); });
 </script>
 
 <style scoped>
@@ -752,6 +761,7 @@ onMounted(() => { void loadCatalog(); void loadOllamaProbe(); void loadExecution
 .agent-center__card { border-radius: 14px; }
 .agent-center__tabbar { align-items: center; margin-bottom: 16px; }
 .agent-center__tabbar h2 { margin: 0; color: var(--el-text-color-primary); font-size: 18px; }
+.agent-center__refresh-note { display: block; margin-top: 6px; color: var(--el-text-color-placeholder); font-size: 11px; }
 .agent-center__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .agent-center__item { min-width: 0; padding: 16px; border: 1px solid var(--el-border-color-lighter); border-radius: 12px; background: var(--el-fill-color-lighter); }
 .agent-center__item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
