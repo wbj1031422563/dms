@@ -25,6 +25,8 @@ from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSup
 from business_flow.modules.office_supplies.serializers import OfficeSupplyRequisitionCreateUpdateSerializer
 from business_flow.modules.office_supplies.services import submit_requisition_for_agent
 from agent_registry.action_services import authorize_process_action, build_agent_action_catalog, get_process_action
+from agent_registry.mcp_client import McpClientError, call_registered_mcp_tool
+from agent_registry.models import McpTool
 from integration_core.source_registry import build_source_registry
 from portal.task_center import build_task_center
 from portal.workspace_search import browse_workspace, search_workspace
@@ -56,6 +58,7 @@ READ_ONLY_INTENTS = {
     "capability",
     "office_supply_catalog",
     "office_supply_requisitions",
+    "knowledge_query",
 }
 NAVIGATION_VERBS = ("打开", "进入", "跳转到", "前往", "带我去", "导航到", "去")
 NAVIGATION_TARGETS = (
@@ -85,6 +88,22 @@ CAPABILITY_PROBE_KEYWORDS = (
     "信号提纯",
     "记忆模块",
     "规划模块",
+)
+KNOWLEDGE_QUERY_KEYWORDS = (
+    "知识库",
+    "知识检索",
+    "知识问答",
+    "制度",
+    "规范",
+    "操作手册",
+    "用户手册",
+    "操作指南",
+    "文档中",
+    "政策",
+    "标准",
+    "规章",
+    "SOP",
+    "RAGFlow",
 )
 IDENTITY_KEYWORDS = ("你是谁", "你是什么", "介绍一下自己", "你能做什么", "你可以做什么")
 ACTION_CATALOG_KEYWORDS = (
@@ -179,6 +198,18 @@ def _looks_like_compound_readonly(message: str) -> bool:
     has_supply = any(keyword in text for keyword in ("耗材", "库存", "耗材内容", "耗材目录", "耗材台账"))
     has_write = any(keyword in text for keyword in ("发起", "创建", "新建", "提交", "修改", "删除", "保存", "确认提交"))
     return has_task and has_supply and not has_write
+
+
+def _looks_like_knowledge_query(message: str) -> bool:
+    text = str(message or "").strip().lower()
+    if any(keyword.lower() in text for keyword in KNOWLEDGE_QUERY_KEYWORDS):
+        return not any(keyword in text for keyword in ("创建", "发起", "提交", "审批", "修改", "删除"))
+    return any(text.startswith(prefix) for prefix in ("如何", "怎么", "什么是", "为什么", "依据什么", "按照什么规定")) and len(text) >= 4
+
+
+def _knowledge_query(message: str) -> str:
+    text = re.sub(r"^\s*(?:请|请帮我|帮我|麻烦|查询|搜索|检索|查一下|看一下)\s*", "", str(message or "").strip(), flags=re.IGNORECASE)
+    return text[:500].strip() or str(message or "").strip()[:500]
 
 
 def _parse_draft_form(message: str, context: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -343,6 +374,8 @@ def _classify(message: str, context: dict[str, Any] | None = None) -> str:
         return "approval_action"
     if _direct_action(text, ("修改这个", "删除这个", "更新这个", "保存这个", "帮我修改", "帮我删除", "写入数据")):
         return "business_write"
+    if _looks_like_knowledge_query(message):
+        return "knowledge_query"
     if any(keyword in text for keyword in ("耗材目录", "耗材台账", "耗材库存", "有哪些耗材", "查看耗材", "查询耗材")):
         return "office_supply_catalog"
     if any(keyword in text for keyword in ("我的耗材申请", "耗材申请记录", "领用记录", "申请单号")):
@@ -863,6 +896,16 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         steps.append({"id": "office-supply-catalog", "tool": "dms_office_supply_catalog_lookup", "input": {"query": parameters["query"]}})
     elif intent == "office_supply_requisitions":
         steps.append({"id": "office-supply-requisitions", "tool": "dms_office_supply_requisition_list", "input": {"scope": "mine"}})
+    elif intent == "knowledge_query":
+        parameters["query"] = _knowledge_query(message)
+        parameters["dataset_ids"] = []
+        steps.append(
+            {
+                "id": "ragflow-retrieval",
+                "tool": "ragflow_retrieval",
+                "input": {"question": parameters["query"], "page": 1, "page_size": 6, "top_k": 64},
+            }
+        )
     elif intent == "flow_details":
         steps.append({"id": "catalog-lookup", "tool": "dms_office_supply_catalog_lookup", "input": parameters["draft_form"]})
     elif intent == "draft_save" and policy["decision"] == "allow":
@@ -1000,6 +1043,92 @@ def _action_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
         for item in payload.get("actions", [])[:20]
         if isinstance(item, dict)
     ]
+
+
+RAGFLOW_SERVER_CODE = "ragflow.knowledge.readonly"
+
+
+def _mcp_text_content(result: dict[str, Any] | None) -> str:
+    blocks = result.get("content", []) if isinstance(result, dict) else []
+    if not isinstance(blocks, list):
+        return ""
+    texts = []
+    for block in blocks:
+        if isinstance(block, dict) and block.get("type") == "text":
+            text = str(block.get("text") or "").strip()
+            if text:
+                texts.append(text)
+    return "\n".join(texts)
+
+
+def _knowledge_source_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    chunks = payload.get("chunks", []) if isinstance(payload, dict) else []
+    cards = []
+    for index, chunk in enumerate(chunks[:6]):
+        if not isinstance(chunk, dict):
+            continue
+        raw_snippet = chunk.get("content") or chunk.get("content_with_weight") or chunk.get("highlight") or ""
+        if isinstance(raw_snippet, (dict, list)):
+            raw_snippet = json.dumps(raw_snippet, ensure_ascii=False)
+        snippet = re.sub(r"\s+", " ", str(raw_snippet)).strip()[:520]
+        dataset_name = str(chunk.get("dataset_name") or "").strip()
+        document_name = str(chunk.get("document_name") or chunk.get("document_keyword") or "").strip()
+        title = document_name or dataset_name or "RAGFlow 知识片段"
+        score = chunk.get("similarity")
+        if score is None:
+            score = chunk.get("score") or chunk.get("vector_similarity")
+        cards.append(
+            {
+                "kind": "knowledge_source",
+                "id": str(chunk.get("chunk_id") or chunk.get("id") or f"ragflow-source-{index}"),
+                "title": title[:160],
+                "dataset_name": dataset_name[:160],
+                "document_name": document_name[:160],
+                "snippet": snippet,
+                "score": score,
+                "source": "RAGFlow",
+            }
+        )
+    return cards
+
+
+def _ragflow_knowledge_query(user, query: str) -> dict[str, Any]:
+    tool = (
+        McpTool.objects.select_related("server")
+        .filter(
+            server__server_code=RAGFLOW_SERVER_CODE,
+            server__status="active",
+            tool_code="ragflow_retrieval",
+            status="enabled",
+        )
+        .first()
+    )
+    if tool is None:
+        return {"status": "not_configured", "code": "RAGFLOW_TOOL_NOT_REGISTERED", "cards": [], "payload": {}}
+    try:
+        result = call_registered_mcp_tool(
+            tool,
+            {"question": query, "page": 1, "page_size": 6, "top_k": 64},
+            user=user,
+        )
+    except McpClientError as exc:
+        return {"status": "unavailable", "code": exc.code, "cards": [], "payload": {}}
+    except Exception:
+        return {"status": "unavailable", "code": "RAGFLOW_QUERY_FAILED", "cards": [], "payload": {}}
+
+    text = _mcp_text_content(result)
+    if isinstance(result, dict) and result.get("isError"):
+        if "No accessible datasets found" in text:
+            return {"status": "no_datasets", "code": "RAGFLOW_NO_DATASETS", "cards": [], "payload": {}}
+        return {"status": "query_failed", "code": "RAGFLOW_QUERY_FAILED", "cards": [], "payload": {}}
+    try:
+        payload = json.loads(text) if text else {}
+    except (TypeError, ValueError):
+        payload = {}
+    if not isinstance(payload, dict):
+        payload = {}
+    cards = _knowledge_source_cards(payload)
+    return {"status": "ok", "code": "", "cards": cards, "payload": payload}
 
 
 def _execute_intent(
@@ -1221,6 +1350,32 @@ def _execute_intent(
         payload = _my_office_supply_requisitions(user)
         answer = f"我查到你可查看的耗材领用申请 {payload['total']} 条，展示最近 {len(payload['items'])} 条。"
         return intent, answer, _office_supply_requisition_cards(payload), None
+
+    if intent == "knowledge_query":
+        query = plan["parameters"].get("query") or _knowledge_query(message)
+        result = _ragflow_knowledge_query(user, query)
+        payload = result.get("payload") or {}
+        cards = result.get("cards") or []
+        pagination = payload.get("pagination") if isinstance(payload, dict) else {}
+        total = pagination.get("total_chunks", len(cards)) if isinstance(pagination, dict) else len(cards)
+        execution_meta["knowledge"] = {
+            "provider": "ragflow",
+            "query": query,
+            "status": result.get("status"),
+            "source_count": len(cards),
+            "total_chunks": total,
+        }
+        if result.get("status") == "not_configured":
+            answer = "当前智能能力中心还没有启用 RAGFlow 知识检索工具。你可以先在 MCP 管理中完成连接探测和工具授权。"
+        elif result.get("status") == "no_datasets":
+            answer = "RAGFlow 已连接，但当前账号没有可访问的知识库。请先在 RAGFlow 中创建或授权知识库，并完成文档索引。"
+        elif result.get("status") != "ok":
+            answer = "RAGFlow 知识检索暂时不可用。本次没有调用写入能力，你可以稍后重试或检查 MCP 健康状态。"
+        elif not cards:
+            answer = f"RAGFlow 已完成检索，但没有找到与“{query}”相关的知识片段。可以换一个更具体的关键词继续搜索。"
+        else:
+            answer = f"我通过 RAGFlow 找到 {total} 条与“{query}”相关的知识片段，下面展示 {len(cards)} 条来源。回答只依据这些检索结果整理，不会改变业务数据或权限。"
+        return intent, answer, cards, None
 
     if intent == "flow_submit_request":
         if plan["policy"]["decision"] == "deny":
@@ -1463,6 +1618,7 @@ def execute_portal_assistant(run: AgentRun, user, message: str) -> AgentRun:
                 "command_id": execution_meta.get("command_id"),
                 "session_state": execution_meta.get("session_state"),
                 "action_authorization": plan["parameters"].get("action_authorization"),
+                "execution": execution_meta,
                 "answer_source": "model" if answer_synthesis.get("status") == "ok" else "deterministic",
                 "answer_synthesis": {
                     key: answer_synthesis.get(key)

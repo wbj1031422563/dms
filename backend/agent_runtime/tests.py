@@ -1,4 +1,5 @@
 from datetime import timedelta
+import json
 from unittest.mock import patch
 
 from django.test import TestCase, override_settings
@@ -6,7 +7,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSupplyRequisition
-from agent_registry.models import ProcessActionGrant
+from agent_registry.models import McpServer, McpTool, ProcessActionGrant
 from dvadmin.system.models import Dept, Users
 
 from .models import AgentEvent, AgentRunStatus
@@ -183,6 +184,59 @@ class AgentRuntimeApiTests(TestCase):
         result = response.data["data"]["result"]
         self.assertEqual(result["intent"], "assistant_identity")
         self.assertIn("DMS 智能助手", result["answer"])
+
+    def test_portal_assistant_routes_knowledge_query_to_ragflow_with_sources(self):
+        self.client.force_authenticate(user=self.user)
+        server = McpServer.objects.create(
+            server_code="ragflow.knowledge.readonly",
+            name="RAGFlow知识检索",
+            transport="streamable_http",
+            endpoint_url="http://ragflow.example/mcp",
+            auth_mode="token",
+            status="active",
+            health_status="healthy",
+        )
+        tool = McpTool.objects.create(
+            server=server,
+            tool_code="ragflow_retrieval",
+            name="RAGFlow知识检索",
+            risk_level="readonly",
+            status="enabled",
+        )
+        payload = {
+            "chunks": [
+                {
+                    "chunk_id": "chunk-1",
+                    "content": "耗材领用应先提交申请，并按照部门审批规则完成审批。",
+                    "dataset_name": "制度库",
+                    "document_name": "耗材管理制度",
+                    "similarity": 0.91,
+                }
+            ],
+            "pagination": {"total_chunks": 1},
+        }
+        with patch(
+            "agent_runtime.assistant.call_registered_mcp_tool",
+            return_value={"isError": False, "content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}]},
+        ) as call_tool:
+            response = self.client.post(
+                "/api/agent-runtime/assistant/",
+                {"message": "查询知识库里的耗材领用制度"},
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "knowledge_query")
+        self.assertEqual(result["plan"]["policy"]["decision"], "allow")
+        self.assertEqual(result["cards"][0]["kind"], "knowledge_source")
+        self.assertEqual(result["cards"][0]["title"], "耗材管理制度")
+        self.assertEqual(result["execution"]["knowledge"]["provider"], "ragflow")
+        call_tool.assert_called_once_with(
+            tool,
+            {"question": "知识库里的耗材领用制度", "page": 1, "page_size": 6, "top_k": 64},
+            user=self.user,
+        )
 
     def test_action_catalog_exposes_only_authorized_process_actions(self):
         self.client.force_authenticate(user=self.user)

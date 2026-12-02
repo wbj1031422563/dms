@@ -8,7 +8,7 @@
 					<div>
 						<p class="assistant-header__eyebrow">DMS Copilot · Portal Assistant</p>
 						<h1>智能助手</h1>
-					<p class="assistant-header__intro">从门户出发，查询待办、搜索系统、探测 Agent 能力，并按授权协助发起和管理业务流程。</p>
+					<p class="assistant-header__intro">从门户出发，查询待办、搜索系统、检索制度文档、探测 Agent 能力，并按授权协助发起和管理业务流程。</p>
 					</div>
 				</div>
 				<div class="assistant-header__actions">
@@ -40,21 +40,36 @@
 									<span v-else class="assistant-typing" aria-label="正在生成"><i></i><i></i><i></i></span>
 								</div>
 								<div v-if="message.cards?.length" class="assistant-card-list">
-									<button
-										v-for="card in message.cards"
-										:key="`${card.kind}-${card.id || card.source_code || card.title}`"
-										class="assistant-result-card"
-										:class="{ 'is-actionable': isActionableCard(card) }"
-										:disabled="!isActionableCard(card)"
-										@click="openCard(card)"
-									>
-										<span class="assistant-result-card__icon">{{ cardIcon(card.kind) }}</span>
-										<span class="assistant-result-card__content">
-											<strong>{{ cardTitle(card) }}</strong>
-											<small>{{ cardSubtitle(card) }}</small>
-										</span>
-										<el-icon v-if="isActionableCard(card)"><ArrowRight /></el-icon>
-									</button>
+									<template v-for="card in message.cards" :key="`${card.kind}-${card.id || card.source_code || card.title}`">
+										<button
+											v-if="card.kind !== 'knowledge_source'"
+											class="assistant-result-card"
+											:class="{ 'is-actionable': isActionableCard(card) }"
+											:disabled="!isActionableCard(card)"
+											@click="openCard(card)"
+										>
+											<span class="assistant-result-card__icon">{{ cardIcon(card.kind) }}</span>
+											<span class="assistant-result-card__content">
+												<strong>{{ cardTitle(card) }}</strong>
+												<small>{{ cardSubtitle(card) }}</small>
+											</span>
+											<el-icon v-if="isActionableCard(card)"><ArrowRight /></el-icon>
+										</button>
+									</template>
+								</div>
+								<div v-if="knowledgeCards(message.cards).length" class="assistant-knowledge-sources">
+									<div class="assistant-knowledge-sources__header">
+										<strong>RAGFlow 来源</strong>
+										<el-tag size="small" type="info">只读引用</el-tag>
+									</div>
+									<article v-for="(card, index) in knowledgeCards(message.cards)" :key="`knowledge-${card.id || index}`" class="assistant-knowledge-source">
+										<span class="assistant-knowledge-source__index">{{ String(index + 1).padStart(2, '0') }}</span>
+										<div class="assistant-knowledge-source__body">
+											<strong>{{ card.title }}</strong>
+											<small>{{ card.dataset_name || '知识库' }} · {{ card.source || 'RAGFlow' }}{{ card.score ? ` · 相似度 ${Number(card.score).toFixed(2)}` : '' }}</small>
+											<p>{{ card.snippet || '未返回片段摘要' }}</p>
+										</div>
+									</article>
 								</div>
 								<div v-if="message.actionPlan?.steps?.length" class="assistant-action-plan">
 									<div class="assistant-action-plan__header">
@@ -161,12 +176,13 @@
 							<li><span class="assistant-capability-list__icon">P</span><div><strong>能力探测</strong><small>盘点感知、提纯、记忆和规划链路</small></div></li>
 							<li><span class="assistant-capability-list__icon">F</span><div><strong>流程动作</strong><small>查看当前账号可用动作，按授权进入流程</small></div></li>
 							<li><span class="assistant-capability-list__icon">C</span><div><strong>耗材提交</strong><small>确认后提交当前会话草稿</small></div></li>
+									<li><span class="assistant-capability-list__icon">R</span><div><strong>RAGFlow 知识检索</strong><small>查询制度、规范和操作文档，并展示原始来源片段</small></div></li>
 						</ul>
 					</el-card>
 
 					<el-alert class="assistant-side__notice" type="info" :closable="false" show-icon>
 						<template #title>安全边界</template>
-						当前执行权限范围内的查询，也支持先保存可撤回的耗材待提交草稿；只有明确输入“确认提交耗材申请”后才会提交审批，不会自动审批、删除或修改已提交数据。
+						当前执行权限范围内的查询，也支持只读检索 RAGFlow 知识片段；只有明确输入“确认提交耗材申请”后才会提交审批，不会自动审批、删除或修改已提交数据。
 					</el-alert>
 				</aside>
 			</main>
@@ -193,13 +209,13 @@ const activeRunId = ref('');
 const status = ref<AgentRunStatus | 'idle'>('idle');
 const sending = ref(false);
 const messages = ref<ChatMessage[]>([
-	{ id: 'welcome', role: 'assistant', content: '你好，我是 DMS 智能助手。你可以让我查待办、找系统、看公告，或者了解当前哪些系统已经接入统一能力。', createdAt: new Date() },
+	{ id: 'welcome', role: 'assistant', content: '你好，我是 DMS 智能助手。你可以让我查待办、找系统、看公告、检索制度文档，或者了解当前哪些系统已经接入统一能力。', createdAt: new Date() },
 ]);
 const messageListRef = ref<HTMLElement>();
 const abortController = ref<AbortController>();
 let heartbeatTimer: number | undefined;
 
-const quickPrompts = ['打开任务中心', '打开耗材库存', '我有哪些待办？', '我能发起哪些流程？', '探测当前 Agent 能力', '找一下耗材相关系统'];
+const quickPrompts = ['打开任务中心', '打开耗材库存', '我有哪些待办？', '查知识库里的耗材领用规定', '我能发起哪些流程？', '探测当前 Agent 能力', '找一下耗材相关系统'];
 const SAFE_INTERNAL_PATHS = new Set([
 	'/portal-home',
 	'/task-center',
@@ -226,9 +242,10 @@ const activityLabel = computed(() => {
 
 function sleep(milliseconds: number) { return new Promise((resolve) => window.setTimeout(resolve, milliseconds)); }
 function formatTime(value: Date) { return value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
-function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', process_action: '流' } as Record<string, string>)[kind] || '•'; }
+function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', process_action: '流', knowledge_source: '知' } as Record<string, string>)[kind] || '•'; }
 function probeStatusType(status: string) { return ({ available: 'success', guarded: 'warning', planned: 'info', blocked: 'danger' } as Record<string, any>)[status] || 'info'; }
 function cardTitle(card: AssistantCard) { return card.title || card.name || card.source_code || '未命名结果'; }
+function knowledgeCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'knowledge_source'); }
 function cardSubtitle(card: AssistantCard) {
 	if (card.kind === 'task') return `${card.source || '任务'} · ${card.status_label || '状态未知'}`;
 	if (card.kind === 'app') return `${card.system_code || '应用'} · ${card.verification_status || '待确认'}`;
@@ -344,7 +361,7 @@ function resetConversation() {
 	sessionId.value = '';
 	activeRunId.value = '';
 	status.value = 'idle';
-	messages.value = [{ id: `welcome-${Date.now()}`, role: 'assistant', content: '已开启新会话。你可以问我待办、系统、公告和统一能力。', createdAt: new Date() }];
+	messages.value = [{ id: `welcome-${Date.now()}`, role: 'assistant', content: '已开启新会话。你可以问我待办、系统、公告、制度文档和统一能力。', createdAt: new Date() }];
 	draft.value = '';
 }
 
@@ -430,6 +447,16 @@ onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(hea
 .assistant-result-card.is-actionable:hover { border-color: var(--el-color-primary-light-5); box-shadow: 0 5px 14px rgb(36 107 254 / 9%); transform: translateY(-1px); }
 .assistant-result-card__icon { display: grid; flex: none; width: 27px; height: 27px; place-items: center; border-radius: 8px; background: #f0f5ff; color: var(--el-color-primary); font-size: 11px; font-weight: 800; }
 .assistant-result-card__content { min-width: 0; flex: 1; }.assistant-result-card__content strong, .assistant-result-card__content small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.assistant-result-card__content small { margin-top: 3px; color: var(--el-text-color-secondary); font-size: 11px; }
+.assistant-knowledge-sources { margin-top: 10px; padding: 12px 13px; border: 1px solid #d7e5f5; border-radius: 12px; background: linear-gradient(180deg, #f8fbff, #f4f8fd); }
+.assistant-knowledge-sources__header { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--el-text-color-primary); font-size: 12px; }
+.assistant-knowledge-source { display: flex; gap: 10px; padding: 11px 0 2px; border-top: 1px solid #e5edf7; }
+.assistant-knowledge-source:first-of-type { margin-top: 10px; border-top: 0; }
+.assistant-knowledge-source__index { display: grid; flex: none; width: 25px; height: 25px; place-items: center; border-radius: 8px; background: #e7f0ff; color: var(--el-color-primary); font-size: 10px; font-weight: 800; }
+.assistant-knowledge-source__body { min-width: 0; }
+.assistant-knowledge-source__body strong, .assistant-knowledge-source__body small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-knowledge-source__body strong { color: var(--el-text-color-primary); font-size: 12px; }
+.assistant-knowledge-source__body small { margin-top: 3px; color: var(--el-text-color-secondary); font-size: 10px; }
+.assistant-knowledge-source__body p { display: -webkit-box; margin: 6px 0 0; overflow: hidden; color: var(--el-text-color-regular); font-size: 11px; line-height: 1.55; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .assistant-empty { display: grid; height: 100%; min-height: 300px; place-items: center; color: var(--el-text-color-placeholder); }
 .assistant-chat__composer { padding: 13px 20px 18px; border-top: 1px solid var(--el-border-color-lighter); background: #fcfdff; }
 .assistant-prompts { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 10px; }.assistant-prompts button { padding: 7px 11px; border: 1px solid var(--el-border-color); border-radius: 99px; background: var(--el-bg-color); color: var(--el-text-color-secondary); cursor: pointer; font-size: 12px; }.assistant-prompts button:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); }
