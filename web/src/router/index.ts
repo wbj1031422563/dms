@@ -99,6 +99,11 @@ export function formatTwoStageRoutes(arr: any) {
 
 const frameOutRoutes = staticRoutes.map(item => item.path)
 
+function canAccessProtectedRoute(to: any) {
+    if (!to.meta?.requiresAgentRegistryAdmin) return true;
+    return Boolean(userInfos.value?.is_agent_registry_admin);
+}
+
 let routeInitialization: Promise<unknown> | undefined;
 
 export async function ensureDynamicRoutes(showLoading = true) {
@@ -144,7 +149,21 @@ router.beforeEach(async (to, from, next) => {
             next('/home');
             NProgress.done();
         }else if(token &&  frameOutRoutes.includes(to.path) ){
-            next()
+            if (to.meta?.requiresAgentRegistryAdmin) {
+                try {
+                    // Static routes bypass dynamic-route initialization. Refresh
+                    // the server-side capability snapshot before guarding them.
+                    await useUserInfo(pinia).getApiUserInfo();
+                } catch {
+                    next({ path: '/401' });
+                    return;
+                }
+            }
+            if (canAccessProtectedRoute(to)) {
+                next()
+            } else {
+                next({ path: '/401' })
+            }
         } else {
             const storesRoutesList = useRoutesList(pinia);
             const {routesList} = storeToRefs(storesRoutesList);

@@ -8,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from django.db import connection
 from django.db.models import Q
 from application import dispatch
+from agent_registry.permissions import is_agent_registry_admin
 from dvadmin.system.models import Users, Role, Dept
 from dvadmin.system.views.role import RoleSerializer
 from dvadmin.utils.json_response import ErrorResponse, DetailResponse, SuccessResponse
@@ -289,6 +290,8 @@ class UserViewSet(CustomModelViewSet):
             "avatar": user.avatar,
             "dept": user.dept_id,
             "is_superuser": user.is_superuser,
+            "is_staff": user.is_staff,
+            "is_agent_registry_admin": is_agent_registry_admin(user),
             "role": user.role.values_list('id', flat=True),
             "pwd_change_count":user.pwd_change_count
         }

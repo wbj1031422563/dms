@@ -9,6 +9,7 @@ bound ProcessAction.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import time
@@ -55,6 +56,7 @@ _MCP_RETRYABLE_FAILURE_CODES = frozenset({
     "MCP_UNAVAILABLE",
     "MCP_UPSTREAM_RETRYABLE",
 })
+logger = logging.getLogger(__name__)
 
 
 def _is_sensitive_audit_key(key: Any) -> bool:
@@ -194,7 +196,7 @@ def _begin_mcp_audit(tool, arguments: dict[str, Any], user, *, source: str, acti
             started_at=started_at,
         )
     except Exception:
-        # An audit write must never make a valid MCP call unavailable.
+        logger.exception("MCP audit start failed for tool=%s", getattr(tool, "tool_code", ""))
         return None
 
 
@@ -213,7 +215,7 @@ def _finish_mcp_audit(invocation, *, status: str, result: Any = None, error_code
     try:
         invocation.save(update_fields=("status", "result", "error_code", "error_message", "completed_at", "duration_ms", "update_datetime"))
     except Exception:
-        # A telemetry failure must not turn a completed upstream call into an error.
+        logger.exception("MCP audit completion failed for invocation=%s", getattr(invocation, "pk", None))
         return
 
 
@@ -410,7 +412,9 @@ def _validate_endpoint(endpoint_url: str, config: McpClientSettings) -> tuple[st
     hostname = parsed.hostname.lower()
     if config.require_https and parsed.scheme != "https":
         raise McpClientError("MCP_HTTPS_REQUIRED", "当前环境只允许通过 HTTPS 连接 MCP 服务。")
-    if config.allowed_hosts and hostname not in config.allowed_hosts:
+    if not config.allowed_hosts:
+        raise McpClientError("MCP_HOST_NOT_ALLOWED", "MCP 出站连接未配置允许的服务主机。")
+    if hostname not in config.allowed_hosts:
         raise McpClientError("MCP_HOST_NOT_ALLOWED", "MCP 主机不在服务端允许的连接范围内。")
     return parsed.geturl(), hostname
 
@@ -564,6 +568,15 @@ def probe_mcp_server(server) -> dict[str, Any]:
     }
 
 
+def _mark_server_health(server, status: str) -> None:
+    """Persist the last observed upstream health without exposing credentials."""
+    if getattr(server, "health_status", None) == status:
+        return
+    server.health_status = status
+    server.last_health_checked_at = timezone.now()
+    server.save(update_fields=("health_status", "last_health_checked_at", "update_datetime"))
+
+
 def call_registered_mcp_tool(
     tool,
     arguments: dict[str, Any] | None = None,
@@ -593,10 +606,20 @@ def call_registered_mcp_tool(
         run_id=run_id,
         request_id=request_id,
     )
+    if invocation is None and bool(getattr(settings, "MCP_AUDIT_FAIL_CLOSED", True)) and effective_source in {"agent_runtime", "process_action"}:
+        raise McpClientError("MCP_AUDIT_UNAVAILABLE", "MCP 调用审计暂不可用，已阻止 Agent 或流程调用。")
 
     try:
         if server.status != "active":
             raise McpClientError("MCP_SERVER_INACTIVE", "MCP 服务尚未启用。")
+        circuit = mcp_circuit_status(server)
+        if circuit["state"] == "open":
+            raise McpClientError(
+                "MCP_CIRCUIT_OPEN",
+                f"MCP 服务连续异常，已暂时熔断，请在 {circuit['retry_after_seconds']} 秒后重试或先执行健康探测。",
+            )
+        if (from_agent or action_code) and server.health_status != "healthy":
+            raise McpClientError("MCP_SERVER_UNHEALTHY", "MCP 服务尚未通过最近一次健康检查，暂不允许 Agent 或流程调用。")
         if tool.status != "enabled":
             raise McpClientError("MCP_TOOL_DISABLED", "MCP 工具尚未启用。")
         if from_agent and not bool(getattr(tool, "allow_agent", False)):
@@ -610,12 +633,6 @@ def call_registered_mcp_tool(
             if not authorization.get("allowed"):
                 raise McpClientError("MCP_ACTION_DENIED", authorization.get("reason") or "当前用户未获得 MCP 动作授权。")
         _validate_mcp_arguments(getattr(tool, "input_schema", {}), payload)
-        circuit = mcp_circuit_status(server)
-        if circuit["state"] == "open":
-            raise McpClientError(
-                "MCP_CIRCUIT_OPEN",
-                f"MCP 服务连续异常，已暂时熔断，请在 {circuit['retry_after_seconds']} 秒后重试或先执行健康探测。",
-            )
         rate_limit = _consume_mcp_rate_limit(server, user)
         if not rate_limit["allowed"]:
             raise McpClientError(
@@ -624,10 +641,13 @@ def call_registered_mcp_tool(
             )
         result = _call_mcp_tool_with_retry(server, tool, payload)
         clear_mcp_circuit(server)
+        _mark_server_health(server, "healthy")
     except McpClientError as exc:
         if exc.code in _MCP_UPSTREAM_FAILURE_CODES:
-            _record_mcp_circuit_failure(server)
-        denied_codes = {"MCP_AGENT_DENIED", "MCP_ACTION_REQUIRED", "MCP_ACTION_DENIED", "MCP_SERVER_INACTIVE", "MCP_TOOL_DISABLED", "MCP_ARGUMENTS_INVALID", "MCP_CIRCUIT_OPEN", "MCP_RATE_LIMITED"}
+            circuit = _record_mcp_circuit_failure(server)
+            if circuit["state"] == "open":
+                _mark_server_health(server, "unhealthy")
+        denied_codes = {"MCP_AGENT_DENIED", "MCP_ACTION_REQUIRED", "MCP_ACTION_DENIED", "MCP_SERVER_INACTIVE", "MCP_SERVER_UNHEALTHY", "MCP_TOOL_DISABLED", "MCP_ARGUMENTS_INVALID", "MCP_CIRCUIT_OPEN", "MCP_RATE_LIMITED"}
         audit_status = "denied" if exc.code in denied_codes else "timeout" if exc.code == "MCP_TIMEOUT" else "failed"
         _finish_mcp_audit(invocation, status=audit_status, error_code=exc.code, error_message=exc.message)
         raise

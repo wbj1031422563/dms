@@ -4,7 +4,7 @@ from rest_framework.test import APIClient
 from dvadmin.system.models import Dept, Users
 from dvadmin3_flow.models import FlowData, FlowInfo, FlowRecord
 
-from .task_center import build_task_center
+from .task_center import build_task_center, build_task_center_page
 
 
 TASK_CENTER_URL = "/api/portal/task-center/"
@@ -78,3 +78,14 @@ class PortalTaskCenterTests(TestCase):
             "initiated": 0,
             "completed": 0,
         })
+
+    def test_page_pagination_reports_total_without_materializing_all_items(self):
+        first = self._flow(start_user=self.employee, assignee=self.reviewer)
+        second = self._flow(start_user=self.employee, assignee=self.reviewer)
+
+        page = build_task_center_page(self.employee, "initiated", offset=1, limit=1)
+
+        self.assertEqual(page["total"], 2)
+        self.assertFalse(page["has_more"])
+        self.assertEqual(len(page["items"]), 1)
+        self.assertIn(page["items"][0]["flow_id"], {first.id, second.id})

@@ -9,6 +9,8 @@ export interface UserInfosState {
 	id: '',
 	avatar: string;
 	is_superuser: boolean,
+	is_staff: boolean,
+	is_agent_registry_admin: boolean,
 	username: string;
 	name: string;
 	email: string;

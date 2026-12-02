@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import uuid
 from typing import Any, Callable
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 import requests
 from django.conf import settings
@@ -177,11 +177,18 @@ def _rest_route(action, payload: dict[str, Any], user, execution_id: str) -> Any
     parsed = urlparse(route_url)
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise ActionExecutionError("ACTION_ROUTE_INVALID", "REST 动作地址必须是 HTTP/HTTPS 地址。")
+    if parsed.username or parsed.password:
+        raise ActionExecutionError("ACTION_ROUTE_INVALID", "REST 动作地址不能内嵌用户名或密码。")
+    query_keys = {key.lower() for key in parse_qs(parsed.query).keys()}
+    if query_keys.intersection({"token", "access_token", "api_key", "apikey", "secret"}):
+        raise ActionExecutionError("ACTION_ROUTE_SECRET", "REST 动作凭据不能通过 URL 查询参数传递。")
     allowed_hosts = getattr(settings, "AGENT_ACTION_REST_ALLOWED_HOSTS", ())
     if isinstance(allowed_hosts, str):
         allowed_hosts = tuple(item.strip().lower() for item in allowed_hosts.split(",") if item.strip())
     allowed_hosts = tuple(str(item).lower() for item in (allowed_hosts or ()))
-    if allowed_hosts and parsed.hostname.lower() not in allowed_hosts:
+    if not allowed_hosts:
+        raise ActionExecutionError("ACTION_ROUTE_HOST_DENIED", "REST 动作出站连接未配置允许的服务主机。")
+    if parsed.hostname.lower() not in allowed_hosts:
         raise ActionExecutionError("ACTION_ROUTE_HOST_DENIED", "REST 动作目标主机不在允许范围内。")
     method = str(route.get("method") or "POST").upper()
     if method not in {"GET", "POST", "PUT", "PATCH", "DELETE"}:

@@ -158,7 +158,7 @@ def _dynamic_mcp_routes() -> list[dict[str, Any]]:
                 aliases=(tool.name, tool.tool_code, tool.server.name, tool.server.server_code),
                 input_schema=_safe_schema(tool.input_schema if isinstance(tool.input_schema, dict) else {}),
                 output_schema={},
-                model_discoverable=route_health != "unavailable",
+                model_discoverable=route_health == "ready",
                 health_status=route_health,
                 health_reason="MCP 服务健康检查通过" if route_health == "ready" else "MCP 服务尚未完成健康检查" if route_health == "unknown" else "MCP 服务健康检查失败",
             ).as_dict()
@@ -313,6 +313,7 @@ def find_readonly_mcp_route(user, route_code: str) -> tuple[dict[str, Any], McpT
             McpTool.objects.select_related("server")
             .filter(
                 server__status="active",
+                server__health_status="healthy",
                 server__server_code=server_code,
                 status="enabled",
                 risk_level="readonly",

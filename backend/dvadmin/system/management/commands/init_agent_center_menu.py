@@ -3,7 +3,7 @@
 用法：
   python manage.py init_agent_center_menu
 
-任务中心面向所有已登记角色；智能能力中心只授予 admin 角色，接口层仍会再次校验权限。
+任务中心面向所有已登记角色；智能能力中心授予统一智能能力管理员角色，接口层仍会再次校验权限。
 """
 
 from django.core.management.base import BaseCommand
@@ -14,6 +14,10 @@ class Command(BaseCommand):
     help = "初始化任务中心和智能能力中心菜单，并按角色授权"
 
     def handle(self, *args, **options):
+        from agent_registry.permissions import (
+            AGENT_REGISTRY_ADMIN_ROLE_KEYS,
+            AGENT_REGISTRY_ADMIN_ROLE_NAMES,
+        )
         from dvadmin.system.models import Menu, Role, RoleMenuPermission
 
         with transaction.atomic():
@@ -73,7 +77,9 @@ class Command(BaseCommand):
             for role in Role.objects.all():
                 RoleMenuPermission.objects.get_or_create(role=role, menu=catalog)
                 RoleMenuPermission.objects.get_or_create(role=role, menu=menus["taskCenter"])
-                if role.key == "admin":
+                if role.key in AGENT_REGISTRY_ADMIN_ROLE_KEYS or role.name in AGENT_REGISTRY_ADMIN_ROLE_NAMES:
                     RoleMenuPermission.objects.get_or_create(role=role, menu=menus["agentCenter"])
+                else:
+                    RoleMenuPermission.objects.filter(role=role, menu=menus["agentCenter"]).delete()
 
         self.stdout.write(self.style.SUCCESS("完成。请重新登录或刷新菜单缓存。"))

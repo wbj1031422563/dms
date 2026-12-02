@@ -15,6 +15,7 @@ from dvadmin.system.models import Dept, Menu, Role, RoleMenuPermission, Users
 
 from .models import AgentEvent, AgentRunStatus
 from .assistant import plan_assistant_request
+from .route_registry import build_assistant_route_catalog, find_readonly_mcp_route
 from .services import (
     RunTransitionError,
     append_event,
@@ -44,6 +45,27 @@ class AgentRuntimeServiceTests(TestCase):
         self.assertEqual([event.event_type for event in events], ["run.created", "run.running", "output.delta", "run.completed"])
         self.assertEqual(serialize_event(events[-1])["status"], "completed")
         self.assertEqual(run.result, {"answer": "完成"})
+
+    def test_unknown_mcp_health_is_not_model_discoverable(self):
+        server = McpServer.objects.create(
+            server_code="unknown-health-tools",
+            name="待检查工具",
+            status="active",
+            health_status="unknown",
+        )
+        tool = McpTool.objects.create(
+            server=server,
+            tool_code="read_workspace",
+            name="读取工作区",
+            status="enabled",
+            risk_level="readonly",
+            allow_agent=True,
+        )
+
+        routes = build_assistant_route_catalog(self.user)["routes"]
+        route = next(item for item in routes if item.get("tool_code") == tool.tool_code)
+        self.assertFalse(route["model_discoverable"])
+        self.assertIsNone(find_readonly_mcp_route(self.user, route["code"]))
 
     def test_provider_event_is_normalized_before_persisting(self):
         run = create_run(owner=self.user, scene="provider.stream")
@@ -986,6 +1008,7 @@ class AgentRuntimeApiTests(TestCase):
             name="路由工具服务",
             endpoint_url="https://secret.example/mcp",
             status="active",
+            health_status="healthy",
         )
         tool = McpTool.objects.create(
             server=server,
@@ -1025,7 +1048,7 @@ class AgentRuntimeApiTests(TestCase):
     @patch("agent_runtime.assistant.call_registered_mcp_tool")
     @patch("agent_runtime.assistant.select_intent")
     def test_model_can_execute_a_discovered_readonly_mcp_route(self, select_intent, call_tool):
-        server = McpServer.objects.create(server_code="dynamic.tools", name="动态工具", status="active")
+        server = McpServer.objects.create(server_code="dynamic.tools", name="动态工具", status="active", health_status="healthy")
         McpTool.objects.create(
             server=server,
             tool_code="read_status",

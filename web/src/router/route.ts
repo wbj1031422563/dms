@@ -192,6 +192,7 @@ export const staticRoutes: Array<RouteRecordRaw> = [
 		component: () => import('/@/views/agentCenter/index.vue'),
 		meta: {
 			title: '智能能力中心',
+			requiresAgentRegistryAdmin: true,
 		},
 	},
 	// 注意：「页面引导管理」已改为后端菜单驱动（帮助中心 → 页面引导，dvadmin_system_menu），

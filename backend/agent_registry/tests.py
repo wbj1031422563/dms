@@ -10,10 +10,18 @@ from django.db import IntegrityError
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from dvadmin.system.models import Users
+from dvadmin.system.models import Role, Users
 
 from .action_services import authorize_process_action
-from .mcp_client import McpClientError, call_registered_mcp_tool, clear_mcp_circuit, mcp_circuit_status, probe_mcp_server
+from .mcp_client import (
+    McpClientError,
+    McpClientSettings,
+    _validate_endpoint,
+    call_registered_mcp_tool,
+    clear_mcp_circuit,
+    mcp_circuit_status,
+    probe_mcp_server,
+)
 from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant
 
 
@@ -32,6 +40,45 @@ class AgentRegistryApiTests(TestCase):
         forbidden = self.client.get(self.catalog_url)
         self.assertEqual(forbidden.data["code"], 4000)
         self.assertIn("智能能力管理员", str(forbidden.data["msg"]))
+
+    def test_active_governance_role_grants_access_and_disabled_role_is_revoked(self):
+        role = Role.objects.create(name="能力管理员", key="administrator", status=True)
+        self.user.role.add(role)
+        self.client.force_authenticate(user=self.user)
+
+        allowed = self.client.get(self.catalog_url)
+        self.assertEqual(allowed.status_code, 200, allowed.data)
+
+        role.status = False
+        role.save(update_fields=["status"])
+        denied = self.client.get(self.catalog_url)
+        self.assertEqual(denied.data["code"], 4000, denied.data)
+
+    @override_settings(MCP_CLIENT_ALLOWED_HOSTS=())
+    def test_mcp_outbound_requires_an_explicit_host_allowlist(self):
+        with self.assertRaises(McpClientError) as raised:
+            _validate_endpoint("https://mcp.example.test/mcp", McpClientSettings.from_django())
+        self.assertEqual(raised.exception.code, "MCP_HOST_NOT_ALLOWED")
+
+    @override_settings(MCP_AUDIT_FAIL_CLOSED=True, MCP_CLIENT_ALLOWED_HOSTS=("mcp.example.test",))
+    @patch("agent_registry.mcp_client._begin_mcp_audit", return_value=None)
+    @patch("agent_registry.mcp_client.StreamableHttpMcpClient.call_tool")
+    def test_agent_call_fails_closed_when_audit_is_unavailable(self, call_tool, begin_audit):
+        server = McpServer.objects.create(
+            server_code="audit-unavailable",
+            name="审计不可用服务",
+            endpoint_url="http://mcp.example.test/mcp",
+            status="active",
+            health_status="healthy",
+        )
+        tool = McpTool.objects.create(server=server, tool_code="read", name="读取", risk_level="readonly", allow_agent=True)
+
+        with self.assertRaises(McpClientError) as raised:
+            call_registered_mcp_tool(tool, {}, user=self.user, from_agent=True)
+
+        self.assertEqual(raised.exception.code, "MCP_AUDIT_UNAVAILABLE")
+        call_tool.assert_not_called()
+        begin_audit.assert_called_once()
 
     def test_admin_can_register_agent_mcp_and_tool_without_exposing_endpoint(self):
         self.client.force_authenticate(user=self.admin)
@@ -144,6 +191,7 @@ class AgentRegistryApiTests(TestCase):
         with self.assertRaises(IntegrityError):
             McpTool.objects.create(server=server, tool_code="read", name="重复读取")
 
+    @override_settings(MCP_CLIENT_ALLOWED_HOSTS=("mcp.example.test",))
     @patch("agent_registry.mcp_client.requests.post")
     def test_streamable_http_client_initializes_and_lists_tools(self, post):
         server = McpServer.objects.create(
@@ -214,6 +262,7 @@ class AgentRegistryApiTests(TestCase):
         self.assertIsNotNone(tool.last_synced_at)
         self.assertEqual(response.data["data"]["synced_tools"][0]["created"], True)
 
+    @override_settings(MCP_CLIENT_ALLOWED_HOSTS=("mcp.example.test",))
     @patch("agent_registry.mcp_client.StreamableHttpMcpClient.call_tool")
     def test_registered_mcp_call_validates_arguments_and_records_redacted_audit(self, call_tool):
         server = McpServer.objects.create(
@@ -221,6 +270,7 @@ class AgentRegistryApiTests(TestCase):
             name="审计服务",
             endpoint_url="http://mcp.example.test/mcp",
             status="active",
+            health_status="healthy",
         )
         tool = McpTool.objects.create(
             server=server,
@@ -264,6 +314,7 @@ class AgentRegistryApiTests(TestCase):
         MCP_CIRCUIT_FAILURE_THRESHOLD=2,
         MCP_CIRCUIT_OPEN_SECONDS=60,
         MCP_RETRY_ATTEMPTS=0,
+        MCP_CLIENT_ALLOWED_HOSTS=("mcp.example.test",),
         CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "agent-registry-circuit-tests"}},
     )
     @patch("agent_registry.mcp_client.StreamableHttpMcpClient.call_tool")
@@ -274,6 +325,7 @@ class AgentRegistryApiTests(TestCase):
             name="熔断测试服务",
             endpoint_url="http://mcp.example.test/mcp",
             status="active",
+            health_status="healthy",
         )
         tool = McpTool.objects.create(server=server, tool_code="read", name="读取", risk_level="readonly", allow_agent=True)
         call_tool.side_effect = McpClientError("MCP_TIMEOUT", "upstream timeout")
@@ -291,6 +343,8 @@ class AgentRegistryApiTests(TestCase):
         self.assertEqual(McpInvocation.objects.filter(tool=tool, status="denied", error_code="MCP_CIRCUIT_OPEN").count(), 1)
 
         clear_mcp_circuit(server)
+        server.health_status = "healthy"
+        server.save(update_fields=["health_status", "update_datetime"])
         call_tool.side_effect = None
         call_tool.return_value = {"content": [{"type": "text", "text": "recovered"}]}
         result = call_registered_mcp_tool(tool, {}, user=self.user, from_agent=True)
@@ -301,12 +355,13 @@ class AgentRegistryApiTests(TestCase):
     @override_settings(
         MCP_RETRY_ATTEMPTS=1,
         MCP_RETRY_BACKOFF_SECONDS=0,
+        MCP_CLIENT_ALLOWED_HOSTS=("mcp.example.test",),
         CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "agent-registry-retry-tests"}},
     )
     @patch("agent_registry.mcp_client.StreamableHttpMcpClient.call_tool")
     def test_readonly_mcp_call_retries_transient_failure_once(self, call_tool):
         cache.clear()
-        server = McpServer.objects.create(server_code="retry-tools", name="重试服务", endpoint_url="http://mcp.example.test/mcp", status="active")
+        server = McpServer.objects.create(server_code="retry-tools", name="重试服务", endpoint_url="http://mcp.example.test/mcp", status="active", health_status="healthy")
         tool = McpTool.objects.create(server=server, tool_code="read", name="读取", risk_level="readonly", allow_agent=True)
         call_tool.side_effect = [
             McpClientError("MCP_TIMEOUT", "temporary timeout"),
@@ -323,12 +378,13 @@ class AgentRegistryApiTests(TestCase):
     @override_settings(
         MCP_RETRY_ATTEMPTS=2,
         MCP_RETRY_BACKOFF_SECONDS=0,
+        MCP_CLIENT_ALLOWED_HOSTS=("mcp.example.test",),
         CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "agent-registry-write-retry-tests"}},
     )
     @patch("agent_registry.mcp_client.StreamableHttpMcpClient.call_tool")
     def test_write_mcp_call_does_not_retry_by_default(self, call_tool):
         cache.clear()
-        server = McpServer.objects.create(server_code="write-retry-tools", name="写入重试服务", endpoint_url="http://mcp.example.test/mcp", status="active")
+        server = McpServer.objects.create(server_code="write-retry-tools", name="写入重试服务", endpoint_url="http://mcp.example.test/mcp", status="active", health_status="healthy")
         tool = McpTool.objects.create(server=server, tool_code="submit", name="提交", risk_level="write", allow_agent=True)
         action = ProcessAction.objects.create(
             action_code="office.submit",
@@ -354,12 +410,13 @@ class AgentRegistryApiTests(TestCase):
         MCP_RATE_LIMIT_PER_MINUTE=1,
         MCP_RATE_LIMIT_WINDOW_SECONDS=60,
         MCP_RETRY_ATTEMPTS=0,
+        MCP_CLIENT_ALLOWED_HOSTS=("mcp.example.test",),
         CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "agent-registry-rate-tests"}},
     )
     @patch("agent_registry.mcp_client.StreamableHttpMcpClient.call_tool")
     def test_mcp_call_is_rate_limited_per_user_and_server(self, call_tool):
         cache.clear()
-        server = McpServer.objects.create(server_code="rate-tools", name="限流服务", endpoint_url="http://mcp.example.test/mcp", status="active")
+        server = McpServer.objects.create(server_code="rate-tools", name="限流服务", endpoint_url="http://mcp.example.test/mcp", status="active", health_status="healthy")
         tool = McpTool.objects.create(server=server, tool_code="read", name="读取", risk_level="readonly", allow_agent=True)
         call_tool.return_value = {"content": [{"type": "text", "text": "ok"}]}
 

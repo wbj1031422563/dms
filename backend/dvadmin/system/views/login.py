@@ -18,6 +18,7 @@ from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework_simplejwt.views import TokenObtainPairView
 from django.conf import settings
 from application import dispatch
+from agent_registry.permissions import is_agent_registry_admin
 from dvadmin.system.models import Users
 from dvadmin.utils.json_response import ErrorResponse, DetailResponse
 from dvadmin.utils.request_util import save_login_log
@@ -106,6 +107,9 @@ class LoginSerializer(TokenObtainPairSerializer):
             data["avatar"] = self.user.avatar
             data['user_type'] = self.user.user_type
             data['pwd_change_count'] = self.user.pwd_change_count
+            data['is_superuser'] = self.user.is_superuser
+            data['is_staff'] = self.user.is_staff
+            data['is_agent_registry_admin'] = is_agent_registry_admin(self.user)
             dept = getattr(self.user, 'dept', None)
             if dept:
                 data['dept_info'] = {

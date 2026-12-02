@@ -1,5 +1,7 @@
 from django.contrib.contenttypes.models import ContentType
+from django.db import transaction
 from django.db.models import Q, F
+from django.http import Http404
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 
@@ -7,6 +9,78 @@ from dvadmin.utils.json_response import DetailResponse, SuccessResponse, ErrorRe
 from dvadmin.utils.serializers import CustomModelSerializer
 from dvadmin.utils.viewset import CustomModelViewSet
 from dvadmin3_flow.models import FlowData, FlowRecord, FlowAuditUsers, FlowNode
+
+
+def _flow_assignment_filter(user) -> Q:
+    """Return the active-node assignment scope for one user."""
+
+    scope = Q(pre_user=user.id)
+    role_ids = list(user.role.filter(status=True).values_list("id", flat=True))
+    if role_ids:
+        scope |= Q(pre_role__id__in=role_ids)
+    if getattr(user, "dept_id", None):
+        scope |= Q(pre_dept__id=user.dept_id)
+    return scope
+
+
+def _can_view_flow(flow_data: FlowData, user) -> bool:
+    """Keep flow detail APIs aligned with the task-center visibility contract."""
+
+    if getattr(user, "is_superuser", False):
+        return True
+    if flow_data.start_user_id == user.id or flow_data.creator_id == user.id:
+        return True
+    assignment = _flow_assignment_filter(user)
+    return FlowRecord.objects.filter(flow_data_id=flow_data.id).filter(
+        assignment | Q(flowauditusers__audit_user_id=user.id)
+    ).exists()
+
+
+def _scoped_flow_or_404(pk, user, *, select_related: tuple[str, ...] = ()) -> FlowData:
+    """Return a flow only when it belongs to the caller's visible work scope."""
+
+    queryset = FlowData.objects
+    if select_related:
+        queryset = queryset.select_related(*select_related)
+    flow_data = queryset.filter(pk=pk).first()
+    # Do not disclose whether an unrelated flow id exists.
+    if flow_data is None or not _can_view_flow(flow_data, user):
+        raise Http404
+    return flow_data
+
+
+def _current_pending_record(flow_data_id, user, *, for_update: bool = False):
+    """Resolve the current pending node assigned to the caller."""
+
+    queryset = FlowRecord.objects.filter(flow_data_id=flow_data_id, status=0).filter(
+        _flow_assignment_filter(user)
+    ).order_by("-create_datetime", "-id")
+    if for_update:
+        queryset = queryset.select_for_update()
+    return queryset.first()
+
+
+def _update_current_flow_record(flow_id, user, status: int, description: str):
+    """Atomically update the caller's current pending node once."""
+
+    with transaction.atomic():
+        flow_data = FlowData.objects.select_for_update().filter(pk=flow_id).first()
+        if flow_data is None:
+            raise Http404
+        if flow_data.status != 0:
+            return False, "流程数据状态错误"
+        flow_record = _current_pending_record(flow_data.id, user, for_update=True)
+        if flow_record is None:
+            return False, "当前数据您无权限审核"
+        flow_record.status = status
+        flow_record.save()
+        FlowAuditUsers.objects.create(
+            flow_record=flow_record,
+            audit_user=user,
+            status=status,
+            description=description,
+        )
+    return True, ""
 
 
 def _flow_initiator_display_name(flow_data: FlowData) -> str:
@@ -176,18 +250,24 @@ class FlowDataViewSet(CustomModelViewSet):
         """
         获取预审核数据
         """
-        instance = FlowData.objects.get(id=pk)
-        model_class = instance.flow_info.content_type.model_class()
+        instance = _scoped_flow_or_404(pk, request.user, select_related=("flow_info",))
+        content_type = getattr(instance.flow_info, "content_type", None)
+        model_class = content_type.model_class() if content_type else None
         field_verbose_names = {}
-        for field in model_class._meta.get_fields():
-            if hasattr(field, 'verbose_name'):
-                field_verbose_names[field.name] = field.verbose_name
+        if model_class is not None:
+            for field in model_class._meta.get_fields():
+                if hasattr(field, 'verbose_name'):
+                    field_verbose_names[field.name] = field.verbose_name
 
-        update_fields = (instance.pre_change_content or {}).get("update_fields") or {}
+        pre_change_content = dict(instance.pre_change_content or {})
+        update_fields = pre_change_content.get("update_fields") or {}
         extra_verbose: dict[str, str]
-        update_fields, extra_verbose = _hydrate_update_fields_for_display(
-            request, instance, model_class, dict(update_fields)
-        )
+        if model_class is not None:
+            update_fields, extra_verbose = _hydrate_update_fields_for_display(
+                request, instance, model_class, dict(update_fields)
+            )
+        else:
+            extra_verbose = {}
         field_verbose_names.update(extra_verbose)
 
         def get_verbose_names_from_dicts(dict1, dict2):
@@ -200,18 +280,18 @@ class FlowDataViewSet(CustomModelViewSet):
             return verbose_names
 
         verbose_names = get_verbose_names_from_dicts(field_verbose_names, update_fields)
-        instance.pre_change_content["form_data"]=verbose_names
-        result = instance.pre_change_content
+        pre_change_content["form_data"] = verbose_names
+        result = pre_change_content
         return DetailResponse(data=result)
 
     @action(methods=['get'], detail=True, permission_classes=[IsAuthenticated])
     def get_flow_record(self,request,pk):
-        instance = FlowData.objects.select_related("start_user", "flow_info").get(id=pk)
+        instance = _scoped_flow_or_404(pk, request.user, select_related=("start_user", "flow_info"))
         display_initiator = _flow_initiator_display_name(instance)
         flow_record = FlowRecord.objects.filter(flow_data_id=pk).order_by("id")
         result = list()
         for record in flow_record:
-            node_data = FlowNode.objects.filter(flow_info_id=instance.flow_info_id,node_id=record.current_node_id).values()
+            node_data = FlowNode.objects.filter(flow_info_id=instance.flow_info_id,node_id=record.current_node_id).values().first() or {}
             audit_users = FlowAuditUsers.objects.filter(flow_record_id=record.id).values(
                 "description",
                 "status",
@@ -221,7 +301,7 @@ class FlowDataViewSet(CustomModelViewSet):
             ts = getattr(record, "create_datetime", None)
             result.append({
                 "startUserName": display_initiator,
-                "nodeData":node_data[0],
+                "nodeData": node_data,
                 "auditUsers":list(audit_users),
                 "preInfo":{
                     "pre_user": record.pre_user.all().values('id', 'name'),
@@ -235,7 +315,7 @@ class FlowDataViewSet(CustomModelViewSet):
 
     @action(methods=['get'], detail=True, permission_classes=[IsAuthenticated])
     def get_flow_process(self, request, pk):
-        instance = FlowData.objects.get(id=pk)
+        instance = _scoped_flow_or_404(pk, request.user, select_related=("flow_info",))
         result = FlowNode.get_flow_node(instance.flow_info)
         return DetailResponse(data=result)
 
@@ -280,27 +360,9 @@ class FlowDataViewSet(CustomModelViewSet):
         :return:
         """
         reason = request.data.get("reason","无")
-        instance = FlowData.objects.get(id=pk)
-        if instance.status != 0:
-            return ErrorResponse(msg="流程数据状态错误")
-        filter = Q(flowrecord__pre_user=request.user.id)
-        if request.user:
-            filter |= Q(flowrecord__pre_role__in=list(request.user.role.all().values_list('id', flat=True)))
-        if request.user.dept:
-            filter |= Q(flowrecord__pre_dept=request.user.dept.id)
-        if not FlowData.objects.filter(id=instance.id).filter(filter).exists():
-            return ErrorResponse(msg="当前数据您无权限审核")
-        # 进行审核
-        flow_record_obj = FlowRecord.objects.filter(flow_data=instance.id).first()
-        flow_record_obj.status = 1
-        flow_record_obj.save()
-        FlowAuditUsers.objects.create(**{
-            "flow_record": flow_record_obj,
-            "audit_user": self.request.user,
-            "status": 1,
-            "description": f"审核通过,处理意见:{reason}",
-        })
-
+        ok, message = _update_current_flow_record(pk, request.user, 1, f"审核通过,处理意见:{reason}")
+        if not ok:
+            return ErrorResponse(msg=message)
         return DetailResponse(data=None, msg="处理通过")
 
     @action(methods=['post'], detail=True, permission_classes=[IsAuthenticated])
@@ -311,26 +373,9 @@ class FlowDataViewSet(CustomModelViewSet):
         :return:
         """
         reason = request.data.get("reason")
-        instance = FlowData.objects.get(id=pk)
-        if instance.status != 0:
-            return ErrorResponse(msg="流程数据状态错误")
-        filter = Q(flowrecord__pre_user=request.user.id)
-        if request.user:
-            filter |= Q(flowrecord__pre_role__in=list(request.user.role.all().values_list('id', flat=True)))
-        if request.user.dept:
-            filter |= Q(flowrecord__pre_dept=request.user.dept.id)
-        if not FlowData.objects.filter(id=instance.id).filter(filter).exists():
-            return ErrorResponse(msg="当前数据您无权限审核")
-        # 进行审核
-        flow_record_obj = FlowRecord.objects.filter(flow_data=instance.id).first()
-        flow_record_obj.status = 2
-        flow_record_obj.save()
-        FlowAuditUsers.objects.create(**{
-            "flow_record": flow_record_obj,
-            "audit_user": self.request.user,
-            "status": 2,
-            "description": reason,
-        })
+        ok, message = _update_current_flow_record(pk, request.user, 2, reason or "")
+        if not ok:
+            return ErrorResponse(msg=message)
         return DetailResponse(data=None, msg="处理驳回")
 
     @action(methods=['post'], detail=False, permission_classes=[IsAuthenticated])
@@ -340,24 +385,7 @@ class FlowDataViewSet(CustomModelViewSet):
         :param request:
         :return:
         """
-        instance = FlowData.objects.get(id=request.data.get('id'))
-        if instance.status != 0:
-            return ErrorResponse(msg="流程数据状态错误")
-        filter = Q(flowrecord__pre_user=request.user.id)
-        if request.user:
-            filter |= Q(flowrecord__pre_role__in=list(request.user.role.all().values_list('id', flat=True)))
-        if request.user.dept:
-            filter |= Q(flowrecord__pre_dept=request.user.dept.id)
-        if not FlowData.objects.filter(id=instance.id).filter(filter).exists():
-            return ErrorResponse(msg="当前数据您无权限审核")
-        # 进行审核撤销
-        flow_record_obj = FlowRecord.objects.filter(flow_data=instance.id).first()
-        flow_record_obj.status = 3
-        flow_record_obj.save()
-        FlowAuditUsers.objects.create(**{
-            "flow_record": flow_record_obj,
-            "audit_user": self.request.user,
-            "status": 3,
-            "description": "手动审核撤销",
-        })
+        ok, message = _update_current_flow_record(request.data.get('id'), request.user, 3, "手动审核撤销")
+        if not ok:
+            return ErrorResponse(msg=message)
         return DetailResponse(data=None, msg="处理撤销")

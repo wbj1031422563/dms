@@ -116,6 +116,28 @@ class ProcessActionExecutorTests(TestCase):
         self.assertEqual(request.call_args.args[1], "https://api.example.test/submit")
         self.assertEqual(request.call_args.kwargs["json"], {"subject": "测试"})
 
+    @override_settings(
+        AGENT_ACTION_REST_ROUTES={"tests.rest_action_unconfigured": {"method": "POST", "url": "https://api.example.test/submit"}},
+        AGENT_ACTION_REST_ALLOWED_HOSTS=(),
+    )
+    def test_rest_action_requires_an_explicit_host_allowlist(self):
+        action = self._action(
+            code="demo.rest.unconfigured",
+            executor_type="rest_api",
+            executor_ref="tests.rest_action_unconfigured",
+            input_schema={},
+        )
+
+        with self.assertRaises(ActionExecutionError) as raised:
+            execute_process_action(
+                self.user,
+                action.action_code,
+                {"subject": "测试"},
+                confirmation_phrase="确认执行演示动作",
+                idempotency_key="rest-unconfigured-1",
+            )
+        self.assertEqual(raised.exception.code, "ACTION_ROUTE_HOST_DENIED")
+
     def test_mcp_action_reuses_common_executor(self):
         server = McpServer.objects.create(server_code="executor-mcp", name="执行器 MCP", status="active")
         tool = McpTool.objects.create(server=server, tool_code="submit", name="提交", risk_level="write", status="enabled")

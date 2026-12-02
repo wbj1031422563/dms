@@ -1458,6 +1458,7 @@ def _ragflow_tool(user, tool_code: str):
         .filter(
             server__server_code=RAGFLOW_SERVER_CODE,
             server__status="active",
+            server__health_status="healthy",
             tool_code=tool_code,
             status="enabled",
             risk_level="readonly",

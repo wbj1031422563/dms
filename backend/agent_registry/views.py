@@ -125,7 +125,12 @@ class McpServerDetailView(APIView):
         serializer = McpServerSerializer(instance, data=request.data, partial=True)
         if not serializer.is_valid():
             return ErrorResponse(msg=str(serializer.errors), code=4000, status=400)
-        return DetailResponse(data=_server_serializer(serializer.save()), msg="MCP 服务已更新")
+        server = serializer.save()
+        if set(request.data).intersection({"endpoint_url", "transport", "auth_mode", "status"}):
+            server.health_status = "unknown"
+            server.last_health_checked_at = None
+            server.save(update_fields=("health_status", "last_health_checked_at", "update_datetime"))
+        return DetailResponse(data=_server_serializer(server), msg="MCP 服务已更新，连接配置变更后需重新健康探测")
 
     def delete(self, request, pk):
         instance = get_object_or_404(McpServer, pk=pk)

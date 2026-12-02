@@ -70,12 +70,16 @@ AGENT_PLANNER_API_KEY = os.environ.get("DMS_AGENT_PLANNER_API_KEY", "")
 AGENT_PLANNER_TIMEOUT_SECONDS = float(os.environ.get("DMS_AGENT_PLANNER_TIMEOUT_SECONDS", "30"))
 AGENT_RESPONSE_SYNTHESIS_ENABLED = os.environ.get("DMS_AGENT_RESPONSE_SYNTHESIS_ENABLED", "true").lower() in {"1", "true", "yes", "on"}
 
+# ProcessAction REST 出站目标必须显式加入白名单，模型不能动态拼接目标地址。
+AGENT_ACTION_REST_ALLOWED_HOSTS = tuple(item.strip().lower() for item in os.environ.get("DMS_AGENT_ACTION_REST_ALLOWED_HOSTS", "").split(",") if item.strip())
+
 # Streamable HTTP MCP client. Secrets are injected by deployment environment only.
 MCP_CLIENT_TIMEOUT_SECONDS = float(os.environ.get("DMS_MCP_CLIENT_TIMEOUT_SECONDS", "20"))
 MCP_INVOCATION_STALE_SECONDS = int(os.environ.get("DMS_MCP_INVOCATION_STALE_SECONDS", "900"))
 MCP_CLIENT_REQUIRE_HTTPS = os.environ.get("DMS_MCP_CLIENT_REQUIRE_HTTPS", "false").lower() in {"1", "true", "yes", "on"}
 MCP_CLIENT_ALLOWED_HOSTS = tuple(item.strip().lower() for item in os.environ.get("DMS_MCP_CLIENT_ALLOWED_HOSTS", "").split(",") if item.strip())
 MCP_CLIENT_ORIGIN = os.environ.get("DMS_MCP_CLIENT_ORIGIN", "")
+MCP_AUDIT_FAIL_CLOSED = os.environ.get("DMS_MCP_AUDIT_FAIL_CLOSED", "true").lower() in {"1", "true", "yes", "on"}
 try:
     MCP_SERVER_TOKENS = json.loads(os.environ.get("DMS_MCP_SERVER_TOKENS", "{}"))
 except json.JSONDecodeError:

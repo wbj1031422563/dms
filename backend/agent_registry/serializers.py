@@ -40,7 +40,7 @@ class McpServerSerializer(serializers.ModelSerializer):
             "owner_name", "owner_department", "health_status", "last_health_checked_at", "tool_count",
             "description", "create_datetime", "update_datetime",
         )
-        read_only_fields = ("id", "endpoint_host", "last_health_checked_at", "tool_count", "create_datetime", "update_datetime")
+        read_only_fields = ("id", "endpoint_host", "health_status", "last_health_checked_at", "tool_count", "create_datetime", "update_datetime")
 
     def validate_server_code(self, value):
         return _validate_code(value, "MCP 标识")

@@ -22,6 +22,7 @@ from dvadmin3_flow.models import FlowData, FlowRecord
 TASK_TABS = {"pending", "initiated", "completed"}
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 100
+MAX_OFFSET = 10_000
 FLOW_STATUS_LABELS = {
     0: "进行中",
     1: "已通过",
@@ -33,7 +34,7 @@ FLOW_STATUS_LABELS = {
 class TaskCenterQuery(serializers.Serializer):
     tab = serializers.ChoiceField(choices=sorted(TASK_TABS), default="pending")
     limit = serializers.IntegerField(min_value=1, max_value=MAX_LIMIT, default=DEFAULT_LIMIT)
-    offset = serializers.IntegerField(min_value=0, default=0)
+    offset = serializers.IntegerField(min_value=0, max_value=MAX_OFFSET, default=0)
     source = serializers.CharField(max_length=64, required=False, allow_blank=True)
 
 
@@ -168,10 +169,32 @@ def _flow_queryset(tab: str, user):
     )
     qs = FlowData.objects.select_related("flow_info", "start_user").prefetch_related(records)
     if tab == "pending":
-        return qs.filter(_user_scope_filter(user), flowrecord__status=0).distinct()
+        return qs.filter(_user_scope_filter(user), flowrecord__status=0).distinct().order_by(
+            "-update_datetime", "-create_datetime", "-id"
+        )
     if tab == "completed":
-        return qs.filter(flowrecord__flowauditusers__audit_user_id=user.id).distinct()
-    return qs.filter(start_user=user)
+        return qs.filter(flowrecord__flowauditusers__audit_user_id=user.id).distinct().order_by(
+            "-update_datetime", "-create_datetime", "-id"
+        )
+    return qs.filter(start_user=user).order_by("-update_datetime", "-create_datetime", "-id")
+
+
+def _flow_source_filter(queryset, source: str):
+    needle = str(source or "").strip()
+    if not needle:
+        return queryset
+    return queryset.filter(
+        Q(name__icontains=needle)
+        | Q(models_name__icontains=needle)
+        | Q(flow_info__name__icontains=needle)
+    )
+
+
+def _draft_source_filter(queryset, source: str):
+    needle = str(source or "").strip()
+    if not needle:
+        return queryset
+    return queryset.filter(Q(requisition_no__icontains=needle) | Q(purpose__icontains=needle))
 
 
 def _sort_tasks(items: Iterable[dict]) -> list[dict]:
@@ -212,6 +235,49 @@ def build_task_center(user, tab: str, source: str = "") -> dict:
     return {"items": all_items, "counts": counts}
 
 
+def build_task_center_page(user, tab: str, source: str = "", *, offset: int = 0, limit: int = DEFAULT_LIMIT) -> dict:
+    """Build one task page without materializing the user's entire task set."""
+    offset = min(max(0, int(offset or 0)), MAX_OFFSET)
+    limit = max(1, min(int(limit or DEFAULT_LIMIT), MAX_LIMIT))
+    candidate_size = offset + limit
+    flow_queryset = _flow_source_filter(_flow_queryset(tab, user), source)
+    flow_page = list(flow_queryset[:candidate_size])
+    flow_ids = [flow.id for flow in flow_page]
+    requisitions_by_flow = {
+        req.flow_data_id: req
+        for req in OfficeSupplyRequisition.objects.filter(flow_data_id__in=flow_ids).select_related(
+            "applicant", "creator"
+        )
+    }
+    items = [_flow_task(flow, tab, requisitions_by_flow) for flow in flow_page]
+
+    draft_queryset = OfficeSupplyRequisition.objects.filter(
+        Q(applicant=user) | Q(creator=user), status=0, flow_data__isnull=True
+    ).select_related("applicant", "creator").order_by("-update_datetime", "-create_datetime", "-id")
+    if tab == "initiated":
+        items.extend(
+            _draft_task(requisition)
+            for requisition in _draft_source_filter(draft_queryset, source)[:candidate_size]
+        )
+
+    counts = {
+        "pending": _flow_source_filter(_flow_queryset("pending", user), source).count(),
+        "initiated": _flow_source_filter(_flow_queryset("initiated", user), source).count()
+        + _draft_source_filter(draft_queryset, source).count(),
+        "completed": _flow_source_filter(_flow_queryset("completed", user), source).count(),
+    }
+    all_items = _sort_tasks(items)
+    total = counts[tab]
+    return {
+        "items": all_items[offset : offset + limit],
+        "counts": counts,
+        "offset": offset,
+        "limit": limit,
+        "total": total,
+        "has_more": offset + limit < total,
+    }
+
+
 class PortalTaskCenterView(APIView):
     permission_classes = [IsAuthenticated]
     renderer_classes = [JSONRenderer]
@@ -224,23 +290,21 @@ class PortalTaskCenterView(APIView):
         query = TaskCenterQuery(data=request.query_params)
         query.is_valid(raise_exception=True)
         values = query.validated_data
-        payload = build_task_center(
+        payload = build_task_center_page(
             request.user,
             values["tab"],
             values.get("source", ""),
+            offset=values["offset"],
+            limit=values["limit"],
         )
-        items = payload["items"]
-        offset = values["offset"]
-        limit = values["limit"]
-        page_items = items[offset : offset + limit]
         data = {
-            "items": page_items,
+            "items": payload["items"],
             "counts": payload["counts"],
             "tab": values["tab"],
-            "offset": offset,
-            "limit": limit,
-            "has_more": offset + limit < len(items),
-            "total": len(items),
+            "offset": payload["offset"],
+            "limit": payload["limit"],
+            "has_more": payload["has_more"],
+            "total": payload["total"],
         }
         response = DetailResponse(data=data)
         response["Cache-Control"] = "private, no-store"
