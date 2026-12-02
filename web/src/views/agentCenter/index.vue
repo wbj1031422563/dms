@@ -71,7 +71,7 @@
 						<el-empty v-if="!assistantRoutes.length" description="暂无可发现的助手路由" :image-size="72" />
 						<div v-else class="agent-center__grid">
 							<article v-for="route in assistantRoutes" :key="route.code" class="agent-center__item">
-								<div class="agent-center__item-head"><div><h3>{{ route.title }}</h3><code>{{ route.code }}</code></div><el-tag size="small" :type="riskType(route.risk_level)">{{ riskLabel(route.risk_level) }}</el-tag></div>
+								<div class="agent-center__item-head"><div><h3>{{ route.title }}</h3><code>{{ route.code }}</code></div><div class="agent-center__tool-actions"><el-tag size="small" :type="riskType(route.risk_level)">{{ riskLabel(route.risk_level) }}</el-tag><el-tag size="small" effect="plain" :type="routeHealthType(route.health_status)" :title="route.health_reason">{{ routeHealthLabel(route.health_status) }}</el-tag></div></div>
 								<p>{{ route.description }}</p>
 								<div class="agent-center__meta"><span>意图：{{ route.intent }}</span><span>执行器：{{ executorLabel(route.executor_type) }}</span><span>来源：{{ route.source }}</span></div>
 								<div class="agent-center__route">工具 {{ route.tool_code || '—' }} <span>{{ route.target?.path || route.action_code || route.route_code || '由运行时解析' }}</span></div>
@@ -373,6 +373,8 @@ function statusType(status: string) { return status === 'published' || status ==
 function healthLabel(status: string) { return ({ unknown: '待检查', healthy: '正常', unhealthy: '异常' } as Record<string, string>)[status] || status; }
 function riskLabel(level: string) { return ({ readonly: '只读', confirm: '需确认', write: '业务写入' } as Record<string, string>)[level] || level; }
 function riskType(level: string) { return level === 'readonly' ? 'success' : level === 'confirm' ? 'warning' : 'danger'; }
+function routeHealthLabel(status: string) { return ({ ready: '可用', registered: '已登记', unknown: '待检查', unavailable: '不可用' } as Record<string, string>)[status] || status; }
+function routeHealthType(status: string) { return status === 'ready' || status === 'registered' ? 'success' : status === 'unavailable' ? 'danger' : 'warning'; }
 function executorLabel(type: string) { return ({ domain_service: 'DMS 领域服务', rest_api: 'DMS REST API', mcp_tool: 'MCP 工具', agent_route: 'Agent 路由' } as Record<string, string>)[type] || type; }
 function actionKindLabel(kind: string) { return ({ start: '发起流程', draft: '创建草稿', submit: '提交审批', approve: '审批通过', reject: '审批驳回', cancel: '撤销流程', query: '查询' } as Record<string, string>)[kind] || kind; }
 function executionStatusLabel(status: string) { return ({ queued: '排队中', running: '执行中', completed: '已完成', interrupted: '已中断', failed: '已失败' } as Record<string, string>)[status] || status; }

@@ -103,13 +103,15 @@ export interface AssistantRoute {
 	input_schema: Record<string, unknown>;
 	model_discoverable: boolean;
 	enabled: boolean;
+	health_status: string;
+	health_reason: string;
 }
 
 export interface AssistantRouteCatalog {
 	query: string;
 	total: number;
 	routes: AssistantRoute[];
-	summary: { total: number; builtin: number; process_action: number; mcp: number; portal_menu: number; visible_after_query: number };
+	summary: { total: number; builtin: number; process_action: number; mcp: number; portal_menu: number; visible_after_query: number; health?: Record<string, number> };
 	policy: Record<string, unknown>;
 }
 

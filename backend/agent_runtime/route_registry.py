@@ -66,6 +66,8 @@ class AssistantRouteSpec:
     output_schema: dict[str, Any] = field(default_factory=dict)
     model_discoverable: bool = True
     enabled: bool = True
+    health_status: str = "ready"
+    health_reason: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -140,6 +142,8 @@ def _dynamic_mcp_routes() -> list[dict[str, Any]]:
         .order_by("server__server_code", "name", "id")
     )
     for tool in queryset:
+        server_health = str(tool.server.health_status or "unknown")
+        route_health = "ready" if server_health == "healthy" else "unavailable" if server_health == "unhealthy" else "unknown"
         routes.append(
             AssistantRouteSpec(
                 code=_mcp_route_code(tool),
@@ -154,6 +158,9 @@ def _dynamic_mcp_routes() -> list[dict[str, Any]]:
                 aliases=(tool.name, tool.tool_code, tool.server.name, tool.server.server_code),
                 input_schema=_safe_schema(tool.input_schema if isinstance(tool.input_schema, dict) else {}),
                 output_schema={},
+                model_discoverable=route_health != "unavailable",
+                health_status=route_health,
+                health_reason="MCP 服务健康检查通过" if route_health == "ready" else "MCP 服务尚未完成健康检查" if route_health == "unknown" else "MCP 服务健康检查失败",
             ).as_dict()
         )
     return routes
@@ -187,6 +194,8 @@ def _dynamic_action_routes(user) -> list[dict[str, Any]]:
                 "output_schema": _safe_schema(action.get("output_schema") if isinstance(action.get("output_schema"), dict) else {}),
                 "model_discoverable": True,
                 "enabled": True,
+                "health_status": "registered",
+                "health_reason": "流程动作已发布并命中当前用户授权",
                 "confirmation_policy": action.get("confirmation_policy") or {},
                 "idempotent": bool(action.get("idempotent")),
             }
@@ -223,6 +232,8 @@ def _dynamic_menu_routes(user) -> list[dict[str, Any]]:
                     source="portal_menu",
                     aliases=(title, path),
                     target={"path": path, "title": title, "source": "portal_menu", "authorized": True},
+                    health_status="ready",
+                    health_reason="页面菜单已授权",
                 ).as_dict()
             )
     except (AttributeError, OperationalError, ProgrammingError, TypeError, ValueError):
@@ -260,6 +271,10 @@ def build_assistant_route_catalog(user, query: str = "", *, limit: int = 200) ->
         pass
 
     filtered = [item for item in routes if _route_query_matches(item, query)]
+    health_counts = {}
+    for item in routes:
+        health = str(item.get("health_status") or "unknown")
+        health_counts[health] = health_counts.get(health, 0) + 1
     return {
         "query": query,
         "total": len(filtered),
@@ -268,6 +283,7 @@ def build_assistant_route_catalog(user, query: str = "", *, limit: int = 200) ->
             "total": len(routes),
             **dynamic_counts,
             "visible_after_query": len(filtered),
+            "health": health_counts,
         },
         "policy": {
             "scope": "current_user",
@@ -287,6 +303,8 @@ def find_readonly_mcp_route(user, route_code: str) -> tuple[dict[str, Any], McpT
     for route in build_assistant_route_catalog(user, limit=500).get("routes", []):
         if route.get("code") != expected or route.get("executor_type") != "mcp_tool":
             continue
+        if route.get("model_discoverable") is False:
+            return None
         tool = (
             McpTool.objects.select_related("server")
             .filter(
@@ -311,6 +329,8 @@ def validate_assistant_route_request(user, route_code: str, *, policy: dict[str,
     )
     if route is None:
         return {"accepted": False, "reason": "助手路由不在当前用户的能力目录中。"}
+    if route.get("model_discoverable") is False:
+        return {"accepted": False, "reason": route.get("health_reason") or "助手路由当前不可用。", "route": route}
     if route.get("executor_type") == "mcp_tool" and route.get("risk_level") == "readonly":
         return {"accepted": True, "reason": "只读 MCP 路由已登记并允许 Agent 调用。", "route": route}
     if route.get("risk_level") != "readonly" and (policy or {}).get("decision") != "allow":
