@@ -218,6 +218,15 @@
 							<div><h2>动作执行记录</h2><span>查看模型或用户触发的流程动作，支持状态追踪、幂等核对和失败定位</span></div>
 							<el-button plain :loading="executionsLoading" @click="loadExecutions">刷新记录</el-button>
 						</div>
+						<div class="agent-center__audit-filters">
+							<el-select v-model="executionStatusFilter" clearable placeholder="全部状态" @change="loadExecutions">
+								<el-option label="排队中" value="queued" /><el-option label="执行中" value="running" /><el-option label="已完成" value="completed" /><el-option label="已中断" value="interrupted" /><el-option label="已失败" value="failed" />
+							</el-select>
+							<el-select v-model="executionActionFilter" clearable filterable placeholder="全部动作" @change="loadExecutions">
+								<el-option v-for="action in actions" :key="action.action_code" :label="action.name" :value="action.action_code"><span>{{ action.name }}</span><code>{{ action.action_code }}</code></el-option>
+							</el-select>
+							<span class="agent-center__audit-count">当前显示 {{ executions.length }} 条</span>
+						</div>
 						<el-empty v-if="!executions.length" description="暂无动作执行记录" :image-size="72" />
 						<el-table v-else :data="executions" border class="agent-center__executions" size="small" @row-click="openExecutionDetail">
 							<el-table-column label="动作" min-width="220">
@@ -399,6 +408,8 @@ const executions = ref<AgentActionExecution[]>([]);
 const runs = ref<AgentRun[]>([]);
 const mcpInvocations = ref<McpInvocation[]>([]);
 const executionsLoading = ref(false);
+const executionStatusFilter = ref('');
+const executionActionFilter = ref('');
 const runsLoading = ref(false);
 const runStatusFilter = ref('');
 const runSceneFilter = ref('');
@@ -508,7 +519,7 @@ async function loadOllamaProbe() {
 async function loadExecutions() {
 	executionsLoading.value = true;
 	try {
-		const response = await getAgentActionExecutions({ limit: 100 });
+		const response = await getAgentActionExecutions({ limit: 100, status: executionStatusFilter.value || undefined, action_code: executionActionFilter.value || undefined });
 		executions.value = response.data?.items || [];
 	} catch (error: any) {
 		ElMessage.error(error?.msg || '执行记录加载失败');
