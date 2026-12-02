@@ -24,6 +24,7 @@ export interface McpTool {
 	name: string;
 	risk_level: 'readonly' | 'confirm' | 'write';
 	status: 'enabled' | 'disabled';
+	allow_agent: boolean;
 	description: string;
 }
 
@@ -126,7 +127,7 @@ export function invokeReadonlyMcpTool(toolId: number, argumentsValue: Record<str
 	});
 }
 
-export function updateMcpTool(toolId: number, data: { risk_level?: McpTool['risk_level']; status?: McpTool['status'] }) {
+export function updateMcpTool(toolId: number, data: { risk_level?: McpTool['risk_level']; status?: McpTool['status']; allow_agent?: boolean }) {
 	return request<{ data: McpTool }>({
 		url: `/api/agent-registry/mcp-tools/${toolId}/`,
 		method: 'patch',

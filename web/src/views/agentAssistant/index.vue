@@ -177,7 +177,7 @@
 							<li><span class="assistant-capability-list__icon">P</span><div><strong>能力探测</strong><small>盘点感知、提纯、记忆和规划链路</small></div></li>
 							<li><span class="assistant-capability-list__icon">F</span><div><strong>流程动作</strong><small>查看当前账号可用动作，按授权进入流程</small></div></li>
 							<li><span class="assistant-capability-list__icon">C</span><div><strong>耗材提交</strong><small>确认后提交当前会话草稿</small></div></li>
-									<li><span class="assistant-capability-list__icon">R</span><div><strong>RAGFlow 知识检索</strong><small>查询制度、规范和操作文档，并展示原始来源片段</small></div></li>
+									<li><span class="assistant-capability-list__icon">R</span><div><strong>RAGFlow 知识能力</strong><small>检索制度、查看可访问知识库和对话助手，并展示原始来源片段</small></div></li>
 						</ul>
 					</el-card>
 
@@ -276,7 +276,7 @@ const activityLabel = computed(() => {
 
 function sleep(milliseconds: number) { return new Promise((resolve) => window.setTimeout(resolve, milliseconds)); }
 function formatTime(value: Date) { return value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
-function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', process_action: '流', knowledge_source: '知' } as Record<string, string>)[kind] || '•'; }
+function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', process_action: '流', knowledge_source: '知', knowledge_dataset: '库', knowledge_chat: '聊' } as Record<string, string>)[kind] || '•'; }
 function probeStatusType(status: string) { return ({ available: 'success', guarded: 'warning', planned: 'info', blocked: 'danger' } as Record<string, any>)[status] || 'info'; }
 function cardTitle(card: AssistantCard) { return card.title || card.name || card.source_code || '未命名结果'; }
 function knowledgeCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'knowledge_source'); }
@@ -307,6 +307,8 @@ function cardSubtitle(card: AssistantCard) {
 	if (card.kind === 'requisition') return `${card.status_label || '状态未知'} · ${card.purpose || '耗材领用申请'}`;
 	if (card.kind === 'navigation') return `${card.target?.path || 'DMS 页面'} · 点击进入`;
 	if (card.kind === 'process_action') return `${card.action_kind || '流程动作'} · ${card.risk_level || '需授权'} · ${card.executor_type || '受控执行'}`;
+	if (card.kind === 'knowledge_dataset') return `${card.catalog_type || '知识库'} · ${card.description || '当前令牌可访问'}`;
+	if (card.kind === 'knowledge_chat') return `${card.catalog_type || '对话助手'} · ${card.description || '当前令牌可访问'}`;
 	const ready = (card.capabilities || []).filter((item: any) => item.status === 'ready').length;
 	return `${ready} 项能力已就绪`;
 }

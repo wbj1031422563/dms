@@ -197,10 +197,10 @@ class McpToolDetailView(APIView):
     permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
 
     def patch(self, request, pk):
-        unsupported_fields = set(request.data.keys()) - {"risk_level", "status"}
+        unsupported_fields = set(request.data.keys()) - {"risk_level", "status", "allow_agent"}
         if unsupported_fields:
             return ErrorResponse(
-                msg=f"策略编辑仅允许修改 risk_level、status，不允许修改：{', '.join(sorted(unsupported_fields))}",
+                msg=f"策略编辑仅允许修改 risk_level、status、allow_agent，不允许修改：{', '.join(sorted(unsupported_fields))}",
                 code=4000,
                 status=400,
             )

@@ -60,6 +60,8 @@ READ_ONLY_INTENTS = {
     "office_supply_catalog",
     "office_supply_requisitions",
     "knowledge_query",
+    "knowledge_datasets",
+    "knowledge_chats",
 }
 NAVIGATION_VERBS = ("打开", "进入", "跳转到", "前往", "带我去", "导航到", "去")
 NAVIGATION_TARGETS = (
@@ -244,7 +246,7 @@ def _contextual_read_intent(message: str, context: dict[str, Any] | None = None)
     if not isinstance(last_request, dict):
         return None
     last_intent = str(last_request.get("intent") or "")
-    return last_intent if last_intent in {"knowledge_query", "portal_search", "office_supply_catalog", "office_supply_requisitions", "task_center"} else None
+    return last_intent if last_intent in {"knowledge_query", "knowledge_datasets", "knowledge_chats", "portal_search", "office_supply_catalog", "office_supply_requisitions", "task_center"} else None
 
 
 def _contextual_query_message(message: str, context: dict[str, Any] | None = None) -> str:
@@ -266,6 +268,16 @@ def _looks_like_knowledge_query(message: str) -> bool:
     if any(keyword.lower() in text for keyword in KNOWLEDGE_QUERY_KEYWORDS):
         return not any(keyword in text for keyword in ("创建", "发起", "提交", "审批", "修改", "删除"))
     return any(text.startswith(prefix) for prefix in ("如何", "怎么", "什么是", "为什么", "依据什么", "按照什么规定")) and len(text) >= 4
+
+
+def _looks_like_knowledge_catalog(message: str) -> str | None:
+    """Route RAGFlow catalog discovery separately from document retrieval."""
+    text = str(message or "").strip().lower()
+    if any(keyword in text for keyword in ("知识库列表", "有哪些知识库", "可用知识库", "知识集列表", "数据集列表")):
+        return "knowledge_datasets"
+    if any(keyword in text for keyword in ("有哪些对话助手", "有哪些聊天助手", "有哪些机器人", "ragflow助手", "ragflow 里的助手")):
+        return "knowledge_chats"
+    return None
 
 
 def _knowledge_query(message: str) -> str:
@@ -438,6 +450,9 @@ def _classify(message: str, context: dict[str, Any] | None = None, user=None) ->
         return "approval_action"
     if _direct_action(text, ("修改这个", "删除这个", "更新这个", "保存这个", "帮我修改", "帮我删除", "写入数据")):
         return "business_write"
+    knowledge_catalog_intent = _looks_like_knowledge_catalog(message)
+    if knowledge_catalog_intent:
+        return knowledge_catalog_intent
     if _looks_like_knowledge_query(message):
         return "knowledge_query"
     if any(keyword in text for keyword in ("耗材目录", "耗材台账", "耗材库存", "有哪些耗材", "查看耗材", "查询耗材")):
@@ -970,6 +985,10 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
                 "input": {"question": parameters["query"], "page": 1, "page_size": 6, "top_k": 64},
             }
         )
+    elif intent == "knowledge_datasets":
+        steps.append({"id": "ragflow-dataset-catalog", "tool": "ragflow_list_datasets", "input": {"page": 1, "page_size": 100}})
+    elif intent == "knowledge_chats":
+        steps.append({"id": "ragflow-chat-catalog", "tool": "ragflow_list_chats", "input": {"page": 1, "page_size": 30}})
     elif intent == "flow_details":
         steps.append({"id": "catalog-lookup", "tool": "dms_office_supply_catalog_lookup", "input": parameters["draft_form"]})
     elif intent == "draft_save" and policy["decision"] == "allow":
@@ -1171,32 +1190,76 @@ def _knowledge_source_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return cards
 
 
-def _ragflow_knowledge_query(user, query: str) -> dict[str, Any]:
+def _mcp_json_lines(text: str) -> list[dict[str, Any]]:
+    """Parse RAGFlow's newline-delimited JSON without trusting free-form text."""
+    items: list[dict[str, Any]] = []
+    for line in str(text or "").splitlines():
+        candidate = line.strip()
+        if not candidate:
+            continue
+        try:
+            value = json.loads(candidate)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(value, dict):
+            items.append(value)
+    if items:
+        return items
+    try:
+        value = json.loads(str(text or ""))
+    except (TypeError, ValueError):
+        return []
+    if isinstance(value, dict):
+        return [value]
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _ragflow_tool(user, tool_code: str):
     tool = (
         McpTool.objects.select_related("server")
         .filter(
             server__server_code=RAGFLOW_SERVER_CODE,
             server__status="active",
-            tool_code="ragflow_retrieval",
+            tool_code=tool_code,
             status="enabled",
+            risk_level="readonly",
         )
         .first()
     )
+    return tool
+
+
+def _ragflow_mcp_call(user, tool_code: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    tool = _ragflow_tool(user, tool_code)
     if tool is None:
         return {"status": "not_configured", "code": "RAGFLOW_TOOL_NOT_REGISTERED", "cards": [], "payload": {}}
     try:
         result = call_registered_mcp_tool(
             tool,
-            {"question": query, "page": 1, "page_size": 6, "top_k": 64},
+            arguments,
             user=user,
+            from_agent=True,
         )
     except McpClientError as exc:
-        return {"status": "unavailable", "code": exc.code, "cards": [], "payload": {}}
+        status = "denied" if exc.code == "MCP_AGENT_DENIED" else "unavailable"
+        return {"status": status, "code": exc.code, "cards": [], "payload": {}}
     except Exception:
         return {"status": "unavailable", "code": "RAGFLOW_QUERY_FAILED", "cards": [], "payload": {}}
+    return {"status": "ok", "code": "", "result": result, "cards": [], "payload": {}}
 
-    text = _mcp_text_content(result)
-    if isinstance(result, dict) and result.get("isError"):
+
+def _ragflow_knowledge_query(user, query: str) -> dict[str, Any]:
+    result = _ragflow_mcp_call(
+        user,
+        "ragflow_retrieval",
+        {"question": query, "page": 1, "page_size": 6, "top_k": 64},
+    )
+    if result.get("status") != "ok":
+        return result
+    mcp_result = result.get("result") or {}
+
+    text = _mcp_text_content(mcp_result)
+    if isinstance(mcp_result, dict) and mcp_result.get("isError"):
         if "No accessible datasets found" in text:
             return {"status": "no_datasets", "code": "RAGFLOW_NO_DATASETS", "cards": [], "payload": {}}
         return {"status": "query_failed", "code": "RAGFLOW_QUERY_FAILED", "cards": [], "payload": {}}
@@ -1208,6 +1271,33 @@ def _ragflow_knowledge_query(user, query: str) -> dict[str, Any]:
         payload = {}
     cards = _knowledge_source_cards(payload)
     return {"status": "ok", "code": "", "cards": cards, "payload": payload}
+
+
+def _ragflow_catalog_query(user, tool_code: str, card_kind: str, label: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    result = _ragflow_mcp_call(user, tool_code, arguments)
+    if result.get("status") != "ok":
+        return result
+    mcp_result = result.get("result") or {}
+    text = _mcp_text_content(mcp_result)
+    if isinstance(mcp_result, dict) and mcp_result.get("isError"):
+        return {"status": "query_failed", "code": "RAGFLOW_CATALOG_FAILED", "cards": [], "payload": {}}
+    items = _mcp_json_lines(text)
+    cards = []
+    for index, item in enumerate(items[:30]):
+        item_id = str(item.get("id") or item.get("dataset_id") or item.get("chat_id") or f"ragflow-{card_kind}-{index}")
+        title = str(item.get("name") or item.get("dataset_name") or item.get("chat_name") or item_id).strip()
+        description = str(item.get("description") or "").strip()
+        cards.append(
+            {
+                "kind": card_kind,
+                "id": item_id,
+                "title": title[:160] or label,
+                "description": description[:600],
+                "source": "RAGFlow",
+                "catalog_type": label,
+            }
+        )
+    return {"status": "ok", "code": "", "cards": cards, "payload": {"items": items, "total": len(items)}}
 
 
 def _execute_intent(
@@ -1321,7 +1411,7 @@ def _execute_intent(
         sources = payload.get("sources", [])
         answer = (
             "当前助手开放的低风险能力包括：查询待办、查询我发起或已完成的事项、搜索门户应用和公告、"
-            f"查看统一登录与能力目录（当前可见来源 {len(sources)} 个）。耗材领用支持先保存待提交草稿，"
+            f"查看统一登录与能力目录、查看 RAGFlow 可访问的知识库和对话助手目录（当前可见来源 {len(sources)} 个）。耗材领用支持先保存待提交草稿，"
             "并在展示影响范围后通过“确认提交耗材申请”提交审批；不会自动审批、删除或修改已提交数据；"
             "实际结果仍受 DMS 菜单权限和数据权限控制。"
         )
@@ -1454,6 +1544,34 @@ def _execute_intent(
             answer = f"RAGFlow 已完成检索，但没有找到与“{query}”相关的知识片段。可以换一个更具体的关键词继续搜索。"
         else:
             answer = f"我通过 RAGFlow 找到 {total} 条与“{query}”相关的知识片段，下面展示 {len(cards)} 条来源。回答只依据这些检索结果整理，不会改变业务数据或权限。"
+        return intent, answer, cards, None
+
+    if intent in {"knowledge_datasets", "knowledge_chats"}:
+        is_dataset = intent == "knowledge_datasets"
+        result = _ragflow_catalog_query(
+            user,
+            "ragflow_list_datasets" if is_dataset else "ragflow_list_chats",
+            "knowledge_dataset" if is_dataset else "knowledge_chat",
+            "知识库" if is_dataset else "对话助手",
+            {"page": 1, "page_size": 100 if is_dataset else 30},
+        )
+        cards = result.get("cards") or []
+        execution_meta["knowledge_catalog"] = {
+            "provider": "ragflow",
+            "catalog_type": "datasets" if is_dataset else "chats",
+            "status": result.get("status"),
+            "count": len(cards),
+        }
+        if result.get("status") == "not_configured":
+            answer = f"当前还没有启用 RAGFlow 的{'知识库' if is_dataset else '对话助手'}目录工具，请先在智能能力中心完成工具授权。"
+        elif result.get("status") == "denied":
+            answer = f"RAGFlow 已连接，但当前 MCP 工具策略禁止 Agent 查看{'知识库' if is_dataset else '对话助手'}目录。请由智能能力管理员打开对应工具的“允许 Agent 调用”。"
+        elif result.get("status") != "ok":
+            answer = f"RAGFlow 暂时无法返回{'知识库' if is_dataset else '对话助手'}目录，请检查 MCP 健康状态后重试。"
+        elif cards:
+            answer = f"当前 RAGFlow MCP 令牌可访问 {len(cards)} 个{'知识库' if is_dataset else '对话助手'}，已按目录权限整理在下方。"
+        else:
+            answer = f"当前 RAGFlow MCP 令牌没有返回可访问的{'知识库' if is_dataset else '对话助手'}。"
         return intent, answer, cards, None
 
     if intent == "flow_submit_request":

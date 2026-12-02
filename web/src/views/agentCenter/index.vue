@@ -106,7 +106,7 @@
 						<div v-else class="agent-center__tools">
 							<div v-for="tool in tools" :key="tool.id" class="agent-center__tool-row">
 								<div class="agent-center__tool-main"><strong>{{ tool.name }}</strong><code>{{ tool.tool_code }}</code><p>{{ tool.description || '暂无工具说明' }}</p></div>
-								<div class="agent-center__tool-actions"><el-tag :type="riskType(tool.risk_level)" size="small">{{ riskLabel(tool.risk_level) }}</el-tag><el-tag :type="tool.status === 'enabled' ? 'success' : 'info'" size="small" effect="plain">{{ tool.status === 'enabled' ? '已启用' : '已停用' }}</el-tag><el-button link type="primary" @click="openToolPolicyDialog(tool)">编辑策略</el-button></div>
+								<div class="agent-center__tool-actions"><el-tag :type="riskType(tool.risk_level)" size="small">{{ riskLabel(tool.risk_level) }}</el-tag><el-tag :type="tool.status === 'enabled' ? 'success' : 'info'" size="small" effect="plain">{{ tool.status === 'enabled' ? '已启用' : '已停用' }}</el-tag><el-tag :type="tool.allow_agent ? 'success' : 'warning'" size="small" effect="plain">{{ tool.allow_agent ? 'Agent 可调用' : 'Agent 已禁止' }}</el-tag><el-button link type="primary" @click="openToolPolicyDialog(tool)">编辑策略</el-button></div>
 							</div>
 						</div>
 					</el-tab-pane>
@@ -215,13 +215,14 @@
 			<template v-if="toolPolicyForm.tool_id">
 				<el-alert type="info" :closable="false" show-icon>
 					<template #title>工具权限由服务状态、工具状态和风险等级共同决定</template>
-					<template #default>只读工具可以在登录用户权限范围内调用；需确认或业务写入工具必须绑定流程动作，并通过授权和确认链路执行。</template>
+					<template #default>只读工具可以在登录用户权限范围内调用；“允许 Agent 调用”只控制模型是否可以使用该工具，不会扩大 RAGFlow Token 或用户本身的数据范围。需确认或业务写入工具必须绑定流程动作，并通过授权和确认链路执行。</template>
 				</el-alert>
 				<el-form class="agent-center__tool-policy-form" label-width="96px">
 					<el-form-item label="工具名称"><el-input :model-value="toolPolicyForm.tool_name" disabled /></el-form-item>
 					<el-form-item label="工具标识"><el-input :model-value="toolPolicyForm.tool_code" disabled /></el-form-item>
 					<el-form-item label="风险等级"><el-select v-model="toolPolicyForm.risk_level" class="agent-center__full"><el-option label="只读 · 可直接查询" value="readonly" /><el-option label="需确认 · 需人工确认" value="confirm" /><el-option label="业务写入 · 必须绑定动作" value="write" /></el-select></el-form-item>
 					<el-form-item label="工具状态"><el-select v-model="toolPolicyForm.status" class="agent-center__full"><el-option label="已启用" value="enabled" /><el-option label="已停用" value="disabled" /></el-select></el-form-item>
+					<el-form-item label="允许 Agent"><el-switch v-model="toolPolicyForm.allow_agent" active-text="允许模型调用" inactive-text="仅管理员验证" /></el-form-item>
 				</el-form>
 			</template>
 			<template #footer><el-button @click="toolPolicyDialogVisible = false">取消</el-button><el-button type="primary" :loading="toolPolicySaving" @click="submitToolPolicy">保存策略</el-button></template>
@@ -288,7 +289,7 @@ const agentForm = reactive<Record<string, any>>({ code: '', name: '', scene: '',
 const serverForm = reactive<Record<string, any>>({ server_code: '', name: '', transport: 'streamable_http', endpoint_url: '', auth_mode: 'none', status: 'draft' });
 const actionForm = reactive<Record<string, any>>({ action_code: '', name: '', scene: '', system_code: '', flow_code: '', action_kind: 'submit', status: 'draft', risk_level: 'confirm', executor_type: 'domain_service', executor_ref: '', agent: null, mcp_tool: null, confirmation_phrase: '', allow_agent: true });
 const grantForm = reactive<Record<string, any>>({ action_id: 0, action_name: '', subject_type: 'all', subject_key: '*', effect: 'allow', description: '' });
-const toolPolicyForm = reactive<Record<string, any>>({ tool_id: 0, tool_name: '', tool_code: '', risk_level: 'readonly', status: 'enabled' });
+const toolPolicyForm = reactive<Record<string, any>>({ tool_id: 0, tool_name: '', tool_code: '', risk_level: 'readonly', status: 'enabled', allow_agent: true });
 const agentRules: FormRules = { code: [{ required: true, message: '请输入 Agent 标识', trigger: 'blur' }], name: [{ required: true, message: '请输入 Agent 名称', trigger: 'blur' }], scene: [{ required: true, message: '请输入业务场景', trigger: 'blur' }] };
 const serverRules: FormRules = { server_code: [{ required: true, message: '请输入 MCP 标识', trigger: 'blur' }], name: [{ required: true, message: '请输入服务名称', trigger: 'blur' }] };
 const actionRules: FormRules = { action_code: [{ required: true, message: '请输入动作标识', trigger: 'blur' }], name: [{ required: true, message: '请输入动作名称', trigger: 'blur' }], scene: [{ required: true, message: '请输入业务场景', trigger: 'blur' }], system_code: [{ required: true, message: '请输入子系统标识', trigger: 'blur' }] };
@@ -400,7 +401,7 @@ function openServerDialog() { Object.assign(serverForm, { server_code: '', name:
 function openActionDialog() { Object.assign(actionForm, { action_code: '', name: '', scene: '', system_code: '', flow_code: '', action_kind: 'submit', status: 'draft', risk_level: 'confirm', executor_type: 'domain_service', executor_ref: '', agent: null, mcp_tool: null, confirmation_phrase: '', allow_agent: true }); actionDialogVisible.value = true; }
 function openGrantDialog(action: ProcessAction) { Object.assign(grantForm, { action_id: action.id, action_name: action.name, subject_type: 'all', subject_key: '*', effect: 'allow', description: '' }); grantDialogVisible.value = true; }
 function openToolPolicyDialog(tool: McpTool) {
-	Object.assign(toolPolicyForm, { tool_id: tool.id, tool_name: tool.name, tool_code: tool.tool_code, risk_level: tool.risk_level, status: tool.status });
+	Object.assign(toolPolicyForm, { tool_id: tool.id, tool_name: tool.name, tool_code: tool.tool_code, risk_level: tool.risk_level, status: tool.status, allow_agent: tool.allow_agent !== false });
 	toolPolicyDialogVisible.value = true;
 }
 
@@ -452,6 +453,7 @@ async function submitToolPolicy() {
 		await updateMcpTool(Number(toolPolicyForm.tool_id), {
 			risk_level: toolPolicyForm.risk_level,
 			status: toolPolicyForm.status,
+			allow_agent: toolPolicyForm.allow_agent,
 		});
 		ElMessage.success('MCP 工具策略已更新');
 		toolPolicyDialogVisible.value = false;

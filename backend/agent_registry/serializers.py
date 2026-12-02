@@ -57,7 +57,7 @@ class McpToolSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = McpTool
-        fields = ("id", "server", "server_id", "tool_code", "name", "risk_level", "status", "input_schema", "description")
+        fields = ("id", "server", "server_id", "tool_code", "name", "risk_level", "status", "allow_agent", "input_schema", "description")
         extra_kwargs = {"server": {"write_only": True}}
 
     def validate_tool_code(self, value):

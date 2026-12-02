@@ -222,13 +222,27 @@ def probe_mcp_server(server) -> dict[str, Any]:
     }
 
 
-def call_registered_mcp_tool(tool, arguments: dict[str, Any] | None = None, *, user=None, action_code: str = "") -> dict[str, Any]:
-    """Call a registered tool after enforcing its local risk boundary."""
+def call_registered_mcp_tool(
+    tool,
+    arguments: dict[str, Any] | None = None,
+    *,
+    user=None,
+    action_code: str = "",
+    from_agent: bool = False,
+) -> dict[str, Any]:
+    """Call a registered tool after enforcing its local risk boundary.
+
+    ``from_agent`` is intentionally explicit: an administrator may still use
+    the verification endpoint for a disabled Agent tool, while a model-driven
+    request must pass the per-tool Agent allow switch before it reaches MCP.
+    """
     server = tool.server
     if server.status != "active":
         raise McpClientError("MCP_SERVER_INACTIVE", "MCP 服务尚未启用。")
     if tool.status != "enabled":
         raise McpClientError("MCP_TOOL_DISABLED", "MCP 工具尚未启用。")
+    if from_agent and not bool(getattr(tool, "allow_agent", False)):
+        raise McpClientError("MCP_AGENT_DENIED", "该 MCP 工具已禁止 Agent 调用。")
     if tool.risk_level != "readonly":
         if not action_code:
             raise McpClientError("MCP_ACTION_REQUIRED", "非只读 MCP 工具必须绑定已授权的流程动作。")

@@ -93,6 +93,7 @@ class McpTool(CoreModel):
     name = models.CharField(max_length=128, verbose_name="工具名称")
     risk_level = models.CharField(max_length=16, choices=RISK_CHOICES, default="readonly", verbose_name="风险等级")
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="enabled", verbose_name="状态")
+    allow_agent = models.BooleanField(default=True, verbose_name="允许 Agent 调用")
     input_schema = models.JSONField(default=dict, blank=True, verbose_name="输入结构")
 
     class Meta:

@@ -237,13 +237,14 @@ class AgentRegistryApiTests(TestCase):
         self.client.force_authenticate(user=self.admin)
         response = self.client.patch(
             f"/api/agent-registry/mcp-tools/{tool.id}/",
-            {"risk_level": "confirm", "status": "disabled"},
+            {"risk_level": "confirm", "status": "disabled", "allow_agent": False},
             format="json",
         )
         self.assertEqual(response.status_code, 200, response.data)
         tool.refresh_from_db()
         self.assertEqual(tool.risk_level, "confirm")
         self.assertEqual(tool.status, "disabled")
+        self.assertFalse(tool.allow_agent)
 
         rebinding = self.client.patch(
             f"/api/agent-registry/mcp-tools/{tool.id}/",

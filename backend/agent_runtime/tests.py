@@ -240,6 +240,48 @@ class AgentRuntimeApiTests(TestCase):
             tool,
             {"question": "知识库里的耗材领用制度", "page": 1, "page_size": 6, "top_k": 64},
             user=self.user,
+            from_agent=True,
+        )
+
+    def test_portal_assistant_discovers_ragflow_dataset_catalog(self):
+        self.client.force_authenticate(user=self.user)
+        server = McpServer.objects.create(
+            server_code="ragflow.knowledge.readonly",
+            name="RAGFlow知识检索",
+            transport="streamable_http",
+            endpoint_url="http://ragflow.example/mcp",
+            auth_mode="token",
+            status="active",
+            health_status="healthy",
+        )
+        tool = McpTool.objects.create(
+            server=server,
+            tool_code="ragflow_list_datasets",
+            name="RAGFlow知识库目录",
+            risk_level="readonly",
+            status="enabled",
+            allow_agent=True,
+        )
+        with patch(
+            "agent_runtime.assistant.call_registered_mcp_tool",
+            return_value={
+                "isError": False,
+                "content": [{"type": "text", "text": '{"id":"kb-1","description":"耗材制度库"}\n{"id":"kb-2","description":"办公规范库"}'}],
+            },
+        ) as call_tool:
+            response = self.client.post("/api/agent-runtime/assistant/", {"message": "查询有哪些知识库"}, format="json")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "knowledge_datasets")
+        self.assertEqual(len(result["cards"]), 2)
+        self.assertEqual(result["cards"][0]["kind"], "knowledge_dataset")
+        self.assertEqual(result["cards"][0]["title"], "kb-1")
+        call_tool.assert_called_once_with(
+            tool,
+            {"page": 1, "page_size": 100},
+            user=self.user,
+            from_agent=True,
         )
 
     def test_read_only_follow_up_reuses_previous_query_context(self):
