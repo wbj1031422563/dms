@@ -7,7 +7,7 @@
 		<LockScreen v-if="themeConfig.isLockScreen" />
 		<Setings ref="setingsRef" v-show="themeConfig.lockScreenTime > 1" />
 		<CloseFull v-if="!themeConfig.isLockScreen" />
-<!--		<Upgrade v-if="getVersion" />-->
+		<PageAssistantLauncher v-if="!themeConfig.isLockScreen && themeConfig.lockScreenTime > 1" />
 	</el-config-provider>
 </template>
 
@@ -28,8 +28,8 @@ import websocket from '/@/utils/websocket';
 const LockScreen = defineAsyncComponent(() => import('/@/layout/lockScreen/index.vue'));
 const Setings = defineAsyncComponent(() => import('/@/layout/navBars/breadcrumb/setings.vue'));
 const CloseFull = defineAsyncComponent(() => import('/@/layout/navBars/breadcrumb/closeFull.vue'));
-const Upgrade = defineAsyncComponent(() => import('/@/layout/upgrade/index.vue'));
-import { ElMessageBox, ElNotification, NotificationHandle } from 'element-plus';
+const PageAssistantLauncher = defineAsyncComponent(() => import('/@/components/agent/PageAssistantLauncher.vue'));
+import { ElMessageBox, ElNotification } from 'element-plus';
 import { useCore } from '/@/utils/cores';
 import UrgentNoticeHost from '/@/views/inform_notic/components/UrgentNoticeHost.vue';
 import PageGuidePlayer from '/@/components/pageGuide/PageGuidePlayer.vue';
@@ -44,15 +44,6 @@ const storesThemeConfig = useThemeConfig();
 const { themeConfig } = storeToRefs(storesThemeConfig);
 const core = useCore();
 const router = useRouter();
-// 获取版本号
-const getVersion = computed(() => {
-	let isVersion = false;
-	if (route.path !== '/login') {
-		// @ts-ignore
-		if ((Local.get('version') && Local.get('version') !== __VERSION__) || !Local.get('version')) isVersion = true;
-	}
-	return isVersion;
-});
 // 获取全局组件大小
 const getGlobalComponentSize = computed(() => {
 	return other.globalComponentSize();
@@ -164,8 +155,8 @@ watch(
         //websockt 模块（需 immediate：否则刷新后停在同一页时不会建连，紧急通知 NOTICE_URGENT 无法到达）
         try {
           websocket.init(wsReceive)
-        } catch (e) {
-          console.log('websocket错误');
+				} catch {
+					// WebSocket 建连失败时保留页面可用，后续路由变化会再次尝试。
         }
       }
     },

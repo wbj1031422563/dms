@@ -161,10 +161,16 @@ export async function streamAgentRunEvents(
 				buffer += decoder.decode(chunk.value, { stream: true });
 				const blocks = buffer.split(/\r?\n\r?\n/);
 				buffer = blocks.pop() || '';
-				for (const block of blocks) await consume(block);
+				for (const block of blocks) {
+					await consume(block);
+					if (terminal) break;
+				}
+				if (terminal) break;
 			}
-			buffer += decoder.decode();
-			if (buffer.trim()) await consume(buffer);
+			if (!terminal) {
+				buffer += decoder.decode();
+				if (buffer.trim()) await consume(buffer);
+			}
 		} finally {
 			reader.releaseLock();
 		}
