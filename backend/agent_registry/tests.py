@@ -328,6 +328,28 @@ class AgentRegistryApiTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["data"]["count"], 2)
 
+    @override_settings(MCP_CLIENT_ALLOWED_HOSTS=("mcp.example.test",))
+    @patch("agent_registry.mcp_client.probe_mcp_server")
+    @patch("agent_registry.mcp_client.StreamableHttpMcpClient.call_tool")
+    def test_readonly_agent_call_auto_probes_unknown_server(self, call_tool, probe):
+        server = McpServer.objects.create(
+            server_code="auto-probe-tools",
+            name="自动探测服务",
+            endpoint_url="http://mcp.example.test/mcp",
+            status="active",
+            health_status="unknown",
+        )
+        tool = McpTool.objects.create(server=server, tool_code="read", name="读取", risk_level="readonly", allow_agent=True)
+        probe.return_value = {"status": "healthy", "tools": []}
+        call_tool.return_value = {"content": [{"type": "text", "text": "ok"}]}
+
+        result = call_registered_mcp_tool(tool, {}, user=self.user, from_agent=True)
+
+        self.assertEqual(result["content"][0]["text"], "ok")
+        probe.assert_called_once_with(server)
+        server.refresh_from_db()
+        self.assertEqual(server.health_status, "healthy")
+
     @override_settings(
         MCP_CIRCUIT_FAILURE_THRESHOLD=2,
         MCP_CIRCUIT_OPEN_SECONDS=60,

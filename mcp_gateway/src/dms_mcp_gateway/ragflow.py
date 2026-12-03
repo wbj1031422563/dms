@@ -411,9 +411,10 @@ def create_ragflow_server(client: RagflowApiClient, auth_token: str, audit: Audi
     audit = audit or AuditSink.from_env()
 
     @server.tool(name="ragflow_list_datasets", annotations={"title": "List RAGFlow Datasets", "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True})
-    async def ragflow_list_datasets(params: DatasetInput) -> dict[str, Any]:
+    async def ragflow_list_datasets(page: int = 1, page_size: int = 30) -> dict[str, Any]:
         started = time.perf_counter()
         try:
+            params = page if isinstance(page, DatasetInput) else DatasetInput(page=page, page_size=page_size)
             result = await client.list_datasets(params.page, params.page_size)
         except Exception as error:
             result = _safe_error(error)
@@ -421,9 +422,10 @@ def create_ragflow_server(client: RagflowApiClient, auth_token: str, audit: Audi
         return result
 
     @server.tool(name="ragflow_list_chats", annotations={"title": "List RAGFlow Chat Assistants", "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True})
-    async def ragflow_list_chats(params: DatasetInput) -> dict[str, Any]:
+    async def ragflow_list_chats(page: int = 1, page_size: int = 30) -> dict[str, Any]:
         started = time.perf_counter()
         try:
+            params = page if isinstance(page, DatasetInput) else DatasetInput(page=page, page_size=page_size)
             result = await client.list_chats(params.page, params.page_size)
         except Exception as error:
             result = _safe_error(error)
@@ -431,9 +433,19 @@ def create_ragflow_server(client: RagflowApiClient, auth_token: str, audit: Audi
         return result
 
     @server.tool(name="ragflow_list_documents", annotations={"title": "List RAGFlow Documents", "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True})
-    async def ragflow_list_documents(params: DocumentInput) -> dict[str, Any]:
+    async def ragflow_list_documents(
+        dataset_id: str,
+        page: int = 1,
+        page_size: int = 30,
+        keywords: str = "",
+    ) -> dict[str, Any]:
         started = time.perf_counter()
         try:
+            params = (
+                dataset_id
+                if isinstance(dataset_id, DocumentInput)
+                else DocumentInput(dataset_id=dataset_id, page=page, page_size=page_size, keywords=keywords)
+            )
             result = await client.list_documents(params.dataset_id, params.page, params.page_size, params.keywords)
         except Exception as error:
             result = _safe_error(error)
@@ -441,9 +453,26 @@ def create_ragflow_server(client: RagflowApiClient, auth_token: str, audit: Audi
         return result
 
     @server.tool(name="ragflow_list_document_chunks", annotations={"title": "Preview RAGFlow Document Chunks", "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True})
-    async def ragflow_list_document_chunks(params: ChunkInput) -> dict[str, Any]:
+    async def ragflow_list_document_chunks(
+        dataset_id: str,
+        document_id: str,
+        page: int = 1,
+        page_size: int = 30,
+        keywords: str = "",
+    ) -> dict[str, Any]:
         started = time.perf_counter()
         try:
+            params = (
+                dataset_id
+                if isinstance(dataset_id, ChunkInput)
+                else ChunkInput(
+                    dataset_id=dataset_id,
+                    document_id=document_id,
+                    page=page,
+                    page_size=page_size,
+                    keywords=keywords,
+                )
+            )
             result = await client.list_chunks(params.dataset_id, params.document_id, params.page, params.page_size, params.keywords)
         except Exception as error:
             result = _safe_error(error)
@@ -451,9 +480,28 @@ def create_ragflow_server(client: RagflowApiClient, auth_token: str, audit: Audi
         return result
 
     @server.tool(name="ragflow_retrieval", annotations={"title": "Retrieve RAGFlow Knowledge Chunks", "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True})
-    async def ragflow_retrieval(params: RetrievalInput) -> dict[str, Any]:
+    async def ragflow_retrieval(
+        question: str,
+        dataset_ids: list[str],
+        document_ids: list[str] | None = None,
+        page: int = 1,
+        page_size: int = 6,
+        top_k: int = 64,
+    ) -> dict[str, Any]:
         started = time.perf_counter()
         try:
+            params = (
+                question
+                if isinstance(question, RetrievalInput)
+                else RetrievalInput(
+                    question=question,
+                    dataset_ids=dataset_ids,
+                    document_ids=document_ids or [],
+                    page=page,
+                    page_size=page_size,
+                    top_k=top_k,
+                )
+            )
             result = await client.retrieval(params.question, params.dataset_ids, params.document_ids, params.page, params.page_size, params.top_k)
         except Exception as error:
             result = _safe_error(error)
@@ -461,9 +509,10 @@ def create_ragflow_server(client: RagflowApiClient, auth_token: str, audit: Audi
         return result
 
     @server.tool(name="ragflow_chat_completion", annotations={"title": "Ask RAGFlow Chat Assistant", "readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": True})
-    async def ragflow_chat_completion(params: ChatInput) -> dict[str, Any]:
+    async def ragflow_chat_completion(chat_id: str, question: str) -> dict[str, Any]:
         started = time.perf_counter()
         try:
+            params = question if isinstance(question, ChatInput) else ChatInput(chat_id=chat_id, question=question)
             result = await client.chat_completion(params.chat_id, params.question)
         except Exception as error:
             result = _safe_error(error)

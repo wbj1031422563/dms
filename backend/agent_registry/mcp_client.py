@@ -495,7 +495,10 @@ class StreamableHttpMcpClient:
         content_type = (response.headers.get("Content-Type") or "").lower()
         try:
             if "text/event-stream" in content_type:
-                result = _json_from_sse(response.text)
+                # requests may infer ISO-8859-1 for an SSE response without an
+                # explicit charset. MCP payloads are UTF-8 JSON, so decode the
+                # raw bytes explicitly to keep Chinese names and citations intact.
+                result = _json_from_sse(response.content.decode("utf-8", errors="replace"))
             else:
                 result = response.json()
         except ValueError as exc:
@@ -619,7 +622,20 @@ def call_registered_mcp_tool(
                 f"MCP 服务连续异常，已暂时熔断，请在 {circuit['retry_after_seconds']} 秒后重试或先执行健康探测。",
             )
         if (from_agent or action_code) and server.health_status != "healthy":
-            raise McpClientError("MCP_SERVER_UNHEALTHY", "MCP 服务尚未通过最近一次健康检查，暂不允许 Agent 或流程调用。")
+            can_auto_probe = (
+                from_agent
+                and getattr(tool, "risk_level", "confirm") == "readonly"
+                and server.health_status == "unknown"
+                and bool(getattr(settings, "MCP_AUTO_PROBE_UNKNOWN", True))
+            )
+            if can_auto_probe:
+                try:
+                    probe_mcp_server(server)
+                    _mark_server_health(server, "healthy")
+                except McpClientError:
+                    _mark_server_health(server, "unhealthy")
+            if server.health_status != "healthy":
+                raise McpClientError("MCP_SERVER_UNHEALTHY", "MCP 服务尚未通过最近一次健康检查，暂不允许 Agent 或流程调用。")
         if tool.status != "enabled":
             raise McpClientError("MCP_TOOL_DISABLED", "MCP 工具尚未启用。")
         if from_agent and not bool(getattr(tool, "allow_agent", False)):

@@ -63,6 +63,8 @@ MCP_CLIENT_ALLOWED_HOSTS = tuple(
     if item.strip()
 )
 MCP_CLIENT_ORIGIN = os.getenv("DMS_MCP_CLIENT_ORIGIN", locals().get("MCP_CLIENT_ORIGIN", ""))
+_mcp_auto_probe_unknown_value = os.getenv("DMS_MCP_AUTO_PROBE_UNKNOWN", locals().get("MCP_AUTO_PROBE_UNKNOWN", True))
+MCP_AUTO_PROBE_UNKNOWN = str(_mcp_auto_probe_unknown_value).strip().lower() in {"1", "true", "yes", "on"}
 MCP_SERVER_TOKENS = locals().get("MCP_SERVER_TOKENS", {})
 AGENT_OPENAI_COMPATIBLE_BASE_URL = os.getenv("DMS_AGENT_OPENAI_COMPATIBLE_BASE_URL", locals().get("AGENT_OPENAI_COMPATIBLE_BASE_URL", "http://127.0.0.1:8001/v1"))
 AGENT_OPENAI_COMPATIBLE_MODEL = os.getenv("DMS_AGENT_OPENAI_COMPATIBLE_MODEL", locals().get("AGENT_OPENAI_COMPATIBLE_MODEL", ""))
