@@ -47,6 +47,10 @@ deploy_backups/
 /qa-artifacts/
 /mcp_gateway-runtime*.log
 
+# 本机 Agent/Claude 配置（可能包含令牌或设备路径）
+.claude/settings.local.json
+.claude/*.local.json
+
 # Office 临时锁文件
 ~$*
 # 密钥与测试日志（2026-10-26 防护）

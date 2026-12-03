@@ -1,7 +1,6 @@
 {
   "env": {
     "ANTHROPIC_BASE_URL": "https://api.deepseek.com/anthropic",
-    "ANTHROPIC_AUTH_TOKEN": "sk-7713990f5a614f25b22d8fc91b26c1ff",
     "ANTHROPIC_MODEL": "deepseek-v4-pro[1m]",
     "ANTHROPIC_DEFAULT_OPUS_MODEL": "deepseek-v4-pro[1m]",
     "ANTHROPIC_DEFAULT_SONNET_MODEL": "deepseek-v4-pro[1m]",
@@ -14,39 +13,13 @@
       "Bash(git stash *)",
       "Bash(git pull *)",
       "Bash(git checkout *)",
-      "Bash(python manage.py makemigrations)",
-      "Bash(python manage.py migrate)",
-      "Bash(mkdir -p /c/Users/Administrator/Desktop/dms/dms/backend/iam_integration/migrations)",
-      "Bash(cp \"/c/Users/Administrator/Desktop/iam_integration/iam_integration/__init__.py\" /c/Users/Administrator/Desktop/dms/dms/backend/iam_integration/)",
-      "Bash(cp \"/c/Users/Administrator/Desktop/iam_integration/iam_integration/admin.py\" /c/Users/Administrator/Desktop/dms/dms/backend/iam_integration/)",
-      "Bash(cp \"/c/Users/Administrator/Desktop/iam_integration/iam_integration/apps.py\" /c/Users/Administrator/Desktop/dms/dms/backend/iam_integration/)",
-      "Bash(cp \"/c/Users/Administrator/Desktop/iam_integration/iam_integration/iam_client.py\" /c/Users/Administrator/Desktop/dms/dms/backend/iam_integration/)",
-      "Bash(pip install *)",
       "Bash(python *)",
-      "Bash(curl -s http://127.0.0.1:8000/api/iam/auth/config/)",
       "Bash(curl *)",
-      "WebSearch",
       "Bash(claude --version)",
       "Bash(claude plugin *)",
       "Bash(npx claude-mem *)",
-      "Bash(git config *)",
       "Bash(npx skills *)",
-      "Bash(git clone *)",
-      "Bash(mkdir -p /c/Users/Administrator/.claude/skills/ecc-backup)",
-      "Bash(cp -r /c/Users/Administrator/.claude/plugins/marketplaces/ecc/skills/* /c/Users/Administrator/.claude/skills/)",
-      "Bash(mkdir -p /c/Users/Administrator/Desktop/dms/dms/.claude/skills/)",
-      "Bash(cp -r /c/Users/Administrator/.claude/plugins/marketplaces/ecc/skills/* /c/Users/Administrator/Desktop/dms/dms/.claude/skills/)",
-      "Bash(cp -r /c/Users/Administrator/.agents/skills/* /c/Users/Administrator/.claude/skills/)",
-      "Bash(cp -r /c/Users/Administrator/.agents/skills/* /c/Users/Administrator/Desktop/dms/dms/.claude/skills/)",
-      "Bash(cp -r /c/Users/Administrator/.agents/skills/superpowers /c/Users/Administrator/Desktop/dms/dms/.claude/skills/)",
-      "Bash(cp -r /c/Users/Administrator/.agents/skills/frontend-design /c/Users/Administrator/Desktop/dms/dms/.claude/skills/)",
-      "Bash(cp -r /c/Users/Administrator/.agents/skills/mcp-builder /c/Users/Administrator/Desktop/dms/dms/.claude/skills/)",
-      "Bash(cp -r /c/Users/Administrator/.agents/skills/skill-creator /c/Users/Administrator/Desktop/dms/dms/.claude/skills/)",
-      "Bash(cp -r /c/Users/Administrator/.agents/skills/webapp-testing /c/Users/Administrator/Desktop/dms/dms/.claude/skills/)",
-      "Bash(cp *)",
-      "Bash(cp -r /c/Users/Administrator/.claude/skills/skills-updater /c/Users/Administrator/Desktop/dms/dms/.claude/skills/)",
-      "Bash(cp -r /c/Users/Administrator/.claude/skills/skill-vision-control /c/Users/Administrator/Desktop/dms/dms/.claude/skills/)",
-      "Bash(cp -r /c/Users/Administrator/.claude/skills/NanoBanana-PPT /c/Users/Administrator/Desktop/dms/dms/.claude/skills/)"
+      "Bash(git config *)"
     ]
   }
 }

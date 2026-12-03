@@ -1,0 +1,102 @@
+{
+  "generated_at": "2026-12-03",
+  "source": "live MySQL database, read-only and redacted",
+  "purpose": "DMS control-plane inventory for deployment review; not an import dump",
+  "mcp_servers": [
+    {
+      "server_code": "dms.portal.readonly",
+      "transport": "streamable_http",
+      "auth_mode": "iam",
+      "status": "testing",
+      "health_status": "unknown"
+    },
+    {
+      "server_code": "ragflow.knowledge.readonly",
+      "transport": "streamable_http",
+      "auth_mode": "token",
+      "status": "active",
+      "health_status": "healthy"
+    }
+  ],
+  "mcp_tools": [
+    "dms_portal_search",
+    "dms_task_center_list",
+    "dms_source_registry_list",
+    "dms_capability_probe",
+    "dms_office_supply_catalog_lookup",
+    "dms_office_supply_requisition_list",
+    "ragflow_retrieval",
+    "ragflow_list_datasets",
+    "ragflow_list_chats",
+    "ragflow_list_documents",
+    "ragflow_list_document_chunks",
+    "ragflow_chat_completion"
+  ],
+  "agents": [
+    {
+      "code": "dms.portal.assistant",
+      "scene": "portal.assistant",
+      "status": "published",
+      "route_code": "portal.assistant.v1",
+      "route_version": "1",
+      "provider": "internal-dms-policy-runtime",
+      "stream_protocol": "internal",
+      "is_enabled": true
+    }
+  ],
+  "process_actions": [
+    {
+      "action_code": "office_supply.requisition.draft.create",
+      "risk_level": "confirm",
+      "action_kind": "draft",
+      "executor_type": "domain_service",
+      "status": "published",
+      "allow_agent": true,
+      "idempotent": false
+    },
+    {
+      "action_code": "office_supply.requisition.start",
+      "risk_level": "confirm",
+      "action_kind": "start",
+      "executor_type": "domain_service",
+      "status": "published",
+      "allow_agent": true,
+      "idempotent": true
+    },
+    {
+      "action_code": "office_supply.requisition.submit",
+      "risk_level": "write",
+      "action_kind": "submit",
+      "executor_type": "domain_service",
+      "status": "published",
+      "allow_agent": true,
+      "idempotent": false
+    }
+  ],
+  "recent_activity_30d": [
+    {"table": "agent_runtime.AgentEvent", "total": 2333, "recent": 2333, "latest": "2026-12-03 22:28:35"},
+    {"table": "agent_runtime.AgentRun", "total": 208, "recent": 208, "latest": "2026-12-03 22:30:33"},
+    {"table": "agent_runtime.AgentSession", "total": 107, "recent": 107, "latest": "2026-12-03 22:28:35"},
+    {"table": "system.MenuButton", "total": 365, "recent": 69, "latest": "2026-12-03 19:29:36"},
+    {"table": "system.Menu", "total": 64, "recent": 9, "latest": "2026-12-03 19:29:36"},
+    {"table": "system.RoleMenuButtonPermission", "total": 1832, "recent": 17, "latest": "2026-12-03 19:29:36"},
+    {"table": "portal.PortalUserLayout", "total": 8, "recent": 8, "latest": "2026-12-03 16:46:47"},
+    {"table": "portal.PortalUserWidget", "total": 1, "recent": 1, "latest": "2026-12-03 16:46:47"},
+    {"table": "agent_registry.McpInvocation", "total": 12, "recent": 12, "latest": "2026-12-03 16:43:57"},
+    {"table": "agent_registry.McpServer", "total": 2, "recent": 2, "latest": "2026-12-03 16:10:03"},
+    {"table": "agent_registry.McpTool", "total": 12, "recent": 12, "latest": "2026-12-02 16:54:23"},
+    {"table": "agent_registry.AgentDefinition", "total": 1, "recent": 1, "latest": "2026-12-01 15:15:17"},
+    {"table": "agent_registry.ProcessAction", "total": 3, "recent": 3, "latest": "2026-12-01 15:15:17"},
+    {"table": "agent_registry.ProcessActionGrant", "total": 3, "recent": 3, "latest": "2026-12-01 15:15:17"},
+    {"table": "system.OperationLog", "total": 3820, "recent": 151, "latest": "2026-12-03 10:04:21"},
+    {"table": "django_celery_results.TaskResult", "total": 18, "recent": 17, "latest": "2026-12-03 17:17:44"}
+  ],
+  "redaction": [
+    "database host, database name and credentials",
+    "RAGFlow API key and MCP auth tokens",
+    "endpoint URLs and private network details",
+    "user identifiers, session messages, action arguments and result payloads",
+    "operation logs and uploaded files"
+  ],
+  "migration_note": "The tracked dms.sql is an older dump and does not contain the newer Agent/MCP/portal control-plane tables. Migrations plus this redacted inventory are the reproducible source of truth for new environments."
+}
