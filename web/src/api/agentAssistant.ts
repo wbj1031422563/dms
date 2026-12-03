@@ -78,6 +78,15 @@ export interface AssistantRunResult extends AgentRun {
 	};
 }
 
+export class AgentRunStalledError extends Error {
+	code = 'AGENT_RUN_STALLED';
+
+	constructor(message = '后台运行长时间没有收到事件。') {
+		super(message);
+		this.name = 'AgentRunStalledError';
+	}
+}
+
 export function sendAssistantMessage(data: {
 	message: string;
 	session_id?: string;
@@ -96,10 +105,13 @@ export async function streamAgentRunEvents(
 	afterSeq: number,
 	onEvent: (event: AgentRunEvent) => void | Promise<void>,
 	signal?: AbortSignal,
+	options: { idleTimeoutMs?: number } = {},
 ) {
 	const token = Session.get('token');
 	let nextSeq = afterSeq;
 	let terminal = false;
+	const idleTimeoutMs = Math.max(3000, Number(options.idleTimeoutMs || 8000));
+	let lastProgressAt = Date.now();
 
 	const waitForRetry = () => new Promise<void>((resolve, reject) => {
 		if (signal?.aborted) {
@@ -141,6 +153,9 @@ export async function streamAgentRunEvents(
 		if (event.event_type === 'run.snapshot' && ['completed', 'interrupted', 'failed'].includes(String(event.payload?.run?.status || ''))) {
 			terminal = true;
 		}
+		// A non-terminal snapshot is only a polling heartbeat.  It must not
+		// keep an orphaned queued run alive forever when no worker consumes it.
+		if (event.event_type !== 'run.snapshot' || terminal) lastProgressAt = Date.now();
 	};
 
 	while (!terminal) {
@@ -159,9 +174,26 @@ export async function streamAgentRunEvents(
 		const reader = response.body.getReader();
 		const decoder = new TextDecoder();
 		let buffer = '';
+		const readWithIdleTimeout = async () => {
+			const remaining = Math.max(1000, idleTimeoutMs - (Date.now() - lastProgressAt));
+			let timer: number | undefined;
+			try {
+				return await Promise.race([
+					reader.read(),
+					new Promise<never>((_, reject) => {
+						timer = window.setTimeout(() => {
+							void reader.cancel().catch(() => {});
+							reject(new AgentRunStalledError(`后台运行超过 ${Math.round(idleTimeoutMs / 1000)} 秒没有收到事件。`));
+						}, remaining);
+					}),
+				]);
+			} finally {
+				if (timer !== undefined) window.clearTimeout(timer);
+			}
+		};
 		try {
 			while (true) {
-				const chunk = await reader.read();
+				const chunk = await readWithIdleTimeout();
 				if (chunk.done) break;
 				buffer += decoder.decode(chunk.value, { stream: true });
 				const blocks = buffer.split(/\r?\n\r?\n/);
@@ -202,6 +234,9 @@ export async function streamAgentRunEvents(
 			} catch {
 				// Keep the SSE retry path alive for transient API failures.
 			}
+		}
+		if (!terminal && Date.now() - lastProgressAt >= idleTimeoutMs) {
+			throw new AgentRunStalledError(`后台运行超过 ${Math.round(idleTimeoutMs / 1000)} 秒没有收到事件。`);
 		}
 		if (!terminal) await waitForRetry();
 	}

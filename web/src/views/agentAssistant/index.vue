@@ -252,7 +252,7 @@ import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { ArrowLeft, ArrowRight, ChatDotRound, Connection, CopyDocument, Promotion, Refresh, VideoPause } from '@element-plus/icons-vue';
 import { useRouter } from 'vue-router';
-import { cancelAgentRun, getAssistantRun, heartbeatAgentRun, sendAssistantMessage, streamAgentRunEvents, type AssistantActionPlan, type AssistantCapabilityProbe, type AssistantCard, type AssistantDraftPreview } from '/@/api/agentAssistant';
+import { AgentRunStalledError, cancelAgentRun, getAssistantRun, heartbeatAgentRun, sendAssistantMessage, streamAgentRunEvents, type AssistantActionPlan, type AssistantCapabilityProbe, type AssistantCard, type AssistantDraftPreview } from '/@/api/agentAssistant';
 import type { AgentRunEvent, AgentRunStatus } from '/@/api/agentRuntime';
 import type { PortalAppLink } from '/@/types/portalWidget';
 import { ensureDynamicRoutes } from '/@/router';
@@ -441,7 +441,7 @@ async function send() {
 	status.value = 'queued';
 	abortController.value = new AbortController();
 	try {
-		const run = await createAssistantRun(message);
+		let run = await createAssistantRun(message);
 		sessionId.value = run.session_id || sessionId.value;
 		activeRunId.value = run.run_id;
 		status.value = run.status;
@@ -452,7 +452,27 @@ async function send() {
 		// 同步路径已经把完整结果和终态事件一并写入数据库，不再等待一次
 		// SSE 长连接；后台队列路径仍然通过 SSE 增量回放。
 		if (!['completed', 'interrupted', 'failed'].includes(String(run.status))) {
-			await streamAgentRunEvents(run.run_id, 0, handleEvent, abortController.value.signal);
+			try {
+				await streamAgentRunEvents(run.run_id, 0, handleEvent, abortController.value.signal);
+			} catch (error: any) {
+				if (!(error instanceof AgentRunStalledError) && error?.code !== 'AGENT_RUN_STALLED') throw error;
+				// A broker can accept a message even when no worker is consuming it.
+				// Cancel the orphaned run before using the synchronous path so a late
+				// worker cannot execute the same request twice.
+				await cancelAgentRun(run.run_id, 'background_worker_unavailable');
+				status.value = 'running';
+				run = (await sendAssistantMessage({
+					message,
+					session_id: sessionId.value || undefined,
+					request_id: `portal-sync-fallback-${Date.now()}`,
+					deadline_seconds: 120,
+					background: false,
+					notifyError: false,
+					knowledge_scope: knowledgeScope.value,
+				})).data;
+				activeRunId.value = run.run_id;
+				status.value = run.status;
+			}
 		}
 		const finalResponse = await getAssistantRun(run.run_id);
 		const finalRun = finalResponse.data;
