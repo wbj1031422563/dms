@@ -7,17 +7,19 @@ import hashlib
 import hmac
 import secrets
 import time
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.conf import settings
 from django.core.cache import cache
 
+from dvadmin.utils.one_time_cache import consume_cached_credential
+
 from .client import InternalSsoClient
-from .protocol import sign_target_bound
+from .protocol import normalize_state, sign_target_bound
 
 TICKET_TTL_SECONDS = 60        # 一次性、60 秒、用后即删
 SIG_SKEW_SECONDS = 300         # 签名时间戳允许偏差
 TICKET_PREFIX = "internal_sso_ticket:"
-TICKET_CONSUME_LOCK_PREFIX = "internal_sso_ticket_consume:"
 
 
 def _shared_secret() -> str:
@@ -56,14 +58,50 @@ def _target_secret(target: str = "") -> str:
 
 def _check_url(url: str, target: str) -> str:
     url = str(url or "").strip()
-    if not url.startswith(("http://", "https://")):
+    parsed = urlsplit(url)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or "\\" in url
+        or any(ord(char) < 33 for char in url)
+    ):
         raise ValueError(f"目标系统地址配置异常: {target}")
+    _ = parsed.port
     return url
 
 
 def resolve_target_url(target: str) -> str:
     """目标系统标识 → 其 sso-ticket 落地地址（只允许登记过的目标，防开放重定向）。"""
     return _check_url(_target_entry(target).get("landing", ""), target)
+
+
+def build_ticket_redirect(url: str, ticket: str, state: str = "") -> str:
+    def append_credentials(query):
+        params = [(key, value) for key, value in parse_qsl(query, keep_blank_values=True) if key not in {"ticket", "state"}]
+        params.append(("ticket", ticket))
+        if state:
+            params.append(("state", state))
+        return urlencode(params)
+
+    parts = urlsplit(url)
+    if parts.fragment.startswith("/"):
+        route, _, query = parts.fragment.partition("?")
+        return urlunsplit(parts._replace(fragment=f"{route}?{append_credentials(query)}"))
+    return urlunsplit(parts._replace(query=append_credentials(parts.query)))
+
+
+def standalone_entry_enabled(entry) -> bool:
+    """独立入口只对已启用且具有自己密钥的目标开放。"""
+    return (
+        isinstance(entry, dict)
+        and entry.get("standalone_enabled") is True
+        and bool(str(entry.get("secret") or entry.get("shared_secret") or "").strip())
+    )
+
+
+class StandaloneEntryDisabled(ValueError):
+    pass
 
 
 def resolve_introspect_url(target: str) -> str:
@@ -74,12 +112,16 @@ def resolve_introspect_url(target: str) -> str:
     return _check_url(url, target)
 
 
-def issue_ticket(user, target: str = "") -> str:
+def issue_ticket(user, target: str = "", *, state: str = "") -> str:
     """为已登录用户签发一次性 ticket，身份来自 IAM 同步的本地用户数据。"""
     target = str(target or "").strip()
     if not target:
         raise ValueError("内部 SSO 票据必须绑定目标系统")
-    _target_entry(target)  # 先做白名单校验，避免签发无法消费的票据
+    entry = _target_entry(target)  # 先做白名单校验，避免签发无法消费的票据
+    if state:
+        state = normalize_state(state)
+        if not standalone_entry_enabled(entry):
+            raise StandaloneEntryDisabled("目标系统未启用独立入口或未配置独立密钥")
     if not _target_secret(target):
         raise ValueError(f"目标系统未配置内部 SSO 密钥: {target}")
     ticket = secrets.token_hex(32)
@@ -97,6 +139,7 @@ def issue_ticket(user, target: str = "") -> str:
             "mobile": getattr(user, "mobile", "") or "",
             "dept_id": dept.id if dept else "",
             "dept_name": dept.name if dept else "",
+            **({"state": state} if state else {}),
         },
         TICKET_TTL_SECONDS,
     )
@@ -135,7 +178,7 @@ def verify_signature(ticket: str, ts: int, sig: str, target: str = "") -> bool:
     return abs(int(time.time()) - timestamp) <= SIG_SKEW_SECONDS
 
 
-def introspect(ticket: str, ts: int, sig: str, target: str = ""):
+def introspect(ticket: str, ts: int, sig: str, target: str = "", *, state: str = ""):
     """验证目标绑定、验签、原子化消费票据，再返回身份。"""
     if not ticket:
         return False, "票据无效或已过期"
@@ -151,18 +194,22 @@ def introspect(ticket: str, ts: int, sig: str, target: str = ""):
     if not verify_signature(ticket, ts, sig, ticket_target or target):
         return False, "签名无效或已过期"
 
-    # cache.get + cache.delete 在高并发下可能被重复消费；短锁把消费窗口收紧。
-    lock_key = TICKET_CONSUME_LOCK_PREFIX + ticket
-    if not cache.add(lock_key, "1", timeout=5):
-        return False, "票据正在使用"
-    try:
-        latest = cache.get(TICKET_PREFIX + ticket)
-        if not latest:
-            return False, "票据无效或已过期"
-        cache.delete(TICKET_PREFIX + ticket)
-    finally:
-        cache.delete(lock_key)
-    return True, payload
+    expected_state = payload.get("state", "")
+    if state or expected_state:
+        try:
+            state = normalize_state(state)
+        except ValueError:
+            return False, "票据关联的登录请求不匹配"
+        if not hmac.compare_digest(expected_state, state):
+            return False, "票据关联的登录请求不匹配"
+        if not standalone_entry_enabled(_targets().get(target)):
+            return False, "目标系统的独立入口已关闭"
+
+    consumed = consume_cached_credential(TICKET_PREFIX + ticket, TICKET_TTL_SECONDS)
+    if not consumed:
+        return False, "票据无效或已过期"
+    consumed.pop("state", None)
+    return True, consumed
 
 
 def exchange_with_target(target: str, ticket: str):

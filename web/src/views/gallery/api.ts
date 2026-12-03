@@ -7,6 +7,28 @@ export const galleryMachineTypeApiPrefix = '/api/gallery/machine-types/';
 export const galleryPlatformApiPrefix = '/api/gallery/platforms/';
 export const galleryThemeApiPrefix = '/api/gallery/themes/';
 export const galleryStorageConfigApi = '/api/gallery/storage-config/';
+export const galleryDataQualityApi = '/api/gallery/data-quality/';
+export const galleryDataQualityRepairApi = '/api/gallery/data-quality/repair/';
+
+export function GetGalleryDataQuality(params?: { limit?: number }) {
+  return request({
+    url: galleryDataQualityApi,
+    method: 'get',
+    params: { limit: params?.limit ?? 50 }
+  });
+}
+
+export function RepairGalleryDataQuality(data: {
+  action: 'repair_album_covers';
+  album_ids: Array<number | string>;
+  confirm?: boolean;
+}) {
+  return request({
+    url: galleryDataQualityRepairApi,
+    method: 'post',
+    data
+  });
+}
 
 export const productApiPrefix = '/api/product/products/';
 export const productVersionApiPrefix = '/api/product/versions/';

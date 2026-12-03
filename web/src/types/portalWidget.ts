@@ -49,6 +49,7 @@ export interface PortalAppLink {
 	url?: string;
 	access_mode?: 'iam' | 'oa' | 'internal' | 'link' | string;
 	release_state?: 'building' | 'link' | 'sso' | string;
+	verification_status?: string;
 	iam_target_system_id?: string;
 	[key: string]: unknown;
 }

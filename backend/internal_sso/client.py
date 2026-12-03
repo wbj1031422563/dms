@@ -8,6 +8,7 @@ from .protocol import (
     InternalSsoIdentity,
     InternalSsoProtocolError,
     build_introspect_payload,
+    normalize_state,
 )
 
 
@@ -28,10 +29,12 @@ class InternalSsoClient:
         timestamp = int(time.time()) if timestamp is None else int(timestamp)
         return build_introspect_payload(ticket, self.target, timestamp, self.secret)
 
-    def exchange_ticket(self, ticket):
+    def exchange_ticket(self, ticket, *, state=""):
         """调用 introspect 并返回 (success, identity_dict_or_error)。"""
         try:
             payload = self.build_payload(ticket)
+            if state:
+                payload["state"] = normalize_state(state)
         except (TypeError, ValueError, InternalSsoProtocolError) as exc:
             return False, str(exc)
         if not self.introspect_url.startswith(("http://", "https://")):

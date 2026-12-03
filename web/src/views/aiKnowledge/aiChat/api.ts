@@ -6,3 +6,10 @@ export function GetAuthorizedList() {
 		method: 'get',
 	});
 }
+
+export function GetAgentCatalog() {
+	return request({
+		url: '/api/agent-registry/catalog/',
+		method: 'get',
+	});
+}

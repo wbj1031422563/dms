@@ -5,6 +5,7 @@ import time
 from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from urllib.parse import parse_qs, urlsplit
 
 from django.core.cache import cache
 from django.core.management import call_command, CommandError
@@ -18,8 +19,8 @@ from dvadmin.system.models import AuthAuditLog
 from .client import InternalSsoClient
 from .contract import build_contract_document
 from .launch_context import normalize_launch_context
-from .protocol import sign_target_bound
-from .services import exchange_with_target, introspect, issue_ticket, sign, verify_signature
+from .protocol import build_authorize_url, sign_target_bound
+from .services import build_ticket_redirect, exchange_with_target, introspect, issue_ticket, sign, verify_signature
 from sso_apps.models import SsoAppLink
 
 
@@ -208,6 +209,26 @@ class InternalSsoServiceTests(TestCase):
         self.assertNotIn("sys-x-secret", str(payload))
 
     @patch("internal_sso.client.requests.post")
+    def test_reusable_client_forwards_state_to_introspection(self, post):
+        post.return_value.json.return_value = {"code": 2000, "data": {"username": "staff"}}
+        state = "s" * 43
+        client = InternalSsoClient("https://dms.example/api/internal-sso/introspect/", "sys_x", "sys-x-secret")
+        ok, _ = client.exchange_ticket("ticket", state=state)
+        self.assertTrue(ok)
+        self.assertEqual(post.call_args.kwargs["json"]["state"], state)
+        self.assertFalse(client.exchange_ticket("ticket", state="short")[0])
+        self.assertEqual(post.call_count, 1)
+
+    def test_standalone_url_builders_preserve_registered_query_and_hash_routes(self):
+        state = "s" * 43
+        url = build_authorize_url("https://dms.example/portal/", "sys_x", state)
+        self.assertEqual(url, f"https://dms.example/portal/#/internal-authorize?target=sys_x&state={state}")
+        with self.assertRaises(ValueError):
+            build_authorize_url("https://dms.example/?extra=1", "sys_x", state)
+        callback = build_ticket_redirect("https://sys.example/app?theme=blue#/sso-ticket?from=entry", "new-ticket", state)
+        self.assertEqual(callback, f"https://sys.example/app?theme=blue#/sso-ticket?from=entry&ticket=new-ticket&state={state}")
+
+    @patch("internal_sso.client.requests.post")
     def test_reusable_client_rejects_identity_without_account(self, post):
         response = Mock()
         response.raise_for_status.return_value = None
@@ -288,6 +309,7 @@ class InternalSsoServiceTests(TestCase):
             "landing": "https://system-x.example/sso-ticket",
             "introspect": "https://system-x.example/api/sso-ticket/introspect/",
             "secret": "sys-x-secret",
+            "standalone_enabled": True,
         },
     },
 )
@@ -321,6 +343,15 @@ class InternalSsoLaunchApiTests(TestCase):
             HTTP_USER_AGENT="sso-tests",
         )
 
+    def redeem(self, issue_response, **extra):
+        ticket = parse_qs(urlsplit(issue_response.data["data"]["url"]).query)["ticket"][0]
+        timestamp = int(time.time())
+        return APIClient().post(
+            "/api/internal-sso/introspect/",
+            {"ticket": ticket, "target": "sys_x", "ts": timestamp, "sig": sign(ticket, timestamp, "sys_x"), **extra},
+            format="json",
+        )
+
     def test_issue_ticket_requires_registered_visible_app(self):
         response = self.post_issue_ticket()
 
@@ -328,7 +359,7 @@ class InternalSsoLaunchApiTests(TestCase):
         self.assertEqual(response.data["error_code"], "AUTH_INTERNAL_TARGET_NOT_REGISTERED")
 
     def test_issue_ticket_follows_registered_app_release_gate(self):
-        SsoAppLink.objects.create(
+        app = SsoAppLink.objects.create(
             name="内部试验系统",
             system_code="sys-x",
             url="https://system-x.example/",
@@ -341,13 +372,107 @@ class InternalSsoLaunchApiTests(TestCase):
         self.assertEqual(blocked.status_code, 400)
         self.assertEqual(blocked.data["error_code"], "AUTH_INTERNAL_TARGET_NOT_READY")
 
-        SsoAppLink.objects.filter(system_code="sys-x").update(
-            release_state="sso", verification_status="verified"
-        )
+        app.verification_status = "verified"
+        app.save(update_fields=["verification_status"])
         allowed = self.post_issue_ticket()
         self.assertEqual(allowed.status_code, 200)
         self.assertEqual(allowed.data["code"], 2000)
-        self.assertIn("ticket=", allowed.data["data"]["url"])
+        accepted = self.redeem(allowed)
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual(accepted.data["data"]["user_id"], self.user.pk)
+        self.assertEqual(self.redeem(allowed).status_code, 401)
+
+    def test_downgrade_and_disable_revoke_previously_issued_tickets(self):
+        app = SsoAppLink.objects.create(
+            name="内部试验系统",
+            system_code="sys-x",
+            url="https://system-x.example/",
+            access_mode="internal",
+            iam_target_system_id="internal:sys_x",
+            release_state="sso",
+            verification_status="verified",
+        )
+        for change in ({"release_state": "link", "verification_status": "expired"}, {"is_enabled": False}):
+            with self.subTest(change=change):
+                SsoAppLink.objects.filter(pk=app.pk).update(
+                    is_enabled=True, release_state="sso", verification_status="verified"
+                )
+                issued = self.post_issue_ticket()
+                self.assertEqual(issued.status_code, 200)
+                SsoAppLink.objects.filter(pk=app.pk).update(**change)
+                blocked = self.post_issue_ticket()
+                self.assertEqual(blocked.status_code, 400)
+                self.assertEqual(
+                    blocked.data["error_code"],
+                    "AUTH_INTERNAL_TARGET_NOT_READY" if "release_state" in change else "AUTH_INTERNAL_TARGET_NOT_REGISTERED",
+                )
+                rejected = self.redeem(issued)
+                self.assertEqual(rejected.status_code, 401)
+                self.assertEqual(rejected.data["error_code"], "AUTH_INTERNAL_TARGET_NOT_READY")
+
+    def create_standalone_app(self):
+        return SsoAppLink.objects.create(
+            name="独立入口系统", system_code="standalone-x", url="https://system-x.example/",
+            access_mode="internal", iam_target_system_id="internal:sys_x",
+            release_state="sso", verification_status="verified",
+        )
+
+    def authorize(self, state, **extra):
+        return self.client.post(
+            "/api/internal-sso/authorize/",
+            {"target": "sys_x", "state": state, **extra},
+            format="json",
+        )
+
+    def test_independent_entry_binds_state_and_uses_registered_callback(self):
+        self.create_standalone_app()
+        self.user.is_superuser = False
+        self.user.save(update_fields=["is_superuser"])
+        state = "s" * 43
+        response = self.authorize(state, redirect_uri="https://unregistered.example/callback")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        callback = urlsplit(response.data["data"]["url"])
+        self.assertEqual((callback.netloc, callback.path), ("system-x.example", "/sso-ticket"))
+        self.assertEqual(parse_qs(callback.query)["state"], [state])
+        audit = AuthAuditLog.objects.get(action="issue_ticket", result="success")
+        self.assertEqual(audit.detail["scene"], "standalone-entry")
+        self.assertNotIn(state, str(audit.detail))
+        for wrong in ({}, {"state": "x" * 43}, {"state": ["s" * 43]}):
+            self.assertEqual(self.redeem(response, **wrong).status_code, 401)
+        redeemed = self.redeem(response, state=state)
+        self.assertEqual(redeemed.status_code, 200)
+        self.assertNotIn("state", redeemed.data["data"])
+        self.assertEqual(self.redeem(response, state=state).status_code, 401)
+
+    def test_independent_entry_requires_login_state_and_visible_release(self):
+        app = self.create_standalone_app()
+        state = "s" * 43
+        anonymous = APIClient().post("/api/internal-sso/authorize/", {"target": "sys_x", "state": state}, format="json")
+        self.assertNotEqual(anonymous.data["code"], 2000)
+        self.assertIsNone(anonymous.data["data"])
+        self.assertEqual(self.authorize("short").data["error_code"], "AUTH_INTERNAL_STATE_INVALID")
+        app.scope_type = 1
+        app.save(update_fields=["scope_type"])
+        self.user.is_superuser = False
+        self.user.save(update_fields=["is_superuser"])
+        self.assertEqual(self.authorize(state).data["error_code"], "AUTH_INTERNAL_TARGET_NOT_REGISTERED")
+        app.scope_type = 3
+        app.release_state = "link"
+        app.save(update_fields=["scope_type", "release_state"])
+        self.assertEqual(self.authorize(state).data["error_code"], "AUTH_INTERNAL_TARGET_NOT_READY")
+
+    def test_independent_entry_requires_opt_in_and_own_secret(self):
+        self.create_standalone_app()
+        landing = "https://system-x.example/sso-ticket"
+        for entry in (
+            {"landing": landing, "secret": "sys-x-secret"},
+            {"landing": landing, "standalone_enabled": True},
+        ):
+            with self.settings(INTERNAL_SSO_TARGETS={"sys_x": entry}, INTERNAL_SSO_REQUIRE_TARGET_SECRET=False):
+                denied = self.authorize("s" * 43)
+                self.assertEqual(denied.data["error_code"], "AUTH_INTERNAL_STANDALONE_DISABLED")
+                self.assertEqual(self.post_issue_ticket().status_code, 200)
 
 
 class InternalSsoMalformedInputTests(TestCase):

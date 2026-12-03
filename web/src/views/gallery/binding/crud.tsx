@@ -19,9 +19,9 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
     const addRequest = async ({ form }: AddReq) => await api.AddObj(form);
 
     const productDict = { url: '/api/product/products/', method: 'get', value: 'id', label: 'name' };
-    const versionDict = { url: '/api/product/versions/', method: 'get', value: 'id', label: 'version' };
+    const versionDict = { url: '/api/product/versions/', method: 'get', value: 'id', label: 'version', params: { limit: 500 } };
     const viewTypeDict = { url: '/api/product/view-types/', method: 'get', value: 'id', label: 'name' };
-    const imageDict = { url: '/api/gallery/images/?limit=200', method: 'get', value: 'id', label: 'title' };
+    const imageDict = { url: '/api/gallery/images/', method: 'get', value: 'id', label: 'title', params: { limit: 1000 } };
 
     return {
         crudOptions: {
@@ -61,6 +61,17 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
                     },
                     form: {
                         rules: [{ required: true, message: '请选择产品' }],
+                        valueChange(_key: string, _value: any, form: any, { getColumn, immediate }: any) {
+                            if (immediate) return;
+                            form.version = undefined;
+                            const versionCol = getColumn('version');
+                            if (versionCol) {
+                                versionCol.dict = {
+                                    ...versionDict,
+                                    params: _value ? { product: _value, limit: 500 } : { limit: 500 },
+                                };
+                            }
+                        },
                     },
                 },
                 product_enterprise_name: {

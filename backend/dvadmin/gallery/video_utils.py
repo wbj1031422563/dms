@@ -3,6 +3,7 @@
 import base64
 import logging
 import os
+import re
 import shutil
 import subprocess
 from typing import List, Optional, Tuple
@@ -25,6 +26,17 @@ VIDEO_MIME_TYPES = {
     '.flv': 'video/x-flv',
     '.wmv': 'video/x-ms-wmv',
 }
+
+
+def normalize_video_title(name: str = "", fallback: str = "未命名视频", max_length: int = 180) -> str:
+    """生成不带视频后缀的安全展示名，兼容历史的重复 .mp4 后缀。"""
+    value = str(name or "").strip()
+    value = re.split(r"[\\/]", value)[-1].strip()
+    while os.path.splitext(value)[1].lower() in VIDEO_EXTENSIONS:
+        value = os.path.splitext(value)[0].rstrip()
+    value = re.sub(r"[\x00-\x1f<>:\"/\\|?*]", "_", value)
+    value = re.sub(r"\s+", " ", value).strip(" .")
+    return value[:max_length].rstrip(" .") or fallback
 
 
 def get_video_mime_type(filename: str) -> str:

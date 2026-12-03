@@ -7,7 +7,10 @@
 设计：docs/统一认证框架设计/05-内部多系统SSO.md
 """
 import logging
+from collections.abc import Mapping
 
+from django.contrib.auth import get_user_model
+from redis.exceptions import RedisError
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -25,7 +28,15 @@ from dvadmin.system.auth_audit import AUTH_ERROR_CODES, record_auth_audit
 from sso_apps.visibility import visible_sso_apps
 
 from .launch_context import normalize_launch_context
-from .services import exchange_with_target, introspect, issue_ticket, resolve_target_url
+from .protocol import normalize_state
+from .services import (
+    StandaloneEntryDisabled,
+    build_ticket_redirect,
+    exchange_with_target,
+    introspect,
+    issue_ticket,
+    resolve_target_url,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -35,7 +46,7 @@ LOGIN_TYPE_INTERNAL_SSO = 5
 
 def _request_text(request, key):
     """读取协议文本字段；非字符串输入按缺失处理，避免 malformed JSON 触发 500。"""
-    value = request.data.get(key)
+    value = request.data.get(key) if isinstance(request.data, Mapping) else None
     return value.strip() if isinstance(value, str) else ""
 
 
@@ -50,6 +61,25 @@ def _internal_error_code(message):
     if "时间" in message or "过期" in message:
         return AUTH_ERROR_CODES["timestamp_invalid"]
     return AUTH_ERROR_CODES["ticket_invalid"]
+
+
+def _registered_internal_apps(user, target):
+    return visible_sso_apps(user).filter(
+        access_mode="internal",
+        iam_target_system_id=f"internal:{target}",
+    )
+
+
+def _ready_for_internal_sso(apps):
+    return apps.filter(release_state="sso", verification_status="verified").exists()
+
+
+def _cache_unavailable(request, action, target):
+    error_code = AUTH_ERROR_CODES["upstream_unavailable"]
+    record_auth_audit(request, provider="internal", action=action, result="failure",
+                      error_code=error_code, target_system=target)
+    return Response({"code": 4000, "error_code": error_code,
+                     "msg": "内部单点登录暂不可用，请稍后重试", "data": None}, status=503)
 
 
 def _save_internal_sso_login_log(request, user, source):
@@ -76,6 +106,7 @@ class IssueTicketView(APIView):
     """已登录用户点卡片：签发一次性 ticket，返回目标系统跳转 URL。"""
 
     renderer_classes = [JSONRenderer]
+    standalone_entry = False
 
     def post(self, request):
         target = _request_text(request, "target")
@@ -84,8 +115,19 @@ class IssueTicketView(APIView):
                               error_code=AUTH_ERROR_CODES["missing_target"])
             return Response({"code": 4000, "error_code": AUTH_ERROR_CODES["missing_target"],
                              "msg": "缺少 target", "data": None}, status=400)
+        state = ""
+        context = request.data.get("launch_context")
+        if self.standalone_entry:
+            try:
+                state = normalize_state(request.data.get("state"))
+            except ValueError as exc:
+                error_code = AUTH_ERROR_CODES["standalone_state_invalid"]
+                record_auth_audit(request, provider="internal", action="issue_ticket", result="failure",
+                                  error_code=error_code, target_system=target)
+                return Response({"code": 4000, "error_code": error_code, "msg": str(exc), "data": None}, status=400)
+            context = {"source": "dms-authorize", "scene": "standalone-entry"}
         try:
-            launch_context = normalize_launch_context(target, request.data.get("launch_context"))
+            launch_context = normalize_launch_context(target, context)
         except (TypeError, ValueError) as exc:
             record_auth_audit(
                 request,
@@ -102,11 +144,9 @@ class IssueTicketView(APIView):
                 "msg": str(exc),
                 "data": None,
             }, status=400)
-        app = visible_sso_apps(request.user).filter(
-            access_mode="internal",
-            iam_target_system_id=f"internal:{target}",
-        ).first()
-        if app is None:
+        apps = _registered_internal_apps(request.user, target)
+        ready = _ready_for_internal_sso(apps)
+        if not ready and not apps.exists():
             error_code = AUTH_ERROR_CODES["target_not_registered"]
             record_auth_audit(
                 request,
@@ -123,9 +163,7 @@ class IssueTicketView(APIView):
                 "msg": "目标系统未在当前应用目录登记或当前用户不可见",
                 "data": None,
             }, status=400)
-        if app.release_state == "building" or (
-            app.release_state == "sso" and app.verification_status != "verified"
-        ):
+        if not ready:
             error_code = AUTH_ERROR_CODES["target_not_ready"]
             record_auth_audit(
                 request,
@@ -150,7 +188,14 @@ class IssueTicketView(APIView):
             return Response({"code": 4001, "error_code": AUTH_ERROR_CODES["target_not_registered"],
                              "msg": str(e), "data": None}, status=400)
         try:
-            ticket = issue_ticket(request.user, target)
+            ticket = issue_ticket(request.user, target, state=state)
+        except RedisError:
+            return _cache_unavailable(request, "issue_ticket", target)
+        except StandaloneEntryDisabled as exc:
+            error_code = AUTH_ERROR_CODES["standalone_entry_disabled"]
+            record_auth_audit(request, provider="internal", action="issue_ticket", result="failure",
+                              error_code=error_code, target_system=target)
+            return Response({"code": 4001, "error_code": error_code, "msg": str(exc), "data": None}, status=400)
         except ValueError as e:
             error_code = (AUTH_ERROR_CODES["target_secret_missing"]
                           if "密钥" in str(e) else AUTH_ERROR_CODES["target_not_registered"])
@@ -158,7 +203,6 @@ class IssueTicketView(APIView):
                               error_code=error_code, target_system=target)
             return Response({"code": 4001, "error_code": error_code,
                              "msg": str(e), "data": None}, status=400)
-        sep = "&" if "?" in base_url else "?"
         record_auth_audit(request, provider="internal", action="issue_ticket", result="success",
                           target_system=target, detail={
                               "login_type": LOGIN_TYPE_INTERNAL_SSO,
@@ -168,8 +212,14 @@ class IssueTicketView(APIView):
         return Response({
             "code": 2000,
             "msg": "ok",
-            "data": {"url": f"{base_url}{sep}ticket={ticket}"},
-        })
+            "data": {"url": build_ticket_redirect(base_url, ticket, state)},
+        }, headers={"Cache-Control": "no-store"})
+
+
+class AuthorizeView(IssueTicketView):
+    """子系统自有入口发起的内部 SSO 授权。"""
+
+    standalone_entry = True
 
 
 class IntrospectView(APIView):
@@ -184,20 +234,31 @@ class IntrospectView(APIView):
         target = _request_text(request, "target")
         sig = _request_text(request, "sig")
         try:
-            ts = int(str(request.data.get("ts") or ""))
+            value = request.data.get("ts") if isinstance(request.data, Mapping) else None
+            ts = int(str(value or ""))
         except (TypeError, ValueError):
             error_code = AUTH_ERROR_CODES["timestamp_invalid"]
             record_auth_audit(request, provider="internal", action="introspect", result="failure",
                               error_code=error_code, target_system=target)
             return Response({"code": 4000, "error_code": error_code,
                              "msg": "缺少时间戳", "data": None}, status=400)
-        ok, result = introspect(ticket, ts, sig, target)
+        try:
+            ok, result = introspect(ticket, ts, sig, target, state=_request_text(request, "state"))
+        except RedisError:
+            return _cache_unavailable(request, "introspect", target)
         if not ok:
             error_code = _internal_error_code(result)
             record_auth_audit(request, provider="internal", action="introspect", result="failure",
                               error_code=error_code, target_system=target)
             return Response({"code": 4001, "error_code": error_code,
                              "msg": result, "data": None}, status=401)
+        subject = get_user_model().objects.filter(pk=result.get("user_id"), is_active=True).first()
+        if subject is None or not _ready_for_internal_sso(_registered_internal_apps(subject, target)):
+            error_code = AUTH_ERROR_CODES["target_not_ready"]
+            record_auth_audit(request, provider="internal", action="introspect", result="failure",
+                              error_code=error_code, target_system=target)
+            return Response({"code": 4001, "error_code": error_code,
+                             "msg": "目标应用已停用、降级或当前用户不再有权访问", "data": None}, status=401)
         record_auth_audit(request, provider="internal", action="introspect", result="success",
                           username=result.get("username"), target_system=target)
         logger.info(f"内部SSO换身份成功: username={result.get('username')}")

@@ -13,6 +13,8 @@ AUTH_ERROR_CODES = {
     "target_not_registered": "AUTH_INTERNAL_TARGET_NOT_REGISTERED",
     "target_not_ready": "AUTH_INTERNAL_TARGET_NOT_READY",
     "target_secret_missing": "AUTH_INTERNAL_TARGET_SECRET_MISSING",
+    "standalone_entry_disabled": "AUTH_INTERNAL_STANDALONE_DISABLED",
+    "standalone_state_invalid": "AUTH_INTERNAL_STATE_INVALID",
     "ticket_missing": "AUTH_TICKET_REQUIRED",
     "ticket_invalid": "AUTH_TICKET_INVALID",
     "signature_invalid": "AUTH_SIGNATURE_INVALID",

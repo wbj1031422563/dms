@@ -22,8 +22,15 @@
 					><template #default="{ row }">{{ row.mode === 'dialog' ? '弹窗' : '飘窗' }}</template></el-table-column
 				>
 				<el-table-column label="状态" width="100"
-					><template #default="{ row }">{{ row.enabled ? '已发布' : row.published_version ? '已停用' : '草稿' }}</template></el-table-column
+					><template #default="{ row }"><el-tag size="small" :type="runtimeStatusType(row.runtime_status.code)">{{ row.runtime_status.label }}</el-tag></template></el-table-column
 				>
+				<el-table-column label="运营回执" min-width="150">
+					<template #default="{ row }">
+						<div>{{ row.metrics.displayed }} 次展示 · {{ row.metrics.dismissed }} 次关闭</div>
+						<small class="promotion-runtime-last">最近展示：{{ formatMetricTime(row.metrics.last_displayed_at) }}</small>
+						<small v-if="row.runtime_status.reason" class="promotion-runtime-reason">{{ row.runtime_status.reason }}</small>
+					</template>
+				</el-table-column>
 				<el-table-column label="操作" width="82"
 					><template #default="{ row }"><el-button link type="primary" @click="edit(row.id)">编辑</el-button></template></el-table-column
 				>
@@ -286,7 +293,20 @@ function selectedImage(block: Extract<PromotionBlock, { kind: 'image' }>) {
 }
 
 function actionKindLabel(kind: PromotionActionOption['kind']) {
-	return kind === 'topic' ? '专题' : kind === 'menu' ? '系统菜单' : '登记应用';
+	return kind === 'topic' ? '专题' : kind === 'menu' ? '系统菜单' : kind === 'app' ? '登记应用' : '通知公告';
+}
+
+function runtimeStatusType(code: PromotionSummary['runtime_status']['code']) {
+	if (code === 'active') return 'success';
+	if (code === 'expired' || code === 'asset_unavailable' || code === 'invalid_schedule') return 'danger';
+	if (code === 'scheduled') return 'warning';
+	return 'info';
+}
+
+function formatMetricTime(value: string | null) {
+	if (!value) return '尚未展示';
+	const date = new Date(value);
+	return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 
 async function load() {
@@ -496,6 +516,14 @@ async function changeState(operation: 'publish' | 'disable') {
 	display: flex;
 	align-items: center;
 	gap: var(--dms-space-2);
+	overflow-wrap: anywhere;
+}
+.promotion-runtime-last,
+.promotion-runtime-reason {
+	display: block;
+	margin-top: 2px;
+	color: var(--el-text-color-secondary);
+	line-height: 1.35;
 	overflow-wrap: anywhere;
 }
 </style>

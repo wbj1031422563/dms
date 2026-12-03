@@ -12,7 +12,9 @@ OA 泛微 免密入站（方向二）：OA 门户单点链接 → DMS。
     → 前端调 /api/oa/sso-exchange/ 换出会话，完成登录
 """
 import logging
+import re
 import uuid
+from collections.abc import Mapping
 from urllib.parse import quote
 
 from django.core.cache import cache
@@ -20,6 +22,7 @@ from django.db.models import Q
 from django.http import HttpResponseRedirect
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_exempt
+from redis.exceptions import RedisError
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -27,6 +30,7 @@ from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 
 from dvadmin.system.auth_audit import AUTH_ERROR_CODES, record_auth_audit
 from dvadmin.system.models import LoginLog, Role, Users
+from dvadmin.utils.one_time_cache import consume_cached_credential
 from dvadmin.utils.request_util import (
     get_browser,
     get_ip_analysis,
@@ -216,7 +220,8 @@ class OaSsoExchangeView(APIView):
     renderer_classes = [JSONRenderer]
 
     def post(self, request):
-        code = (request.data.get("code") or "").strip()
+        value = request.data.get("code") if isinstance(request.data, Mapping) else None
+        code = value.strip() if isinstance(value, str) else ""
         if not code:
             record_auth_audit(request, provider="oa", action="exchange", result="failure",
                               error_code=AUTH_ERROR_CODES["ticket_missing"], source_system="oa",
@@ -226,9 +231,21 @@ class OaSsoExchangeView(APIView):
                  "msg": "缺少一次性凭证", "data": None},
                 status=400,
             )
-        key = f"oa_sso_code:{code}"
-        payload = cache.get(key)
-        cache.delete(key)
+        try:
+            payload = (
+                consume_cached_credential(f"oa_sso_code:{code}", OA_CODE_TTL_SECONDS)
+                if re.fullmatch(r"[0-9a-f]{32}", code)
+                else None
+            )
+        except RedisError:
+            record_auth_audit(request, provider="oa", action="exchange", result="failure",
+                              error_code=AUTH_ERROR_CODES["upstream_unavailable"], source_system="oa",
+                              target_system="dms")
+            return Response(
+                {"code": 4000, "error_code": AUTH_ERROR_CODES["upstream_unavailable"],
+                 "msg": "登录服务暂不可用，请稍后重新从 OA 进入", "data": None},
+                status=503,
+            )
         if not payload:
             record_auth_audit(request, provider="oa", action="exchange", result="failure",
                               error_code=AUTH_ERROR_CODES["ticket_invalid"], source_system="oa",
@@ -238,14 +255,14 @@ class OaSsoExchangeView(APIView):
                  "msg": "凭证无效或已过期，请重新从 OA 进入", "data": None},
                 status=401,
             )
-        user = Users.objects.filter(id=AccessToken(payload["access"])["user_id"]).first()
+        user = Users.objects.filter(id=AccessToken(payload["access"])["user_id"], is_active=True).first()
         if not user:
             record_auth_audit(request, provider="oa", action="exchange", result="failure",
                               error_code=AUTH_ERROR_CODES["user_not_found"], source_system="oa",
                               target_system="dms")
             return Response(
                 {"code": 4002, "error_code": AUTH_ERROR_CODES["user_not_found"],
-                 "msg": "用户不存在", "data": None},
+                 "msg": "用户不存在或已停用", "data": None},
                 status=401,
             )
         record_auth_audit(request, provider="oa", action="exchange", result="success",

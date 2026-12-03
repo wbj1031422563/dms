@@ -4,7 +4,7 @@ from io import BytesIO
 from typing import Optional
 
 from django.core.files.base import ContentFile
-from django.db import models
+from django.db import models, transaction
 from PIL import Image, ImageDraw, ImageFont
 
 import shutil
@@ -554,14 +554,21 @@ class GalleryImage(CoreModel):
         image_obj = image_obj.convert("RGB")
         origin_info = {"format": origin_format}
 
-        # TIF/TIFF 浏览器无法原生显示 → 转存为 PNG
+        # TIF/TIFF 浏览器无法原生显示 → 转存为 PNG；原始格式仍记录到 processing_info。
         if origin_format and origin_format.upper() in ("TIF", "TIFF"):
             from io import BytesIO
+            original_name = self.image.name
+            storage = self.image.storage
             buffer = BytesIO()
             image_obj.save(buffer, format="PNG")
             buffer.seek(0)
-            new_name = os.path.splitext(self.image.name)[0] + ".png"
+            new_name = os.path.splitext(original_name)[0] + ".png"
             self.image.save(new_name, ContentFile(buffer.getvalue()), save=False)
+            if original_name != self.image.name:
+                try:
+                    storage.delete(original_name)
+                except (OSError, ValueError):
+                    pass
             origin_info["converted_from"] = origin_format
             origin_info["format"] = "PNG"
         # 生成缩略图
@@ -571,6 +578,8 @@ class GalleryImage(CoreModel):
         self._save_variant(thumb, gallery_thumb_path, quality=quality)
         # 元数据
         self.refresh_metadata(image_obj)
+        if origin_info.get("converted_from"):
+            self.mime_type = "image/png"
         self.processing_info = {
             "thumbnail": {"size": thumbnail_size, "quality": quality},
             "watermark": bool(watermark_text),
@@ -632,7 +641,12 @@ class GalleryImage(CoreModel):
         保存时自动生成缩略图与元数据
         """
         import logging
+        from dvadmin.gallery.video_utils import normalize_video_title
+
         logger = logging.getLogger(__name__)
+
+        if self.media_type == MEDIA_TYPE_VIDEO:
+            self.title = normalize_video_title(self.title or getattr(self.video, "name", ""))
         
         if self.media_type == MEDIA_TYPE_VIDEO and self.video and not self.thumbnail:
             # 验证视频文件
@@ -681,6 +695,28 @@ class GalleryImage(CoreModel):
         """
         删除时同时删除存储中的原图与缩略图
         """
+        album_id = self.album_id
+        # 删除封面时同步选择下一张图片，避免相册保留已删除图片的 cover_image 指针。
+        if album_id:
+            with transaction.atomic():
+                try:
+                    album = GalleryAlbum.objects.select_for_update().get(pk=album_id)
+                except GalleryAlbum.DoesNotExist:
+                    album = None
+                if album and (self.is_cover or album.cover_image_id == self.pk):
+                    next_image = (
+                        GalleryImage.objects.filter(album_id=album_id)
+                        .exclude(pk=self.pk)
+                        .order_by("-is_cover", "id")
+                        .first()
+                    )
+                    GalleryImage.objects.filter(album_id=album_id).exclude(pk=self.pk).update(is_cover=False)
+                    if next_image:
+                        GalleryImage.objects.filter(pk=next_image.pk).update(is_cover=True)
+                        album.cover_image_id = next_image.pk
+                    else:
+                        album.cover_image_id = None
+                    album.save(update_fields=["cover_image"])
         _remove_gallery_image_files(self)
         super().delete(using=using, keep_parents=keep_parents)
 

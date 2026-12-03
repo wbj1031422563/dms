@@ -73,6 +73,11 @@ export function GetRuntimeStatus() {
   return request({ url: `${BASE}/runtime-status/`, method: 'get' });
 }
 
+/** 集成中心首版接入阶段；复用应用登记册，不探测外部系统 */
+export function GetIntegrationSummary() {
+  return request({ url: `${BASE}/integration-summary/`, method: 'get' });
+}
+
 /** 获取当前用户可见的来源系统能力目录，不返回外部跳转地址或凭据。 */
 export function GetSourceRegistry() {
   return request({ url: `${BASE}/source-registry/`, method: 'get' });

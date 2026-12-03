@@ -73,6 +73,13 @@ function runAction() {
 		launched = true;
 	} else if (action.kind === 'app' && action.app) {
 		launched = launchPortalApp(action.app, router);
+	} else if (action.kind === 'notice') {
+		void router.push({
+			name: 'noticeInboxDetail',
+			params: { noticeId: String(action.id) },
+			query: { from: encodeURIComponent(router.currentRoute.value.fullPath) },
+		});
+		launched = true;
 	}
 	if (!launched) {
 		ElMessage.warning('该入口暂不可用，请联系门户管理员');

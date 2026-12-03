@@ -1,7 +1,7 @@
 <template>
 	<div class="internal-jump-wrap">
 		<div class="internal-jump-card">
-			<h3 class="internal-jump-title">正在跳转到兄弟系统…</h3>
+			<h3 class="internal-jump-title">{{ standalone ? '子系统登录' : '正在跳转到目标系统' }}</h3>
 			<p class="internal-jump-status">{{ statusText }}</p>
 			<ul class="internal-jump-steps">
 				<li v-for="(s, i) in steps" :key="i">{{ s }}</li>
@@ -18,6 +18,7 @@ import { onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { request } from '/@/utils/service';
 import { parsePortalLaunchContext } from '/@/utils/launchContext';
+import { NextLoading } from '/@/utils/loading';
 
 /**
  * 内部多系统 SSO 出站中转页。
@@ -27,22 +28,29 @@ import { parsePortalLaunchContext } from '/@/utils/launchContext';
  * 设计：docs/统一认证框架设计/05-内部多系统SSO.md
  */
 const route = useRoute();
+const standalone = route.name === 'internalAuthorize';
 const statusText = ref('正在申请内部单点凭证…');
 const steps = ref<string[]>([]);
 
 onMounted(async () => {
-	const target = String(route.query.target || '');
+	NextLoading.done();
+	const target = typeof route.query.target === 'string' ? route.query.target : '';
 	steps.value.push(`目标系统标识：${target || '（缺失）'}`);
-	if (!target) {
-		statusText.value = '缺少目标系统标识，请返回门户重试';
+	if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/.test(target)) {
+		statusText.value = '目标系统标识无效，请从应用入口重试';
+		return;
+	}
+	const state = typeof route.query.state === 'string' ? route.query.state : '';
+	if (standalone && !/^[A-Za-z0-9_-]{32,128}$/.test(state)) {
+		statusText.value = '登录请求无效，请从子系统重新发起登录';
 		return;
 	}
 	try {
 		const launchContext = parsePortalLaunchContext(route.query.launch_context);
 		const res: any = await request({
-			url: '/api/internal-sso/issue-ticket/',
+			url: standalone ? '/api/internal-sso/authorize/' : '/api/internal-sso/issue-ticket/',
 			method: 'post',
-			data: { target, launch_context: launchContext },
+			data: standalone ? { target, state } : { target, launch_context: launchContext },
 		});
 		if (res.code === 2000 && res.data?.url) {
 			statusText.value = '凭证签发成功，正在进入目标系统…';

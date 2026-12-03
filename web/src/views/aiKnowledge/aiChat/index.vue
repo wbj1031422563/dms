@@ -1,5 +1,45 @@
 <template>
 	<div class="ai-chat-page">
+		<el-card shadow="never" class="catalog-card">
+			<template #header>
+				<div class="card-header">
+					<div>
+						<div class="card-title">统一能力目录</div>
+						<div class="card-subtitle">显示当前环境实际配置状态，不代表尚未开放的 Agent/MCP 已经可以执行。</div>
+					</div>
+					<el-tag v-if="catalog" :type="catalog.runtime.execution_enabled ? 'success' : 'info'" effect="plain">
+						{{ catalog.runtime.execution_enabled ? '执行已开放' : '当前仅目录模式' }}
+					</el-tag>
+				</div>
+			</template>
+			<el-alert v-if="catalogError" :title="catalogError" type="warning" :closable="false" show-icon />
+			<div v-else-if="catalog" class="catalog-content">
+				<div class="provider-list">
+					<div v-for="provider in catalog.providers" :key="provider.id" class="provider-item">
+						<div>
+							<div class="provider-name">{{ provider.id }}</div>
+							<div class="provider-kind">{{ provider.kind }}</div>
+						</div>
+						<el-tag :type="provider.status === 'configured' ? 'success' : 'info'" size="small" effect="plain">
+							{{ provider.status === 'configured' ? '已配置' : '未配置' }}
+						</el-tag>
+					</div>
+				</div>
+				<el-divider />
+				<div class="capability-list">
+					<div v-for="capability in catalog.capabilities" :key="capability.id" class="capability-item">
+						<div class="capability-main">
+							<span class="capability-label">{{ capability.label }}</span>
+							<span class="capability-id">{{ capability.id }}</span>
+						</div>
+						<el-tag :type="capability.status === 'available' ? 'success' : 'warning'" size="small" effect="plain">
+							{{ capability.status === 'available' ? '可发现' : '待配置' }}
+						</el-tag>
+					</div>
+				</div>
+			</div>
+			<el-skeleton v-else :rows="3" animated />
+		</el-card>
 		<el-card shadow="never" class="toolbar-card">
 			<div class="toolbar-row">
 				<span class="label">选择助手</span>
@@ -25,7 +65,7 @@
 <script lang="ts" setup name="aiChat">
 import { ref, onMounted } from 'vue';
 import { ElMessage } from 'element-plus';
-import { GetAuthorizedList } from './api';
+import { GetAgentCatalog, GetAuthorizedList } from './api';
 
 interface AssistantItem {
 	id: number;
@@ -34,9 +74,19 @@ interface AssistantItem {
 	sort: number;
 }
 
+interface AgentCatalog {
+	runtime: {
+		execution_enabled: boolean;
+	};
+	providers: Array<{ id: string; kind: string; status: string }>;
+	capabilities: Array<{ id: string; label: string; status: string }>;
+}
+
 const assistants = ref<AssistantItem[]>([]);
 const selectedId = ref<number | undefined>(undefined);
 const iframeUrl = ref('');
+const catalog = ref<AgentCatalog | null>(null);
+const catalogError = ref('');
 
 const onAssistantChange = (id: number | undefined) => {
 	if (id == null) {
@@ -61,8 +111,18 @@ const loadList = async () => {
 	}
 };
 
+const loadCatalog = async () => {
+	try {
+		const res: any = await GetAgentCatalog();
+		catalog.value = (res?.data ?? null) as AgentCatalog | null;
+	} catch {
+		catalogError.value = '能力目录暂时不可用，请确认后端 Agent Runtime 已启动。';
+	}
+};
+
 onMounted(() => {
 	loadList();
+	loadCatalog();
 });
 </script>
 
@@ -78,6 +138,62 @@ onMounted(() => {
 }
 .toolbar-card {
 	flex: 0 0 auto;
+}
+.catalog-card {
+	flex: 0 0 auto;
+}
+.card-header {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 16px;
+}
+.card-title {
+	font-size: 16px;
+	font-weight: 600;
+}
+.card-subtitle,
+.provider-kind,
+.capability-id {
+	color: var(--el-text-color-secondary);
+	font-size: 12px;
+}
+.card-subtitle {
+	margin-top: 4px;
+}
+.provider-list,
+.capability-list {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	gap: 8px;
+}
+.provider-item,
+.capability-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-width: 0;
+	padding: 9px 10px;
+	border: 1px solid var(--el-border-color-lighter);
+	border-radius: 6px;
+}
+.provider-name,
+.capability-label {
+	font-size: 13px;
+	font-weight: 500;
+}
+.capability-main {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+}
+.capability-label,
+.capability-id {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .toolbar-row {
 	display: flex;

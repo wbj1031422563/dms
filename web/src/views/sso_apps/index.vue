@@ -27,6 +27,15 @@
           </fs-crud>
         </div>
       </el-tab-pane>
+      <el-tab-pane label="集成中心" name="integration">
+        <div class="sso-integration-pane">
+          <IntegrationCenter
+            ref="integrationRef"
+            @open-apps="activeTab = 'apps'"
+            @open-verification="handleOpenVerification"
+          />
+        </div>
+      </el-tab-pane>
       <el-tab-pane label="接入验证" name="verification">
         <div class="sso-verification-pane">
           <VerificationCenter ref="verificationRef" />
@@ -37,7 +46,7 @@
 </template>
 
 <script lang="ts" setup name="ssoAppLinkManage">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { useFs } from '@fast-crud/fast-crud';
 import { createCrudOptions } from './crud';
 import { BatchDelete } from './api';
@@ -46,12 +55,14 @@ import { Delete } from '@element-plus/icons-vue';
 import XEUtils from 'xe-utils';
 import FsIconUpload from '/@/components/fsIconUpload/index.vue';
 import ManagementSummary from './ManagementSummary.vue';
+import IntegrationCenter from './IntegrationCenter.vue';
 import VerificationCenter from './VerificationCenter.vue';
 
 const { crudBinding, crudRef, crudExpose, selectedRows } = useFs({ createCrudOptions });
 const activeTab = ref('summary');
 const summaryRef = ref<InstanceType<typeof ManagementSummary>>();
 const verificationRef = ref<InstanceType<typeof VerificationCenter>>();
+const integrationRef = ref<InstanceType<typeof IntegrationCenter>>();
 
 const selectedRowsCount = computed(() => selectedRows.value.length);
 
@@ -70,6 +81,13 @@ function handleTabChange(name: string) {
   if (name === 'summary') summaryRef.value?.reload();
   if (name === 'apps') crudExpose.doRefresh();
   if (name === 'verification') verificationRef.value?.reload();
+  if (name === 'integration') integrationRef.value?.reload();
+}
+
+async function handleOpenVerification(appId: number) {
+  activeTab.value = 'verification';
+  await nextTick();
+  verificationRef.value?.selectApp(appId);
 }
 
 </script>
@@ -128,6 +146,12 @@ function handleTabChange(name: string) {
     height: 100%;
     min-height: 0;
     overflow: hidden;
+  }
+
+  .sso-integration-pane {
+    height: 100%;
+    min-height: 0;
+    overflow: auto;
   }
 
   :deep(.fs-crud-container) {

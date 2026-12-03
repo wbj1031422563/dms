@@ -84,6 +84,8 @@ class Command(BaseCommand):
             {"name": "绑定记录新增", "value": "galleryManage:AssetCreate", "api": "/api/product/assets/", "method": 1},
             {"name": "绑定记录编辑", "value": "galleryManage:AssetUpdate", "api": "/api/product/assets/{id}/", "method": 2},
             {"name": "绑定记录删除", "value": "galleryManage:AssetDelete", "api": "/api/product/assets/{id}/", "method": 3},
+            {"name": "数据质量查询", "value": "galleryManage:DataQualitySearch", "api": "/api/gallery/data-quality/", "method": 0},
+            {"name": "封面关系修复", "value": "galleryManage:DataQualityRepair", "api": "/api/gallery/data-quality/repair/", "method": 1},
             {"name": "存储配置查询", "value": "galleryManage:StorageConfigGet", "api": "/api/gallery/storage-config/", "method": 0},
             {"name": "存储配置修改", "value": "galleryManage:StorageConfigUpdate", "api": "/api/gallery/storage-config/", "method": 2},
             {"name": "视频元信息", "value": "galleryManage:VideoMeta", "api": "/api/gallery/images/{id}/video-meta/", "method": 0},
@@ -151,9 +153,13 @@ class Command(BaseCommand):
             role = Role.objects.filter(key="admin").first()
             if role:
                 for menu in [catalog, *menus.values()]:
-                    RoleMenuPermission.objects.get_or_create(role=role, menu=menu)
+                    # 历史数据库可能已经存在重复授权；初始化只需要保证至少有一条，
+                    # 不在这里删除重复数据，避免影响其他角色或审计记录。
+                    if not RoleMenuPermission.objects.filter(role=role, menu=menu).exists():
+                        RoleMenuPermission.objects.create(role=role, menu=menu)
                 for button in button_objects:
-                    RoleMenuButtonPermission.objects.get_or_create(role=role, menu_button=button)
+                    if not RoleMenuButtonPermission.objects.filter(role=role, menu_button=button).exists():
+                        RoleMenuButtonPermission.objects.create(role=role, menu_button=button)
                 self.stdout.write(self.style.SUCCESS("已为 admin 角色授权图库菜单与按钮"))
             else:
                 self.stdout.write(self.style.WARNING("未找到 key=admin 的角色，已跳过角色授权"))

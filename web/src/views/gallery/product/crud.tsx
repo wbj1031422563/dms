@@ -95,7 +95,9 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
                             const mtCol = getColumn('machine_type');
                             if (mtCol) {
                                 mtCol.dict = {
-                                    data: _value ? machineTypeData.filter((m: any) => m.enterprise == _value) : machineTypeData,
+                                    data: _value
+                                        ? machineTypeData.filter((m: any) => m.enterprise == null || Number(m.enterprise) === Number(_value))
+                                        : machineTypeData,
                                     value: 'id',
                                     label: 'name',
                                 };
@@ -119,7 +121,9 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
                             const pfCol = getColumn('platform');
                             if (pfCol) {
                                 pfCol.dict = {
-                                    data: _value ? platformData.filter((p: any) => p.business == _value) : platformData,
+                                    data: _value
+                                        ? platformData.filter((p: any) => p.business == null || Number(p.business) === Number(_value))
+                                        : platformData,
                                     value: 'id',
                                     label: 'name',
                                 };

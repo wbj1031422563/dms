@@ -31,7 +31,7 @@ SSO 管理中心不是一个新的登录页面，而是统一管理“身份来�
 - 接入契约：按登记项生成低敏“新系统接入契约包”，提供 target、路由、端点、接入步骤和 L0/L1 摘要，便于新系统独立开发和自测；契约包不回显 secret、ticket、token 或完整异常。
 - 审计概览：IAM、OA、内部 SSO、本地账号的最近认证结果。
 
-当前实现复用 `sso_apps`、`AuthAuditLog` 和 `internal_sso`，不新增权限体系。
+当前实现复用 `sso_apps`、`AuthAuditLog`、`internal_sso` 和无框架依赖的 `integration_core`，不新增权限体系。`integration_core` 只承载应用上下文、只读摘要结果和适配器注册，不连接数据库或外部网络。
 
 认证适配层底座已在 `backend/unified_auth/` 落地：Provider 契约、注册表、统一结果、认证编排器、`LocalProvider`、`IamRestProvider` 和 `OaBrokerProvider` 已具备单元测试，但暂不替换现有登录 URL。这样在真实子系统未准备好 ticket 时，仍可以先完成 IAM/OA/Local 的契约收敛和错误码治理，同时保持现网登录行为不变。
 
@@ -94,6 +94,7 @@ SSO 管理中心不是一个新的登录页面，而是统一管理“身份来�
 新系统不得直接依赖门户页面内部实现。它只依赖以下稳定契约：
 
 - 内部 SSO v1：ticket + target + HMAC introspect。
+- 集成内核 v1：`ApplicationContext` + `AdapterResult` + `AdapterRegistry`，只读摘要适配器按服务端注册。
 - OIDC：标准 discovery、授权码、token、userinfo、JWKS。
 - 统一审计字段：provider、action、result、source、target、correlation_id。
 - 统一状态机：建设中 → 仅链接 → 联调中 → 已验证 → 可免密。
@@ -151,12 +152,13 @@ POST /api/auth/session/
 
 ## 七、当前开发顺序
 
-1. 完成当前 SSO 总览、应用登记和接入验证管理中心首版。
+1. 完成当前 SSO 总览、应用登记、接入验证和集成中心管理首版。
 2. 固化 DMS 内部票据为同服务器自研子系统的默认路线：DMS 统一签发短时一次性 ticket，各 target 独立登记、独立验签、独立会话。
-3. 选择首个真实自研子系统，按内部 SSO 模板完成 L0/L1/L2，并把验收证据回填验证中心。
-4. 根据真实接入数量和协议差异补 Provider/Client/Secret/Policy 模型，不把明文密钥放入业务表。
-5. 抽取独立 `sso-center` 服务边界，DMS 门户改为应用目录和入口。
-6. 最后建设 OIDC Provider、JWKS、密钥轮换和高可用，不提前把未验证能力发布为生产登录方式。
+3. 以 `integration_core` 固化应用上下文、适配器注册和摘要结果边界，先用本地模拟适配器完成超时、权限和降级验收。
+4. 选择首个真实自研子系统，按内部 SSO 模板完成 L0/L1/L2，并把验收证据回填验证中心。
+5. 根据真实接入数量和协议差异补 Provider/Client/Secret/Policy 模型，不把明文密钥放入业务表。
+6. 抽取独立 `sso-center` 服务边界，DMS 门户改为应用目录和入口。
+7. 最后建设 OIDC Provider、JWKS、密钥轮换和高可用，不提前把未验证能力发布为生产登录方式。
 
 ## 八、外部方案借鉴后的协议分层
 

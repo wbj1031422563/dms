@@ -1,4 +1,7 @@
 """引导写入权限、原子保存、发布边界与用户播放记录。"""
+import hashlib
+import json
+
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -57,6 +60,44 @@ class PageGuideTests(TestCase):
         conflict = self.post_steps([{"target": "#overwrite"}], base)
         self.assertEqual(conflict.status_code, 409)
         self.assertEqual(self.tour.steps.get().target, "#new")
+
+    def test_follow_target_round_trips_and_participates_in_revision(self):
+        steps = [
+            {"target": "#before", "route": "/home"},
+            {"target": "#navigate"},
+            {"target": "#arrived", "route": "/portal_admin"},
+        ]
+        baseline = self.post_steps(steps).data["data"]
+        steps[1]["follow_target"] = True
+        updated = self.post_steps(steps, baseline["revision"]).data["data"]
+        self.assertNotEqual(updated["revision"], baseline["revision"])
+        self.assertEqual([s["follow_target"] for s in updated["steps"]], [False, True, False])
+        self.publish()
+        self.client.force_authenticate(self.reader)
+        active = self.client.get(self.root + "active/", {"path": "/home"}).data["data"]
+        self.assertEqual(active["revision"], updated["revision"])
+        self.assertTrue(active["steps"][1]["follow_target"])
+
+    def test_follow_target_requires_a_distinct_next_page_and_keeps_existing_steps_on_error(self):
+        action = {"target": "#navigate", "route": "/home", "follow_target": True}
+        for steps in (
+            [action],
+            [action, {"target": "#arrived"}],
+            [action, {"target": "#arrived", "route": "/home/"}],
+            [{**action, "route": ""}, {"target": "#arrived", "route": "/portal_admin"}],
+        ):
+            with self.subTest(steps=steps):
+                self.assertNotEqual(self.post_steps(steps).data["code"], 2000)
+                self.assertEqual(self.tour.steps.get().pk, self.step.pk)
+
+    def test_default_step_mode_keeps_existing_revision(self):
+        old_data = {
+            "name": self.tour.name, "code": self.tour.code, "route": self.tour.route, "sort": self.tour.sort,
+            "steps": [{"order": 1, "route": "", "target": "#guide-test", "title": "原步骤",
+                       "description": "", "anchor_text": "", "anchor_src": ""}],
+        }
+        old_revision = hashlib.sha256(json.dumps(old_data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+        self.assertEqual(guide_revision(self.tour), old_revision)
 
     def test_published_steps_are_read_only_until_taken_offline(self):
         self.publish()

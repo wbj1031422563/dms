@@ -8,9 +8,9 @@ export type PromotionTextRun = {
 	attributes?: { size?: 'small' | 'large' | 'huge'; color?: string; bold?: boolean; italic?: boolean; underline?: boolean };
 };
 export type PromotionBlock = { kind: 'text'; ops: PromotionTextRun[] } | { kind: 'image'; image_id: number | null; alt: string };
-export type PromotionActionKind = 'topic' | 'menu' | 'app';
+export type PromotionActionKind = 'topic' | 'menu' | 'app' | 'notice';
 export type PromotionActionRef = { kind: PromotionActionKind; id: number; label?: string };
-export type PromotionActionOption = PromotionActionRef & { name: string; code?: string; path?: string; app?: PortalAppLink };
+export type PromotionActionOption = PromotionActionRef & { name: string; code?: string; path?: string; app?: PortalAppLink; notice_type?: 'urgent' | 'normal' };
 export interface PromotionContent {
 	title: string;
 	mode: 'dialog' | 'floating';
@@ -28,6 +28,8 @@ export interface PromotionDraft extends PromotionContent {
 	priority: number;
 }
 export type PromotionImage = { id: number; name: string; source?: 'private' | 'gallery'; gallery_image_id?: number | null };
+export type PromotionMetrics = { displayed: number; dismissed: number; last_displayed_at: string | null };
+export type PromotionRuntimeStatus = { code: 'draft' | 'disabled' | 'scheduled' | 'expired' | 'invalid_schedule' | 'asset_unavailable' | 'active'; label: string; reason: string };
 export type PromotionGalleryAsset = {
 	id: number;
 	title: string;
@@ -43,9 +45,11 @@ export type PromotionDetail = {
 	enabled: boolean;
 	published_version: number;
 	images: PromotionImage[];
+	metrics: PromotionMetrics;
+	runtime_status: PromotionRuntimeStatus;
 	action_options?: PromotionActionOption[];
 };
-export type PromotionSummary = Pick<PromotionDetail, 'id' | 'enabled' | 'published_version'> & Pick<PromotionContent, 'title' | 'mode'>;
+export type PromotionSummary = Pick<PromotionDetail, 'id' | 'enabled' | 'published_version' | 'metrics' | 'runtime_status'> & Pick<PromotionContent, 'title' | 'mode'>;
 export type ActivePromotion = PromotionContent & { id: number; version: number };
 
 const BASE = '/api/portal/promotions';

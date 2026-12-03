@@ -43,6 +43,7 @@ class PageGuideStep(SoftDeleteCoreModel):
         max_length=256, verbose_name="目标元素选择器",
         help_text="CSS 选择器，如 #wea-header、.menu-btn",
     )
+    follow_target = models.BooleanField(default=False, verbose_name="点击目标后跟随站内跳转")
     title = models.CharField(max_length=64, blank=True, default="", verbose_name="步骤标题", help_text="步骤标题")
     description = models.TextField(blank=True, default="", verbose_name="步骤说明", help_text="步骤说明")
     anchor_text = models.CharField(

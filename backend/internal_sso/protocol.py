@@ -4,11 +4,14 @@ import hashlib
 import hmac
 import re
 from dataclasses import dataclass
+from urllib.parse import urlencode, urlsplit
 
 
 PROTOCOL_VERSION = "v1"
 MAX_TICKET_LENGTH = 256
 TARGET_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
+STATE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{32,128}$")
+AUTHORIZE_PATH = "/internal-authorize"
 
 
 class InternalSsoProtocolError(ValueError):
@@ -29,6 +32,30 @@ def normalize_ticket(ticket: str) -> str:
     if len(value) > MAX_TICKET_LENGTH or any(ord(char) < 32 for char in value):
         raise InternalSsoProtocolError("票据格式无效")
     return value
+
+
+def normalize_state(state: str) -> str:
+    if not isinstance(state, str) or not STATE_PATTERN.fullmatch(state):
+        raise InternalSsoProtocolError("独立入口 state 格式无效")
+    return state
+
+
+def build_authorize_url(dms_base_url: str, target: str, state: str) -> str:
+    """子系统生成浏览器授权入口，原业务路径留在子系统自己的会话中。"""
+    base = dms_base_url.rstrip("/")
+    parsed = urlsplit(base)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.query
+        or parsed.fragment
+        or "\\" in base
+        or any(ord(char) < 33 for char in base)
+    ):
+        raise InternalSsoProtocolError("DMS 门户地址必须为不带账号、参数或锚点的 HTTP(S) 地址")
+    query = urlencode({"target": normalize_target(target), "state": normalize_state(state)})
+    return f"{base}/#{AUTHORIZE_PATH}?{query}"
 
 
 def sign_target_bound(ticket: str, target: str, timestamp: int, secret: str) -> str:

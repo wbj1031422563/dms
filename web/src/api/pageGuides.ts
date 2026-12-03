@@ -9,6 +9,7 @@ export interface GuideStep {
 	description: string;
 	anchor_text: string;
 	anchor_src: string;
+	follow_target?: boolean;
 }
 export interface GuideTour {
 	id: number;

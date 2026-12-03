@@ -12,7 +12,47 @@ from dvadmin.gallery.models import (
     GalleryTheme,
 )
 from dvadmin.gallery.storage import build_gallery_file_url
+from dvadmin.gallery.video_utils import is_video_upload, normalize_video_title
 from dvadmin.utils.serializers import CustomModelSerializer
+
+
+def _validate_image_taxonomy(attrs, instance=None):
+    """校验图片业务、平台、机型的层级关系。
+
+    图片表暂时仍保留字符串字段以兼容历史数据，因此这里不强制历史值必须
+    出现在当前字典中；但新写入的未知值会被拒绝，且已知字典之间必须满足
+    业务 -> 平台 -> 机型的父子关系。
+    """
+    values = {
+        "machine_type": attrs.get("machine_type", getattr(instance, "machine_type", "")),
+        "platform": attrs.get("platform", getattr(instance, "platform", "")),
+        "scene": attrs.get("scene", getattr(instance, "scene", "")),
+    }
+    errors = {}
+
+    machine = None
+    platform = None
+    theme = None
+    if values["machine_type"]:
+        machine = GalleryMachineType.objects.filter(name=values["machine_type"]).first()
+        if machine is None and (instance is None or values["machine_type"] != getattr(instance, "machine_type", "")):
+            errors["machine_type"] = "业务类型不在图库业务字典中，请先维护字典或保留历史值。"
+    if values["platform"]:
+        platform = GalleryPlatform.objects.filter(name=values["platform"]).first()
+        if platform is None and (instance is None or values["platform"] != getattr(instance, "platform", "")):
+            errors["platform"] = "平台不在图库平台字典中，请先维护字典或保留历史值。"
+    if values["scene"]:
+        theme = GalleryTheme.objects.filter(name=values["scene"]).first()
+        if theme is None and (instance is None or values["scene"] != getattr(instance, "scene", "")):
+            errors["scene"] = "机型不在图库机型字典中，请先维护字典或保留历史值。"
+
+    if machine and platform and platform.business_id not in (None, machine.pk):
+        errors["platform"] = "所选平台不属于当前业务类型。"
+    if platform and theme and theme.parent_platform_id not in (None, platform.pk):
+        errors["scene"] = "所选机型不属于当前平台。"
+    if errors:
+        raise serializers.ValidationError(errors)
+    return attrs
 
 
 class GalleryEnterpriseSerializer(CustomModelSerializer):
@@ -161,9 +201,11 @@ class GalleryImageSerializer(CustomModelSerializer):
             path = None
         return _request_media_uri(self.context.get("request"), path)
 
+    def validate(self, attrs):
+        return _validate_image_taxonomy(attrs, self.instance)
+
     def create(self, validated_data):
         from dvadmin.gallery.models import MEDIA_TYPE_IMAGE, MEDIA_TYPE_VIDEO
-        from dvadmin.gallery.video_utils import is_video_upload
 
         img = validated_data.get("image")
         video = validated_data.get("video")
@@ -173,6 +215,7 @@ class GalleryImageSerializer(CustomModelSerializer):
             if is_video_upload(name, ctype):
                 validated_data["media_type"] = MEDIA_TYPE_VIDEO
                 validated_data["image"] = None
+                validated_data["title"] = normalize_video_title(validated_data.get("title") or name)
             else:
                 raise serializers.ValidationError({"video": "请上传有效的视频文件。"})
         elif img and (hasattr(img, "size") and img.size > 0):
@@ -193,11 +236,9 @@ class GalleryImageSerializer(CustomModelSerializer):
         instance.save()
         # 兜底：若创建时即标记为封面，确保同相册只有一个封面
         if instance.is_cover and instance.album_id:
-            with transaction.atomic():
-                GalleryImage.objects.filter(album_id=instance.album_id, is_cover=True).exclude(id=instance.id).update(
-                    is_cover=False
-                )
-                GalleryAlbum.objects.filter(id=instance.album_id).update(cover_image_id=instance.id)
+            from dvadmin.gallery.consistency import sync_album_cover
+
+            sync_album_cover(instance.album_id, preferred_image_id=instance.id)
         return instance
 
     def update(self, instance, validated_data):
@@ -205,14 +246,21 @@ class GalleryImageSerializer(CustomModelSerializer):
         thumb_width = validated_data.pop("thumb_width", None)
         thumb_height = validated_data.pop("thumb_height", None)
         quality = max(60, min(validated_data.pop("quality", 88) or 88, 100))
-        instance = super().update(instance, validated_data)
-        # 兜底：若通过更新接口把某张图设为封面，也要清理同相册其它封面
-        if instance.is_cover and instance.album_id:
-            with transaction.atomic():
-                GalleryImage.objects.filter(album_id=instance.album_id, is_cover=True).exclude(id=instance.id).update(
-                    is_cover=False
+        old_album_id = instance.album_id
+        with transaction.atomic():
+            instance = super().update(instance, validated_data)
+            from dvadmin.gallery.consistency import sync_album_cover
+
+            # 图片换相册或取消封面时，先修复原相册，避免原相册继续指向该图片。
+            if old_album_id and old_album_id != instance.album_id:
+                sync_album_cover(old_album_id)
+
+            # 设置封面、移动封面、取消封面都通过同一处逻辑收敛。
+            if instance.album_id:
+                sync_album_cover(
+                    instance.album_id,
+                    preferred_image_id=instance.id if instance.is_cover else None,
                 )
-                GalleryAlbum.objects.filter(id=instance.album_id).update(cover_image_id=instance.id)
         from dvadmin.gallery.models import MEDIA_TYPE_VIDEO
 
         if instance.media_type == MEDIA_TYPE_VIDEO and instance.video:
@@ -234,6 +282,29 @@ class GalleryAlbumSerializer(CustomModelSerializer):
         model = GalleryAlbum
         fields = "__all__"
         read_only_fields = ["id"]
+
+    def validate(self, attrs):
+        cover_image = attrs.get("cover_image", serializers.empty)
+        if cover_image is not serializers.empty and cover_image is not None:
+            if self.instance is None:
+                raise serializers.ValidationError({"cover_image": "新建相册后再设置封面图片。"})
+            if cover_image.album_id != self.instance.pk:
+                raise serializers.ValidationError({"cover_image": "封面图片必须属于当前相册。"})
+        return attrs
+
+    def update(self, instance, validated_data):
+        cover_image = validated_data.get("cover_image", serializers.empty)
+        with transaction.atomic():
+            instance = super().update(instance, validated_data)
+            from dvadmin.gallery.consistency import sync_album_cover
+
+            if cover_image is serializers.empty:
+                sync_album_cover(instance.pk)
+            elif cover_image is None:
+                sync_album_cover(instance.pk)
+            else:
+                sync_album_cover(instance.pk, preferred_image_id=cover_image.pk)
+        return instance
 
     def get_cover_image_url(self, instance):
         request = self.context.get("request")

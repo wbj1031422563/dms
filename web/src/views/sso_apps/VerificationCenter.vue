@@ -140,6 +140,9 @@
           <el-descriptions-item label="系统标识">{{ onboardingPack.system?.system_code || '-' }}</el-descriptions-item>
           <el-descriptions-item label="内部 target">{{ onboardingPack.system?.target || '-' }}</el-descriptions-item>
           <el-descriptions-item label="门户启动路由">{{ onboardingPack.route?.portal_launch }}</el-descriptions-item>
+          <el-descriptions-item v-if="onboardingPack.standalone_entry" label="独立入口">
+            {{ onboardingPack.standalone_entry.enabled ? onboardingPack.standalone_entry.browser_path : '未启用' }}
+          </el-descriptions-item>
           <el-descriptions-item label="目标配置">
             {{ onboardingPack.internal_target?.registered ? '已登记' : '待登记' }}
           </el-descriptions-item>
@@ -325,7 +328,12 @@ async function submitManualRecord() {
   }
 }
 
-defineExpose({ reload: loadAll });
+async function selectApp(appId: number) {
+  selectedAppId.value = appId;
+  await loadRecords();
+}
+
+defineExpose({ reload: loadAll, selectApp });
 onMounted(loadAll);
 </script>
 

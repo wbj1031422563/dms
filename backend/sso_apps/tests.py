@@ -13,6 +13,8 @@ from .models import SsoAppLink, SsoVerificationRecord
 from .runtime_status import build_sso_runtime_status
 from .serializers import SsoAppLinkCreateUpdateSerializer
 from .health import normalize_health_url, probe_health_url
+from .integration_summary import build_sso_integration_summary
+from .adapter_contract import build_data_adapter_contract
 
 
 class SsoAppRegistrySerializerTests(TestCase):
@@ -183,6 +185,56 @@ class SsoManagementSummaryTests(TestCase):
         self.assertNotIn("ip", summary["recent_audits"][0])
         self.assertNotIn("detail", summary["recent_audits"][0])
         self.assertNotIn("must-not-be-returned", str(summary))
+
+
+class SsoIntegrationSummaryTests(TestCase):
+    def test_integration_summary_reuses_registry_and_explains_next_actions(self):
+        SsoAppLink.objects.create(
+            name="已就绪内部系统",
+            system_code="ready-internal",
+            url="https://ready.example/",
+            access_mode="internal",
+            iam_target_system_id="internal:ready-internal",
+            release_state="sso",
+            verification_status="verified",
+            health_check_url="https://ready.example/healthz",
+            health_status="healthy",
+            owner_name="系统负责人",
+        )
+        SsoAppLink.objects.create(
+            name="待治理系统",
+            system_code="pending-system",
+            url="https://pending.example/",
+            access_mode="internal",
+            release_state="building",
+            verification_status="unverified",
+            health_check_url="",
+        )
+
+        payload = build_sso_integration_summary()
+
+        self.assertEqual(payload["overview"]["total"], 2)
+        ready = next(item for item in payload["items"] if item["system_code"] == "ready-internal")
+        pending = next(item for item in payload["items"] if item["system_code"] == "pending-system")
+        self.assertEqual(ready["stage"], "ready")
+        self.assertTrue(ready["capabilities"]["sso"])
+        self.assertEqual(ready["data_adapter_status"], "planned")
+        self.assertEqual(pending["stage"], "building")
+        self.assertIn("登记负责人", pending["next_actions"])
+        self.assertIn("补充认证目标标识", pending["next_actions"])
+        self.assertNotIn("ready.example", str(payload))
+        self.assertNotIn("pending.example", str(payload))
+
+    def test_integration_summary_endpoint_is_low_sensitivity(self):
+        user = get_user_model().objects.create(username="integration-summary-admin", is_superuser=True, is_staff=True)
+        client = APIClient()
+        client.force_authenticate(user)
+        response = client.get("/api/sso_app_links/integration-summary/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 2000)
+        self.assertIn("items", response.data["data"])
+        self.assertNotIn("password", str(response.data).lower())
 
 
 class SsoRuntimeStatusTests(TestCase):
@@ -482,4 +534,29 @@ class SsoHealthCheckApiTests(TestCase):
         self.assertEqual(pack["route"]["portal_launch"], "internal-jump")
         self.assertFalse(pack["security"]["sensitive_values_included"])
         self.assertFalse(pack["internal_target"]["secret_configured"])
+        self.assertEqual(pack["data_adapter"]["contract_version"], "sso-data-adapter-v1")
+        self.assertFalse(pack["data_adapter"]["enabled"])
+        self.assertTrue(pack["data_adapter"]["security"]["server_side_only"])
+        self.assertNotIn("system.example", str(pack["data_adapter"]))
         self.assertNotIn("sys_pack-secret", str(pack))
+
+    def test_data_adapter_contract_endpoint_is_planned_and_low_sensitivity(self):
+        link = SsoAppLink.objects.create(
+            name="数据摘要契约系统",
+            system_code="data-adapter-contract",
+            url="https://adapter.example/",
+        )
+
+        response = self.client.get(
+            f"/api/sso_app_links/{link.id}/data-adapter-contract/",
+            HTTP_USER_AGENT="sso-tests",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 2000)
+        contract = response.data["data"]
+        self.assertEqual(contract["status"], "planned")
+        self.assertFalse(contract["enabled"])
+        self.assertFalse(contract["security"]["sensitive_values_included"])
+        self.assertNotIn("adapter.example", str(contract))
+        self.assertEqual(contract, build_data_adapter_contract(link))

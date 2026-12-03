@@ -2,8 +2,11 @@ import os
 
 import django_filters
 from django.db import transaction
+from django.db.models import Count
 from django.http import FileResponse, Http404
+from django.utils import timezone
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse
@@ -26,8 +29,10 @@ from dvadmin.gallery.video_utils import (
     is_video_upload,
     preview_frames_base64,
     probe_video,
+    normalize_video_title,
 )
 from dvadmin.gallery.serializers import (
+    _validate_image_taxonomy,
     GalleryAlbumSerializer,
     GalleryEnterpriseSerializer,
     GalleryImageSerializer,
@@ -35,6 +40,7 @@ from dvadmin.gallery.serializers import (
     GalleryPlatformSerializer,
     GalleryThemeSerializer,
 )
+from dvadmin.gallery.consistency import sync_album_cover
 
 from dvadmin.gallery.storage import (
     gallery_db_path_to_abs,
@@ -63,6 +69,383 @@ def can_manage_current_api(request):
     return has_api_permission(request.user, request.path, request.method)
 
 
+def _dictionary_delete_block(kind, ids):
+    """返回图库字典删除阻断原因；停用不受影响。"""
+    ids = [int(value) for value in ids if str(value).isdigit()]
+    if not ids:
+        return "未提供有效的字典 ID。"
+
+    from dvadmin.product.models import Product
+
+    usages = []
+    if kind == "enterprise":
+        child_count = GalleryMachineType.objects.filter(enterprise_id__in=ids).count()
+        product_count = Product.objects.filter(enterprise_id__in=ids).count()
+        if child_count:
+            usages.append(f"{child_count} 个业务类型")
+        if product_count:
+            usages.append(f"{product_count} 个产品")
+    elif kind == "machine_type":
+        names = list(GalleryMachineType.objects.filter(id__in=ids).values_list("name", flat=True))
+        image_count = GalleryImage.objects.filter(machine_type__in=names).count()
+        product_count = Product.objects.filter(machine_type_id__in=ids).count()
+        platform_count = GalleryPlatform.objects.filter(business_id__in=ids).count()
+        if image_count:
+            usages.append(f"{image_count} 张图片")
+        if product_count:
+            usages.append(f"{product_count} 个产品")
+        if platform_count:
+            usages.append(f"{platform_count} 个平台")
+    elif kind == "platform":
+        names = list(GalleryPlatform.objects.filter(id__in=ids).values_list("name", flat=True))
+        image_count = GalleryImage.objects.filter(platform__in=names).count()
+        product_count = Product.objects.filter(platform_id__in=ids).count()
+        theme_count = GalleryTheme.objects.filter(parent_platform_id__in=ids).count()
+        if image_count:
+            usages.append(f"{image_count} 张图片")
+        if product_count:
+            usages.append(f"{product_count} 个产品")
+        if theme_count:
+            usages.append(f"{theme_count} 个机型")
+    elif kind == "theme":
+        names = list(GalleryTheme.objects.filter(id__in=ids).values_list("name", flat=True))
+        image_count = GalleryImage.objects.filter(scene__in=names).count()
+        if image_count:
+            usages.append(f"{image_count} 张图片")
+
+    if usages:
+        return f"当前字典仍被{'、'.join(usages)}使用，不能直接删除。请先停用或迁移相关数据。"
+    return None
+
+
+def _delete_dictionary_queryset(kind, model, ids):
+    block = _dictionary_delete_block(kind, ids)
+    if block:
+        return ErrorResponse(msg=block, code=409)
+    model.objects.filter(id__in=ids).delete()
+    return DetailResponse(data=[], msg="删除成功")
+
+
+class GalleryDataQualityView(APIView):
+    """图库数据质量检查，只读，不自动修复历史数据。"""
+
+    permission_classes = [CustomPermission]
+
+    def get(self, request):
+        try:
+            limit = max(1, min(int(request.query_params.get("limit", 50)), 200))
+        except (TypeError, ValueError):
+            limit = 50
+
+        issues = []
+
+        def add_issue(code, level, title, count, items=None, action=""):
+            if count:
+                issues.append(
+                    {
+                        "code": code,
+                        "level": level,
+                        "title": title,
+                        "count": count,
+                        "items": (items or [])[:limit],
+                        "action": action,
+                    }
+                )
+
+        machine_rows = list(GalleryMachineType.objects.values("id", "name", "status"))
+        platform_rows = list(GalleryPlatform.objects.values("id", "name", "business_id", "status"))
+        theme_rows = list(GalleryTheme.objects.values("id", "name", "parent_platform_id", "status"))
+        machines_by_name = {row["name"]: row for row in machine_rows}
+        platforms_by_name = {row["name"]: row for row in platform_rows}
+        themes_by_name = {row["name"]: row for row in theme_rows}
+        inactive_machine_names = {row["name"] for row in machine_rows if not row["status"]}
+        inactive_platform_names = {row["name"] for row in platform_rows if not row["status"]}
+        inactive_theme_names = {row["name"] for row in theme_rows if not row["status"]}
+
+        image_rows = list(
+            GalleryImage.objects.values("id", "title", "machine_type", "platform", "scene", "album_id")
+        )
+
+        def grouped_image_values(field, known_names):
+            grouped = {}
+            for row in image_rows:
+                value = (row.get(field) or "").strip()
+                if value and value not in known_names:
+                    grouped.setdefault(value, []).append({"id": row["id"], "title": row["title"] or ""})
+            return [{"value": value, "count": len(rows), "images": rows[:limit]} for value, rows in grouped.items()]
+
+        unknown_machine = grouped_image_values("machine_type", machines_by_name)
+        unknown_platform = grouped_image_values("platform", platforms_by_name)
+        unknown_theme = grouped_image_values("scene", themes_by_name)
+        add_issue(
+            "image_unknown_machine_type",
+            "warning",
+            "图片使用了未登记的业务类型",
+            sum(item["count"] for item in unknown_machine),
+            unknown_machine,
+            "请维护字典或建立历史值映射。",
+        )
+        add_issue(
+            "image_unknown_platform",
+            "warning",
+            "图片使用了未登记的平台",
+            sum(item["count"] for item in unknown_platform),
+            unknown_platform,
+            "请维护字典或建立历史值映射。",
+        )
+        add_issue(
+            "image_unknown_theme",
+            "warning",
+            "图片使用了未登记的机型",
+            sum(item["count"] for item in unknown_theme),
+            unknown_theme,
+            "请维护字典或建立历史值映射。",
+        )
+
+        inactive_machine_refs = [row for row in image_rows if row["machine_type"] in inactive_machine_names]
+        inactive_platform_refs = [row for row in image_rows if row["platform"] in inactive_platform_names]
+        inactive_theme_refs = [row for row in image_rows if row["scene"] in inactive_theme_names]
+        add_issue(
+            "image_inactive_machine_type",
+            "warning",
+            "图片引用了已停用的业务类型",
+            len(inactive_machine_refs),
+            inactive_machine_refs,
+            "确认迁移后再启用或替换字典。",
+        )
+        add_issue(
+            "image_inactive_platform",
+            "warning",
+            "图片引用了已停用的平台",
+            len(inactive_platform_refs),
+            inactive_platform_refs,
+            "确认迁移后再启用或替换字典。",
+        )
+        add_issue(
+            "image_inactive_theme",
+            "warning",
+            "图片引用了已停用的机型",
+            len(inactive_theme_refs),
+            inactive_theme_refs,
+            "确认迁移后再启用或替换字典。",
+        )
+
+        taxonomy_conflicts = []
+        for row in image_rows:
+            machine = machines_by_name.get((row["machine_type"] or "").strip())
+            platform = platforms_by_name.get((row["platform"] or "").strip())
+            theme = themes_by_name.get((row["scene"] or "").strip())
+            if machine and platform and platform["business_id"] not in (None, machine["id"]):
+                taxonomy_conflicts.append({"id": row["id"], "title": row["title"] or "", "reason": "平台不属于业务类型"})
+            elif platform and theme and theme["parent_platform_id"] not in (None, platform["id"]):
+                taxonomy_conflicts.append({"id": row["id"], "title": row["title"] or "", "reason": "机型不属于平台"})
+        add_issue(
+            "image_taxonomy_conflict",
+            "error",
+            "图片业务、平台、机型层级不一致",
+            len(taxonomy_conflicts),
+            taxonomy_conflicts,
+            "调整图片分类或维护正确的父子字典关系。",
+        )
+
+        album_rows = list(GalleryAlbum.objects.values("id", "name", "cover_image_id"))
+        cover_by_album = {}
+        for row in image_rows:
+            if row["album_id"]:
+                cover_by_album.setdefault(row["album_id"], []).append(row)
+        invalid_covers = []
+        missing_cover_pointers = []
+        multiple_covers = []
+        image_ids = {row["id"] for row in image_rows}
+        for album in album_rows:
+            album_images = cover_by_album.get(album["id"], [])
+            if album["cover_image_id"] and not any(row["id"] == album["cover_image_id"] for row in album_images):
+                if album["cover_image_id"] not in image_ids:
+                    invalid_covers.append({"id": album["id"], "name": album["name"], "reason": "封面图片不存在"})
+                else:
+                    invalid_covers.append({"id": album["id"], "name": album["name"], "reason": "封面图片属于其他相册"})
+        # 单独读取封面标记，避免把图库质量接口的基础查询变成复杂 join。
+        for row in GalleryImage.objects.values("id", "album_id", "is_cover"):
+            if row["is_cover"]:
+                cover_by_album.setdefault(row["album_id"], []).append(row)
+        for album in album_rows:
+            flags = [row for row in cover_by_album.get(album["id"], []) if row.get("is_cover")]
+            if flags and not album["cover_image_id"]:
+                missing_cover_pointers.append({"id": album["id"], "name": album["name"]})
+            if len(flags) > 1:
+                multiple_covers.append({"id": album["id"], "name": album["name"], "count": len(flags)})
+        add_issue("album_invalid_cover", "error", "相册封面指向无效图片", len(invalid_covers), invalid_covers, "重新设置相册封面。")
+        add_issue("album_cover_pointer_missing", "warning", "图片标记为封面但相册没有封面指针", len(missing_cover_pointers), missing_cover_pointers, "重新设置封面。")
+        add_issue("album_multiple_covers", "error", "相册存在多张封面图片", len(multiple_covers), multiple_covers, "执行封面一致性修复。")
+
+        product_summary = {"products": 0, "versions": 0, "assets": 0}
+        try:
+            from dvadmin.product.models import Product, ProductAsset, ProductVersion
+
+            products = list(Product.objects.values("id", "name", "enterprise_id", "machine_type_id", "platform_id"))
+            version_counts = dict(
+                ProductVersion.objects.values("product_id")
+                .annotate(total=Count("id"))
+                .values_list("product_id", "total")
+            )
+            product_summary.update(
+                products=len(products),
+                versions=ProductVersion.objects.count(),
+                assets=ProductAsset.objects.count(),
+            )
+            products_without_versions = [
+                {"id": row["id"], "name": row["name"]}
+                for row in products
+                if not version_counts.get(row["id"])
+            ]
+            add_issue(
+                "product_without_version",
+                "warning",
+                "产品尚未建立产品版本",
+                len(products_without_versions),
+                products_without_versions,
+                "先建立版本，再进行版本级图片绑定。",
+            )
+
+            asset_rows = list(ProductAsset.objects.values("id", "product_id", "gallery_image_id", "version_id", "view_type_id"))
+            asset_groups = {}
+            for asset in asset_rows:
+                key = (asset["product_id"], asset["gallery_image_id"], asset["version_id"], asset["view_type_id"])
+                asset_groups.setdefault(key, []).append(asset)
+            duplicate_assets = [
+                {"key": list(key), "ids": [item["id"] for item in rows], "count": len(rows)}
+                for key, rows in asset_groups.items()
+                if len(rows) > 1
+            ]
+            add_issue("duplicate_product_assets", "error", "存在重复的产品图片绑定", len(duplicate_assets), duplicate_assets, "保留一条绑定并清理重复记录。")
+
+            product_ids = {row["id"] for row in products}
+            version_product_ids = dict(ProductVersion.objects.values_list("id", "product_id"))
+            mismatched_versions = [
+                {"id": asset["id"], "product_id": asset["product_id"], "version_id": asset["version_id"]}
+                for asset in asset_rows
+                if asset["version_id"] and version_product_ids.get(asset["version_id"]) not in (None, asset["product_id"])
+            ]
+            orphan_assets = [
+                {"id": asset["id"], "product_id": asset["product_id"], "gallery_image_id": asset["gallery_image_id"]}
+                for asset in asset_rows
+                if asset["product_id"] not in product_ids or asset["gallery_image_id"] not in image_ids
+            ]
+            add_issue("asset_version_product_mismatch", "error", "绑定记录的版本不属于当前产品", len(mismatched_versions), mismatched_versions, "重新绑定正确的产品版本。")
+            add_issue("orphan_product_assets", "error", "绑定记录引用了不存在的产品或图片", len(orphan_assets), orphan_assets, "清理无效绑定记录。")
+        except Exception as exc:
+            add_issue("product_quality_unavailable", "error", "产品绑定质量检查未完成", 1, [{"error": str(exc)}], "确认产品模块和数据表已完成迁移。")
+
+        error_count = sum(issue["count"] for issue in issues if issue["level"] == "error")
+        warning_count = sum(issue["count"] for issue in issues if issue["level"] == "warning")
+        return DetailResponse(
+            data={
+                "generated_at": timezone.now().isoformat(),
+                "summary": {
+                    "issue_types": len(issues),
+                    "error_count": error_count,
+                    "warning_count": warning_count,
+                    "healthy": not issues,
+                },
+                "metrics": {
+                    "enterprises": GalleryEnterprise.objects.count(),
+                    "business_types": len(machine_rows),
+                    "platforms": len(platform_rows),
+                    "machine_models": len(theme_rows),
+                    "albums": len(album_rows),
+                    "images": len(image_rows),
+                    **product_summary,
+                },
+                "issues": issues,
+            },
+            msg="图库数据质量检查完成。",
+        )
+
+
+class GalleryDataQualityRepairView(APIView):
+    """执行经过预览和确认的图库质量修复。"""
+
+    permission_classes = [CustomPermission]
+    repairable_actions = {"repair_album_covers"}
+    max_batch_size = 20
+
+    @staticmethod
+    def _album_state(album_id):
+        album = GalleryAlbum.objects.get(pk=album_id)
+        cover_ids = list(
+            GalleryImage.objects.filter(album_id=album_id, is_cover=True)
+            .order_by("id")
+            .values_list("id", flat=True)
+        )
+        valid_cover = bool(album.cover_image_id and GalleryImage.objects.filter(
+            pk=album.cover_image_id, album_id=album_id
+        ).exists())
+        return {
+            "id": album.id,
+            "name": album.name,
+            "cover_image_id": album.cover_image_id,
+            "cover_flag_ids": cover_ids,
+            "valid_cover_pointer": valid_cover,
+        }
+
+    def post(self, request):
+        action = request.data.get("action")
+        if action not in self.repairable_actions:
+            return ErrorResponse(msg="当前质量问题不支持自动修复，请先通过业务页面处理。", code=400)
+
+        raw_ids = request.data.get("album_ids", [])
+        if not isinstance(raw_ids, list):
+            raw_ids = [raw_ids]
+        album_ids = []
+        for value in raw_ids:
+            try:
+                album_id = int(value)
+            except (TypeError, ValueError):
+                continue
+            if album_id > 0 and album_id not in album_ids:
+                album_ids.append(album_id)
+        if not album_ids:
+            return ErrorResponse(msg="请至少选择一个有效的相册。", code=400)
+        if len(album_ids) > self.max_batch_size:
+            return ErrorResponse(msg=f"单次最多修复 {self.max_batch_size} 个相册，请分批处理。", code=400)
+
+        existing_ids = set(GalleryAlbum.objects.filter(id__in=album_ids).values_list("id", flat=True))
+        missing_ids = [album_id for album_id in album_ids if album_id not in existing_ids]
+        if missing_ids:
+            return ErrorResponse(msg=f"以下相册不存在：{missing_ids}", code=404)
+
+        changes = []
+        for album_id in album_ids:
+            before = self._album_state(album_id)
+            selected_id = sync_album_cover(album_id) if request.data.get("confirm") is True else None
+            after = self._album_state(album_id) if selected_id else {
+                **before,
+                "cover_image_id": before["cover_image_id"] if before["valid_cover_pointer"] else (
+                    before["cover_flag_ids"][0] if before["cover_flag_ids"] else None
+                ),
+                "cover_flag_ids": [
+                    before["cover_image_id"] if before["valid_cover_pointer"] else (
+                        before["cover_flag_ids"][0] if before["cover_flag_ids"] else None
+                    )
+                ],
+                "valid_cover_pointer": bool(
+                    before["valid_cover_pointer"] or before["cover_flag_ids"]
+                ),
+            }
+            changes.append({"before": before, "after": after})
+
+        confirmed = request.data.get("confirm") is True
+        return DetailResponse(
+            data={
+                "action": action,
+                "mode": "executed" if confirmed else "preview",
+                "requires_confirmation": not confirmed,
+                "changes": changes,
+            },
+            msg="图库封面关系已修复。" if confirmed else "已生成修复预览，确认后才会修改数据。",
+        )
+
+
 class GalleryEnterpriseViewSet(CustomModelViewSet):
     """
     图库企业管理（可增删改查，供前端级联筛选与字典维护）
@@ -85,6 +468,13 @@ class GalleryEnterpriseViewSet(CustomModelViewSet):
             qs = qs.filter(status=True)
         return qs
 
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        block = _dictionary_delete_block("enterprise", [instance.pk])
+        if block:
+            return ErrorResponse(msg=block, code=409)
+        return super().destroy(request, *args, **kwargs)
+
     @action(methods=["post"], detail=False, url_path="batch_toggle")
     def batch_toggle(self, request):
         ids = request.data.get("ids", [])
@@ -99,8 +489,7 @@ class GalleryEnterpriseViewSet(CustomModelViewSet):
         ids = request.data if isinstance(request.data, list) else request.data.get("keys", [])
         if not ids:
             return ErrorResponse(msg="请提供 ids 列表")
-        GalleryEnterprise.objects.filter(id__in=ids).delete()
-        return DetailResponse(data=[], msg="删除成功")
+        return _delete_dictionary_queryset("enterprise", GalleryEnterprise, ids)
 
 
 class GalleryMachineTypeViewSet(CustomModelViewSet):
@@ -124,6 +513,13 @@ class GalleryMachineTypeViewSet(CustomModelViewSet):
             qs = qs.filter(status=True)
         return qs
 
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        block = _dictionary_delete_block("machine_type", [instance.pk])
+        if block:
+            return ErrorResponse(msg=block, code=409)
+        return super().destroy(request, *args, **kwargs)
+
     @action(methods=["post"], detail=False, url_path="batch_toggle")
     def batch_toggle(self, request):
         ids = request.data.get("ids", [])
@@ -138,8 +534,7 @@ class GalleryMachineTypeViewSet(CustomModelViewSet):
         ids = request.data if isinstance(request.data, list) else request.data.get("keys", [])
         if not ids:
             return ErrorResponse(msg="请提供 ids 列表")
-        GalleryMachineType.objects.filter(id__in=ids).delete()
-        return DetailResponse(data=[], msg="删除成功")
+        return _delete_dictionary_queryset("machine_type", GalleryMachineType, ids)
 
 
 class GalleryPlatformViewSet(CustomModelViewSet):
@@ -163,6 +558,13 @@ class GalleryPlatformViewSet(CustomModelViewSet):
             qs = qs.filter(status=True)
         return qs
 
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        block = _dictionary_delete_block("platform", [instance.pk])
+        if block:
+            return ErrorResponse(msg=block, code=409)
+        return super().destroy(request, *args, **kwargs)
+
     @action(methods=["post"], detail=False, url_path="batch_toggle")
     def batch_toggle(self, request):
         ids = request.data.get("ids", [])
@@ -177,8 +579,7 @@ class GalleryPlatformViewSet(CustomModelViewSet):
         ids = request.data if isinstance(request.data, list) else request.data.get("keys", [])
         if not ids:
             return ErrorResponse(msg="请提供 ids 列表")
-        GalleryPlatform.objects.filter(id__in=ids).delete()
-        return DetailResponse(data=[], msg="删除成功")
+        return _delete_dictionary_queryset("platform", GalleryPlatform, ids)
 
 
 class GalleryThemeViewSet(CustomModelViewSet):
@@ -202,6 +603,13 @@ class GalleryThemeViewSet(CustomModelViewSet):
             qs = qs.filter(status=True)
         return qs
 
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        block = _dictionary_delete_block("theme", [instance.pk])
+        if block:
+            return ErrorResponse(msg=block, code=409)
+        return super().destroy(request, *args, **kwargs)
+
     @action(methods=["post"], detail=False, url_path="batch_toggle")
     def batch_toggle(self, request):
         ids = request.data.get("ids", [])
@@ -216,8 +624,7 @@ class GalleryThemeViewSet(CustomModelViewSet):
         ids = request.data if isinstance(request.data, list) else request.data.get("keys", [])
         if not ids:
             return ErrorResponse(msg="请提供 ids 列表")
-        GalleryTheme.objects.filter(id__in=ids).delete()
-        return DetailResponse(data=[], msg="删除成功")
+        return _delete_dictionary_queryset("theme", GalleryTheme, ids)
 
 
 class GalleryAlbumViewSet(CustomModelViewSet):
@@ -359,19 +766,7 @@ class GalleryImageViewSet(CustomModelViewSet):
         if not instance.album_id:
             return ErrorResponse(msg="图片未绑定相册，无法设置封面。")
         
-        with transaction.atomic():
-            # 锁定相册记录，防止并发问题
-            album = GalleryAlbum.objects.select_for_update().get(id=instance.album_id)
-            
-            # 清除同相册的其他封面
-            GalleryImage.objects.filter(album_id=instance.album_id, is_cover=True).exclude(id=instance.id).update(
-                is_cover=False
-            )
-            
-            # 设置新封面
-            GalleryImage.objects.filter(id=instance.id).update(is_cover=True)
-            album.cover_image_id = instance.id
-            album.save(update_fields=['cover_image'])
+        sync_album_cover(instance.album_id, preferred_image_id=instance.id)
         
         return SuccessResponse(msg="已设为封面")
 
@@ -404,6 +799,14 @@ class GalleryImageViewSet(CustomModelViewSet):
         platform = (request.data.get("platform") or "").strip()
         scene = (request.data.get("scene") or request.data.get("theme") or "").strip()
         tags = (request.data.get("tags") or "").strip()
+
+        # 批量上传不能绕过单图 PATCH 的分类关系校验。
+        try:
+            _validate_image_taxonomy(
+                {"machine_type": machine_type, "platform": platform, "scene": scene}
+            )
+        except ValidationError as exc:
+            return ErrorResponse(msg=f"上传分类信息不合法：{exc.detail}")
         
         created = []
         failed = []
@@ -431,6 +834,7 @@ class GalleryImageViewSet(CustomModelViewSet):
                 ctype = getattr(f, "content_type", "") or ""
                 
                 if is_video_upload(fname, ctype):
+                    title = normalize_video_title(title)
                     obj = GalleryImage(
                         album=album,
                         title=title,
@@ -693,47 +1097,66 @@ class GalleryImageViewSet(CustomModelViewSet):
         title = request.data.get("title")
         caption = request.data.get("caption")
 
+        # 批量修改同样走图片分类关系校验，避免绕过单图 PATCH 接口写入错误层级。
+        taxonomy = {}
+        if machine_type != "":
+            taxonomy["machine_type"] = machine_type
+        if platform != "":
+            taxonomy["platform"] = platform
+        if scene != "":
+            taxonomy["scene"] = scene
+
         def _split_tags(val: str) -> list[str]:
             return [t.strip() for t in (val or "").split(",") if t.strip()] + [
                 t.strip() for t in (val or "").split("，") if t.strip()
             ]
 
+        objects = list(GalleryImage.objects.filter(pk__in=ids))
+        object_map = {obj.id: obj for obj in objects}
+        missing = [img_id for img_id in ids if img_id not in object_map]
+        if taxonomy:
+            from dvadmin.gallery.serializers import _validate_image_taxonomy
+
+            for obj in objects:
+                try:
+                    _validate_image_taxonomy(taxonomy, obj)
+                except ValidationError as exc:
+                    return ErrorResponse(msg=f"图片 {obj.id} 的分类信息不合法：{exc.detail}")
+
         updated = 0
-        missing = []
-        for img_id in ids:
-            try:
-                obj = GalleryImage.objects.get(pk=img_id)
-            except GalleryImage.DoesNotExist:
-                missing.append(img_id)
-                continue
+        with transaction.atomic():
+            for img_id in ids:
+                obj = object_map.get(img_id)
+                if obj is None:
+                    continue
 
-            if tags != "":
-                obj.tags = tags
-            elif append_tags:
-                exist = _split_tags(obj.tags or "")
-                add = _split_tags(append_tags)
-                merged = []
-                seen = set()
-                for t in exist + add:
-                    if t in seen:
-                        continue
-                    seen.add(t)
-                    merged.append(t)
-                obj.tags = ",".join(merged)
+                if tags != "":
+                    obj.tags = tags
+                elif append_tags:
+                    exist = _split_tags(obj.tags or "")
+                    add = _split_tags(append_tags)
+                    merged = []
+                    seen = set()
+                    for t in exist + add:
+                        if t in seen:
+                            continue
+                        seen.add(t)
+                        merged.append(t)
+                    obj.tags = ",".join(merged)
 
-            if machine_type != "":
-                obj.machine_type = machine_type
-            if platform != "":
-                obj.platform = platform
-            if scene != "":
-                obj.scene = scene
-            if title is not None:
-                obj.title = str(title)
-            if caption is not None:
-                obj.caption = str(caption)
+                if machine_type != "":
+                    obj.machine_type = machine_type
+                if platform != "":
+                    obj.platform = platform
+                if scene != "":
+                    obj.scene = scene
+                if title is not None:
+                    obj.title = str(title)
+                if caption is not None:
+                    obj.caption = str(caption)
 
-            obj.save()
-            updated += 1
+                obj.save()
+                updated += 1
 
         return DetailResponse(
             data={"updated": updated, "missing": missing},
@@ -762,8 +1185,22 @@ class GalleryImageViewSet(CustomModelViewSet):
         except GalleryAlbum.DoesNotExist:
             return ErrorResponse(msg="目标相册不存在。")
 
-        qs = GalleryImage.objects.filter(id__in=ids)
-        moved = qs.update(album=album)
+        with transaction.atomic():
+            # 锁住相册和图片，保证移动与封面修复在同一事务内完成。
+            GalleryAlbum.objects.select_for_update().get(pk=album_id)
+            objects = list(GalleryImage.objects.select_for_update().filter(id__in=ids))
+            source_album_ids = {obj.album_id for obj in objects if obj.album_id}
+            preferred_image_id = next((obj.id for obj in objects if obj.is_cover), None)
+            moved = sum(1 for obj in objects if obj.album_id != album_id)
+
+            if objects:
+                GalleryImage.objects.filter(id__in=[obj.id for obj in objects]).update(album_id=album_id)
+
+            for source_album_id in source_album_ids:
+                if source_album_id != album_id:
+                    sync_album_cover(source_album_id)
+            sync_album_cover(album_id, preferred_image_id=preferred_image_id)
+
         return DetailResponse(data={"moved": moved, "album": album_id}, msg=f"成功移动 {moved} 张图片。")
 
     @action(methods=["post"], detail=False, url_path="bulk-delete")

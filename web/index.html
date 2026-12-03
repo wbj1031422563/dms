@@ -20,6 +20,18 @@
     <script>
         var _hmt = _hmt || [];
         (function() {
+          var hash = window.location.hash.slice(1);
+          var separator = hash.indexOf("?");
+          var path = separator === -1 ? hash : hash.slice(0, separator);
+          var query = new URLSearchParams(separator === -1 ? "" : hash.slice(separator + 1));
+          if (path === "/internal-authorize" ||
+              (path === "/login" && query.get("redirect") === "/internal-authorize")) {
+            var referrer = document.createElement("meta");
+            referrer.name = "referrer";
+            referrer.content = "no-referrer";
+            document.head.appendChild(referrer);
+            return;
+          }
           var hm = document.createElement("script");
           hm.src = "https://hm.baidu.com/hm.js?9ba8fc809b5584167a2fb9b31bb3970c";
           var s = document.getElementsByTagName("script")[0];

@@ -3,16 +3,25 @@ from datetime import timedelta
 from io import BytesIO
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
 
 from dvadmin.gallery.models import GalleryAlbum, GalleryImage, MEDIA_TYPE_IMAGE
 from dvadmin.system.models import Role, Users
-from portal.models import PortalPage, PortalPageRelease, PortalPromotionReceipt
+from inform_notic.models import Notice, NoticeRecipient
+from portal.models import PortalPage, PortalPageRelease, PortalPromotion, PortalPromotionReceipt
 
 
+@override_settings(
+    CACHES={
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "portal-promotion-tests",
+        }
+    }
+)
 class PortalPromotionTests(TestCase):
     root = "/api/portal/promotions/"
 
@@ -102,7 +111,16 @@ class PortalPromotionTests(TestCase):
         receipt = PortalPromotionReceipt.objects.get()
         self.assertIsNotNone(receipt.dismissed_at)
         self.client.force_authenticate(self.admin)
+        summary = self.success(self.client.get(self.root + "manage/"))
+        summary_item = next(row for row in summary["items"] if row["id"] == item["id"])
+        self.assertEqual(summary_item["metrics"]["displayed"], 1)
+        self.assertEqual(summary_item["metrics"]["dismissed"], 1)
+        self.assertEqual(summary_item["runtime_status"]["code"], "active")
+        detail = self.success(self.client.get(self.root + f"manage/{item['id']}/"))
+        self.assertEqual(detail["metrics"]["dismissed"], 1)
         self.success(self.state(item, "disable"))
+        detail = self.success(self.client.get(self.root + f"manage/{item['id']}/"))
+        self.assertEqual(detail["runtime_status"]["code"], "disabled")
         self.client.force_authenticate(self.other)
         self.assertIsNone(self.success(self.client.get(self.root + "active/")))
 
@@ -159,6 +177,69 @@ class PortalPromotionTests(TestCase):
         response = self.update(item, action={"kind": "menu", "id": 999999})
         self.assertNotEqual(response.data["code"], 2000)
 
+    def test_controlled_notice_action_rechecks_recipient_at_runtime(self):
+        notice = Notice.objects.create(
+            title="门户培训公告",
+            content="<p>培训安排</p>",
+            notice_type="normal",
+            status="published",
+            publish_at=timezone.now(),
+            scope_type=0,
+            creator=self.admin,
+            modifier=str(self.admin.id),
+        )
+        NoticeRecipient.objects.create(
+            notice=notice,
+            recipient=self.reader,
+            push_status="pushed",
+            creator=self.admin,
+            modifier=str(self.admin.id),
+        )
+        item = self.create(
+            action={"kind": "notice", "id": notice.pk, "label": "查看培训公告"},
+            blocks=[{"kind": "text", "ops": [{"insert": "培训入口"}]}],
+        )
+        options = self.success(self.client.get(self.root + "manage/"))["action_options"]
+        self.assertEqual(
+            next(
+                option
+                for option in options
+                if option["kind"] == "notice" and option["id"] == notice.pk
+            )["kind"],
+            "notice",
+        )
+        item = self.success(self.state(item))
+
+        self.client.force_authenticate(self.reader)
+        active = self.success(self.client.get(self.root + "active/"))
+        self.assertEqual(active["action"], {
+            "kind": "notice",
+            "id": notice.pk,
+            "name": "门户培训公告",
+            "label": "查看培训公告",
+            "notice_type": "normal",
+        })
+        self.client.force_authenticate(self.other)
+        active = self.success(self.client.get(self.root + "active/"))
+        self.assertIsNone(active["action"])
+
+        self.client.force_authenticate(self.reader)
+        detail = self.client.get("/api/notice/inbox/find_by_notice/", {"notice_id": notice.pk})
+        self.assertEqual(detail.data["code"], 2000, detail.data)
+        self.assertEqual(detail.data["data"]["title"], "门户培训公告")
+
+    def test_rejects_unpublished_notice_action(self):
+        notice = Notice.objects.create(
+            title="草稿公告",
+            content="<p>未发布</p>",
+            status="draft",
+            creator=self.admin,
+            modifier=str(self.admin.id),
+        )
+        item = self.create(blocks=[{"kind": "text", "ops": [{"insert": "测试内容"}]}])
+        response = self.update(item, action={"kind": "notice", "id": notice.pk})
+        self.assertNotEqual(response.data["code"], 2000)
+
     def test_gallery_asset_can_be_linked_and_served_with_promotion_permissions(self):
         gallery_image = self.create_gallery_image()
         assets = self.success(self.client.get(self.root + "assets/?q=培训"))
@@ -179,6 +260,14 @@ class PortalPromotionTests(TestCase):
         image = self.client.get(self.root + f"{item['id']}/images/{linked['id']}/", {"version": 1, "page": "home"})
         self.assertEqual(image.status_code, 200)
         self.assertEqual(image["Content-Type"], "image/jpeg")
+        published = PortalPromotion.objects.get(pk=item["id"]).published
+        self.assertIn(str(linked["id"]), published["asset_snapshots"])
+        GalleryImage.objects.filter(pk=gallery_image.pk).update(title="共享培训海报-新版本", update_datetime=timezone.now())
+        self.assertIsNone(self.success(self.client.get(self.root + "active/")))
+        self.client.force_authenticate(self.admin)
+        detail = self.success(self.client.get(self.root + f"manage/{item['id']}/"))
+        self.assertEqual(detail["runtime_status"]["code"], "asset_unavailable")
+        self.assertIn("版本已变化", detail["runtime_status"]["reason"])
         self.client.force_authenticate(self.other)
         self.assertIsNone(self.success(self.client.get(self.root + "active/")))
         self.assertEqual(self.client.get(self.root + f"{item['id']}/images/{linked['id']}/", {"version": 1, "page": "home"}).status_code, 404)

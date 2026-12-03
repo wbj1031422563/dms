@@ -1,7 +1,7 @@
 <template>
 	<PageShell title="页面引导管理" description="先保存草稿与步骤，再在目标页面预览，确认后发布。已发布引导需先下线才能编辑。">
 		<template #actions
-			><el-button :loading="loading" @click="load">刷新</el-button
+			><el-button :loading="loading || capabilitiesLoading" @click="load">刷新</el-button
 			><el-button v-if="caps.create" type="primary" data-guide="page-guide-create" @click="openEdit()">新建引导</el-button></template
 		>
 		<PageSection label="引导列表" data-guide="page-guide-list">
@@ -12,7 +12,9 @@
 				/></el-select>
 				<el-button type="primary" @click="search">查询</el-button><el-button @click="resetSearch">重置</el-button>
 				<template #actions
-					><span class="pg-tip">{{ failed ? '总数暂不可用' : `共 ${total} 条` }}</span></template
+					><span v-if="capabilitiesLoading" class="pg-tip" role="status">正在读取操作权限…</span
+					><span v-else-if="capabilitiesFailed" class="pg-tip" role="alert">操作权限读取失败，请刷新后重试</span
+					><span v-else class="pg-tip">{{ failed ? '总数暂不可用' : `共 ${total} 条` }}</span></template
 				>
 			</PageToolbar>
 			<p v-if="filtersPending" class="pg-tip" role="status">筛选条件已修改，点击查询后生效</p>
@@ -49,7 +51,7 @@
 				></el-table-column>
 				<el-table-column label="操作" width="268" :fixed="compact ? false : 'right'">
 					<template #default="{ row }"
-						><PageTableActions :disabled="loading || savingId === row.id">
+						><PageTableActions :disabled="loading || capabilitiesLoading || savingId === row.id">
 							<el-button size="small" :disabled="!caps.edit || row.is_enabled" @click="openEdit(row)">编辑</el-button>
 							<el-button size="small" type="primary" :disabled="!caps.steps && !caps.preview" @click="openSteps(row)">步骤</el-button>
 							<el-button size="small" :disabled="!caps.preview || !row.steps_count" @click="preview(row)">预览</el-button>
@@ -78,20 +80,20 @@
 		</PageDialog>
 		<PageDialog v-model="stepsVisible" :title="`步骤编辑：${current?.name || ''}`" width="900px" destroy-on-close :before-close="closeSteps">
 			<el-alert v-if="readOnly" title="当前为只读查看。编辑已发布引导前请先下线。" type="warning" :closable="false" />
-			<p class="pg-tip">选择器在此仅检查语法；请保存后在目标页面预览，检查实际可见性与唯一性。</p>
+			<p class="pg-tip">点选结果会先合并到当前编辑区，仍需点击“保存步骤”才会写入服务器；选择器在此仅检查语法，请保存后在目标页面预览，检查实际可见性与唯一性。</p>
 			<PageState v-if="!stepForm.length" title="还没有引导步骤" />
 			<article v-for="(step, i) in stepForm" :key="i" class="pg-step-item">
 				<header class="pg-step-header">
 					<strong>第 {{ i + 1 }} 步</strong>
 					<div class="pg-actions">
-						<el-button size="small" :disabled="readOnly || i === 0" :aria-label="`上移第${i + 1}步`" @click="move(i, -1)">上移</el-button>
-						<el-button size="small" :disabled="readOnly || i === stepForm.length - 1" :aria-label="`下移第${i + 1}步`" @click="move(i, 1)"
+						<el-button size="small" :disabled="stepsLocked || i === 0" :aria-label="`上移第${i + 1}步`" @click="move(i, -1)">上移</el-button>
+						<el-button size="small" :disabled="stepsLocked || i === stepForm.length - 1" :aria-label="`下移第${i + 1}步`" @click="move(i, 1)"
 							>下移</el-button
 						>
-						<el-button size="small" type="danger" :disabled="readOnly" @click="stepForm.splice(i, 1)">删除步骤</el-button>
+						<el-button size="small" type="danger" :disabled="stepsLocked" @click="stepForm.splice(i, 1)">删除步骤</el-button>
 					</div>
 				</header>
-				<el-form label-position="top" :disabled="readOnly"
+				<el-form label-position="top" :disabled="stepsLocked"
 					><div class="pg-step-grid">
 						<el-form-item label="目标选择器"
 							><el-input v-model="step.target" maxlength="256" placeholder="如 [data-guide=page-guide-create]"
@@ -102,7 +104,11 @@
 						<el-form-item label="标题"><el-input v-model="step.title" maxlength="64" placeholder="步骤标题" /></el-form-item>
 						<el-form-item label="说明"
 							><el-input v-model="step.description" type="textarea" :rows="2" maxlength="2000" placeholder="告诉用户下一步如何操作"
-						/></el-form-item></div
+						/></el-form-item>
+						<el-form-item label="跨页方式">
+							<el-checkbox v-model="step.follow_target">点击高亮目标后继续</el-checkbox>
+							<span v-if="step.follow_target" class="pg-tip">请选择站内导航按钮或链接，并为紧接的下一步填写跳转后的路由。</span>
+						</el-form-item></div
 				></el-form>
 				<div class="pg-actions">
 					<el-tag v-if="step.anchor_text" type="info">文本锚点：{{ step.anchor_text }}</el-tag
@@ -111,20 +117,27 @@
 			</article>
 			<el-alert v-if="stepErrors.length" :title="stepErrors[0]" type="error" :closable="false" />
 			<PageToolbar label="步骤操作"
-				><el-button :disabled="readOnly || stepForm.length >= MAX_GUIDE_STEPS" @click="stepForm.push(newGuideStep())">添加步骤</el-button
+				><el-button :disabled="stepsLocked || stepForm.length >= MAX_GUIDE_STEPS" @click="stepForm.push(newGuideStep())">添加步骤</el-button
 				><span class="pg-tip">{{ stepForm.length }} / 40 步</span>
+				<el-tag v-if="stepsDirty" type="warning" size="small">有未保存修改</el-tag>
+				<el-tag v-else-if="stepForm.length" type="success" size="small">步骤已保存</el-tag>
 				<el-input v-model="pickRoute" class="pg-search" placeholder="点选页面，如 /home" /><el-button
 					type="primary"
-					:disabled="readOnly"
+					:disabled="stepsLocked"
 					@click="openPicker"
 					>进入点选模式</el-button
 				>
 			</PageToolbar>
 			<template #footer
-				><el-button @click="closeSteps()">关闭</el-button
-				><el-button :disabled="!current?.steps_count || !caps.preview" @click="current && preview(current)">预览已保存步骤</el-button
-				><el-button type="primary" :disabled="readOnly || !!stepErrors.length" :loading="savingSteps" @click="saveSteps"
-					>保存步骤</el-button
+				><el-button :disabled="savingSteps" @click="closeSteps()">关闭</el-button
+				><el-button :disabled="savingSteps || !current?.steps_count || !caps.preview" @click="current && preview(current)">预览已保存步骤</el-button
+				><el-button
+					type="primary"
+					:disabled="readOnly || !!stepErrors.length || !stepsDirty"
+					:loading="savingSteps"
+					:title="stepErrors.length ? stepErrors[0] : stepsDirty ? '保存当前步骤修改' : '当前没有未保存修改'"
+					@click="saveSteps"
+					>{{ savingSteps ? '正在保存…' : stepsDirty ? '保存步骤' : '步骤已保存' }}</el-button
 				></template
 			>
 		</PageDialog>
@@ -172,6 +185,8 @@ const compact = useCompactPage();
 const keyword = ref(''),
 	status = ref('');
 const caps = ref<GuideCapabilities>({ create: false, edit: false, steps: false, reset: false, delete: false, preview: false });
+const capabilitiesLoading = ref(true),
+	capabilitiesFailed = ref(false);
 const saving = ref(false),
 	savingId = ref<number>(),
 	savingSteps = ref(false);
@@ -190,11 +205,18 @@ const filtersPending = computed(() => JSON.stringify(queryFilters()) !== JSON.st
 let permissionsRequest = 0;
 async function refreshCapabilities() {
 	const id = ++permissionsRequest;
+	capabilitiesLoading.value = true;
+	capabilitiesFailed.value = false;
 	try {
 		const result = await guideCapabilities();
 		if (id === permissionsRequest) caps.value = result.data;
 	} catch {
-		if (id === permissionsRequest) caps.value = { create: false, edit: false, steps: false, reset: false, delete: false, preview: false };
+		if (id === permissionsRequest) {
+			caps.value = { create: false, edit: false, steps: false, reset: false, delete: false, preview: false };
+			capabilitiesFailed.value = true;
+		}
+	} finally {
+		if (id === permissionsRequest) capabilitiesLoading.value = false;
 	}
 }
 function load() {
@@ -275,10 +297,12 @@ const stepsVisible = ref(false),
 	stepForm = ref<GuideStep[]>([]),
 	savedSteps = ref('');
 const readOnly = computed(() => !!current.value?.is_enabled || !caps.value.steps);
+const stepsLocked = computed(() => readOnly.value || savingSteps.value);
 const stepErrors = computed(() => guideStepErrors(stepForm.value));
+const stepsDirty = computed(() => JSON.stringify(stepForm.value) !== savedSteps.value);
 function openSteps(row: GuideTour) {
 	current.value = row;
-	stepForm.value = JSON.parse(JSON.stringify(row.steps || []));
+	stepForm.value = (row.steps || []).map((step) => ({ ...step, follow_target: step.follow_target ?? false }));
 	savedSteps.value = JSON.stringify(stepForm.value);
 	pickRoute.value = row.route !== '*' ? row.route : '/home';
 	stepsVisible.value = true;
@@ -288,7 +312,8 @@ function move(index: number, delta: number) {
 	stepForm.value.splice(index + delta, 0, step);
 }
 async function closeSteps(done?: () => void) {
-	if (JSON.stringify(stepForm.value) !== savedSteps.value) {
+	if (savingSteps.value) return;
+	if (stepsDirty.value) {
 		try {
 			await ElMessageBox.confirm('尚有未保存的步骤，关闭后将丢弃这些修改。', '关闭步骤编辑');
 		} catch {
@@ -299,20 +324,22 @@ async function closeSteps(done?: () => void) {
 	else stepsVisible.value = false;
 }
 async function saveSteps() {
-	if (!current.value || readOnly.value || stepErrors.value.length) return;
+	if (!current.value || stepsLocked.value || stepErrors.value.length || !stepsDirty.value) return;
 	savingSteps.value = true;
 	try {
 		const result = await saveGuideSteps(current.value, stepForm.value);
 		current.value = result.data;
-		stepForm.value = JSON.parse(JSON.stringify(result.data.steps));
+		stepForm.value = result.data.steps.map((step) => ({ ...step, follow_target: step.follow_target ?? false }));
 		savedSteps.value = JSON.stringify(stepForm.value);
 		ElMessage.success('步骤已保存，可预览确认目标');
-		await load();
-	} catch {
-		ElMessage.warning('保存失败，原步骤已保留；如有版本冲突，请刷新后重新编辑');
+	} catch (error: any) {
+		const message = error?.response?.data?.msg || error?.msg || '当前编辑内容已保留，请检查网络或刷新后重试';
+		ElMessage.warning(`保存失败：${message}`);
+		return;
 	} finally {
 		savingSteps.value = false;
 	}
+	if (!(await guideList.reload()) && failed.value) ElMessage.warning('步骤已保存，但列表刷新失败，请稍后刷新');
 }
 async function reset(row: GuideTour) {
 	try {
@@ -396,7 +423,7 @@ function applyPick(data: { session?: string; steps?: GuideStep[] | null }) {
 		)
 	)
 		return;
-	const incoming = data.steps.map((step) => ({ ...newGuideStep(), ...step }));
+	const incoming = data.steps.map((step) => ({ ...newGuideStep(), ...step, follow_target: false }));
 	if (guideStepErrors(incoming).length) {
 		ElMessage.warning('点选结果包含无效步骤');
 		return;
@@ -409,7 +436,7 @@ function applyPick(data: { session?: string; steps?: GuideStep[] | null }) {
 		}
 	pickerVisible.value = false;
 	clearPick();
-	ElMessage.success('已合并点选区域，原步骤与文案保留');
+	ElMessage.success('已合并点选区域；请继续点击“保存步骤”写入服务器');
 }
 function preview(row: GuideTour) {
 	const firstRoute = row.steps[0]?.route || (row.route !== '*' ? row.route : '/home');

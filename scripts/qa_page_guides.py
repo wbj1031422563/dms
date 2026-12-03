@@ -13,8 +13,8 @@ from qa_page_foundation import BASE, Fixtures, context_for
 OUT = Path(__file__).resolve().parents[1] / 'qa-artifacts' / 'page-guide'
 
 
-def step(target, route='', title='提示'):
-    return dict(target=target, route=route, title=title, description='按提示完成操作', anchor_text='', anchor_src='')
+def step(target, route='', title='提示', follow_target=False):
+    return dict(target=target, route=route, title=title, description='按提示完成操作', anchor_text='', anchor_src='', follow_target=follow_target)
 
 
 class GuideFixtures(Fixtures):
@@ -28,10 +28,11 @@ class GuideFixtures(Fixtures):
         self.conflict = False
         self.saved_steps = []
         self.revision = 'a' * 64
+        self.start_path = '/page_guide'
         self.steps = [step('[data-guide="page-guide-create"]', '/page_guide', '创建入口'), step('.portal-admin .dms-page-header__title', '/portal_admin', '门户配置'), step('.portal-admin__overview', '', '配置概览')]
 
     def tour(self):
-        return dict(id=1, name='跨页面测试', code='guide-test', route='/page_guide', sort=1, is_enabled=self.mode != 'none', steps=copy.deepcopy(self.steps), steps_count=len(self.steps), revision=self.revision, configuration_errors=[])
+        return dict(id=1, name='跨页面测试', code='guide-test', route=self.start_path, sort=1, is_enabled=self.mode != 'none', steps=copy.deepcopy(self.steps), steps_count=len(self.steps), revision=self.revision, configuration_errors=[])
 
     async def handle(self, route):
         req = route.request
@@ -39,6 +40,8 @@ class GuideFixtures(Fixtures):
             return await route.continue_()
         parsed = urlsplit(req.url)
         path = parsed.path.split('/api/', 1)[-1]
+        if path == 'portal/home/' and parse_qs(parsed.query).get('preview') == ['draft']:
+            return await route.fulfill(json={'code': 2000, 'data': {'page': {'name': '研发门户草稿', 'code': 'home', 'preview': True}, 'widgets': []}})
         if path == 'system/menu/web_router/':
             data = [dict(id=i, parent=None, title=title, web_path=url, component_name=name, component=component, visible=True, cache=False, is_affix=False, is_iframe=False, link_url='', icon='Platform') for i, (title, url, name, component) in enumerate([
                 ('页面引导', '/page_guide', 'pageGuideAdmin', '/pageGuide/index'),
@@ -53,7 +56,7 @@ class GuideFixtures(Fixtures):
             data = {key: self.writable for key in ['create', 'edit', 'steps', 'reset', 'delete', 'preview']}
         elif path.endswith('active/'):
             current_path = parse_qs(parsed.query).get('path', [''])[0]
-            data = self.tour() if self.mode != 'none' and not self.done and current_path == '/page_guide' else None
+            data = self.tour() if self.mode != 'none' and not self.done and current_path == self.start_path else None
         elif path.endswith('complete/'):
             self.records.append(req.post_data_json)
             self.done = True
@@ -134,7 +137,7 @@ async def main():
         assert not f.saved_steps
         f.conflict = False
         await page.get_by_role('button', name='保存步骤', exact=True).click()
-        await expect(page.get_by_role('button', name='保存步骤', exact=True)).to_be_enabled()
+        await expect(page.get_by_role('button', name='步骤已保存', exact=True)).to_be_disabled()
         assert f.saved_steps[-1][0]['title'] == '编辑后保留的文案'
 
         # 点选使用会话和来源窗口校验，合并结果不覆盖原文案。
@@ -151,7 +154,7 @@ async def main():
         await expect(page.locator('.pg-step-item')).to_have_count(4)
         await expect(page.get_by_placeholder('步骤标题').first).to_have_value('编辑后保留的文案')
         await page.get_by_role('button', name='保存步骤', exact=True).click()
-        await expect(page.get_by_role('button', name='保存步骤', exact=True)).to_be_enabled()
+        await expect(page.get_by_role('button', name='步骤已保存', exact=True)).to_be_disabled()
 
         # A → B → A 的预览始终不写完成记录，并支持返回上一页面。
         await page.get_by_role('button', name='预览已保存步骤', exact=True).click()
@@ -180,6 +183,67 @@ async def main():
         await expect(preview.locator('.el-tour__content:visible')).to_have_count(0)
         assert finished, '跨页预览必须实际播放到最后一步'
         assert not f.records
+        assert not errors, errors
+        await context.close()
+
+        # 通过编辑器保存交互步骤，再点击真实的业务按钮。预览会话与业务查询参数同时保留。
+        f = GuideFixtures()
+        f.steps = [
+            step('[data-guide="portal-preview-draft"]', '/portal_admin', '进入草稿'),
+            step('.portal-engine__preview-tip', '/portal-home', '草稿页面'),
+        ]
+        context, page, errors = await open_page(browser, f)
+        await page.get_by_role('button', name='步骤', exact=True).click()
+        follow = page.get_by_text('点击高亮目标后继续', exact=True)
+        await follow.last.click()
+        await expect(page.get_by_role('button', name='保存步骤', exact=True)).to_be_disabled()
+        await follow.last.click()
+        await follow.first.click()
+        await page.get_by_role('button', name='保存步骤', exact=True).click()
+        await expect(page.get_by_role('button', name='步骤已保存', exact=True)).to_be_disabled()
+        assert f.saved_steps[-1][0]['follow_target'] is True
+        await page.get_by_role('button', name='预览已保存步骤', exact=True).click()
+        preview = page.frame_locator('iframe[title="引导预览页面"]')
+        await expect(preview.get_by_role('button', name='等待点击目标', exact=True)).to_be_disabled()
+        await preview.locator('[data-guide="portal-preview-draft"]').click()
+        await expect(preview.get_by_role('heading', name='草稿页面 · 页面 2 / 2')).to_be_visible()
+        fragment = urlsplit(next(frame.url for frame in page.frames if '/portal-home?' in frame.url)).fragment
+        query = parse_qs(fragment.split('?', 1)[1])
+        assert query.get('preview') == ['draft'] and query.get('guidePreview') == ['1'] and query.get('guideSession')
+        await preview.get_by_role('button', name='完成引导', exact=True).click()
+        await expect(preview.locator('.el-tour__content:visible')).to_have_count(0)
+        assert not f.records and not errors, (f.records, errors)
+        await context.close()
+
+        # 实际跳错页面会停住，返回后可重新点击，也可明确跳过并留下 skipped。
+        f = GuideFixtures()
+        f.mode = 'normal'
+        f.start_path = '/portal_admin'
+        f.steps = [
+            step('.portal-admin .dms-page-header__title', '/portal_admin', '先了解门户管理'),
+            step('[data-guide="portal-preview-draft"]', '/portal_admin', '进入草稿', follow_target=True),
+            step('[data-guide="page-guide-create"]', '/page_guide', '配置的目的页'),
+        ]
+        context, page, errors = await open_page(browser, f, '/portal_admin')
+        await page.get_by_role('button', name='下一步', exact=True).click()
+        await expect(page.get_by_role('button', name='等待点击目标', exact=True)).to_be_disabled()
+        target = page.locator('[data-guide="portal-preview-draft"]')
+        await target.evaluate("button => button.addEventListener('click', event => event.stopImmediatePropagation(), {capture: true, once: true})")
+        await target.click()
+        await expect(page.locator('.guide-runtime-panel')).to_contain_text('点击后未打开配置的页面 /page_guide', timeout=8000)
+        assert not f.records
+        await page.get_by_role('button', name='返回并重试', exact=True).click()
+        await expect(page.get_by_role('button', name='等待点击目标', exact=True)).to_be_disabled()
+        await target.click()
+        await expect(page.locator('.guide-runtime-panel')).to_contain_text('点击后进入了 /portal-home')
+        assert not f.records
+        await page.get_by_role('button', name='返回并重试', exact=True).click()
+        await expect(page.get_by_role('button', name='等待点击目标', exact=True)).to_be_disabled()
+        await page.get_by_role('button', name='跳过操作', exact=True).click()
+        await expect(page.get_by_role('heading', name='配置的目的页 · 页面 2 / 2')).to_be_visible()
+        async with page.expect_response(lambda response: '/tours/complete/' in response.url):
+            await page.get_by_role('button', name='完成引导', exact=True).click()
+        assert len(f.records) == 1 and f.records[0]['outcome'] == 'skipped'
         assert not errors, errors
         await context.close()
 
@@ -259,7 +323,7 @@ async def main():
         assert not errors, errors
         await context.close()
         await browser.close()
-        result = {'mode': 'local_mock', 'widths': [1280, 600, 390], 'preview_cross_page_records': 0, 'normal_outcomes': ['dismissed', 'completed', 'skipped'], 'unregistered_route_stops': True, 'picker_source_checked': True}
+        result = {'mode': 'local_mock', 'widths': [1280, 600, 390], 'preview_cross_page_records': 0, 'normal_outcomes': ['dismissed', 'completed', 'skipped'], 'unregistered_route_stops': True, 'picker_source_checked': True, 'target_click_keeps_query': True, 'wrong_destination_recovery': True}
         (OUT / 'result.json').write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding='utf-8')
         print(json.dumps(result, ensure_ascii=False))
 

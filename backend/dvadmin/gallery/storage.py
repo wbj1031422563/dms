@@ -25,7 +25,7 @@ VALID_ENGINES = (ENGINE_LOCAL, ENGINE_MINIO)
 # 相对 BASE_DIR 的默认图库根（即 backend/media/gallery）
 DEFAULT_LOCAL_ROOT_REL = "media/gallery"
 
-_GALLERY_REL_PATTERN = re.compile(r"^gallery/(original|thumb)/[\w.\-]+$", re.I)
+_GALLERY_REL_PATTERN = re.compile(r"^gallery/(original|thumb|video)/[\w.\-]+$", re.I)
 
 
 def get_media_root() -> str:
@@ -84,7 +84,7 @@ def ensure_local_gallery_dirs(root: Optional[str] = None) -> str:
     """确保图库 original、thumb、video 目录存在。"""
     root = root or get_local_gallery_root()
     media_root = get_media_root()
-    for sub in ("original", "thumb"):
+    for sub in ("original", "thumb", "video"):
         os.makedirs(os.path.join(root, sub), exist_ok=True)
     os.makedirs(os.path.join(media_root, "gallery", "video"), exist_ok=True)
     return root

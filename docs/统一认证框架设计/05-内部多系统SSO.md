@@ -83,9 +83,11 @@ POST /api/internal-sso/sso-ticket-exchange/    （AllowAny）
 
 ### 4.4 安全设计
 
+内部免密在签发和兑换两个环节都检查应用登记。当前账号须仍有应用访问权限，且应用处于启用、已验证、已发布为免密的状态。降级为普通链接后，门户打开登记地址。应用降级或停用期间，已签发的票据也会被拒绝。目标系统负责管理已经建立的会话。
+
 | 机制 | 参数 |
 | --- | --- |
-| ticket 一次性 | 缓存 60 秒，introspect 用后即删 |
+| ticket 一次性 | 缓存 60 秒，Redis 使用原子 `GETDEL` 消费 |
 | HMAC-SHA256 签名 | 目标系统独立密钥优先；签名覆盖 `target|ticket|ts`；时间戳偏差允许 ±300 秒；`compare_digest` 防时序攻击 |
 | 目标绑定 | 票据 payload 保存 target，换身份请求必须匹配目标；避免一个系统拿到另一个系统的票据 |
 | 并发消费保护 | 消费时增加短锁，避免同一票据在并发请求下重复使用 |
@@ -93,6 +95,8 @@ POST /api/internal-sso/sso-ticket-exchange/    （AllowAny）
 | 身份字段 | 工号 = 本地 `first_name`（IAM 同步来的 employeeNumber） |
 
 ## 五、目标系统接入清单（三步）
+
+本机可以用 `python manage.py check_local_runtime --json` 检查缓存和目标登记。Redis 需支持 `GETDEL`（6.2 起）。本机仅监听回环且未启用密码的实例使用 `redis://127.0.0.1:6379`，配置认证的环境按其实际 Redis 凭据连接。
 
 1. **复制接入模板**（下方代码）：后端一个 exchange 视图 + 前端一个落地页
 2. **配置三个键**：DMS 地址、本系统独立 secret、本系统在 DMS 的 `INTERNAL_SSO_TARGETS` 登记；旧系统才兼容全局 `INTERNAL_SSO_SHARED_SECRET`

@@ -235,9 +235,9 @@
                     :multiple="true"
                     :show-file-list="false"
                     :http-request="handleUploadRequest"
-                    accept="image/*,video/*"
+                    accept="image/*,image/tiff,.tif,.tiff,video/*"
                   >
-                    <el-button type="primary">上传图片/视频</el-button>
+                    <el-button type="primary">上传图片/视频（含 TIFF）</el-button>
                   </el-upload>
                   <el-button v-else type="primary" disabled>请先选择相册</el-button>
                 </div>
@@ -463,7 +463,111 @@
         <BindingCrud />
       </el-tab-pane>
 
+      <el-tab-pane label="数据质量" name="dataQuality" lazy>
+        <div class="quality-panel">
+          <div class="quality-header">
+            <div>
+              <div class="quality-title">图库数据质量</div>
+              <div class="quality-desc">只读检查历史分类、封面关系、产品版本和绑定记录，不会自动修改数据。</div>
+            </div>
+            <el-button type="primary" plain :loading="dataQualityLoading" @click="loadDataQuality">重新检查</el-button>
+          </div>
+
+          <el-skeleton v-if="dataQualityLoading && !dataQuality" :rows="5" animated />
+          <template v-else-if="dataQuality">
+            <el-alert
+              :type="dataQuality.summary?.healthy ? 'success' : (dataQuality.summary?.error_count ? 'error' : 'warning')"
+              :title="dataQuality.summary?.healthy ? '当前未发现数据质量问题' : `发现 ${dataQuality.summary?.issue_types || 0} 类问题，请按影响范围逐项迁移或修复。`"
+              show-icon
+              :closable="false"
+              style="margin-bottom: 16px"
+            />
+            <div class="quality-metrics">
+              <div v-for="metric in qualityMetricCards" :key="metric.label" class="quality-metric-card">
+                <span>{{ metric.label }}</span>
+                <strong>{{ metric.value }}</strong>
+              </div>
+            </div>
+            <el-table v-if="qualityIssues.length" :data="qualityIssues" stripe class="quality-table">
+              <el-table-column label="级别" width="90">
+                <template #default="{ row }">
+                  <el-tag :type="row.level === 'error' ? 'danger' : 'warning'">
+                    {{ row.level === 'error' ? '错误' : '提醒' }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column prop="title" label="问题" min-width="260" />
+              <el-table-column prop="count" label="数量" width="90" align="center" />
+              <el-table-column label="处理建议" min-width="300">
+                <template #default="{ row }">
+                  <div>{{ row.action || '请结合详情处理' }}</div>
+                  <div v-if="row.items?.length" class="quality-samples">示例：{{ formatQualitySamples(row) }}</div>
+                </template>
+              </el-table-column>
+              <el-table-column label="详情" width="90" fixed="right">
+                <template #default="{ row }">
+                  <el-button link type="primary" @click="openQualityIssue(row)">查看</el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+            <el-empty v-else description="暂无质量问题" />
+          </template>
+          <el-empty v-else description="点击重新检查获取数据质量报告" />
+        </div>
+      </el-tab-pane>
+
     </el-tabs>
+
+    <el-drawer v-model="qualityDetailVisible" title="数据质量详情" size="min(640px, 94vw)">
+      <template v-if="selectedQualityIssue">
+        <div class="quality-detail-summary">
+          <div class="quality-detail-title">{{ selectedQualityIssue.title }}</div>
+          <el-tag :type="selectedQualityIssue.level === 'error' ? 'danger' : 'warning'">
+            {{ selectedQualityIssue.level === 'error' ? '错误' : '提醒' }} · {{ selectedQualityIssue.count }} 条
+          </el-tag>
+        </div>
+        <div class="quality-detail-action">处理建议：{{ selectedQualityIssue.action || '请结合业务页面处理' }}</div>
+        <el-table :data="selectedQualityIssue.items || []" size="small" stripe class="quality-detail-table">
+          <el-table-column label="对象" min-width="180">
+            <template #default="{ row }">
+              {{ row.value || row.name || row.title || row.id || '-' }}
+            </template>
+          </el-table-column>
+          <el-table-column label="数量" width="80" align="center">
+            <template #default="{ row }">{{ row.count || '-' }}</template>
+          </el-table-column>
+          <el-table-column label="说明" min-width="180">
+            <template #default="{ row }">{{ row.reason || row.error || (row.images ? '包含图片引用' : '-') }}</template>
+          </el-table-column>
+        </el-table>
+
+        <div v-if="isQualityRepairableIssue(selectedQualityIssue)" class="quality-repair-box">
+          <div class="quality-repair-title">封面关系修复</div>
+          <div class="quality-repair-desc">
+            系统会优先保留相册当前有效封面，否则选择已有封面标记的第一张图片；最多一次处理 20 个相册。
+          </div>
+          <el-button type="primary" plain :loading="qualityRepairLoading" @click="previewQualityRepair">
+            生成修复预览
+          </el-button>
+          <template v-if="qualityRepairPreview">
+            <el-alert
+              type="warning"
+              :closable="false"
+              show-icon
+              title="这是预览结果，确认后才会写入图库数据。"
+              class="quality-repair-alert"
+            />
+            <div v-for="change in qualityRepairPreview.changes || []" :key="change.before.id" class="quality-change-row">
+              <span>{{ change.before.name }}</span>
+              <span>{{ change.before.cover_image_id || '无' }} → {{ change.after.cover_image_id || '无' }}</span>
+            </div>
+            <el-button type="warning" :loading="qualityRepairLoading" @click="executeQualityRepair">
+              确认修复 {{ qualityRepairPreview.changes?.length || 0 }} 个相册
+            </el-button>
+          </template>
+        </div>
+      </template>
+    </el-drawer>
     
 
     <!-- 图片编辑弹窗 -->
@@ -487,18 +591,18 @@
           <el-input v-model="imageForm.tags" placeholder="逗号分隔，例如：展会,田间,细节" />
         </el-form-item>
         <el-form-item label="业务类型">
-          <el-select v-model="imageForm.machine_type" clearable filterable>
-            <el-option v-for="opt in machineTypeOptions" :key="opt" :label="opt" :value="opt" />
+          <el-select v-model="imageForm.machine_type" clearable filterable @change="onImageMachineTypeChange">
+            <el-option v-for="opt in imageMachineTypeOptions" :key="opt" :label="opt" :value="opt" />
           </el-select>
         </el-form-item>
         <el-form-item label="平台">
-          <el-select v-model="imageForm.platform" clearable filterable>
-            <el-option v-for="opt in platformOptions" :key="opt" :label="opt" :value="opt" />
+          <el-select v-model="imageForm.platform" clearable filterable @change="onImagePlatformChange">
+            <el-option v-for="opt in imagePlatformOptions" :key="opt" :label="opt" :value="opt" />
           </el-select>
         </el-form-item>
         <el-form-item label="机型">
           <el-select v-model="imageForm.scene" clearable filterable placeholder="选择机型">
-            <el-option v-for="opt in themeOptions" :key="opt" :label="opt" :value="opt" />
+            <el-option v-for="opt in imageThemeOptions" :key="opt" :label="opt" :value="opt" />
           </el-select>
         </el-form-item>
 
@@ -940,6 +1044,7 @@ import {
 } from '../api';
 import { request } from '/@/utils/service';
 import { GetGalleryStorageConfig, UpdateGalleryStorageConfig } from '../api';
+import { buildGalleryDownloadName } from '../downloadName';
 
 const router = useRouter();
 
@@ -1034,6 +1139,108 @@ function onStorageEngineChange() {
   }
 }
 const activeTab = ref('gallery');
+const dataQualityLoading = ref(false);
+const dataQuality = ref<any | null>(null);
+const qualityDetailVisible = ref(false);
+const selectedQualityIssue = ref<any | null>(null);
+const qualityRepairPreview = ref<any | null>(null);
+const qualityRepairLoading = ref(false);
+const qualityIssues = computed(() => dataQuality.value?.issues || []);
+const qualityMetricCards = computed(() => {
+  const metrics = dataQuality.value?.metrics || {};
+  return [
+    { label: '图片', value: metrics.images ?? 0 },
+    { label: '相册', value: metrics.albums ?? 0 },
+    { label: '产品', value: metrics.products ?? 0 },
+    { label: '产品版本', value: metrics.versions ?? 0 },
+    { label: '绑定记录', value: metrics.assets ?? 0 }
+  ];
+});
+
+function formatQualitySamples(issue: any) {
+  return (issue.items || [])
+    .slice(0, 3)
+    .map((item: any) => item.value || item.name || item.title || item.id || '-')
+    .join('、');
+}
+
+function openQualityIssue(issue: any) {
+  selectedQualityIssue.value = issue;
+  qualityRepairPreview.value = null;
+  qualityDetailVisible.value = true;
+}
+
+function isQualityRepairableIssue(issue: any) {
+  return ['album_invalid_cover', 'album_cover_pointer_missing', 'album_multiple_covers'].includes(issue?.code);
+}
+
+function qualityRepairAlbumIds() {
+  return (selectedQualityIssue.value?.items || [])
+    .map((item: any) => item.id)
+    .filter((id: any) => Number.isInteger(Number(id)) && Number(id) > 0)
+    .slice(0, 20);
+}
+
+async function previewQualityRepair() {
+  const albumIds = qualityRepairAlbumIds();
+  if (!albumIds.length) {
+    ElMessage.warning('当前问题没有可修复的相册记录。');
+    return;
+  }
+  qualityRepairLoading.value = true;
+  try {
+    const res: any = await api.RepairGalleryDataQuality({
+      action: 'repair_album_covers',
+      album_ids: albumIds,
+      confirm: false
+    });
+    qualityRepairPreview.value = res?.data ?? res;
+  } catch (e: any) {
+    ElMessage.error(e?.msg || e?.message || '生成修复预览失败');
+  } finally {
+    qualityRepairLoading.value = false;
+  }
+}
+
+async function executeQualityRepair() {
+  const albumIds = qualityRepairAlbumIds();
+  if (!albumIds.length) return;
+  try {
+    await ElMessageBox.confirm(
+      `确认修复 ${albumIds.length} 个相册的封面关系吗？该操作会更新封面指针和图片封面标记。`,
+      '确认修复',
+      { type: 'warning', confirmButtonText: '确认修复', cancelButtonText: '取消' }
+    );
+  } catch {
+    return;
+  }
+  qualityRepairLoading.value = true;
+  try {
+    await api.RepairGalleryDataQuality({ action: 'repair_album_covers', album_ids: albumIds, confirm: true });
+    ElMessage.success('封面关系修复完成');
+    qualityDetailVisible.value = false;
+    qualityRepairPreview.value = null;
+    await loadDataQuality();
+  } catch (e: any) {
+    ElMessage.error(e?.msg || e?.message || '封面关系修复失败');
+  } finally {
+    qualityRepairLoading.value = false;
+  }
+}
+
+async function loadDataQuality() {
+  dataQualityLoading.value = true;
+  try {
+    const res: any = await api.GetGalleryDataQuality({ limit: 50 });
+    dataQuality.value = res?.data ?? res;
+  } catch (e: any) {
+    ElMessage.error(e?.msg || e?.message || '数据质量检查失败');
+    console.error(e);
+  } finally {
+    dataQualityLoading.value = false;
+  }
+}
+
 const albums = ref<any[]>([]);
 const images = ref<any[]>([]);
 const selectedIds = ref<number[]>([]);
@@ -1203,6 +1410,51 @@ const imageForm = ref<any>({
   platform: '',
   scene: ''
 });
+
+// 编辑图片时使用级联选项。停用或历史值仍保留当前值，避免打开旧图片后无法保存；
+// 新选择只允许来自当前字典，并根据业务 -> 平台 -> 机型关系收窄范围。
+const imageMachineTypeOptions = computed(() => {
+  const current = imageForm.value.machine_type;
+  const names = machineTypeListFiltered.value.map((item) => item.name);
+  return current && !names.includes(current) ? [...names, current] : names;
+});
+
+const imagePlatformOptions = computed(() => {
+  const current = imageForm.value.platform;
+  const machine = machineTypeList.value.find((item) => item.name === imageForm.value.machine_type);
+  const rows = platformListFiltered.value.filter(
+    (item) => !machine || item.business == null || Number(item.business) === Number(machine.id)
+  );
+  const names = rows.map((item) => item.name);
+  return current && !names.includes(current) ? [...names, current] : names;
+});
+
+const imageThemeOptions = computed(() => {
+  const current = imageForm.value.scene;
+  const platform = platformList.value.find((item) => item.name === imageForm.value.platform);
+  const rows = themeList.value
+    .filter((item) => item.status !== false)
+    .filter((item) => !platform || item.parent_platform == null || Number(item.parent_platform) === Number(platform.id));
+  const names = rows.map((item) => item.name);
+  return current && !names.includes(current) ? [...names, current] : names;
+});
+
+function onImageMachineTypeChange() {
+  const machine = machineTypeList.value.find((item) => item.name === imageForm.value.machine_type);
+  const platform = platformList.value.find((item) => item.name === imageForm.value.platform);
+  if (platform && machine && platform.business != null && Number(platform.business) !== Number(machine.id)) {
+    imageForm.value.platform = '';
+    imageForm.value.scene = '';
+  }
+}
+
+function onImagePlatformChange() {
+  const platform = platformList.value.find((item) => item.name === imageForm.value.platform);
+  const theme = themeList.value.find((item) => item.name === imageForm.value.scene);
+  if (theme && platform && theme.parent_platform != null && Number(theme.parent_platform) !== Number(platform.id)) {
+    imageForm.value.scene = '';
+  }
+}
 
 const previewImageList = computed(() =>
   images.value
@@ -1483,7 +1735,10 @@ function openBindDialog(mode: 'single' | 'bulk', img?: any) {
     ElMessage.warning('请先选择图片');
     return;
   }
-  // reset form (保留上次选择的产品/版本更高效，这里仅重置非结构字段)
+  // 每次打开绑定弹窗都重置产品上下文，避免把上一张图片的产品误带入当前操作。
+  bindForm.value.product = null;
+  bindForm.value.version = null;
+  versionList.value = [];
   bindForm.value.sort = 1;
   bindForm.value.view_type = null;
   bindForm.value.is_main = false;
@@ -2034,12 +2289,7 @@ function downloadFile(img: any) {
   const isVideo = img.media_type === 'video';
   const url = isVideo ? (img.video_url || img.image_url) : (img.image_url || img.thumbnail_url);
   if (!url) { ElMessage.warning('无可下载的文件'); return; }
-  // 从 URL 提取原始文件扩展名
-  const urlParts = url.split('?')[0].split('/');
-  const rawName = urlParts[urlParts.length - 1] || '';
-  const ext = rawName.lastIndexOf('.') > 0 ? rawName.slice(rawName.lastIndexOf('.')) : (isVideo ? '.mp4' : '');
-  const baseName = (img.title || 'file').replace(/\.[^.]+$/, '');
-  const filename = baseName + ext;
+  const filename = buildGalleryDownloadName(img.title, url, isVideo, `${isVideo ? 'video' : 'image'}_${img.id || ''}`);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
@@ -2089,16 +2339,13 @@ function openImageDialog(img: any) {
     scene: img?.scene || ''
   };
 
-  // 编辑内绑定：重置非结构字段；产品/版本不强制清空，便于连续绑定多张时复用选择
+  // 每次打开图片编辑都重置绑定上下文，避免上一张图片的产品被误用于当前图片。
+  imageBindForm.value.product = null;
+  imageBindForm.value.version = null;
   imageBindForm.value.sort = 1;
   imageBindForm.value.view_type = null;
   imageBindForm.value.is_main = false;
-  if (imageBindForm.value.product) {
-    loadImageBindVersionOptions(imageBindForm.value.product);
-  } else {
-    imageBindVersionList.value = [];
-    imageBindForm.value.version = null;
-  }
+  imageBindVersionList.value = [];
 
   imageDialogVisible.value = true;
 }
@@ -2177,6 +2424,10 @@ onMounted(() => {
   loadThemes();
   loadProductOptions();
   loadViewTypeOptions();
+});
+
+watch(activeTab, (tab) => {
+  if (tab === 'dataQuality' && !dataQuality.value) loadDataQuality();
 });
 
 let searchTimer: any = null;
@@ -2617,6 +2868,138 @@ $shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
   border-radius: $radius;
   border: 1px solid $border;
   padding: 16px 18px 20px;
+}
+
+.quality-panel {
+  padding: 22px;
+  background: #fff;
+  border: 1px solid $border;
+  border-radius: $radius;
+  box-shadow: $shadow;
+}
+
+.quality-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.quality-title {
+  color: $text;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.quality-desc {
+  margin-top: 5px;
+  color: $text-muted;
+  font-size: 13px;
+}
+
+.quality-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(120px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.quality-metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  background: #f8fafc;
+  border: 1px solid $border;
+  border-radius: $radius-sm;
+
+  span {
+    color: $text-muted;
+    font-size: 12px;
+  }
+
+  strong {
+    color: $text;
+    font-size: 23px;
+    line-height: 1;
+  }
+}
+
+.quality-samples {
+  margin-top: 5px;
+  color: $text-muted;
+  font-size: 12px;
+}
+
+.quality-detail-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.quality-detail-title {
+  color: $text;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.quality-detail-action {
+  margin-bottom: 14px;
+  color: $text-muted;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.quality-detail-table {
+  margin-bottom: 18px;
+}
+
+.quality-repair-box {
+  padding: 16px;
+  background: #fff9ed;
+  border: 1px solid #f6d998;
+  border-radius: $radius-sm;
+}
+
+.quality-repair-title {
+  color: #8a5b00;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.quality-repair-desc {
+  margin: 7px 0 12px;
+  color: #8c7448;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.quality-repair-alert {
+  margin: 14px 0 10px;
+}
+
+.quality-change-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid #f3e3bd;
+  color: #6b5b3c;
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .quality-metrics {
+    grid-template-columns: repeat(2, minmax(120px, 1fr));
+  }
+
+  .quality-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
 
 .dict-header {

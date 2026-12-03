@@ -6,6 +6,11 @@
 
 from django.conf import settings
 
+from internal_sso.contract import AUTHORIZE_ENDPOINT
+from internal_sso.protocol import AUTHORIZE_PATH
+from internal_sso.services import standalone_entry_enabled
+
+from .adapter_contract import build_data_adapter_contract
 from .models import SsoAppLink
 from .verification import run_registration_checks
 
@@ -36,6 +41,7 @@ def _internal_target_status(target):
         "landing_configured": bool(str(entry.get("landing") or "").strip()),
         "introspect_configured": bool(str(entry.get("introspect") or "").strip()),
         "secret_configured": secret_ready,
+        "standalone_enabled": standalone_entry_enabled(entry),
     }
 
 
@@ -57,6 +63,7 @@ def build_onboarding_pack(link: SsoAppLink) -> dict:
         "landing_configured": False,
         "introspect_configured": False,
         "secret_configured": False,
+        "standalone_enabled": False,
     }
     l0 = run_registration_checks(link, level="l0")
     l1 = run_registration_checks(link, level="l1")
@@ -82,6 +89,13 @@ def build_onboarding_pack(link: SsoAppLink) -> dict:
             "inbound_exchange_endpoint": "POST /api/internal-sso/sso-ticket-exchange/",
         },
         "internal_target": target_status,
+        "standalone_entry": {
+            "enabled": target_status["standalone_enabled"],
+            "browser_path": f"/#{AUTHORIZE_PATH}",
+            "authorize_endpoint": AUTHORIZE_ENDPOINT,
+            "requires_browser_bound_state": True,
+        } if link.access_mode == "internal" else None,
+        "data_adapter": build_data_adapter_contract(link),
         "checks": {
             "l0": l0,
             "l1": l1,

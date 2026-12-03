@@ -60,7 +60,7 @@ class ContentBlockSerializer(serializers.Serializer):
 class PromotionActionSerializer(serializers.Serializer):
     """受控站内动作，只保存来源引用，不接受任意 URL。"""
 
-    kind = serializers.ChoiceField(choices=["topic", "menu", "app"])
+    kind = serializers.ChoiceField(choices=["topic", "menu", "app", "notice"])
     id = serializers.IntegerField(min_value=1)
     label = serializers.CharField(max_length=32, allow_blank=True, required=False, default="")
 

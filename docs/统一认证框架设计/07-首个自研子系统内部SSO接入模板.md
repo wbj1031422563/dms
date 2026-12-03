@@ -162,6 +162,17 @@ if (response.code === 2000) {
 
 前端不保存 ticket 作为长期凭证。目标系统后端成功换取身份后，应立即清理 URL 参数并建立本系统会话。
 
+### 2.4 从子系统自己的地址进入
+
+子系统可以同时提供自己的入口和 DMS 门户卡片。用户从子系统进入且没有子系统会话时，由子系统发起 DMS 授权。DMS 已登录时直接签票，未登录时完成 DMS 登录后继续回到子系统。
+
+1. 在该 target 的服务端登记中设置独立 `secret` 和固定 `landing`。子系统完成下述回调校验后，配置 `standalone_enabled=True`。应用目录继续按已启用、当前账号可见、已验证和发布为免密检查。
+2. 子系统服务端生成随机 `state`，例如 Python 的 `secrets.token_urlsafe(32)`。把它和原业务路径保存在本系统的短时登录事务里，绑定当前浏览器会话。原业务路径须是本系统已允许的站内路径。
+3. 用 `internal_sso.protocol.build_authorize_url(dms_base_url, target, state)` 生成 DMS 登录入口，浏览器顶层跳转。入口形如 `https://dms.example/#/internal-authorize?target=sys_x&state=<state>`。DMS 按服务端登记的 `landing` 回送 `ticket` 和 `state`。
+4. 子系统回调后端先校验并一次性消费当前浏览器的登录事务，再调用 `InternalSsoClient(...).exchange_ticket(ticket, state=state)`。DMS 验票时也会检查同一个 `state`。成功后，目标系统按本地账号与权限规则建立自己的会话，再重定向到先前保存的业务路径并清理票据参数。
+
+门户卡片继续使用原来的无 `state` 票据。独立入口回调的 `state` 缺失、不匹配或已过期时，应让用户从子系统入口重新发起。同服务器部署也需要区分各系统的会话 Cookie，Cookie 作用域不会按端口隔离。
+
 ## 三、入站：目标系统进入 DMS
 
 目标系统如果也要跳转 DMS：

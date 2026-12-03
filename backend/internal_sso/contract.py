@@ -1,10 +1,11 @@
 """可复制到其它语言/系统的内部 SSO v1 契约说明。"""
 
-from .protocol import build_introspect_payload
+from .protocol import AUTHORIZE_PATH, STATE_PATTERN, build_introspect_payload
 
 
 CONTRACT_VERSION = "internal-sso-v1"
 ISSUE_ENDPOINT = "POST /api/internal-sso/issue-ticket/"
+AUTHORIZE_ENDPOINT = "POST /api/internal-sso/authorize/"
 INTROSPECT_ENDPOINT = "POST /api/internal-sso/introspect/"
 TICKET_TTL_SECONDS = 60
 TIMESTAMP_SKEW_SECONDS = 300
@@ -39,6 +40,14 @@ def build_contract_document() -> dict:
         "endpoints": {
             "issue_ticket": ISSUE_ENDPOINT,
             "introspect": INTROSPECT_ENDPOINT,
+        },
+        "standalone_entry": {
+            "browser_path": f"/#{AUTHORIZE_PATH}",
+            "authorize_endpoint": AUTHORIZE_ENDPOINT,
+            "fields": ["target", "state"],
+            "state_pattern": STATE_PATTERN.pattern,
+            "requires_target_opt_in_and_own_secret": True,
+            "state_required_at_introspect": True,
         },
         "signature": {
             "algorithm": "HMAC-SHA256",

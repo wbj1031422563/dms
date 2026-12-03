@@ -488,21 +488,19 @@ class OfficeSupplyRequisitionViewSet(SoftDeleteViewSet):
         # 避免复用已被服务端关闭的空闲连接；必要时重建连接再查库
         close_old_connections()
         connection.ensure_connection()
-        requisition = self.get_object()
-        if requisition.status != RequisitionStatus.DRAFT:
-            return ErrorResponse(msg="仅待提交状态可提交审批")
-        if not requisition.lines.exists():
-            return ErrorResponse(msg="请先添加明细")
-        try:
-            validate_stock_for_requisition(requisition)
-        except Exception as e:
-            if _is_mysql_2006_gone_away(e):
-                return ErrorResponse(msg=_MYSQL_GONE_AWAY_MSG)
-            return ErrorResponse(msg=str(e))
+        target = self.get_object()
 
         flow_engine_id: int | None = None
         try:
             with transaction.atomic():
+                # 先锁住申请单再检查状态，避免双击或重试请求同时通过 DRAFT 检查，
+                # 从而重复创建 FlowData/FlowRecord。
+                requisition = self.get_queryset().select_for_update().get(pk=target.pk)
+                if requisition.status != RequisitionStatus.DRAFT:
+                    return ErrorResponse(msg="仅待提交状态可提交审批")
+                if not requisition.lines.exists():
+                    return ErrorResponse(msg="请先添加明细")
+                validate_stock_for_requisition(requisition)
                 resp, flow_engine_id = _submit_for_approval(request, requisition)
                 if resp is not None:
                     return resp

@@ -9,7 +9,7 @@ from page_guide.contracts import configuration_errors, guide_revision, validate_
 class PageGuideStepSerializer(CustomModelSerializer):
     class Meta:
         model = PageGuideStep
-        fields = ["id", "order", "route", "target", "title", "description", "anchor_text", "anchor_src"]
+        fields = ["id", "order", "route", "target", "title", "description", "anchor_text", "anchor_src", "follow_target"]
 
 
 class PageGuideTourSerializer(CustomModelSerializer):

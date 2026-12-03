@@ -26,6 +26,7 @@ class GuideStepInput(serializers.Serializer):
     description = serializers.CharField(max_length=2000, allow_blank=True, default="")
     anchor_text = serializers.CharField(max_length=128, allow_blank=True, default="")
     anchor_src = serializers.CharField(max_length=512, allow_blank=True, default="")
+    follow_target = serializers.BooleanField(default=False)
 
     def validate_target(self, value):
         if value.lower() in ("body", "html", "*") or re.search(r"[\x00-\x1f]", value):
@@ -40,6 +41,19 @@ class GuideStepsInput(serializers.Serializer):
     steps = GuideStepInput(many=True, allow_empty=True, max_length=MAX_STEPS)
     base_revision = serializers.RegexField(r"^[a-f0-9]{64}$", required=False)
 
+    def validate_steps(self, steps):
+        current_route = ""
+        for index, step in enumerate(steps):
+            current_route = step["route"] or current_route
+            if not step["follow_target"]:
+                continue
+            next_route = steps[index + 1]["route"] if index + 1 < len(steps) else ""
+            if not current_route or not next_route or current_route == next_route:
+                raise serializers.ValidationError(
+                    f"第 {index + 1} 步：跟随目标跳转需要明确当前页面，且紧接的下一步须填写不同的站内路由"
+                )
+        return steps
+
 
 class GuideCompleteInput(serializers.Serializer):
     tour_id = serializers.IntegerField(min_value=1)
@@ -49,8 +63,14 @@ class GuideCompleteInput(serializers.Serializer):
 
 def guide_revision(tour):
     # 排除记录时间等无关数据，同一配置始终得到相同版本指纹。
-    data = {"name": tour.name, "code": tour.code, "route": tour.route, "sort": tour.sort,
-            "steps": [{key: getattr(step, key) for key in ("order", "route", "target", "title", "description", "anchor_text", "anchor_src")} for step in tour.steps.all()]}
+    steps = []
+    for step in tour.steps.all():
+        fields = {key: getattr(step, key) for key in ("order", "route", "target", "title", "description", "anchor_text", "anchor_src")}
+        # 默认模式沿用原版本指纹，避免升级后重复推送存量引导。
+        if step.follow_target:
+            fields["follow_target"] = True
+        steps.append(fields)
+    data = {"name": tour.name, "code": tour.code, "route": tour.route, "sort": tour.sort, "steps": steps}
     return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
@@ -58,7 +78,7 @@ def configuration_errors(tour):
     errors = []
     try:
         validate_route(tour.route, wildcard=True)
-        steps = [{key: getattr(step, key) for key in ("route", "target", "title", "description", "anchor_text", "anchor_src")} for step in tour.steps.all()]
+        steps = [{key: getattr(step, key) for key in ("route", "target", "title", "description", "anchor_text", "anchor_src", "follow_target")} for step in tour.steps.all()]
         validator = GuideStepsInput(data={"steps": steps})
         if not validator.is_valid():
             errors.append("步骤配置不符合契约，请编辑修正")

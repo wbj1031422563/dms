@@ -115,6 +115,12 @@ export const staticRoutes: Array<RouteRecordRaw> = [
 		},
 	},
 	{
+		path: '/internal-authorize',
+		name: 'internalAuthorize',
+		component: () => import('/@/views/sso/internalJump/index.vue'),
+		meta: { title: '子系统登录' },
+	},
+	{
 		// 内部 SSO 入站落地页：兄弟系统 302 带 ticket 回来，换 DMS 会话
 		path: '/sso-ticket',
 		name: 'ssoTicket',
@@ -157,6 +163,18 @@ export const staticRoutes: Array<RouteRecordRaw> = [
 		name: 'portalTopic',
 		component: () => import('/@/views/portalHome/index.vue'),
 		meta: { title: '专题门户' },
+	},
+	{
+		path: '/agent-assistant',
+		name: 'agentAssistant',
+		component: () => import('/@/views/agentAssistant/index.vue'),
+		meta: { title: '智能助手' },
+	},
+	{
+		path: '/agent-center',
+		name: 'agentCenter',
+		component: () => import('/@/views/agentCenter/index.vue'),
+		meta: { title: '智能能力中心', requiresAgentRegistryAdmin: true },
 	},
 	{
 		// 门户管理中心：管理员维护全员默认模板；用户个性化配置仍在 portal-home 内完成

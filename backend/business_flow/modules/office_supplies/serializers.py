@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
 from business_flow.modules.office_supplies.dict_category import office_supply_category_label
@@ -244,35 +245,49 @@ class OfficeSupplyRequisitionCreateUpdateSerializer(CustomModelSerializer):
         request = self.context.get("request")
         user = request.user if request else None
         applicant = validated_data.pop("applicant", None) or user
-        requisition = OfficeSupplyRequisition(
-            requisition_no=generate_requisition_no(),
-            applicant=applicant,
-            dept=validated_data.get("dept") or (getattr(user, "dept", None) if user else None),
-            purpose=validated_data.get("purpose"),
-            description=validated_data.get("description"),
-            status=RequisitionStatus.DRAFT,
-        )
-        if user:
-            requisition.creator = user
-            requisition.modifier = str(user.id)
-            if getattr(user, "dept_id", None):
-                requisition.dept_belong_id = str(user.dept_id)
-        requisition.save()
-        for row in lines_data:
-            supply = row["supply"]
-            if supply.is_deleted:
-                raise serializers.ValidationError(f"耗材「{supply.name}」已停用或删除")
-            OfficeSupplyRequisitionLine.objects.create(
-                requisition=requisition,
-                supply=supply,
-                category_snapshot=supply.category,
-                qty=row["qty"],
-                remark=row.get("remark"),
-                creator=user,
-                modifier=str(user.id) if user else None,
-                dept_belong_id=str(user.dept_id) if user and user.dept_id else None,
-            )
-        return requisition
+        # 编号由日期+序号组成，多个请求同时新建时可能拿到同一个候选编号。
+        # 事务包住头表和明细，并在唯一键冲突时重新取号，避免偶发并发冲突变成 500。
+        for attempt in range(3):
+            try:
+                with transaction.atomic():
+                    requisition = OfficeSupplyRequisition(
+                        requisition_no=generate_requisition_no(),
+                        applicant=applicant,
+                        dept=validated_data.get("dept")
+                        or (getattr(user, "dept", None) if user else None),
+                        purpose=validated_data.get("purpose"),
+                        description=validated_data.get("description"),
+                        status=RequisitionStatus.DRAFT,
+                    )
+                    if user:
+                        requisition.creator = user
+                        requisition.modifier = str(user.id)
+                        if getattr(user, "dept_id", None):
+                            requisition.dept_belong_id = str(user.dept_id)
+                    requisition.save()
+                    for row in lines_data:
+                        supply = row["supply"]
+                        if supply.is_deleted:
+                            raise serializers.ValidationError(
+                                f"耗材「{supply.name}」已停用或删除"
+                            )
+                        OfficeSupplyRequisitionLine.objects.create(
+                            requisition=requisition,
+                            supply=supply,
+                            category_snapshot=supply.category,
+                            qty=row["qty"],
+                            remark=row.get("remark"),
+                            creator=user,
+                            modifier=str(user.id) if user else None,
+                            dept_belong_id=str(user.dept_id)
+                            if user and user.dept_id
+                            else None,
+                        )
+                return requisition
+            except IntegrityError:
+                if attempt == 2:
+                    raise
+        raise RuntimeError("创建耗材申请失败，请稍后重试")
 
     def update(self, instance, validated_data):
         if instance.status != RequisitionStatus.DRAFT:

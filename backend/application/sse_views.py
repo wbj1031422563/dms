@@ -11,6 +11,10 @@ from dvadmin.system.models import MessageCenterTargetUser
 
 def event_stream(user_id):
     last_sent_time = 0
+    last_heartbeat = time.monotonic()
+
+    # 立即发送注释帧，避免反向代理把刚建立的连接误判为无响应。
+    yield ": connected\n\n"
 
     while True:
         last_db_change_time = cache.get("last_db_change_time", 0)
@@ -22,11 +26,20 @@ def event_stream(user_id):
             yield f"data: {payload}\n\n"
             last_sent_time = time.time()
 
+        # 保持长连接活跃；客户端无需把注释帧当作业务消息处理。
+        if time.monotonic() - last_heartbeat >= 15:
+            yield ": keep-alive\n\n"
+            last_heartbeat = time.monotonic()
+
         time.sleep(1)
 
 
 def sse_view(request):
-    token = request.GET.get('token')
+    token = request.GET.get("token")
+    if not token:
+        authorization = request.headers.get("Authorization", "")
+        if authorization.lower().startswith("bearer "):
+            token = authorization[7:].strip()
     if not token:
         return JsonResponse({"detail": "缺少 token 参数"}, status=401)
     try:
@@ -41,4 +54,5 @@ def sse_view(request):
     response = StreamingHttpResponse(event_stream(user_id), content_type='text/event-stream')
     response['Cache-Control'] = 'no-cache'
     response['X-Accel-Buffering'] = 'no'
+    response['Connection'] = 'keep-alive'
     return response

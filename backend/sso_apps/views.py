@@ -20,6 +20,7 @@ from sso_apps.health import probe_health_url
 from sso_apps.management_summary import build_sso_management_summary
 from sso_apps.onboarding import build_onboarding_pack
 from sso_apps.runtime_status import build_sso_runtime_status
+from sso_apps.integration_summary import build_sso_integration_summary
 from integration_core.source_registry import build_source_registry
 
 logger = logging.getLogger(__name__)
@@ -91,6 +92,11 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
     def runtime_status(self, request):
         """返回数据库、缓存、迁移、门户和内部 SSO 登记的低敏运行状态。"""
         return DetailResponse(data=build_sso_runtime_status())
+
+    @action(detail=False, methods=["get"], url_path="integration-summary")
+    def integration_summary(self, request):
+        """返回集成中心首版接入阶段，不探测外部系统且不返回敏感配置。"""
+        return DetailResponse(data=build_sso_integration_summary())
 
     @action(detail=False, methods=["get"], url_path="source-registry", permission_classes=[IsAuthenticated])
     def source_registry(self, request):
