@@ -792,7 +792,15 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 </script>
 
 <style scoped>
-.agent-center { min-height: 100%; background: var(--dms-page-bg, #f4f7fb); }
+.agent-center {
+	width: 100%;
+	height: 100%;
+	min-height: 0;
+	padding: 24px 24px 40px;
+	overflow-x: hidden;
+	overflow-y: auto;
+	background: var(--dms-page-bg, #f4f7fb);
+}
 .agent-center__shell { max-width: 1280px; margin: 0 auto; }
 .agent-center__header, .agent-center__tabbar { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
 .agent-center__header { margin-bottom: 20px; }
