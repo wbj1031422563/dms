@@ -16,26 +16,26 @@ from application.settings import BASE_DIR
 
 # 使用mysql时，改为此配置
 DATABASE_ENGINE = "django.db.backends.mysql"
-DATABASE_NAME = 'dms' # mysql 时使用
+DATABASE_NAME = os.environ.get("DMS_DATABASE_NAME", "dms") # mysql 时使用
 
 # 数据库地址 改为自己数据库地址
-DATABASE_HOST = '127.0.0.1'
+DATABASE_HOST = os.environ.get("DMS_DATABASE_HOST", "127.0.0.1")
 # # 数据库端口
-DATABASE_PORT = 3306
+DATABASE_PORT = int(os.environ.get("DMS_DATABASE_PORT", "3306"))
 # # 数据库用户名
-DATABASE_USER = 'root'
+DATABASE_USER = os.environ.get("DMS_DATABASE_USER", "root")
 # # 数据库密码
-DATABASE_PASSWORD = '123456'
+DATABASE_PASSWORD = os.environ.get("DMS_DATABASE_PASSWORD", "")
 
 # 表前缀
 TABLE_PREFIX = "dvadmin_"
 # ================================================= #
 # ******** redis配置，无redis 可不进行配置  ******** #
 # ================================================= #
-REDIS_DB = 1
-CELERY_BROKER_DB = 3
-REDIS_PASSWORD = '123456'
-REDIS_HOST = '127.0.0.1'
+REDIS_DB = int(os.environ.get("DMS_REDIS_DB", "1"))
+CELERY_BROKER_DB = int(os.environ.get("DMS_CELERY_BROKER_DB", "3"))
+REDIS_PASSWORD = os.environ.get("DMS_REDIS_PASSWORD", "")
+REDIS_HOST = os.environ.get("DMS_REDIS_HOST", "127.0.0.1")
 REDIS_URL = f'redis://:{REDIS_PASSWORD or ""}@{REDIS_HOST}:6379'
 # ================================================= #
 # ****************** 功能 启停  ******************* #
@@ -98,6 +98,20 @@ AGENT_LOW_RISK_AUTO_EXECUTE = os.environ.get("DMS_AGENT_LOW_RISK_AUTO_EXECUTE", 
 # 视频封面与抽帧需要 ffmpeg；留空则使用系统 PATH
 # GALLERY_FFMPEG_PATH = r"C:\envs\ffmpeg-7.1-full_build\ffmpeg-7.1-full_build\bin\ffmpeg.exe"
 # GALLERY_FFPROBE_PATH = r"C:\envs\ffmpeg-7.1-full_build\ffmpeg-7.1-full_build\bin\ffprobe.exe"
+
+# ================================================= #
+# **************** 文件存储 / 设备切换 ************* #
+# ================================================= #
+# local：文件写入 backend/media；minio：文件写入对象存储。
+# 切换设备时优先修改这些环境变量，不要修改业务代码或 MCP 工具。
+FILE_ENGINE = os.environ.get("DMS_FILE_ENGINE", "local")
+MINIO_HOST = os.environ.get("DMS_MINIO_HOST", "127.0.0.1")
+MINIO_PORT = int(os.environ.get("DMS_MINIO_PORT", "9000"))
+MINIO_ACCESS_KEY = os.environ.get("DMS_MINIO_ACCESS_KEY", "replace-with-minio-access-key")
+MINIO_SECRET_KEY = os.environ.get("DMS_MINIO_SECRET_KEY", "replace-with-minio-secret-key")
+MINIO_BUCKET = os.environ.get("DMS_MINIO_BUCKET", "dms")
+MINIO_SECURE = os.environ.get("DMS_MINIO_SECURE", "false").lower() in {"1", "true", "yes", "on"}
+MINIO_PATH = os.environ.get("DMS_MINIO_PATH", "media/")
 
 # ================================================= #
 # ****************** 其他 配置  ******************* #
