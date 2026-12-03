@@ -20,6 +20,9 @@
 					<template #default><el-button link type="danger" @click="loadCatalog">重新加载</el-button></template>
 				</el-alert>
 			</div>
+			<el-alert v-if="optionalEndpointWarning" class="agent-center__error" title="部分运维数据暂不可用" type="warning" show-icon :closable="false">
+				<template #default>{{ optionalEndpointWarning }} 主目录和模型探测仍可正常使用。</template>
+			</el-alert>
 
 			<section class="agent-center__summary" aria-label="智能能力概览">
 				<div v-for="card in summaryCards" :key="card.key" class="agent-center__summary-card">
@@ -392,6 +395,8 @@ import { cancelAgentRunAsAdmin, getAgentActionExecutions, getAgentRunEventsAsAdm
 const loading = ref(false);
 const saving = ref(false);
 const errorMessage = ref('');
+const optionalEndpointWarning = ref('');
+const optionalEndpointWarnings = reactive<Record<string, string>>({});
 const ollamaLoading = ref(false);
 const ollamaTestLoading = ref(false);
 const probingServerId = ref<number | null>(null);
@@ -479,6 +484,15 @@ function mcpInvocationSourceLabel(source: string) { return ({ admin_invoke: '管
 function compactJson(value: Record<string, unknown>) { const text = JSON.stringify(value || {}); return text.length > 180 ? `${text.slice(0, 177)}...` : text; }
 function prettyJson(value: Record<string, unknown>) { return JSON.stringify(value || {}, null, 2); }
 function formatTime(value: string | null) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'; }
+function setOptionalEndpointWarning(key: string, label: string, error: any) {
+	const status = Number(error?.response?.status || error?.status || 0);
+	optionalEndpointWarnings[key] = status === 404 ? `${label}接口未在当前后端版本中注册，请重启 Django 服务。` : `${label}暂时不可用（${error?.msg || error?.message || '服务异常'}）。`;
+	optionalEndpointWarning.value = Object.values(optionalEndpointWarnings).join(' ');
+}
+function clearOptionalEndpointWarning(key: string) {
+	delete optionalEndpointWarnings[key];
+	optionalEndpointWarning.value = Object.values(optionalEndpointWarnings).join(' ');
+}
 
 async function loadCatalog() {
 	loading.value = true;
@@ -500,10 +514,12 @@ async function loadCatalog() {
 async function loadRoutes() {
 	routesLoading.value = true;
 	try {
-		const response = await getAssistantRouteCatalog({ limit: 200 });
+		const response = await getAssistantRouteCatalog({ limit: 200, notifyError: false });
 		assistantRoutes.value = response.data?.routes || [];
+		clearOptionalEndpointWarning('routes');
 	} catch (error: any) {
-		ElMessage.error(error?.msg || '助手路由目录加载失败');
+		assistantRoutes.value = [];
+		setOptionalEndpointWarning('routes', '助手路由目录', error);
 	} finally { routesLoading.value = false; }
 }
 
@@ -531,12 +547,15 @@ async function loadExecutions() {
 async function loadRuns() {
 	runsLoading.value = true;
 	try {
-		const response = await getAgentRunMonitor({ status: runStatusFilter.value || undefined, scene: runSceneFilter.value.trim() || undefined, limit: 100 });
+		const response = await getAgentRunMonitor({ status: runStatusFilter.value || undefined, scene: runSceneFilter.value.trim() || undefined, limit: 100, notifyError: false });
 		runs.value = response.data?.items || [];
 		Object.assign(runSummary, response.data?.summary || { total: 0, active: 0, failed: 0, overdue: 0, by_status: {} });
 		lastRunRefreshAt.value = new Date().toISOString();
+		clearOptionalEndpointWarning('runs');
 	} catch (error: any) {
-		ElMessage.error(error?.msg || 'Agent 运行监控加载失败');
+		runs.value = [];
+		Object.assign(runSummary, { total: 0, active: 0, failed: 0, overdue: 0, by_status: {} });
+		setOptionalEndpointWarning('runs', 'Agent 运行监控', error);
 	} finally { runsLoading.value = false; }
 }
 
@@ -568,10 +587,12 @@ async function openRunDetail(row: AgentRun) {
 async function loadMcpInvocations() {
 	mcpInvocationsLoading.value = true;
 	try {
-		const response = await getMcpInvocations({ limit: 100, status: mcpStatusFilter.value || undefined, source: mcpSourceFilter.value || undefined });
+		const response = await getMcpInvocations({ limit: 100, status: mcpStatusFilter.value || undefined, source: mcpSourceFilter.value || undefined, notifyError: false });
 		mcpInvocations.value = response.data?.items || [];
+		clearOptionalEndpointWarning('mcpInvocations');
 	} catch (error: any) {
-		ElMessage.error(error?.msg || 'MCP 调用审计加载失败');
+		mcpInvocations.value = [];
+		setOptionalEndpointWarning('mcpInvocations', 'MCP 调用审计', error);
 	} finally { mcpInvocationsLoading.value = false; }
 }
 

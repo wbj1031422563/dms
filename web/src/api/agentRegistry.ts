@@ -162,11 +162,13 @@ export function updateMcpTool(toolId: number, data: { risk_level?: McpTool['risk
 	});
 }
 
-export function getMcpInvocations(params: { limit?: number; status?: string; source?: string } = {}) {
+export function getMcpInvocations(params: { limit?: number; status?: string; source?: string; notifyError?: boolean } = {}) {
+	const { notifyError = true, ...query } = params;
 	return request<{ data: { items: McpInvocation[]; count: number; limit: number } }>({
 		url: '/api/agent-registry/mcp-invocations/',
 		method: 'get',
-		params,
+		params: query,
+		notifyError,
 	});
 }
 

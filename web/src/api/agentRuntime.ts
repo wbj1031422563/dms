@@ -134,11 +134,13 @@ export function getAgentRun(runId: string) {
 	return request<{ data: AgentRun }>({ url: `/api/agent-runtime/runs/${runId}/`, method: 'get' });
 }
 
-export function getAgentRunMonitor(params: { status?: string; scene?: string; limit?: number } = {}) {
+export function getAgentRunMonitor(params: { status?: string; scene?: string; limit?: number; notifyError?: boolean } = {}) {
+	const { notifyError = true, ...query } = params;
 	return request<{ data: { total: number; items: AgentRun[]; summary: { total: number; active: number; failed: number; overdue: number; by_status: Record<string, number> }; query: { status: string; scene: string; limit: number } } }>({
 		url: '/api/agent-runtime/runs/monitor/',
 		method: 'get',
-		params,
+		params: query,
+		notifyError,
 	});
 }
 
@@ -239,6 +241,7 @@ export function testPlannerIntent(message = '查询我的待办') {
 	return request<{ data: Record<string, unknown> }>({ url: '/api/agent-runtime/planner/', method: 'post', data: { message } });
 }
 
-export function getAssistantRouteCatalog(params: { query?: string; limit?: number } = {}) {
-	return request<{ data: AssistantRouteCatalog }>({ url: '/api/agent-runtime/routes/', method: 'get', params });
+export function getAssistantRouteCatalog(params: { query?: string; limit?: number; notifyError?: boolean } = {}) {
+	const { notifyError = true, ...query } = params;
+	return request<{ data: AssistantRouteCatalog }>({ url: '/api/agent-runtime/routes/', method: 'get', params: query, notifyError });
 }
