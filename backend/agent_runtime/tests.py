@@ -219,7 +219,10 @@ class AgentRuntimeApiTests(TestCase):
         self.assertIn(response.data["data"]["status"], ("healthy", "warning", "error"))
         self.assertFalse(response.data["data"]["policy"]["remote_probe_on_load"])
         self.assertFalse(response.data["data"]["policy"]["write_actions_in_diagnostics"])
-        self.assertEqual({item["key"] for item in response.data["data"]["checks"]}, {"database", "runtime", "routes", "mcp", "ollama"})
+        self.assertEqual(
+            {item["key"] for item in response.data["data"]["checks"]},
+            {"database", "runtime", "routes", "mcp", "execution-policy", "ollama"},
+        )
 
     def test_agent_run_admin_events_returns_full_diagnostic_chain(self):
         admin = Users.objects.create(username="agent-runtime-events-admin", name="事件管理员", is_staff=True, is_active=True)

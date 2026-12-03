@@ -22,7 +22,8 @@
 1. 复制 `backend/conf/env.example.py` 为 `backend/conf/env.py`。
 2. 设置 `DMS_FILE_ENGINE=local`，文件写入 `backend/media`。
 3. 如果本机运行 Ollama，配置 `DMS_OLLAMA_BASE_URL=http://127.0.0.1:11434`。
-4. 如果本机运行 MCP Gateway，设置：
+4. Agent 执行权限按环境选择：本机能力试验可临时使用 `DMS_AGENT_EXECUTION_MODE=autonomous`，生产复制后应改回 `strict`。
+5. 如果本机运行 MCP Gateway，设置：
 
 ```text
 RAGFLOW_BASE_URL=http://127.0.0.1:9380
@@ -31,7 +32,7 @@ MCP_PORT=8200
 MCP_PATH=/mcp
 ```
 
-5. 将 Gateway 的 Token 通过环境变量注入，不写进代码或数据库明文。
+6. 将 Gateway 的 Token 通过环境变量注入，不写进代码或数据库明文。
 
 ## 3. Docker + RAGFlow 设备
 

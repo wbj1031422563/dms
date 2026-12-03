@@ -172,6 +172,18 @@ class ProcessActionExecutorTests(TestCase):
         self.assertEqual(result["status"], "completed")
         self.assertEqual(result["execution"]["output"], {"ok": "实验"})
 
+    @override_settings(AGENT_EXECUTION_MODE="autonomous", AGENT_ACTION_DOMAIN_HANDLERS={"tests.echo_action": lambda payload, user: {"ok": payload["value"]}})
+    def test_autonomous_mode_is_an_explicit_experimental_alias(self):
+        self._action(code="demo.autonomous.submit")
+        result = execute_process_action(
+            self.user,
+            "demo.autonomous.submit",
+            {"value": "自主"},
+            idempotency_key="autonomous-1",
+        )
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["execution"]["output"], {"ok": "自主"})
+
     def test_execute_api_is_available_to_authenticated_user(self):
         self._action(code="demo.api.submit")
         client = APIClient()

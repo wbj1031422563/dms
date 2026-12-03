@@ -37,7 +37,7 @@ from portal.workspace_search import browse_workspace, search_workspace
 from dvadmin.system.models import Dept
 
 from .models import AgentRun, AgentRunStatus
-from .action_executor import ActionExecutionError, execute_process_action, is_experimental_execution
+from .action_executor import ActionExecutionError, execute_process_action, get_execution_mode, is_experimental_execution
 from .planner import select_intent, synthesize_assistant_answer
 from .probe import build_capability_probe
 from .route_registry import find_readonly_mcp_route, build_assistant_route_catalog, validate_assistant_route_request
@@ -841,6 +841,8 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
     """Turn a natural-language portal request into a small, auditable plan."""
     rule_intent = _classify(message, context, user=user)
     planning_context = dict(context or {})
+    planning_context["execution_mode"] = get_execution_mode()
+    planning_context["authorized_action_auto_execute"] = is_experimental_execution()
     if user is not None and bool(getattr(settings, "AGENT_PLANNER_ENABLED", False)):
         catalog = build_agent_action_catalog(user)
         planning_context["available_actions"] = [
@@ -936,7 +938,8 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         elif confirmed:
             policy_reason = "用户已提供动作确认语句"
         elif experimental:
-            policy_reason = "当前处于实验执行模式：已授权动作自动继续，结果仍记录审计并受幂等控制"
+            mode_label = "自主" if get_execution_mode() == "autonomous" else "实验"
+            policy_reason = f"当前处于{mode_label}执行模式：已授权动作自动继续，结果仍记录审计并受幂等控制"
         else:
             phrase = (authorization.get("confirmation_policy") or {}).get("phrase") or "确认执行"
             policy_reason = f"该动作需要明确输入“{phrase}”后才能执行"

@@ -35,8 +35,13 @@ class ActionExecutionError(RuntimeError):
         self.action = action or {}
 
 
+def get_execution_mode() -> str:
+    mode = str(getattr(settings, "AGENT_EXECUTION_MODE", "strict") or "strict").strip().lower()
+    return mode if mode in {"strict", "assisted", "experimental", "autonomous"} else "strict"
+
+
 def is_experimental_execution() -> bool:
-    return str(getattr(settings, "AGENT_EXECUTION_MODE", "strict") or "strict").strip().lower() == "experimental"
+    return get_execution_mode() in {"experimental", "autonomous"}
 
 
 def _json_type_matches(value: Any, expected: str) -> bool:

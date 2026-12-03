@@ -33,6 +33,24 @@ Windows 计划任务、Celery Beat、容器 Cron 或 Kubernetes CronJob 都可�
 
 本地未配置独立 Redis/Worker 时，项目现有的 Celery eager 配置仍会在当前进程执行任务，保持开发环境可用；生产环境应运行 Celery Worker，并将 `CELERY_BROKER_URL` 配置为可持久化的 Redis 或 RabbitMQ。后台队列提交失败会把运行转为 `failed`，写入 `AGENT_QUEUE_UNAVAILABLE`，不会留下“运行中但无人处理”的悬挂记录。
 
+## 放开模型执行权限
+
+本机试验可以在 `backend/conf/env.py` 或部署环境中设置：
+
+```text
+DMS_AGENT_EXECUTION_MODE=autonomous
+```
+
+重启 DMS 后，已发布且命中当前用户授权的 `ProcessAction` 可以自动继续，不再为每个确认级动作停留在预览；模型仍不能调用未登记 MCP、任意 SQL、任意 Python 或任意外部 URL。执行模式会在 Agent Runtime 诊断、助手路由目录和运行策略中返回，便于确认当前到底是哪种权限状态。
+
+生产建议使用：
+
+```text
+DMS_AGENT_EXECUTION_MODE=strict
+```
+
+并通过 `ProcessActionGrant` 只为指定角色/部门打开具体动作；Git 版本只能回退代码，不能回滚已经发生的业务写入，因此数据库写入仍需领域服务、幂等和审计控制。
+
 ## 运行监控
 
 智能能力中心的“运行监控”使用管理员接口：

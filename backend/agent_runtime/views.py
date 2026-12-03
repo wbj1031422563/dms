@@ -18,7 +18,7 @@ from agent_registry.models import McpInvocation, McpServer, McpTool
 from agent_registry.permissions import AgentRegistryAdminPermission
 
 from .models import AgentActionExecution, AgentEvent, AgentRun, AgentRunStatus
-from .action_executor import ActionExecutionError, execute_process_action, serialize_action_execution
+from .action_executor import ActionExecutionError, execute_process_action, get_execution_mode, serialize_action_execution
 from .assistant import ASSISTANT_PROVIDER, ASSISTANT_ROUTE, execute_portal_assistant
 from .services import (
     RunTransitionError,
@@ -467,6 +467,24 @@ class AgentRuntimeDiagnosticsView(APIView):
             )
         except Exception:
             checks.append(_diagnostic_check("mcp", "MCP 注册与策略", "error", "MCP 注册表不可读取，请检查数据库迁移。"))
+
+        execution_mode = get_execution_mode()
+        auto_execute = execution_mode in {"experimental", "autonomous"}
+        checks.append(
+            _diagnostic_check(
+                "execution-policy",
+                "Agent 执行权限模式",
+                "warning" if auto_execute else "healthy",
+                (
+                    "已开启自主执行：仅对已发布、已授权且通过参数校验的 ProcessAction 自动继续；仍保留幂等、审计和领域服务校验。"
+                    if execution_mode == "autonomous"
+                    else "已开启实验执行：授权动作可自动继续，请仅用于本机或测试环境。"
+                    if execution_mode == "experimental"
+                    else "当前为受控模式，非只读动作需要明确确认。"
+                ),
+                {"mode": execution_mode, "authorized_action_auto_execute": auto_execute},
+            )
+        )
 
         ollama_enabled = bool(getattr(settings, "OLLAMA_ENABLED", False))
         checks.append(

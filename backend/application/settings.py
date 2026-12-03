@@ -73,6 +73,8 @@ AGENT_LOW_RISK_AUTO_EXECUTE = str(_agent_low_risk_auto_execute_value).strip().lo
 # published, user-authorized ProcessActions so local pilots can measure the
 # real capability without granting arbitrary code or database access.
 AGENT_EXECUTION_MODE = str(os.getenv("DMS_AGENT_EXECUTION_MODE", locals().get("AGENT_EXECUTION_MODE", "strict")) or "strict").strip().lower()
+if AGENT_EXECUTION_MODE not in {"strict", "assisted", "experimental", "autonomous"}:
+    AGENT_EXECUTION_MODE = "strict"
 # ProcessAction adapter defaults. Concrete routes/handlers should be supplied
 # by the deployment settings module, never by model-generated URLs or code.
 AGENT_ACTION_DOMAIN_HANDLERS = locals().get("AGENT_ACTION_DOMAIN_HANDLERS", {})

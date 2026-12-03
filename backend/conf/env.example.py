@@ -88,6 +88,9 @@ except json.JSONDecodeError:
 AGENT_OPENAI_COMPATIBLE_BASE_URL = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_BASE_URL", "http://127.0.0.1:8001/v1")
 AGENT_OPENAI_COMPATIBLE_MODEL = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_MODEL", "")
 AGENT_OPENAI_COMPATIBLE_API_KEY = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_API_KEY", "")
+# strict：所有非只读动作需要确认；assisted：低风险动作可自动进入；
+# autonomous：已发布且已授权动作可自动继续，仍受 Schema、幂等和审计约束。
+AGENT_EXECUTION_MODE = os.environ.get("DMS_AGENT_EXECUTION_MODE", "strict")
 # 仅允许登记为低风险的流程入口自动进入填报态；不会自动创建草稿、提交或审批。
 AGENT_LOW_RISK_AUTO_EXECUTE = os.environ.get("DMS_AGENT_LOW_RISK_AUTO_EXECUTE", "true").lower() in {"1", "true", "yes", "on"}
 # 统一认证到 DMS JWT 会话的门面，默认关闭；开启前先完成本地身份映射验收
