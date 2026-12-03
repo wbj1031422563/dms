@@ -151,7 +151,7 @@ function appendAssistantText(text: string) {
 
 async function createAssistantRun(message: string) {
 	try {
-		return (await sendAssistantMessage({ message, session_id: sessionId.value || undefined, request_id: `page-assistant-${Date.now()}`, deadline_seconds: 120, background: true })).data;
+		return (await sendAssistantMessage({ message, session_id: sessionId.value || undefined, request_id: `page-assistant-${Date.now()}`, deadline_seconds: 120, background: true, notifyError: false })).data;
 	} catch (error: any) {
 		const statusCode = Number(error?.response?.status || error?.status || 0);
 		const detail = String(error?.response?.data?.msg || error?.msg || error?.message || '');

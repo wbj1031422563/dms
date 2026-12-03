@@ -383,6 +383,36 @@ function appendAssistantText(text: string) {
 	current.loading = false;
 }
 
+async function createAssistantRun(message: string) {
+	try {
+		return (await sendAssistantMessage({
+			message,
+			session_id: sessionId.value || undefined,
+			request_id: `portal-${Date.now()}`,
+			deadline_seconds: 120,
+			background: true,
+			notifyError: false,
+			knowledge_scope: knowledgeScope.value,
+		})).data;
+	} catch (error: any) {
+		// 本机没有 Celery/Redis 时，后台入队会返回 5030。改走同一个
+		// Agent Runtime 的同步路径，仍然会落库运行事件并支持 SSE 回放。
+		const statusCode = Number(error?.response?.status || error?.status || 0);
+		const apiCode = Number(error?.response?.data?.code || error?.code || 0);
+		const detail = String(error?.response?.data?.msg || error?.msg || error?.message || '');
+		if (statusCode !== 503 && apiCode !== 5030 && !detail.includes('队列')) throw error;
+		status.value = 'running';
+		return (await sendAssistantMessage({
+			message,
+			session_id: sessionId.value || undefined,
+			request_id: `portal-sync-${Date.now()}`,
+			deadline_seconds: 120,
+			background: false,
+			knowledge_scope: knowledgeScope.value,
+		})).data;
+	}
+}
+
 async function handleEvent(event: AgentRunEvent) {
 	if (event.event_type === 'run.running') status.value = 'running';
 	if (event.event_type === 'tool.call') status.value = 'running';
@@ -407,15 +437,7 @@ async function send() {
 	status.value = 'queued';
 	abortController.value = new AbortController();
 	try {
-		const response = await sendAssistantMessage({
-			message,
-			session_id: sessionId.value || undefined,
-			request_id: `portal-${Date.now()}`,
-			deadline_seconds: 120,
-			background: true,
-			knowledge_scope: knowledgeScope.value,
-		});
-		const run = response.data;
+		const run = await createAssistantRun(message);
 		sessionId.value = run.session_id || sessionId.value;
 		activeRunId.value = run.run_id;
 		status.value = run.status;
@@ -423,7 +445,11 @@ async function send() {
 		heartbeatTimer = window.setInterval(() => {
 			if (activeRunId.value && status.value === 'running') void heartbeatAgentRun(activeRunId.value).catch(() => {});
 		}, 25000);
-		await streamAgentRunEvents(run.run_id, 0, handleEvent, abortController.value.signal);
+		// 同步路径已经把完整结果和终态事件一并写入数据库，不再等待一次
+		// SSE 长连接；后台队列路径仍然通过 SSE 增量回放。
+		if (!['completed', 'interrupted', 'failed'].includes(String(run.status))) {
+			await streamAgentRunEvents(run.run_id, 0, handleEvent, abortController.value.signal);
+		}
 		const finalResponse = await getAssistantRun(run.run_id);
 		const finalRun = finalResponse.data;
 		status.value = finalRun.status;

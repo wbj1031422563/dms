@@ -84,9 +84,11 @@ export function sendAssistantMessage(data: {
 	request_id?: string;
 	deadline_seconds?: number;
 	background?: boolean;
+	notifyError?: boolean;
 	knowledge_scope?: { dataset_id?: string; dataset_name?: string; document_id?: string; document_name?: string; chat_id?: string; chat_name?: string } | null;
 }) {
-	return request<{ data: AssistantRunResult }>({ url: '/api/agent-runtime/assistant/', method: 'post', data });
+	const { notifyError, ...payload } = data;
+	return request<{ data: AssistantRunResult }>({ url: '/api/agent-runtime/assistant/', method: 'post', data: payload, notifyError });
 }
 
 export async function streamAgentRunEvents(

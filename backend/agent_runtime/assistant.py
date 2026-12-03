@@ -1483,6 +1483,34 @@ def _ragflow_tool(user, tool_code: str):
 
 
 def _ragflow_mcp_call(user, tool_code: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    registered_tool = (
+        McpTool.objects.select_related("server")
+        .filter(
+            server__server_code=RAGFLOW_SERVER_CODE,
+            tool_code=tool_code,
+            status="enabled",
+            risk_level="readonly",
+        )
+        .first()
+    )
+    if registered_tool is None:
+        return {"status": "not_configured", "code": "RAGFLOW_TOOL_NOT_REGISTERED", "cards": [], "payload": {}}
+    if registered_tool.server.status != "active":
+        return {
+            "status": "not_configured",
+            "code": "RAGFLOW_MCP_NOT_ACTIVE",
+            "cards": [],
+            "payload": {},
+            "details": {"server_status": registered_tool.server.status},
+        }
+    if registered_tool.server.health_status != "healthy":
+        return {
+            "status": "unavailable",
+            "code": "RAGFLOW_MCP_UNHEALTHY",
+            "cards": [],
+            "payload": {},
+            "details": {"health_status": registered_tool.server.health_status},
+        }
     tool = _ragflow_tool(user, tool_code)
     if tool is None:
         return {"status": "not_configured", "code": "RAGFLOW_TOOL_NOT_REGISTERED", "cards": [], "payload": {}}
@@ -1504,6 +1532,16 @@ def _ragflow_mcp_call(user, tool_code: str, arguments: dict[str, Any]) -> dict[s
     if error_items and error_items[0].get("error"):
         return {"status": "unavailable", "code": str(error_items[0].get("error"))[:96], "cards": [], "payload": {}}
     return {"status": "ok", "code": "", "result": result, "cards": [], "payload": {}}
+
+
+def _ragflow_setup_message(result: dict[str, Any], resource_label: str) -> str:
+    """Turn MCP registration/health state into an actionable assistant message."""
+    code = str(result.get("code") or "")
+    if code == "RAGFLOW_MCP_NOT_ACTIVE":
+        return f"RAGFlow MCP 已登记，但当前仍处于测试状态，助手不会调用它。请在智能能力中心完成网关健康检查后启用 {resource_label} 工具。"
+    if code == "RAGFLOW_MCP_UNHEALTHY":
+        return f"RAGFlow MCP 当前未通过健康检查，暂时不能使用 {resource_label}。请先恢复网关连接后再重试。"
+    return f"当前尚未登记可用的 RAGFlow {resource_label} 工具，请先在智能能力中心完成连接配置和工具授权。"
 
 
 def _ragflow_knowledge_query(
@@ -2089,7 +2127,7 @@ def _execute_intent(
             "scope": scope,
         }
         if result.get("status") == "not_configured":
-            answer = "当前智能能力中心还没有启用 RAGFlow 知识检索工具。你可以先在 MCP 管理中完成连接探测和工具授权。"
+            answer = _ragflow_setup_message(result, "知识检索")
         elif result.get("status") == "no_datasets":
             answer = "RAGFlow 已连接，但当前账号没有可访问的知识库。请先在 RAGFlow 中创建或授权知识库，并完成文档索引。"
         elif result.get("status") != "ok":
@@ -2122,7 +2160,7 @@ def _execute_intent(
             "chunk_count": total,
         }
         if result.get("status") == "not_configured":
-            answer = "当前还没有启用 RAGFlow 文档片段预览工具，请先在智能能力中心完成工具授权。"
+            answer = _ragflow_setup_message(result, "文档片段预览")
         elif result.get("status") == "denied":
             answer = "RAGFlow 已连接，但当前 MCP 工具策略禁止 Agent 读取文档片段。请由智能能力管理员打开只读预览工具。"
         elif result.get("status") != "ok":
@@ -2152,7 +2190,7 @@ def _execute_intent(
             "source_count": len(cards),
         }
         if result.get("status") == "not_configured":
-            answer = "当前还没有启用 RAGFlow 对话助手问答工具，请先在智能能力中心完成工具授权。"
+            answer = _ragflow_setup_message(result, "对话助手问答")
         elif result.get("status") == "denied":
             answer = "RAGFlow 已连接，但当前 MCP 工具策略禁止 Agent 调用对话助手。请由智能能力管理员打开对应的只读问答工具。"
         elif result.get("status") != "ok":
@@ -2190,7 +2228,7 @@ def _execute_intent(
             ],
         }
         if result.get("status") == "not_configured":
-            answer = f"当前还没有启用 RAGFlow 的{'知识库' if is_dataset else '对话助手' if is_chat else '文档目录'}工具，请先在智能能力中心完成工具授权。"
+            answer = _ragflow_setup_message(result, '知识库' if is_dataset else '对话助手' if is_chat else '文档目录')
         elif result.get("status") == "denied":
             answer = f"RAGFlow 已连接，但当前 MCP 工具策略禁止 Agent 查看{'知识库' if is_dataset else '对话助手' if is_chat else '文档'}目录。请由智能能力管理员打开对应工具的“允许 Agent 调用”。"
         elif result.get("status") != "ok":
