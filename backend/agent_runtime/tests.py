@@ -15,6 +15,7 @@ from dvadmin.system.models import Dept, Menu, Role, RoleMenuPermission, Users
 
 from .models import AgentEvent, AgentRunStatus
 from .assistant import plan_assistant_request
+from .planner import _planner_context
 from .route_registry import build_assistant_route_catalog, find_readonly_mcp_route
 from .services import (
     RunTransitionError,
@@ -884,10 +885,13 @@ class AgentRuntimeApiTests(TestCase):
         self.client.force_authenticate(user=self.user)
         cases = (
             ("打开图库", "/gallery"),
+            ("打开照片库", "/gallery"),
+            ("进入图片中心", "/gallery"),
             ("当前页面是‘首页’，路由为 /home。用户问题：打开图库", "/gallery"),
             ("跳转到图库中心", "/gallery"),
             ("打开渲库", "/gallery"),
             ("打开日常提示", "/daily_tips/center"),
+            ("进入公告中心", "/inform_notic/informNoticManage"),
             ("打开通知公告管理", "/inform_notic/informNoticManage"),
             ("打开应用列表", "/home"),
         )
@@ -903,6 +907,30 @@ class AgentRuntimeApiTests(TestCase):
             self.assertEqual(result["policy"]["decision"], "allow")
             self.assertEqual(result["cards"][0]["target"]["path"], expected_path)
             self.assertIn("dms_internal_navigation", [step["tool"] for step in result["plan"]["steps"]])
+
+    def test_planner_context_exposes_safe_route_semantics_to_model(self):
+        context = _planner_context(
+            {
+                "available_routes": [
+                    {
+                        "code": "navigation.menu.1",
+                        "intent": "navigation",
+                        "title": "图片图库",
+                        "description": "打开已授权门户页面：图片图库。",
+                        "risk_level": "readonly",
+                        "executor_type": "navigation",
+                        "route_code": "/gallery",
+                        "aliases": ["图库", "照片库", "图片中心"],
+                        "target": {"path": "/gallery", "authorized": True},
+                        "input_schema": {},
+                    }
+                ]
+            }
+        )
+        route = context["available_routes"][0]
+        self.assertEqual(route["route_code"], "/gallery")
+        self.assertEqual(route["aliases"], ["图库", "照片库", "图片中心"])
+        self.assertEqual(route["target"], {"path": "/gallery", "authorized": True})
 
     def test_portal_assistant_searches_public_gallery_and_builds_safe_album_target(self):
         self.client.force_authenticate(user=self.user)

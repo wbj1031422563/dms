@@ -28,6 +28,29 @@ from dvadmin.system.menu_visibility import authorized_web_menus
 _HIDDEN_SCHEMA_KEYS = {"default", "example", "examples", "const"}
 
 
+# This is intentionally kept as a small, reviewable dictionary instead of
+# putting more keyword branches in the assistant.  It gives the planner and
+# deterministic fallback the same vocabulary for common portal pages.  The
+# target is still checked against the user-scoped menu catalog before a
+# dynamic route is executed.
+ROUTE_ALIAS_DICTIONARY: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("/home", "门户首页", ("首页", "门户首页", "工作台", "应用列表", "应用中心", "系统应用", "应用入口")),
+    ("/task-center", "任务中心", ("任务中心", "待办中心", "我的待办", "工作任务", "待处理事项")),
+    ("/agent-assistant", "智能助手", ("智能助手", "助手对话", "AI助手", "人工智能助手")),
+    ("/agent-center", "智能能力中心", ("智能能力中心", "能力中心", "Agent中心", "Agent管理", "MCP管理")),
+    ("/gallery/manage", "图库管理", ("图库管理", "图库后台", "图库管理中心", "相册管理", "图片管理")),
+    ("/gallery", "图片图库", ("图库", "图库中心", "图片图库", "图片库", "照片库", "相册中心", "图片中心", "图像库", "渲库")),
+    ("/daily_tips/center", "贴士中心", ("日常提示", "贴士中心", "每日提示", "工作提示", "工作贴士")),
+    ("/inform_notic/informNoticManage", "通知公告管理", ("通知管理", "通知公告管理", "公告管理", "通知中心", "公告中心")),
+    ("/office_supply_catalog", "办公耗材台账", ("耗材库存", "耗材台账", "耗材目录", "办公用品库存")),
+    ("/office_supply_requisition", "耗材领用申请", ("耗材领用", "耗材申请", "领用申请", "耗材流程")),
+)
+
+BUILTIN_NAVIGATION_TARGETS: tuple[tuple[tuple[str, ...], dict[str, str]], ...] = tuple(
+    (aliases, {"path": path, "title": title}) for path, title, aliases in ROUTE_ALIAS_DICTIONARY
+)
+
+
 def _safe_schema(value: Any, *, depth: int = 0) -> Any:
     """Keep schemas useful for planning without echoing example credentials."""
     if depth > 5:
@@ -98,6 +121,11 @@ def _route_aliases(title: str, path: str, breadcrumb: list[str] | None = None) -
     path_name = path.rstrip("/").rsplit("/", 1)[-1]
     add(path_name.replace("_", " "))
     add(path_name.replace("_", ""))
+    for known_path, _known_title, semantic_aliases in ROUTE_ALIAS_DICTIONARY:
+        if path == known_path:
+            for alias in semantic_aliases:
+                add(alias)
+            break
     if breadcrumb:
         add(" / ".join(item for item in breadcrumb if item))
         add("".join(item for item in breadcrumb if item))

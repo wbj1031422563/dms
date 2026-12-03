@@ -47,7 +47,12 @@ from .action_executor import (
 )
 from .planner import select_intent, synthesize_assistant_answer
 from .probe import build_capability_probe
-from .route_registry import find_readonly_mcp_route, build_assistant_route_catalog, validate_assistant_route_request
+from .route_registry import (
+    BUILTIN_NAVIGATION_TARGETS,
+    build_assistant_route_catalog,
+    find_readonly_mcp_route,
+    validate_assistant_route_request,
+)
 from .services import RunTransitionError, append_event, transition_run
 from .tool_registry import validate_tool_request
 
@@ -79,19 +84,9 @@ READ_ONLY_INTENTS = {
     "gallery_search",
 }
 NAVIGATION_VERBS = ("打开", "进入", "跳转到", "前往", "带我去", "导航到", "去")
-NAVIGATION_TARGETS = (
-    (("门户首页", "首页", "工作台"), {"path": "/home", "title": "门户首页"}),
-    (("任务中心", "待办中心", "我的待办", "工作任务"), {"path": "/task-center", "title": "任务中心"}),
-    (("智能助手", "助手对话", "ai助手"), {"path": "/agent-assistant", "title": "智能助手"}),
-    (("智能能力中心", "agent中心", "agent管理", "mcp管理"), {"path": "/agent-center", "title": "智能能力中心"}),
-    (("图库管理", "图库后台", "图库管理中心"), {"path": "/gallery/manage", "title": "图库管理"}),
-    (("图库", "图库中心", "图片图库", "图片库", "渲库"), {"path": "/gallery", "title": "图片图库"}),
-    (("应用列表", "应用中心", "系统应用", "应用入口"), {"path": "/home", "title": "应用入口"}),
-    (("日常提示", "贴士中心", "每日提示", "工作提示"), {"path": "/daily_tips/center", "title": "贴士中心"}),
-    (("通知管理", "通知公告管理", "公告管理", "通知中心"), {"path": "/inform_notic/informNoticManage", "title": "通知公告管理"}),
-    (("耗材库存", "耗材台账", "耗材目录"), {"path": "/office_supply_catalog", "title": "办公耗材台账"}),
-    (("耗材领用", "耗材申请", "领用申请"), {"path": "/office_supply_requisition", "title": "耗材领用申请"}),
-)
+# Keep the deterministic fallback and the route catalog on the same semantic
+# dictionary.  Dynamic menu routes are still filtered by the current user.
+NAVIGATION_TARGETS = BUILTIN_NAVIGATION_TARGETS
 SAFETY_PLAN_KEYWORDS = ("安全计划", "执行计划", "提交前计划", "合规计划")
 DRAFT_SAVE_KEYWORDS = ("确认保存草稿", "确认创建草稿", "保存草稿")
 FLOW_CONFIRM_KEYWORDS = ("确认", "继续", "下一步", "开始填写")

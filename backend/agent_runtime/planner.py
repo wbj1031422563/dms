@@ -271,6 +271,12 @@ def _planner_context(context: dict[str, Any] | None) -> dict[str, Any]:
                 "risk_level": item.get("risk_level"),
                 "executor_type": item.get("executor_type"),
                 "tool_code": item.get("tool_code"),
+                "route_code": item.get("route_code"),
+                # The aliases are a safe, user-scoped semantic dictionary.
+                # They let a model map natural language to a registered
+                # route without giving it authority to invent a URL.
+                "aliases": [str(alias) for alias in (item.get("aliases") or [])[:40]],
+                "target": item.get("target") if item.get("executor_type") == "navigation" else {},
                 "input_schema": item.get("input_schema") or {},
             }
             for item in available_routes[:100]
@@ -299,6 +305,7 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
         "用户问‘你是谁/你能做什么/介绍一下自己’时选择 assistant_identity。"
         "用户明确要求打开、进入或跳转到已登记的 DMS 页面时选择 navigation；不能生成外部 URL。"
         "对于 navigation，如果 available_routes 中存在匹配页面，必须把该页面的 code 或 route_code 原样填写到 route_code；固定门户页面也可填写已登记的内部路径。"
+        "available_routes 中的 aliases 是管理员维护的语义匹配词，遇到‘图库/照片库/图片中心’这类同义表达时优先使用 aliases 选择对应路由；不得因为相似词自行生成不存在的路径。"
         "用户问‘我能发起哪些流程/我可以管理哪些流程/我的业务权限’时选择 action_catalog。"
         "用户明确要求执行已登记动作，且 available_actions 中存在匹配项时选择 process_action_execute，并填写 action_code；不能自行发明动作标识。"
         "如果 available_actions 提供了 input_schema，按用户话语提取能确定的字段到 arguments；缺少必填字段时不要猜值，保留为空并让 Runtime 返回待补充字段。"
