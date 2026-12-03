@@ -57,6 +57,7 @@ import { useI18n } from 'vue-i18n';
 import { ArrowRight, Close, FullScreen, Promotion, VideoPause } from '@element-plus/icons-vue';
 import { sendAssistantMessage, getAssistantRun, heartbeatAgentRun, cancelAgentRun, streamAgentRunEvents, type AssistantCard } from '/@/api/agentAssistant';
 import type { AgentRunEvent, AgentRunStatus } from '/@/api/agentRuntime';
+import { ensureDynamicRoutes } from '/@/router';
 
 type MiniStatus = AgentRunStatus | 'idle';
 type MiniAction = { key: string; title: string; path: string; query?: Record<string, unknown> };
@@ -318,7 +319,14 @@ function keepWidgetInViewport() {
 
 async function openAction(action: MiniAction) {
 	panelOpen.value = false;
-	await router.push({ path: action.path, query: action.query as Record<string, string> | undefined });
+	const location = { path: action.path, query: action.query as Record<string, string> | undefined };
+	// Page assistants can be opened before backend-controlled routes finish
+	// loading. Resolve only after the same dynamic-route bootstrap used by the
+	// main router, otherwise a valid menu target can briefly fall through to 404.
+	await ensureDynamicRoutes(false);
+	const resolved = router.resolve(location);
+	if (resolved.matched.some((record) => ['notFound', 'noPower'].includes(String(record.name)))) return;
+	await router.push(location);
 }
 
 function openFullAssistant() {

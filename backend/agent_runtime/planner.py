@@ -85,6 +85,7 @@ PLANNER_TOOL = {
                 "query": {"type": "string", "description": "门户、公告或耗材查询关键词，没有则为空"},
                 "tab": {"type": "string", "enum": ["pending", "initiated", "completed"]},
                 "action_code": {"type": "string", "description": "如果涉及流程，只能提出动作标识，不代表已授权"},
+                "route_code": {"type": "string", "description": "如果涉及页面导航，填写 available_routes 中匹配的 route code，或填写一个已登记的内部路径，例如 /gallery；不能生成外部 URL"},
             },
             "required": ["intent", "confidence"],
         },
@@ -297,6 +298,7 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
         "如果信息不足，选择 help。confidence 使用 0 到 1 之间的小数。"
         "用户问‘你是谁/你能做什么/介绍一下自己’时选择 assistant_identity。"
         "用户明确要求打开、进入或跳转到已登记的 DMS 页面时选择 navigation；不能生成外部 URL。"
+        "对于 navigation，如果 available_routes 中存在匹配页面，必须把该页面的 code 或 route_code 原样填写到 route_code；固定门户页面也可填写已登记的内部路径。"
         "用户问‘我能发起哪些流程/我可以管理哪些流程/我的业务权限’时选择 action_catalog。"
         "用户明确要求执行已登记动作，且 available_actions 中存在匹配项时选择 process_action_execute，并填写 action_code；不能自行发明动作标识。"
         "如果 available_actions 提供了 input_schema，按用户话语提取能确定的字段到 arguments；缺少必填字段时不要猜值，保留为空并让 Runtime 返回待补充字段。"
@@ -351,6 +353,7 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
                 "confidence": round(confidence, 3),
                 "tool_code": str(arguments.get("tool_code") or ""),
                 "tool_arguments": arguments.get("arguments") if isinstance(arguments.get("arguments"), dict) else {},
+                "route_code": str(arguments.get("route_code") or "").strip(),
                 "tool_call_id": call.get("id", ""),
             }
         except PlannerProviderError as exc:

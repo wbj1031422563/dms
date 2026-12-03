@@ -826,6 +826,60 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result["intent"], "navigation")
         self.assertEqual(result["cards"][0]["target"]["path"], "/knowledge_hub")
 
+    def test_portal_assistant_normalizes_menu_query_and_shortens_navigation_alias(self):
+        role = Role.objects.create(name="菜单别名角色", key="menu-alias-role")
+        self.user.role.add(role)
+        menu = Menu.objects.create(
+            name="通知公告管理",
+            web_path="notice-center?tab=unread",
+            component="/notice/index",
+            visible=False,
+        )
+        RoleMenuPermission.objects.create(role=role, menu=menu)
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "打开通知公告"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "navigation")
+        self.assertEqual(
+            result["cards"][0]["target"],
+            {
+                "path": "/notice-center",
+                "query": {"tab": "unread"},
+                "title": "通知公告管理",
+                "source": "portal_menu",
+                "authorized": True,
+            },
+        )
+
+    def test_model_navigation_proposal_is_resolved_against_user_route_catalog(self):
+        role = Role.objects.create(name="模型导航角色", key="model-navigation-role")
+        self.user.role.add(role)
+        menu = Menu.objects.create(name="知识门户", web_path="/knowledge_hub", component="/knowledge/index")
+        RoleMenuPermission.objects.create(role=role, menu=menu)
+
+        proposal = {
+            "status": "ok",
+            "mode": "hybrid",
+            "confidence": 0.94,
+            "intent": "navigation",
+            "tool_code": "",
+            "tool_arguments": {},
+            "route_code": f"navigation.menu.{menu.id}",
+        }
+        with patch("agent_runtime.planner.plan_portal_intent", return_value=proposal):
+            plan = plan_assistant_request("带我看看这个入口", {}, self.user)
+
+        self.assertEqual(plan["intent"], "navigation")
+        self.assertEqual(plan["parameters"]["target"]["path"], "/knowledge_hub")
+        self.assertTrue(plan["parameters"]["target"]["authorized"])
+
     def test_portal_assistant_resolves_gallery_and_restored_navigation_aliases(self):
         self.client.force_authenticate(user=self.user)
         cases = (

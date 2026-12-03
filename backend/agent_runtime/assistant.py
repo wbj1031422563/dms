@@ -168,29 +168,89 @@ def _page_assistant_user_message(message: str) -> str:
     return text.rsplit(marker, 1)[-1].strip() if marker in text else text
 
 
-def _navigation_target(message: str, user=None) -> dict[str, Any] | None:
+def _navigation_match_text(value: Any) -> str:
+    """Make route titles and natural language comparable across punctuation."""
+    return re.sub(r"[\s\-_/\\，。！？?：:、,;；（）()【】\[\]]+", "", str(value or "").casefold())
+
+
+def _navigation_target(message: str, user=None, route_code: str = "") -> dict[str, Any] | None:
     """Resolve registered first-party pages and user-visible menu entries only."""
     text = _page_assistant_user_message(message).lower()
-    if not any(verb in text for verb in NAVIGATION_VERBS):
+    compact_text = _navigation_match_text(text)
+    if not any(verb in text for verb in NAVIGATION_VERBS) and not str(route_code or "").strip():
         return None
+
+    # Deterministic aliases remain the fastest and most reliable path.  The
+    # longest matching phrase wins so “图库管理” is not accidentally treated
+    # as the shorter “图库” route.
+    fixed_matches: list[tuple[int, dict[str, Any]]] = []
     for aliases, target in NAVIGATION_TARGETS:
-        if any(alias in text for alias in aliases):
-            return dict(target)
+        for alias in aliases:
+            alias_text = _navigation_match_text(alias)
+            if alias_text and alias_text in compact_text:
+                fixed_matches.append((len(alias_text), dict(target)))
+    if fixed_matches:
+        return max(fixed_matches, key=lambda item: item[0])[1]
     if user is None:
         return None
     try:
         route_catalog = build_assistant_route_catalog(user, limit=500)
-        for route in route_catalog.get("routes", []):
+        routes = [
+            route
+            for route in route_catalog.get("routes", [])
+            if isinstance(route, dict) and route.get("intent") == "navigation"
+        ]
+
+        # The model may propose a route identifier, but it is only a hint. It
+        # must resolve to the same user-scoped catalog that the fallback uses.
+        requested_route = str(route_code or "").strip()
+        if requested_route:
+            for route in routes:
+                target = route.get("target") if isinstance(route.get("target"), dict) else {}
+                candidate_codes = {
+                    str(route.get("code") or "").strip(),
+                    str(route.get("route_code") or "").strip(),
+                    str(target.get("path") or "").strip(),
+                }
+                if requested_route not in candidate_codes:
+                    continue
+                path = str(target.get("path") or route.get("route_code") or "").strip()
+                if path.startswith("/") and not path.startswith("//") and not "://" in path:
+                    return {
+                        **target,
+                        "path": path,
+                        "title": str(target.get("title") or route.get("title") or "目标页面"),
+                        "source": target.get("source") or route.get("source") or "portal_menu",
+                        "authorized": target.get("authorized", route.get("source") == "portal_menu"),
+                    }
+
+        candidates: list[tuple[int, dict[str, Any]]] = []
+        for route in routes:
             if not isinstance(route, dict) or route.get("intent") != "navigation" or route.get("source") != "portal_menu":
                 continue
             target = route.get("target") if isinstance(route.get("target"), dict) else {}
             menu_name = str(route.get("title") or target.get("title") or "").strip()
             menu_path = str(target.get("path") or route.get("route_code") or "").strip()
             aliases = [menu_name, menu_path, *(route.get("aliases") or [])]
-            if not menu_path or not re.fullmatch(r"/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/?", menu_path):
+            if not menu_path or not re.fullmatch(r"/[a-zA-Z0-9._~-]+(?:/[a-zA-Z0-9._~-]+)*/?", menu_path):
                 continue
-            if any(alias and str(alias).lower() in text for alias in aliases):
-                return {"path": menu_path, "title": menu_name, "source": "portal_menu", "authorized": True}
+            for alias in aliases:
+                alias_text = _navigation_match_text(alias)
+                if alias_text and alias_text in compact_text:
+                    candidates.append(
+                        (
+                            len(alias_text),
+                            {
+                                **target,
+                                "path": menu_path,
+                                "title": menu_name,
+                                "source": "portal_menu",
+                                "authorized": True,
+                            },
+                        )
+                    )
+        if candidates:
+            return max(candidates, key=lambda item: item[0])[1]
     except (AttributeError, OperationalError, ProgrammingError, TypeError, ValueError):
         return None
     return None
@@ -974,7 +1034,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             "reason": policy_reason,
         }
     elif intent == "navigation":
-        parameters["target"] = _navigation_target(message, user=user) or {}
+        parameters["target"] = _navigation_target(message, user=user, route_code=str(planner.get("route_code") or "")) or {}
         policy = {
             "risk_level": "readonly",
             "decision": "allow",

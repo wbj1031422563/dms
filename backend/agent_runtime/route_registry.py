@@ -12,8 +12,10 @@ discover it without adding another keyword branch to the assistant.
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
+from urllib.parse import parse_qsl, urlsplit
 
 from django.conf import settings
 from django.db.utils import OperationalError, ProgrammingError
@@ -47,6 +49,64 @@ def _safe_schema(value: Any, *, depth: int = 0) -> Any:
     if isinstance(value, str):
         return value[:500]
     return value
+
+
+def _safe_internal_target(raw_path: Any) -> dict[str, Any] | None:
+    """Normalize an internal menu path into a safe router target.
+
+    Menu records are maintained by administrators and historically contain a
+    mixture of ``/foo`` and ``foo`` values.  The assistant must not turn that
+    flexibility into an open redirect, so only local, concrete paths are
+    accepted.  Dynamic detail routes (``:id``) are intentionally omitted:
+    they need a business record before they can be opened safely.
+    """
+    raw = str(raw_path or "").strip()
+    if not raw:
+        return None
+    if not raw.startswith("/"):
+        raw = f"/{raw}"
+    parsed = urlsplit(raw)
+    if parsed.scheme or parsed.netloc or parsed.path.startswith("//"):
+        return None
+    path = parsed.path or "/"
+    if not path.startswith("/") or any(token in path for token in (":", "*", "{", "}")):
+        return None
+    if not all(re.fullmatch(r"[A-Za-z0-9._~-]+", segment) for segment in path.split("/") if segment):
+        return None
+    target: dict[str, Any] = {"path": path}
+    if parsed.query:
+        query: dict[str, str] = {}
+        for key, value in parse_qsl(parsed.query, keep_blank_values=True):
+            if key and len(key) <= 64 and len(value) <= 256:
+                query[key] = value
+        if query:
+            target["query"] = query
+    return target
+
+
+def _route_aliases(title: str, path: str, breadcrumb: list[str] | None = None) -> list[str]:
+    """Generate human-friendly aliases without exposing implementation data."""
+    values: list[str] = []
+
+    def add(value: Any) -> None:
+        text = str(value or "").strip()
+        if text and text not in values:
+            values.append(text)
+
+    add(title)
+    add(path)
+    path_name = path.rstrip("/").rsplit("/", 1)[-1]
+    add(path_name.replace("_", " "))
+    add(path_name.replace("_", ""))
+    if breadcrumb:
+        add(" / ".join(item for item in breadcrumb if item))
+        add("".join(item for item in breadcrumb if item))
+    # Common portal naming suffixes are often omitted in natural language,
+    # e.g. “打开通知公告” for a menu named “通知公告管理”。
+    for suffix in ("管理中心", "管理", "中心", "列表", "页面"):
+        if title.endswith(suffix) and len(title) > len(suffix) + 1:
+            add(title[: -len(suffix)])
+    return values
 
 
 @dataclass(frozen=True)
@@ -209,17 +269,38 @@ def _dynamic_menu_routes(user) -> list[dict[str, Any]]:
         return []
     routes: list[dict[str, Any]] = []
     try:
-        menus = (
+        menus = list(
             authorized_web_menus(user)
-            .filter(visible=True, is_catalog=False, is_link=False, is_iframe=False)
+            .filter(is_catalog=False, is_link=False, is_iframe=False)
             .exclude(component="")
             .order_by("sort", "id")
+            .values("id", "name", "web_path", "parent_id", "visible")
         )
-        for menu_id, name, web_path in menus.values_list("id", "name", "web_path"):
-            title = str(name or "").strip()
-            path = str(web_path or "").strip()
-            if not title or not path.startswith("/") or path.startswith("//"):
+        menu_names = {int(item["id"]): str(item.get("name") or "").strip() for item in menus}
+        menu_parents = {int(item["id"]): item.get("parent_id") for item in menus}
+
+        def breadcrumb_for(menu_id: int) -> list[str]:
+            result: list[str] = []
+            seen: set[int] = set()
+            current_id: int | None = menu_id
+            while current_id and current_id not in seen:
+                seen.add(current_id)
+                name = menu_names.get(current_id, "")
+                if name:
+                    result.insert(0, name)
+                parent_id = menu_parents.get(current_id)
+                current_id = int(parent_id) if parent_id else None
+            return result
+
+        for item in menus:
+            menu_id = int(item["id"])
+            title = str(item.get("name") or "").strip()
+            raw_path = str(item.get("web_path") or "").strip()
+            target = _safe_internal_target(raw_path)
+            if not title or target is None:
                 continue
+            path = str(target["path"])
+            breadcrumb = breadcrumb_for(menu_id)
             routes.append(
                 AssistantRouteSpec(
                     code=f"navigation.menu.{menu_id}",
@@ -231,10 +312,12 @@ def _dynamic_menu_routes(user) -> list[dict[str, Any]]:
                     tool_code="dms_internal_navigation",
                     route_code=path,
                     source="portal_menu",
-                    aliases=(title, path),
-                    target={"path": path, "title": title, "source": "portal_menu", "authorized": True},
+                    aliases=tuple(_route_aliases(title, path, breadcrumb)),
+                    target={**target, "title": title, "source": "portal_menu", "authorized": True},
+                    model_discoverable=True,
+                    enabled=True,
                     health_status="ready",
-                    health_reason="页面菜单已授权",
+                    health_reason="页面菜单已授权" if item.get("visible", True) else "页面菜单已授权（隐藏菜单）",
                 ).as_dict()
             )
     except (AttributeError, OperationalError, ProgrammingError, TypeError, ValueError):
