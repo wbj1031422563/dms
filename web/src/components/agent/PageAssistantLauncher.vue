@@ -157,21 +157,19 @@ function appendAssistantText(text: string) {
 	if (current?.role === 'assistant') current.content += text;
 }
 
-function isQueueUnavailable(error: any) {
-	const statusCode = Number(error?.response?.status || error?.status || 0);
-	const apiCode = Number(error?.response?.data?.code || error?.code || 0);
-	const detail = String(error?.response?.data?.msg || error?.msg || error?.message || '');
-	return apiCode === 5030 || (statusCode === 503 && detail.includes('队列'));
-}
-
 async function createAssistantRun(message: string) {
-	try {
-		return (await sendAssistantMessage({ message, session_id: sessionId.value || undefined, request_id: `page-assistant-${Date.now()}`, deadline_seconds: 120, background: true, notifyError: false })).data;
-	} catch (error: any) {
-		if (!isQueueUnavailable(error)) throw error;
-		status.value = 'running';
-		return (await sendAssistantMessage({ message, session_id: sessionId.value || undefined, request_id: `page-assistant-sync-${Date.now()}`, deadline_seconds: 120, background: false })).data;
-	}
+	// Page actions are short, read-only or navigational requests. Execute them
+	// synchronously so the floating assistant remains useful when a local
+	// deployment has no Celery worker consuming the background queue. The full
+	// assistant keeps the durable background/SSE path for longer conversations.
+	return (await sendAssistantMessage({
+		message,
+		session_id: sessionId.value || undefined,
+		request_id: `page-assistant-sync-${Date.now()}`,
+		deadline_seconds: 120,
+		background: false,
+		notifyError: false,
+	})).data;
 }
 
 async function handleEvent(event: AgentRunEvent) {
