@@ -382,7 +382,7 @@ function goLegacy() {
 }
 
 function goPortalHome() {
-	void router.push('/portal-home');
+	void router.push('/home');
 }
 
 function backToEditor() {

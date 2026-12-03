@@ -44,6 +44,31 @@ def is_experimental_execution() -> bool:
     return get_execution_mode() in {"experimental", "autonomous"}
 
 
+def is_assisted_execution() -> bool:
+    """Whether the runtime may continue low-risk, already-authorized actions."""
+    return get_execution_mode() in {"assisted", "experimental", "autonomous"}
+
+
+def can_auto_execute_authorized_action(authorization: dict[str, Any] | None) -> bool:
+    """Decide whether the planner may skip an extra confirmation.
+
+    This is not an authorization grant. The executor still re-checks the
+    action grant, input schema, idempotency key and registered adapter.
+    """
+    authorization = authorization if isinstance(authorization, dict) else {}
+    if not authorization.get("allowed"):
+        return False
+    if authorization.get("risk_level") == "readonly":
+        return True
+    if is_experimental_execution():
+        return True
+    return (
+        get_execution_mode() == "assisted"
+        and authorization.get("risk_level") == "confirm"
+        and authorization.get("action_kind") in {"query", "start", "draft"}
+    )
+
+
 def _json_type_matches(value: Any, expected: str) -> bool:
     if expected == "object":
         return isinstance(value, dict)

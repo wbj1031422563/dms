@@ -520,7 +520,7 @@
 <script setup lang="ts" name="portalAdmin">
 /**
  * 门户管理中心（阶段 2）：管理员改全员默认模板。
- * 排版保存走 batch_layout；个人自定义仍走 /portal-home 的 user-layout。
+ * 排版保存走 batch_layout；个人自定义仍走 /home 的 user-layout。
  */
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
@@ -1319,7 +1319,7 @@ async function goPreview() {
 	if (!(await saveLayout())) return;
 	const code = activePageCode.value;
 	void router.push(
-		code === 'home' ? { path: '/portal-home', query: { preview: 'draft' } } : { name: 'portalTopic', params: { code }, query: { preview: 'draft' } }
+		code === 'home' ? { path: '/home', query: { preview: 'draft' } } : { name: 'portalTopic', params: { code }, query: { preview: 'draft' } }
 	);
 }
 

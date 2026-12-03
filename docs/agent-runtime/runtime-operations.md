@@ -35,7 +35,13 @@ Windows 计划任务、Celery Beat、容器 Cron 或 Kubernetes CronJob 都可�
 
 ## 放开模型执行权限
 
-本机试验可以在 `backend/conf/env.py` 或部署环境中设置：
+日常联调建议使用辅助执行档位：只读请求和已授权的低风险准备动作可自动继续，真实提交仍要求明确确认。
+
+```text
+DMS_AGENT_EXECUTION_MODE=assisted
+```
+
+本机需要观察已授权动作完整自动推进时，才临时使用：
 
 ```text
 DMS_AGENT_EXECUTION_MODE=autonomous

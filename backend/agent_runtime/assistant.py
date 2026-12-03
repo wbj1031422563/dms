@@ -37,7 +37,14 @@ from portal.workspace_search import browse_workspace, search_workspace
 from dvadmin.system.models import Dept
 
 from .models import AgentRun, AgentRunStatus
-from .action_executor import ActionExecutionError, execute_process_action, get_execution_mode, is_experimental_execution
+from .action_executor import (
+    ActionExecutionError,
+    can_auto_execute_authorized_action,
+    execute_process_action,
+    get_execution_mode,
+    is_assisted_execution,
+    is_experimental_execution,
+)
 from .planner import select_intent, synthesize_assistant_answer
 from .probe import build_capability_probe
 from .route_registry import find_readonly_mcp_route, build_assistant_route_catalog, validate_assistant_route_request
@@ -73,13 +80,13 @@ READ_ONLY_INTENTS = {
 }
 NAVIGATION_VERBS = ("打开", "进入", "跳转到", "前往", "带我去", "导航到", "去")
 NAVIGATION_TARGETS = (
-    (("门户首页", "首页", "工作台"), {"path": "/portal-home", "title": "门户首页"}),
+    (("门户首页", "首页", "工作台"), {"path": "/home", "title": "门户首页"}),
     (("任务中心", "待办中心", "我的待办", "工作任务"), {"path": "/task-center", "title": "任务中心"}),
     (("智能助手", "助手对话", "ai助手"), {"path": "/agent-assistant", "title": "智能助手"}),
     (("智能能力中心", "agent中心", "agent管理", "mcp管理"), {"path": "/agent-center", "title": "智能能力中心"}),
     (("图库管理", "图库后台", "图库管理中心"), {"path": "/gallery/manage", "title": "图库管理"}),
     (("图库", "图库中心", "图片图库", "图片库", "渲库"), {"path": "/gallery", "title": "图片图库"}),
-    (("应用列表", "应用中心", "系统应用", "应用入口"), {"path": "/portal-home", "title": "应用入口"}),
+    (("应用列表", "应用中心", "系统应用", "应用入口"), {"path": "/home", "title": "应用入口"}),
     (("日常提示", "贴士中心", "每日提示", "工作提示"), {"path": "/daily_tips/center", "title": "贴士中心"}),
     (("通知管理", "通知公告管理", "公告管理", "通知中心"), {"path": "/inform_notic/informNoticManage", "title": "通知公告管理"}),
     (("耗材库存", "耗材台账", "耗材目录"), {"path": "/office_supply_catalog", "title": "办公耗材台账"}),
@@ -843,6 +850,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
     planning_context = dict(context or {})
     planning_context["execution_mode"] = get_execution_mode()
     planning_context["authorized_action_auto_execute"] = is_experimental_execution()
+    planning_context["low_risk_action_auto_execute"] = is_assisted_execution()
     if user is not None and bool(getattr(settings, "AGENT_PLANNER_ENABLED", False)):
         catalog = build_agent_action_catalog(user)
         planning_context["available_actions"] = [
@@ -929,6 +937,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         allowed = bool(authorization.get("allowed"))
         risk_level = authorization.get("risk_level", "confirm")
         experimental = is_experimental_execution()
+        assisted_auto_execute = can_auto_execute_authorized_action(authorization)
         if not allowed:
             policy_reason = authorization.get("reason")
         elif missing_input_fields:
@@ -940,13 +949,15 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         elif experimental:
             mode_label = "自主" if get_execution_mode() == "autonomous" else "实验"
             policy_reason = f"当前处于{mode_label}执行模式：已授权动作自动继续，结果仍记录审计并受幂等控制"
+        elif assisted_auto_execute:
+            policy_reason = "当前处于辅助执行模式：已授权的低风险动作可自动继续，结果仍记录审计并受幂等控制"
         else:
             phrase = (authorization.get("confirmation_policy") or {}).get("phrase") or "确认执行"
             policy_reason = f"该动作需要明确输入“{phrase}”后才能执行"
         policy = {
             "risk_level": risk_level,
-            "decision": "deny" if not allowed else "preview_only" if missing_input_fields else "allow" if risk_level == "readonly" or confirmed or experimental else "preview_only",
-            "requires_confirmation": bool(allowed and not missing_input_fields and risk_level != "readonly" and not confirmed and not experimental),
+            "decision": "deny" if not allowed else "preview_only" if missing_input_fields else "allow" if risk_level == "readonly" or confirmed or assisted_auto_execute else "preview_only",
+            "requires_confirmation": bool(allowed and not missing_input_fields and risk_level != "readonly" and not confirmed and not assisted_auto_execute),
             "reason": policy_reason,
         }
     elif intent == "navigation":
@@ -961,7 +972,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         parameters["action_plan"] = _action_plan(message, context)
         action_code = parameters["action_plan"].get("action_code")
         parameters["action_authorization"] = authorize_process_action(user, action_code)
-        auto_execute = (is_experimental_execution() or bool(getattr(settings, "AGENT_LOW_RISK_AUTO_EXECUTE", False))) and action_code in LOW_RISK_AUTO_ACTIONS
+        auto_execute = (is_assisted_execution() or bool(getattr(settings, "AGENT_LOW_RISK_AUTO_EXECUTE", False))) and action_code in LOW_RISK_AUTO_ACTIONS
         parameters["low_risk_auto_execute"] = auto_execute
         can_enter_flow = bool(parameters["action_authorization"]["allowed"] and auto_execute and intent == "flow_start")
         policy = {

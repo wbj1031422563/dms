@@ -834,7 +834,7 @@ class AgentRuntimeApiTests(TestCase):
             ("打开渲库", "/gallery"),
             ("打开日常提示", "/daily_tips/center"),
             ("打开通知公告管理", "/inform_notic/informNoticManage"),
-            ("打开应用列表", "/portal-home"),
+            ("打开应用列表", "/home"),
         )
         for message, expected_path in cases:
             response = self.client.post(
@@ -1146,6 +1146,40 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(plan["intent"], "process_action_execute")
         self.assertEqual(plan["parameters"]["action_input"], {"vehicle_id": 42})
         self.assertEqual(plan["policy"]["decision"], "preview_only")
+
+    @override_settings(AGENT_PLANNER_ENABLED=True, AGENT_PLANNER_MODE="hybrid", AGENT_EXECUTION_MODE="assisted")
+    @patch("agent_runtime.assistant.select_intent")
+    def test_assisted_mode_auto_continues_authorized_low_risk_action(self, select_intent):
+        action = ProcessAction.objects.create(
+            action_code="vehicle.request.assisted",
+            name="创建低风险用车草稿",
+            scene="vehicle",
+            system_code="vehicle",
+            action_kind="start",
+            status="published",
+            risk_level="confirm",
+            allow_agent=True,
+            input_schema={"type": "object", "required": ["vehicle_id"], "properties": {"vehicle_id": {"type": "integer"}}},
+        )
+        ProcessActionGrant.objects.create(action=action, subject_type="all", subject_key="*", effect="allow")
+        select_intent.return_value = (
+            "process_action_execute",
+            {
+                "status": "ok",
+                "intent": "process_action_execute",
+                "confidence": 0.92,
+                "tool_code": "dms_process_action_execute",
+                "tool_arguments": {"vehicle_id": 42},
+                "action_code": action.action_code,
+                "intent_source": "model_authorized_action",
+            },
+        )
+
+        plan = plan_assistant_request("帮我创建用车草稿", {}, user=self.user)
+
+        self.assertEqual(plan["policy"]["decision"], "allow")
+        self.assertFalse(plan["policy"]["requires_confirmation"])
+        self.assertIn("辅助执行", plan["policy"]["reason"])
 
     def test_portal_assistant_reads_real_office_supply_catalog_rows(self):
         self.client.force_authenticate(user=self.user)

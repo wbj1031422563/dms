@@ -3,7 +3,7 @@
 		<div class="assistant-shell layout-padding-auto layout-padding-view">
 			<header class="assistant-header">
 				<div class="assistant-header__identity">
-					<el-button class="assistant-header__back" text :icon="ArrowLeft" aria-label="返回门户首页" @click="router.push('/portal-home')" />
+					<el-button class="assistant-header__back" text :icon="ArrowLeft" aria-label="返回门户首页" @click="router.push('/home')" />
 					<div class="assistant-header__mark" aria-hidden="true"><el-icon><ChatDotRound /></el-icon></div>
 					<div>
 						<p class="assistant-header__eyebrow">DMS Copilot · Portal Assistant</p>
@@ -278,7 +278,7 @@ const knowledgeScope = ref<{ dataset_id?: string; dataset_name?: string; documen
 
 const quickPrompts = ['打开任务中心', '打开耗材库存', '我有哪些待办？', '查知识库里的耗材领用规定', '我能发起哪些流程？', '探测当前 Agent 能力', '找一下耗材相关系统'];
 const SAFE_INTERNAL_PATHS = new Set([
-	'/portal-home',
+	'/home',
 	'/task-center',
 	'/agent-assistant',
 	'/agent-center',

@@ -142,12 +142,14 @@ export const staticRoutes: Array<RouteRecordRaw> = [
 		},
 	},
 	{
-		// 门户引擎版首页（阶段 1 验证路由；Strangler-fig：验证通过后替换默认首页，旧首页留作 fallback）
+		// 兼容旧书签：正式首页必须走 /home，才能进入顶部导航布局。
+		// /home 由后端菜单挂载 portalHome/index.vue；这里不再重复注册一份框架外页面。
 		path: '/portal-home',
-		name: 'portalHome',
-		component: () => import('/@/views/portalHome/index.vue'),
+		name: 'portalHomeLegacyEntry',
+		redirect: '/home',
 		meta: {
-			title: '门户首页(引擎版)',
+			title: '门户首页',
+			isHide: true,
 		},
 	},
 	{

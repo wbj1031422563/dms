@@ -470,6 +470,7 @@ class AgentRuntimeDiagnosticsView(APIView):
 
         execution_mode = get_execution_mode()
         auto_execute = execution_mode in {"experimental", "autonomous"}
+        low_risk_auto_execute = execution_mode in {"assisted", "experimental", "autonomous"}
         checks.append(
             _diagnostic_check(
                 "execution-policy",
@@ -480,9 +481,15 @@ class AgentRuntimeDiagnosticsView(APIView):
                     if execution_mode == "autonomous"
                     else "已开启实验执行：授权动作可自动继续，请仅用于本机或测试环境。"
                     if execution_mode == "experimental"
+                    else "已开启辅助执行：只对已授权的低风险查询、草稿和流程准备动作自动继续；真实业务提交仍需明确确认。"
+                    if execution_mode == "assisted"
                     else "当前为受控模式，非只读动作需要明确确认。"
                 ),
-                {"mode": execution_mode, "authorized_action_auto_execute": auto_execute},
+                {
+                    "mode": execution_mode,
+                    "authorized_action_auto_execute": auto_execute,
+                    "low_risk_action_auto_execute": low_risk_auto_execute,
+                },
             )
         )
 

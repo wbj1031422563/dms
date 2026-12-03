@@ -255,6 +255,7 @@ def _planner_context(context: dict[str, Any] | None) -> dict[str, Any]:
         "session_state": str(context.get("session_state") or ""),
         "execution_mode": str(context.get("execution_mode") or "strict"),
         "authorized_action_auto_execute": bool(context.get("authorized_action_auto_execute")),
+        "low_risk_action_auto_execute": bool(context.get("low_risk_action_auto_execute")),
         "last_intent": str(last_request.get("intent") or ""),
         "recent_intents": [str(item.get("intent") or "") for item in recent[-3:] if isinstance(item, dict)],
         "has_draft": bool(context.get("draft")),

@@ -11,7 +11,7 @@
 <script setup lang="ts">
 /**
  * profile-card：个人信息卡（当前登录用户 store，无额外接口）。
- * /portal-home 是 frameOut 独立路由，不经过 layout 初始化链，store 可能为空——
+ * 首页现在走 /home 的主布局；保留这里的兜底逻辑，避免直接预览组件时 store 为空——
  * 挂载时自助拉取（setUserInfos 内部先读 Session 缓存，没有再走接口）。
  */
 import { computed, onMounted } from 'vue';

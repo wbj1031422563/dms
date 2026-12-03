@@ -292,6 +292,7 @@ def build_assistant_route_catalog(user, query: str = "", *, limit: int = 200) ->
             "execution_rechecks_policy": True,
             "execution_mode": str(getattr(settings, "AGENT_EXECUTION_MODE", "strict") or "strict"),
             "authorized_action_auto_execute": str(getattr(settings, "AGENT_EXECUTION_MODE", "strict") or "strict").lower() in {"experimental", "autonomous"},
+            "low_risk_action_auto_execute": str(getattr(settings, "AGENT_EXECUTION_MODE", "strict") or "strict").lower() in {"assisted", "experimental", "autonomous"},
             "mcp_auto_discovery": "readonly_and_allow_agent_only",
             "process_action_auto_discovery": "published_enabled_allow_agent_and_granted_only",
         },
