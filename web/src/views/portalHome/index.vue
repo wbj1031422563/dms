@@ -1,5 +1,5 @@
 <template>
-	<div v-loading="loading" class="portal-engine" :style="{ background: page?.bgcolor || 'var(--dms-page-bg)' }">
+	<div v-loading="loading" class="portal-engine" :class="{ 'dms-standalone-scroll': topicCode }" :style="{ background: page?.bgcolor || 'var(--dms-page-bg)' }">
 		<template v-if="page">
 			<PromotionHost v-if="!previewMode && !editMode && page.code" :page="page.code" />
 			<header class="portal-engine__bar" :class="{ 'portal-engine__bar--edit': editMode }">

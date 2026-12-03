@@ -1,5 +1,5 @@
 <template>
-	<div class="assistant-page layout-padding">
+	<div class="assistant-page layout-padding dms-standalone-scroll">
 		<div class="assistant-shell layout-padding-auto layout-padding-view">
 			<header class="assistant-header">
 				<div class="assistant-header__identity">

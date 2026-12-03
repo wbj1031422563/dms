@@ -1,6 +1,6 @@
 <template>
 	<PageShell
-		class="portal-admin"
+		class="portal-admin dms-standalone-scroll"
 		title="门户管理中心"
 		description="维护首页与专题页的草稿、卡片和发布记录。员工可单独调整自己的首页。"
 	>

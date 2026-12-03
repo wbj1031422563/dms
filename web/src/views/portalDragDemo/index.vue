@@ -1,5 +1,5 @@
 <template>
-	<div class="portal-drag-demo">
+	<div class="portal-drag-demo dms-standalone-scroll">
 		<div class="demo-header">
 			<div>
 				<h3>门户引擎 · 可拖拽编辑态 Demo</h3>

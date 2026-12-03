@@ -1,5 +1,5 @@
 <template>
-	<div class="task-center layout-padding">
+	<div class="task-center layout-padding dms-standalone-scroll">
 		<div class="task-center__shell layout-padding-auto layout-padding-view">
 			<header class="task-center__header">
 				<div>
