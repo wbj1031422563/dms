@@ -830,6 +830,7 @@ class AgentRuntimeApiTests(TestCase):
         self.client.force_authenticate(user=self.user)
         cases = (
             ("打开图库", "/gallery"),
+            ("当前页面是‘首页’，路由为 /home。用户问题：打开图库", "/gallery"),
             ("跳转到图库中心", "/gallery"),
             ("打开渲库", "/gallery"),
             ("打开日常提示", "/daily_tips/center"),
@@ -1113,7 +1114,7 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result["cards"][0]["content"], "状态正常")
         call_tool.assert_called_once()
 
-    @override_settings(AGENT_PLANNER_ENABLED=True, AGENT_PLANNER_MODE="hybrid")
+    @override_settings(AGENT_PLANNER_ENABLED=True, AGENT_PLANNER_MODE="hybrid", AGENT_EXECUTION_MODE="strict")
     @patch("agent_runtime.assistant.select_intent")
     def test_model_action_arguments_are_carried_into_the_verified_plan(self, select_intent):
         action = ProcessAction.objects.create(

@@ -161,9 +161,16 @@ def _direct_action(text: str, phrases: tuple[str, ...]) -> bool:
     return any(phrase in text for phrase in phrases)
 
 
+def _page_assistant_user_message(message: str) -> str:
+    """Remove the display-only page prefix added by the floating assistant."""
+    text = str(message or "").strip()
+    marker = "用户问题："
+    return text.rsplit(marker, 1)[-1].strip() if marker in text else text
+
+
 def _navigation_target(message: str, user=None) -> dict[str, Any] | None:
     """Resolve registered first-party pages and user-visible menu entries only."""
-    text = str(message or "").strip().lower()
+    text = _page_assistant_user_message(message).lower()
     if not any(verb in text for verb in NAVIGATION_VERBS):
         return None
     for aliases, target in NAVIGATION_TARGETS:
@@ -191,7 +198,7 @@ def _navigation_target(message: str, user=None) -> dict[str, Any] | None:
 
 def _gallery_query(message: str) -> str:
     """Extract a human-friendly album/image keyword from a gallery request."""
-    text = str(message or "").strip().lower()
+    text = _page_assistant_user_message(message).lower()
     text = re.sub(r"^(?:请|请帮我|帮我|麻烦|我想|帮忙)\s*", "", text)
     text = re.sub(r"(?:图库中心|图库|图片库|相册库)", " ", text)
     text = re.sub(r"(?:打开|进入|跳转到|前往|导航到|找到|找一下|查找|搜索|检索|筛选|看看|查看)", " ", text)
@@ -201,7 +208,7 @@ def _gallery_query(message: str) -> str:
 
 
 def _looks_like_gallery_request(message: str) -> bool:
-    text = str(message or "").strip().lower()
+    text = _page_assistant_user_message(message).lower()
     has_gallery = any(keyword in text for keyword in ("图库", "图片库", "相册库", "图库中心"))
     has_specific_target = any(keyword in text for keyword in ("相册", "照片", "图片", "图像", "媒体")) or bool(_gallery_query(message))
     return has_gallery and has_specific_target
@@ -517,9 +524,15 @@ def _classify(message: str, context: dict[str, Any] | None = None, user=None) ->
         return "capability_probe"
     if any(keyword in text for keyword in IDENTITY_KEYWORDS):
         return "assistant_identity"
+    navigation_target = _navigation_target(message, user=user)
+    if navigation_target and not _looks_like_gallery_request(message):
+        return "navigation"
+    # A page assistant may include its current-page context in the message.
+    # Direct page navigation wins, while a specific album/photo request stays
+    # in the gallery-content search branch.
     if _looks_like_gallery_request(message):
         return "gallery_search"
-    if _navigation_target(message, user=user):
+    if navigation_target:
         return "navigation"
     if any(keyword in text for keyword in ACTION_CATALOG_KEYWORDS):
         return "action_catalog"

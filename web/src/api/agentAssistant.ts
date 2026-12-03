@@ -119,9 +119,12 @@ export async function streamAgentRunEvents(
 	});
 
 	const consume = async (block: string) => {
-		const lines = block.split(/\r?\n/);
+		// Some proxies prepend a UTF-8 BOM or indent SSE fields. Normalize the
+		// field prefix so a valid terminal event cannot be silently discarded.
+		const lines = block.replace(/^\uFEFF/, '').split(/\r?\n/);
 		const dataLines: string[] = [];
-		for (const line of lines) {
+		for (const rawLine of lines) {
+			const line = rawLine.trimStart();
 			if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
 			if (line.startsWith('id:')) {
 				const parsed = Number(line.slice(3).trim());
@@ -175,6 +178,30 @@ export async function streamAgentRunEvents(
 			}
 		} finally {
 			reader.releaseLock();
+		}
+		// If the SSE transport was interrupted after the backend committed the
+		// run, recover the terminal state through the ordinary authenticated API.
+		// This prevents the assistant from staying in "处理中" forever when a
+		// reverse proxy buffers or drops the final SSE frame.
+		if (!terminal) {
+			try {
+				const snapshot = (await getAssistantRun(runId)).data;
+				if (['completed', 'interrupted', 'failed'].includes(String(snapshot.status))) {
+					await onEvent({
+						schema_version: '1.0',
+						event_id: `${runId}:snapshot:${snapshot.status}`,
+						run_id: runId,
+						seq: nextSeq,
+						event_type: 'run.snapshot',
+						status: snapshot.status,
+						occurred_at: snapshot.completed_at,
+						payload: { run: snapshot },
+					});
+					terminal = true;
+				}
+			} catch {
+				// Keep the SSE retry path alive for transient API failures.
+			}
 		}
 		if (!terminal) await waitForRetry();
 	}

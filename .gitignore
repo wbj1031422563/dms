@@ -45,6 +45,7 @@ deploy_backups/
 /temp_daily_tips_models.py
 /temp_daily_tips_views.txt
 /qa-artifacts/
+/mcp_gateway-runtime*.log
 
 # Office 临时锁文件
 ~$*

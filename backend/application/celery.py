@@ -19,6 +19,9 @@ else:
     app = Celery(f"application")
 app.config_from_object('django.conf:settings', namespace='CELERY')
 app.autodiscover_tasks(lambda: settings.INSTALLED_APPS)
+# Agent Runtime 是门户核心能力，显式导入可以避免某些 Windows/solo worker
+# 在 Django 初始化时序下漏掉 agent_runtime.tasks，导致队列消息被丢弃。
+import agent_runtime.tasks  # noqa: E402,F401
 platforms.C_FORCE_ROOT = True
 
 

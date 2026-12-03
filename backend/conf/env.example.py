@@ -1,5 +1,6 @@
 import json
 import os
+from urllib.parse import quote
 
 from application.settings import BASE_DIR
 
@@ -34,9 +35,11 @@ TABLE_PREFIX = "dvadmin_"
 # ================================================= #
 REDIS_DB = int(os.environ.get("DMS_REDIS_DB", "1"))
 CELERY_BROKER_DB = int(os.environ.get("DMS_CELERY_BROKER_DB", "3"))
-REDIS_PASSWORD = os.environ.get("DMS_REDIS_PASSWORD", "")
+REDIS_PASSWORD = os.environ.get("DMS_REDIS_PASSWORD", os.environ.get("REDIS_PASSWORD", ""))
 REDIS_HOST = os.environ.get("DMS_REDIS_HOST", "127.0.0.1")
-REDIS_URL = f'redis://:{REDIS_PASSWORD or ""}@{REDIS_HOST}:6379'
+REDIS_URL = os.environ.get("DMS_REDIS_URL", "") or (
+    f'redis://:{quote(REDIS_PASSWORD, safe="")}@{REDIS_HOST}:6379' if REDIS_PASSWORD else f'redis://{REDIS_HOST}:6379'
+)
 # ================================================= #
 # ****************** 功能 启停  ******************* #
 # ================================================= #
@@ -134,6 +137,14 @@ MINIO_PATH = os.environ.get("DMS_MINIO_PATH", "media/")
 
 # 本地没有 Redis 时可临时使用内存缓存（仅页面/登录测试，生产和真实 SSO 联调不要打开）
 # PowerShell: $env:DMS_LOCAL_NO_REDIS = "1"
+
+# Agent Runtime 后台任务发布失败时快速回退到同步执行，避免 HTTP 请求等待 Redis 重试。
+# 生产环境如需更长连接等待，可按部署网络情况调整；通常不要打开 task publish retry。
+CELERY_BROKER_CONNECTION_TIMEOUT = float(os.environ.get("DMS_CELERY_BROKER_CONNECTION_TIMEOUT", "3"))
+CELERY_BROKER_CONNECTION_MAX_RETRIES = int(os.environ.get("DMS_CELERY_BROKER_CONNECTION_MAX_RETRIES", "1"))
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = os.environ.get("DMS_CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP", "false")
+CELERY_TASK_PUBLISH_RETRY = os.environ.get("DMS_CELERY_TASK_PUBLISH_RETRY", "false")
+CELERY_TASK_PUBLISH_MAX_RETRIES = int(os.environ.get("DMS_CELERY_TASK_PUBLISH_MAX_RETRIES", "0"))
 
 ALLOWED_HOSTS = ["*"]
 # 列权限中排除App应用

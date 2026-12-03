@@ -376,6 +376,13 @@ function stepModeLabel(mode: string) {
 
 function usePrompt(prompt: string) { draft.value = prompt; void send(); }
 
+function isQueueUnavailable(error: any) {
+	const statusCode = Number(error?.response?.status || error?.status || 0);
+	const apiCode = Number(error?.response?.data?.code || error?.code || 0);
+	const detail = String(error?.response?.data?.msg || error?.msg || error?.message || '');
+	return apiCode === 5030 || (statusCode === 503 && detail.includes('队列'));
+}
+
 function appendAssistantText(text: string) {
 	const current = messages.value[messages.value.length - 1];
 	if (!current || current.role !== 'assistant') return;
@@ -397,10 +404,7 @@ async function createAssistantRun(message: string) {
 	} catch (error: any) {
 		// 本机没有 Celery/Redis 时，后台入队会返回 5030。改走同一个
 		// Agent Runtime 的同步路径，仍然会落库运行事件并支持 SSE 回放。
-		const statusCode = Number(error?.response?.status || error?.status || 0);
-		const apiCode = Number(error?.response?.data?.code || error?.code || 0);
-		const detail = String(error?.response?.data?.msg || error?.msg || error?.message || '');
-		if (statusCode !== 503 && apiCode !== 5030 && !detail.includes('队列')) throw error;
+		if (!isQueueUnavailable(error)) throw error;
 		status.value = 'running';
 		return (await sendAssistantMessage({
 			message,

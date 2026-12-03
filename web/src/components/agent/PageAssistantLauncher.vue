@@ -127,6 +127,13 @@ function usePrompt(prompt: string) {
 }
 
 function contextualMessage(message: string) {
+	const trimmed = message.trim();
+	const isNavigationRequest = /(打开|进入|跳转到|前往|导航到|去看看)/.test(trimmed);
+	const isGalleryLookup = /(图库|图片库|图库中心|相册|照片|图片)/.test(trimmed) && /(找|查|搜索|检索|打开|进入|查看)/.test(trimmed);
+	// Navigation and gallery lookups already carry their own target. Sending
+	// them verbatim prevents the page description from becoming a false search
+	// keyword (for example, “当前页面是首页…打开图库”).
+	if (isNavigationRequest || isGalleryLookup) return trimmed.slice(0, 1900);
 	return `当前页面是“${pageTitle.value}”，路由为 ${route.path}。如果问题与当前页面有关，请结合这个页面场景回答；用户问题：${message}`.slice(0, 1900);
 }
 
@@ -149,13 +156,18 @@ function appendAssistantText(text: string) {
 	if (current?.role === 'assistant') current.content += text;
 }
 
+function isQueueUnavailable(error: any) {
+	const statusCode = Number(error?.response?.status || error?.status || 0);
+	const apiCode = Number(error?.response?.data?.code || error?.code || 0);
+	const detail = String(error?.response?.data?.msg || error?.msg || error?.message || '');
+	return apiCode === 5030 || (statusCode === 503 && detail.includes('队列'));
+}
+
 async function createAssistantRun(message: string) {
 	try {
 		return (await sendAssistantMessage({ message, session_id: sessionId.value || undefined, request_id: `page-assistant-${Date.now()}`, deadline_seconds: 120, background: true, notifyError: false })).data;
 	} catch (error: any) {
-		const statusCode = Number(error?.response?.status || error?.status || 0);
-		const detail = String(error?.response?.data?.msg || error?.msg || error?.message || '');
-		if (statusCode !== 503 || !detail.includes('队列')) throw error;
+		if (!isQueueUnavailable(error)) throw error;
 		status.value = 'running';
 		return (await sendAssistantMessage({ message, session_id: sessionId.value || undefined, request_id: `page-assistant-sync-${Date.now()}`, deadline_seconds: 120, background: false })).data;
 	}
@@ -197,7 +209,11 @@ async function send() {
 		const current = messages.value[messages.value.length - 1];
 		if (current?.role === 'assistant') {
 			if (!current.content) current.content = finalRun.result?.answer || '运行已结束，但没有返回可展示内容。';
-			current.actions = extractActions(finalRun.result?.cards || []);
+			const cards = finalRun.result?.cards || [];
+			current.actions = extractActions(cards);
+			const navigationCard = cards.find((card: AssistantCard) => card.kind === 'navigation');
+			const navigationAction = navigationCard ? extractActions([navigationCard])[0] : undefined;
+			if (navigationAction) await openAction(navigationAction);
 		}
 	} catch (error: any) {
 		if (error?.name === 'AbortError') return;
@@ -300,9 +316,9 @@ function keepWidgetInViewport() {
 	if (widgetPosition.value) widgetPosition.value = clampPosition(widgetPosition.value.left, widgetPosition.value.top);
 }
 
-function openAction(action: MiniAction) {
+async function openAction(action: MiniAction) {
 	panelOpen.value = false;
-	void router.push({ path: action.path, query: action.query as Record<string, string> | undefined });
+	await router.push({ path: action.path, query: action.query as Record<string, string> | undefined });
 }
 
 function openFullAssistant() {

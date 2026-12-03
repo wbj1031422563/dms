@@ -540,6 +540,27 @@ from dvadmin3_celery.settings import *            # celery 异步任务
 
 from dvadmin3_flow.settings import * 
 
+# Agent Runtime 的后台提交不能因为 Redis 不可用而长时间阻塞 HTTP 请求。
+# 发布失败后，门户助手会回退到同步执行；生产环境可通过环境变量调整超时，
+# 但不建议打开发布重试，否则用户会在队列不可用时等待几十秒。
+CELERY_BROKER_CONNECTION_TIMEOUT = max(float(os.getenv("DMS_CELERY_BROKER_CONNECTION_TIMEOUT", "3")), 0.5)
+CELERY_BROKER_CONNECTION_MAX_RETRIES = max(int(os.getenv("DMS_CELERY_BROKER_CONNECTION_MAX_RETRIES", "1")), 0)
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = str(
+    os.getenv("DMS_CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP", "false")
+).strip().lower() in {"1", "true", "yes", "on"}
+CELERY_TASK_PUBLISH_RETRY = str(os.getenv("DMS_CELERY_TASK_PUBLISH_RETRY", "false")).strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+CELERY_TASK_PUBLISH_RETRY_POLICY = {
+    "max_retries": max(int(os.getenv("DMS_CELERY_TASK_PUBLISH_MAX_RETRIES", "0")), 0),
+    "interval_start": 0,
+    "interval_step": 0,
+    "interval_max": 0,
+}
+
 # Agent Runtime 的运行记录和 MCP 审计记录需要周期性回收；Celery Beat
 # 未启动时仍可使用 cleanup_agent_runtime 管理命令手动执行。
 _agent_cleanup_interval = max(float(os.getenv("DMS_AGENT_RUNTIME_CLEANUP_INTERVAL_SECONDS", "60")), 10)
