@@ -205,6 +205,22 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(cancelled.data["data"]["status"], AgentRunStatus.INTERRUPTED)
         self.assertEqual(cancelled.data["data"]["termination_reason"], "admin_timeout_review")
 
+    def test_runtime_diagnostics_is_admin_only_and_does_not_probe_remote_services(self):
+        admin = Users.objects.create(username="agent-runtime-diagnostics-admin", name="诊断管理员", is_staff=True, is_active=True)
+
+        self.client.force_authenticate(user=self.user)
+        denied = self.client.get("/api/agent-runtime/diagnostics/")
+        self.assertEqual(denied.data["code"], 4000, denied.data)
+
+        self.client.force_authenticate(user=admin)
+        response = self.client.get("/api/agent-runtime/diagnostics/")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIn(response.data["data"]["status"], ("healthy", "warning", "error"))
+        self.assertFalse(response.data["data"]["policy"]["remote_probe_on_load"])
+        self.assertFalse(response.data["data"]["policy"]["write_actions_in_diagnostics"])
+        self.assertEqual({item["key"] for item in response.data["data"]["checks"]}, {"database", "runtime", "routes", "mcp", "ollama"})
+
     def test_agent_run_admin_events_returns_full_diagnostic_chain(self):
         admin = Users.objects.create(username="agent-runtime-events-admin", name="事件管理员", is_staff=True, is_active=True)
         run = create_run(owner=self.user, scene="portal.assistant", title="事件诊断")

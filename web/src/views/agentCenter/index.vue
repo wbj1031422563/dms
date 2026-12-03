@@ -45,6 +45,23 @@
 				<template #default>待检查服务不会进入模型可发现路由，也不能被 Agent 或流程动作调用。请在“MCP 服务”页执行“探测并同步工具”。</template>
 			</el-alert>
 
+			<el-card shadow="never" class="agent-center__diagnostics-card">
+				<div class="agent-center__tabbar">
+					<div><h2>平台自检</h2><span>只读取本地运行状态与策略，不会自动调用远程 MCP 或 Ollama</span></div>
+					<div class="agent-center__diagnostics-actions">
+						<el-tag :type="diagnosticStatusType(diagnostics.status)" effect="plain">{{ diagnosticStatusLabel(diagnostics.status) }}</el-tag>
+						<el-button plain :loading="diagnosticsLoading" @click="loadDiagnostics">重新自检</el-button>
+					</div>
+				</div>
+				<el-alert v-if="diagnosticsWarning" class="agent-center__diagnostics-warning" :title="diagnosticsWarning" type="warning" show-icon :closable="false" />
+				<div v-else class="agent-center__diagnostics-grid">
+					<div v-for="check in diagnostics.checks" :key="check.key" class="agent-center__diagnostic-item">
+						<div class="agent-center__diagnostic-head"><strong>{{ check.label }}</strong><el-tag size="small" :type="diagnosticStatusType(check.status)">{{ diagnosticStatusLabel(check.status) }}</el-tag></div>
+						<p>{{ check.detail }}</p>
+					</div>
+				</div>
+			</el-card>
+
 			<el-card shadow="never" class="agent-center__provider-card">
 				<div class="agent-center__tabbar">
 					<div><h2>本地模型提供方</h2><span>Ollama 只负责结构化规划提议，工具执行仍由 Agent Runtime 授权</span></div>
@@ -390,13 +407,16 @@ import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getMcpInvocations, invokeReadonlyMcpTool, probeMcpServer, updateMcpTool, type AgentDefinition, type McpInvocation, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
-import { cancelAgentRunAsAdmin, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAssistantRouteCatalog, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AssistantRoute, type OllamaProbe } from '/@/api/agentRuntime';
+import { cancelAgentRunAsAdmin, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAssistantRouteCatalog, getAgentRuntimeDiagnostics, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AssistantRoute, type AgentRuntimeDiagnostics, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
 const saving = ref(false);
 const errorMessage = ref('');
 const optionalEndpointWarning = ref('');
 const optionalEndpointWarnings = reactive<Record<string, string>>({});
+const diagnosticsLoading = ref(false);
+const diagnosticsWarning = ref('');
+const diagnostics = reactive<AgentRuntimeDiagnostics>({ status: 'unknown', checked_at: '', checks: [], summary: {}, policy: { remote_probe_on_load: false, write_actions_in_diagnostics: false } });
 const ollamaLoading = ref(false);
 const ollamaTestLoading = ref(false);
 const probingServerId = ref<number | null>(null);
@@ -484,6 +504,8 @@ function mcpInvocationSourceLabel(source: string) { return ({ admin_invoke: '管
 function compactJson(value: Record<string, unknown>) { const text = JSON.stringify(value || {}); return text.length > 180 ? `${text.slice(0, 177)}...` : text; }
 function prettyJson(value: Record<string, unknown>) { return JSON.stringify(value || {}, null, 2); }
 function formatTime(value: string | null) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'; }
+function diagnosticStatusLabel(status: string) { return ({ healthy: '正常', warning: '需关注', error: '异常', info: '已配置', disabled: '未启用', unknown: '待检查' } as Record<string, string>)[status] || status; }
+function diagnosticStatusType(status: string) { return status === 'healthy' ? 'success' : status === 'warning' ? 'warning' : status === 'error' ? 'danger' : status === 'disabled' ? 'info' : ''; }
 function setOptionalEndpointWarning(key: string, label: string, error: any) {
 	const status = Number(error?.response?.status || error?.status || 0);
 	optionalEndpointWarnings[key] = status === 404 ? `${label}接口未在当前后端版本中注册，请重启 Django 服务。` : `${label}暂时不可用（${error?.msg || error?.message || '服务异常'}）。`;
@@ -492,6 +514,17 @@ function setOptionalEndpointWarning(key: string, label: string, error: any) {
 function clearOptionalEndpointWarning(key: string) {
 	delete optionalEndpointWarnings[key];
 	optionalEndpointWarning.value = Object.values(optionalEndpointWarnings).join(' ');
+}
+
+async function loadDiagnostics() {
+	diagnosticsLoading.value = true;
+	diagnosticsWarning.value = '';
+	try {
+		const response = await getAgentRuntimeDiagnostics({ notifyError: false });
+		Object.assign(diagnostics, response.data || {});
+	} catch (error: any) {
+		diagnosticsWarning.value = error?.msg || error?.message || '平台自检暂时不可用，请确认后端已加载最新 Agent Runtime 路由。';
+	} finally { diagnosticsLoading.value = false; }
 }
 
 async function loadCatalog() {
@@ -750,7 +783,7 @@ async function submitToolPolicy() {
 }
 
 onMounted(() => {
-	void loadCatalog(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); void loadRuns();
+	void loadCatalog(); void loadDiagnostics(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); void loadRuns();
 	runtimeRefreshTimer = window.setInterval(() => {
 		if (activeTab.value === 'runs' && !runsLoading.value) void loadRuns();
 	}, 30000);
@@ -774,6 +807,13 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__summary-card strong { display: block; margin: 9px 0 4px; color: var(--el-color-primary); font-size: 28px; }
 .agent-center__summary-card span { color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__policy { margin-bottom: 16px; }
+.agent-center__diagnostics-card { margin-bottom: 16px; border-radius: 14px; }
+.agent-center__diagnostics-actions { display: flex; align-items: center; gap: 10px; }
+.agent-center__diagnostics-warning { margin-bottom: 0; }
+.agent-center__diagnostics-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.agent-center__diagnostic-item { min-width: 0; padding: 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }
+.agent-center__diagnostic-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.agent-center__diagnostic-item p { min-height: 38px; margin: 9px 0 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.55; }
 .agent-center__provider-card { margin-bottom: 16px; border-radius: 14px; }
 .agent-center__planner-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; color: var(--el-text-color-regular); font-size: 12px; }
 .agent-center__planner-fallback { color: var(--el-text-color-placeholder); }
@@ -834,7 +874,8 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__invoke-grid pre, .agent-center__invoke-result pre { min-height: 220px; max-height: 360px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); color: var(--el-text-color-regular); font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .agent-center__invoke-result { margin-top: 16px; }
 .agent-center__full { width: 100%; }
+@media (max-width: 1100px) { .agent-center__diagnostics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1000px) { .agent-center__summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid, .agent-center__run-summary { grid-template-columns: 1fr; } .agent-center__run-filters { align-items: stretch; flex-direction: column; } .agent-center__run-filters .el-select, .agent-center__run-filters .el-input { width: 100%; max-width: none; } }
+@media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions, .agent-center__diagnostics-actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid, .agent-center__run-summary, .agent-center__diagnostics-grid { grid-template-columns: 1fr; } .agent-center__run-filters { align-items: stretch; flex-direction: column; } .agent-center__run-filters .el-select, .agent-center__run-filters .el-input { width: 100%; max-width: none; } }
 @media (max-width: 480px) { .agent-center__summary { grid-template-columns: 1fr 1fr; } .agent-center__summary-card:last-child { grid-column: 1 / -1; } .agent-center h1 { font-size: 25px; } .agent-center__tool-row { align-items: flex-start; flex-direction: column; } .agent-center__execution-detail-grid, .agent-center__invoke-grid { grid-template-columns: 1fr; } }
 </style>

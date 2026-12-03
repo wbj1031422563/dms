@@ -117,6 +117,24 @@ export interface AssistantRouteCatalog {
 	policy: Record<string, unknown>;
 }
 
+export type AgentDiagnosticStatus = 'healthy' | 'warning' | 'error' | 'info' | 'disabled' | string;
+
+export interface AgentDiagnosticCheck {
+	key: string;
+	label: string;
+	status: AgentDiagnosticStatus;
+	detail: string;
+	metrics: Record<string, unknown>;
+}
+
+export interface AgentRuntimeDiagnostics {
+	status: AgentDiagnosticStatus;
+	checked_at: string;
+	checks: AgentDiagnosticCheck[];
+	summary: Record<string, number>;
+	policy: { remote_probe_on_load: boolean; write_actions_in_diagnostics: boolean };
+}
+
 export function createAgentRun(data: {
 	scene: string;
 	title?: string;
@@ -244,4 +262,9 @@ export function testPlannerIntent(message = '查询我的待办') {
 export function getAssistantRouteCatalog(params: { query?: string; limit?: number; notifyError?: boolean } = {}) {
 	const { notifyError = true, ...query } = params;
 	return request<{ data: AssistantRouteCatalog }>({ url: '/api/agent-runtime/routes/', method: 'get', params: query, notifyError });
+}
+
+export function getAgentRuntimeDiagnostics(params: { notifyError?: boolean } = {}) {
+	const { notifyError = true } = params;
+	return request<{ data: AgentRuntimeDiagnostics }>({ url: '/api/agent-runtime/diagnostics/', method: 'get', notifyError });
 }

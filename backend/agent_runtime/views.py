@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+from django.conf import settings
+from django.db import connection
 from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -12,6 +14,7 @@ from rest_framework.views import APIView, exception_handler
 
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 
+from agent_registry.models import McpInvocation, McpServer, McpTool
 from agent_registry.permissions import AgentRegistryAdminPermission
 
 from .models import AgentActionExecution, AgentEvent, AgentRun, AgentRunStatus
@@ -341,6 +344,158 @@ class AgentRouteCatalogView(APIView):
         return DetailResponse(
             data=build_assistant_route_catalog(request.user, query=values["query"], limit=values["limit"]),
             msg="助手路由目录已读取",
+        )
+
+
+def _diagnostic_check(key, label, status, detail, metrics=None):
+    return {
+        "key": key,
+        "label": label,
+        "status": status,
+        "detail": detail,
+        "metrics": metrics or {},
+    }
+
+
+class AgentRuntimeDiagnosticsView(APIView):
+    """Read-only local health summary for the Agent/MCP administration page.
+
+    This endpoint intentionally does not probe remote MCP or model endpoints.
+    Remote calls remain explicit user actions so opening the management page is
+    predictable and cannot create an outbound side effect.
+    """
+
+    permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
+
+    def get(self, request):
+        checks = []
+
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
+            checks.append(_diagnostic_check("database", "DMS 数据库", "healthy", "数据库连接和基础查询正常。"))
+        except Exception:
+            checks.append(_diagnostic_check("database", "DMS 数据库", "error", "数据库连接或基础查询失败，请检查后端日志。"))
+
+        try:
+            now = timezone.now()
+            active_runs = AgentRun.objects.filter(status__in=(AgentRunStatus.QUEUED, AgentRunStatus.RUNNING)).count()
+            failed_runs = AgentRun.objects.filter(status=AgentRunStatus.FAILED).count()
+            overdue_runs = AgentRun.objects.filter(
+                status__in=(AgentRunStatus.QUEUED, AgentRunStatus.RUNNING),
+                deadline_at__isnull=False,
+                deadline_at__lte=now,
+            ).count()
+            run_status = "warning" if overdue_runs else "healthy"
+            run_detail = "有运行中的 Agent 任务。" if active_runs else "当前没有悬挂中的 Agent 任务。"
+            if overdue_runs:
+                run_detail = f"有 {overdue_runs} 个运行已超过截止时间，等待回收或人工处理。"
+            checks.append(
+                _diagnostic_check(
+                    "runtime",
+                    "Agent Runtime",
+                    run_status,
+                    run_detail,
+                    {"active_runs": active_runs, "failed_runs": failed_runs, "overdue_runs": overdue_runs},
+                )
+            )
+        except Exception:
+            checks.append(_diagnostic_check("runtime", "Agent Runtime", "error", "运行状态表不可读取，请检查迁移和后端日志。"))
+
+        try:
+            route_catalog = build_assistant_route_catalog(request.user, limit=500)
+            route_summary = route_catalog.get("summary") or {}
+            unavailable_routes = sum(
+                count for status, count in (route_summary.get("health") or {}).items() if status == "unavailable"
+            )
+            route_status = "warning" if unavailable_routes else "healthy"
+            route_detail = f"当前用户可发现 {route_catalog.get('total', 0)} 条助手路由。"
+            if unavailable_routes:
+                route_detail = f"当前有 {unavailable_routes} 条已登记路由不可用，通常需要先完成 MCP 健康探测。"
+            checks.append(
+                _diagnostic_check(
+                    "routes",
+                    "助手路由目录",
+                    route_status,
+                    route_detail,
+                    {"total": route_catalog.get("total", 0), "unavailable": unavailable_routes},
+                )
+            )
+        except Exception:
+            checks.append(_diagnostic_check("routes", "助手路由目录", "error", "路由目录构建失败，请检查菜单、流程动作和 MCP 配置。"))
+
+        try:
+            servers = list(McpServer.objects.all())
+            active_servers = [server for server in servers if server.status == "active"]
+            unhealthy_servers = [server for server in active_servers if server.health_status == "unhealthy"]
+            unknown_servers = [server for server in active_servers if server.health_status == "unknown"]
+            enabled_tools = McpTool.objects.filter(status="enabled").count()
+            running_invocations = McpInvocation.objects.filter(status="running").count()
+            allowed_hosts_configured = bool(getattr(settings, "MCP_CLIENT_ALLOWED_HOSTS", ()))
+            if not active_servers:
+                mcp_status = "info"
+                mcp_detail = "当前没有启用中的 MCP 服务。"
+            elif not allowed_hosts_configured:
+                mcp_status = "warning"
+                mcp_detail = "MCP 出站主机白名单未配置，远程调用会被阻断。"
+            elif unhealthy_servers:
+                mcp_status = "warning"
+                mcp_detail = f"有 {len(unhealthy_servers)} 个启用中的 MCP 健康检查异常。"
+            elif unknown_servers:
+                mcp_status = "warning"
+                mcp_detail = f"有 {len(unknown_servers)} 个启用中的 MCP 尚未完成健康检查。"
+            else:
+                mcp_status = "healthy"
+                mcp_detail = f"{len(active_servers)} 个启用中的 MCP 均已通过最近一次健康检查。"
+            checks.append(
+                _diagnostic_check(
+                    "mcp",
+                    "MCP 注册与策略",
+                    mcp_status,
+                    mcp_detail,
+                    {
+                        "servers": len(servers),
+                        "active_servers": len(active_servers),
+                        "unhealthy_servers": len(unhealthy_servers),
+                        "unknown_servers": len(unknown_servers),
+                        "enabled_tools": enabled_tools,
+                        "running_invocations": running_invocations,
+                        "allowed_hosts_configured": allowed_hosts_configured,
+                    },
+                )
+            )
+        except Exception:
+            checks.append(_diagnostic_check("mcp", "MCP 注册与策略", "error", "MCP 注册表不可读取，请检查数据库迁移。"))
+
+        ollama_enabled = bool(getattr(settings, "OLLAMA_ENABLED", False))
+        checks.append(
+            _diagnostic_check(
+                "ollama",
+                "Ollama / 模型配置",
+                "info" if ollama_enabled else "disabled",
+                "已启用模型配置；实际连通性请点击“探测 Ollama”。" if ollama_enabled else "当前未启用 Ollama，本地助手将使用规则或其他已配置 Provider。",
+                {
+                    "enabled": ollama_enabled,
+                    "chat_model": str(getattr(settings, "OLLAMA_CHAT_MODEL", "") or ""),
+                    "planner_model": str(getattr(settings, "AGENT_PLANNER_MODEL", "") or getattr(settings, "OLLAMA_PLANNER_MODEL", "") or ""),
+                },
+            )
+        )
+
+        status_counts = {"healthy": 0, "warning": 0, "error": 0, "info": 0, "disabled": 0}
+        for check in checks:
+            status_counts[check["status"]] = status_counts.get(check["status"], 0) + 1
+        overall_status = "error" if status_counts["error"] else "warning" if status_counts["warning"] else "healthy"
+        return DetailResponse(
+            data={
+                "status": overall_status,
+                "checked_at": timezone.now().isoformat(),
+                "checks": checks,
+                "summary": status_counts,
+                "policy": {"remote_probe_on_load": False, "write_actions_in_diagnostics": False},
+            },
+            msg="Agent Runtime 平台自检已完成",
         )
 
 
