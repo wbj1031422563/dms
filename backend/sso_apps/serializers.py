@@ -195,7 +195,16 @@ class SsoAppCapabilitySerializer(CustomModelSerializer):
     operation_label = serializers.CharField(source="get_operation_display", read_only=True)
     risk_level_label = serializers.CharField(source="get_risk_level_display", read_only=True)
     review_status_label = serializers.CharField(source="get_review_status_display", read_only=True)
+    access_scope_label = serializers.CharField(source="get_access_scope_display", read_only=True)
+    target_role_names = serializers.SerializerMethodField(read_only=True)
+    target_dept_names = serializers.SerializerMethodField(read_only=True)
     runtime_ready = serializers.SerializerMethodField(read_only=True)
+
+    def get_target_role_names(self, obj):
+        return list(obj.target_role.values_list("name", flat=True))
+
+    def get_target_dept_names(self, obj):
+        return list(obj.target_dept.values_list("name", flat=True))
 
     def get_runtime_ready(self, obj):
         return bool(
@@ -291,6 +300,23 @@ class SsoAppCapabilityCreateUpdateSerializer(CustomModelSerializer):
         ).strip()
         attrs["version"] = str(attrs.get("version", getattr(instance, "version", "v1")) or "v1").strip() or "v1"
 
+        access_scope = attrs.get("access_scope", getattr(instance, "access_scope", "inherit_app"))
+        valid_scopes = {item[0] for item in SsoAppCapability.ACCESS_SCOPE_CHOICES}
+        if access_scope not in valid_scopes:
+            raise serializers.ValidationError({"access_scope": "调用范围不合法"})
+        target_roles = attrs.get("target_role")
+        target_depts = attrs.get("target_dept")
+        if instance is not None:
+            if target_roles is None:
+                target_roles = instance.target_role.all()
+            if target_depts is None:
+                target_depts = instance.target_dept.all()
+        if access_scope == "role" and not target_roles:
+            raise serializers.ValidationError({"target_role": "指定角色范围至少选择一个本地角色"})
+        if access_scope == "dept" and not target_depts:
+            raise serializers.ValidationError({"target_dept": "指定部门范围至少选择一个本地部门"})
+        attrs["access_scope"] = access_scope
+
         if operation == "action":
             attrs["audit_required"] = True
 
@@ -298,6 +324,7 @@ class SsoAppCapabilityCreateUpdateSerializer(CustomModelSerializer):
             "app", "code", "name", "description", "method", "path", "operation",
             "risk_level", "requires_confirmation", "permission_code", "timeout_seconds",
             "idempotency_required", "audit_required", "input_schema", "output_schema", "version",
+            "access_scope", "target_role", "target_dept",
         }):
             attrs.update({
                 "review_status": "draft",

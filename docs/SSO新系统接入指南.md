@@ -151,6 +151,7 @@ GET         /api/iam/roles/sync/stats/
 - 稳定且全局唯一的能力编码，例如 `material.inventory.search`；
 - 所属系统、HTTP 方法和相对路径，例如 `GET /api/materials/inventory`；
 - `read` 查询或 `action` 业务动作；
+- 调用范围：继承系统入口、系统可见用户、指定角色或指定部门；指定范围只能收窄权限，不能扩大系统入口可见范围；
 - 风险等级、是否需要用户确认、业务权限编码；
 - 超时、幂等键、审计要求以及低敏输入/输出字段定义。
 
@@ -163,7 +164,7 @@ GET         /api/iam/roles/sync/stats/
 5. 新建或修改后的能力默认为草稿，必须“提交审核 → 管理员通过 → 管理员启用”；
 6. 只有“已审核且启用”的能力会出现在 `GET /api/sso_capabilities/catalog/`；
 7. 满足 `read + GET + 已审核 + 已启用 + 所属系统启用` 的能力，会自动投影为助手只读路由 `subsystem.api.<能力编码>`；助手只接受登记的路由，不接受模型生成的 URL、方法或请求头；
-8. 运行时还会校验服务端主机白名单、HTTPS 策略、用户可见范围、输入字段和响应脱敏。目标系统的 Bearer Token 只能通过服务端环境变量 `DMS_SUBSYSTEM_API_TOKENS` 注入，不能填写在能力登记表或返回给前端；
+8. 运行时还会校验服务端主机白名单、HTTPS 策略、系统入口可见范围、能力角色/部门范围、输入字段和响应脱敏。目标系统的 Bearer Token 只能通过服务端环境变量 `DMS_SUBSYSTEM_API_TOKENS` 注入，不能填写在能力登记表或返回给前端；
 9. `DMS_SUBSYSTEM_API_ALLOWED_HOSTS`、`DMS_SUBSYSTEM_API_REQUIRE_HTTPS` 和 `DMS_SUBSYSTEM_API_TIMEOUT_SECONDS` 控制统一调用边界。调用失败会返回安全摘要，并记录在本次 Agent Run 的执行元数据中；当前阶段不执行 POST/PUT/PATCH/DELETE，不自动提交业务动作。
 
 调用状态会写入子系统 API 调用审计：`running → completed / failed / timeout`。管理员可以通过 `GET /api/sso_capabilities/invocations/` 查看脱敏的能力编码、调用人、HTTP 状态、耗时和错误摘要；回收任务会自动关闭超过 `DMS_MCP_INVOCATION_STALE_SECONDS` 仍处于 `running` 的记录。

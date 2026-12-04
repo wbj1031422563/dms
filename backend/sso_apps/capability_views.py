@@ -12,7 +12,7 @@ from sso_apps.serializers import (
     SsoAppCapabilitySerializer,
     SsoAppCapabilityInvocationSerializer,
 )
-from sso_apps.visibility import visible_sso_apps
+from sso_apps.visibility import visible_sso_capabilities
 from sso_apps.capability_executor import SubsystemApiError, call_readonly_capability
 
 
@@ -173,12 +173,7 @@ class SsoAppCapabilityViewSet(SoftDeleteViewSet):
     def catalog(self, request):
         """向 Agent/MCP 提供已审核、已启用的低敏能力目录，不执行任何 API。"""
         queryset = self.get_queryset()
-        if not (
-            getattr(request.user, "is_superuser", False)
-            or getattr(request.user, "is_staff", False)
-        ):
-            visible_apps = visible_sso_apps(request.user)
-            queryset = queryset.filter(app_id__in=visible_apps.values("id"))
+        queryset = visible_sso_capabilities(queryset, request.user)
         return DetailResponse(data={
             "generated_at": timezone.now().isoformat(),
             "summary": build_capability_catalog_summary(queryset=queryset),

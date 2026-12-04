@@ -50,3 +50,25 @@ def visible_sso_apps(user):
     if role_ids:
         visible_q |= Q(scope_type=1, target_role__id__in=role_ids)
     return qs.filter(visible_q).distinct().order_by("sort", "id")
+
+
+def visible_sso_capabilities(queryset, user):
+    """Return capabilities the user can discover and invoke.
+
+    Capability scope can only narrow the owning application's visibility; it
+    never grants access to an application that the user cannot see.
+    """
+
+    if user is not None and getattr(user, "is_authenticated", False) and (
+        getattr(user, "is_superuser", False) or getattr(user, "is_staff", False)
+    ):
+        return queryset
+
+    role_ids = list(user.role.values_list("id", flat=True)) if user is not None and getattr(user, "is_authenticated", False) else []
+    org_ids = user_org_ids(user)
+    scope_q = Q(access_scope="inherit_app") | Q(access_scope="all")
+    if role_ids:
+        scope_q |= Q(access_scope="role", target_role__id__in=role_ids)
+    if org_ids:
+        scope_q |= Q(access_scope="dept", target_dept__id__in=org_ids)
+    return queryset.filter(app_id__in=visible_sso_apps(user).values("id")).filter(scope_q).distinct()

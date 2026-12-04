@@ -66,6 +66,13 @@
           <small>{{ row.audit_required ? '记录审计' : '不记录审计' }}</small>
         </template>
       </el-table-column>
+      <el-table-column label="调用范围" min-width="150">
+        <template #default="{ row }">
+          <el-tag size="small" effect="plain">{{ row.access_scope_label || scopeLabel(row.access_scope) }}</el-tag>
+          <small v-if="row.access_scope === 'role'">{{ (row.target_role_names || []).join('、') || '未配置角色' }}</small>
+          <small v-else-if="row.access_scope === 'dept'">{{ (row.target_dept_names || []).join('、') || '未配置部门' }}</small>
+        </template>
+      </el-table-column>
       <el-table-column label="操作" fixed="right" width="310">
         <template #default="{ row }">
           <el-button v-if="row.review_status === 'approved' && row.is_enabled && row.method === 'GET' && row.operation === 'read'" link type="success" @click="openProbe(row)">试调用</el-button>
@@ -167,6 +174,22 @@
           <el-col :span="8"><el-form-item label="能力版本"><el-input v-model="form.version" placeholder="v1" /></el-form-item></el-col>
           <el-col :span="8"><el-form-item label="确认策略"><el-switch v-model="form.requires_confirmation" active-text="需确认" /></el-form-item></el-col>
         </el-row>
+        <el-form-item label="调用范围" required>
+          <el-select v-model="form.access_scope" class="capability-center__full" @change="handleScopeChange">
+            <el-option label="继承系统入口范围" value="inherit_app" />
+            <el-option label="系统可见用户" value="all" />
+            <el-option label="指定角色" value="role" />
+            <el-option label="指定部门" value="dept" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="form.access_scope === 'role'" label="可调用角色" required>
+          <el-select v-model="form.target_role" class="capability-center__full" multiple filterable collapse-tags placeholder="选择本地角色">
+            <el-option v-for="role in localRoles" :key="role.id" :label="`${role.name} · ${role.key}`" :value="role.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="form.access_scope === 'dept'" label="可调用部门" required>
+          <el-tree-select v-model="form.target_dept" class="capability-center__full" :data="localDepts" node-key="id" filterable multiple check-strictly collapse-tags :props="{ label: 'name', value: 'id', children: 'children' }" placeholder="选择本地部门" />
+        </el-form-item>
         <el-form-item label="执行约束">
           <el-space wrap>
             <el-checkbox v-model="form.idempotency_required">要求幂等键</el-checkbox>
@@ -197,12 +220,15 @@ import {
   RejectCapability,
   SubmitCapabilityReview,
   GetCapabilityInvocations,
+  GetLocalIAMOptions,
 } from './api';
 import { GetList } from './api';
 
 const loading = ref(false);
 const saving = ref(false);
 const apps = ref<any[]>([]);
+const localRoles = ref<any[]>([]);
+const localDepts = ref<any[]>([]);
 const capabilities = ref<any[]>([]);
 const invocations = ref<any[]>([]);
 const invocationsLoading = ref(false);
@@ -233,6 +259,9 @@ const emptyForm = () => ({
   version: 'v1',
   input_schema_text: '{}',
   output_schema_text: '{}',
+  access_scope: 'inherit_app',
+  target_role: [] as number[],
+  target_dept: [] as number[],
 });
 const form = reactive(emptyForm());
 
@@ -278,6 +307,9 @@ function openEdit(row: any) {
     version: row.version || 'v1',
     input_schema_text: JSON.stringify(row.input_schema || {}, null, 2),
     output_schema_text: JSON.stringify(row.output_schema || {}, null, 2),
+    access_scope: row.access_scope || 'inherit_app',
+    target_role: row.target_role || [],
+    target_dept: row.target_dept || [],
   });
   dialogVisible.value = true;
 }
@@ -294,6 +326,33 @@ function handleOperationChange(value: string) {
     form.idempotency_required = true;
     form.audit_required = true;
   }
+}
+
+function handleScopeChange(value: string) {
+  if (value !== 'role') form.target_role = [];
+  if (value !== 'dept') form.target_dept = [];
+}
+
+function scopeLabel(value: string) {
+  return ({ inherit_app: '继承系统入口范围', all: '系统可见用户', role: '指定角色', dept: '指定部门' } as Record<string, string>)[value] || '未配置';
+}
+
+function buildDeptTree(items: any[]) {
+  const nodes = items.map((item) => ({ ...item, children: [] as any[] }));
+  const byId = new Map(nodes.map((item) => [item.id, item]));
+  const roots: any[] = [];
+  nodes.forEach((node) => {
+    const parent = byId.get(node.parent);
+    if (parent) parent.children.push(node);
+    else roots.push(node);
+  });
+  return roots;
+}
+
+async function loadIAMOptions() {
+  const responses: any[] = await GetLocalIAMOptions();
+  if (responses?.[0]?.code === 2000) localRoles.value = responses[0].data || [];
+  if (responses?.[1]?.code === 2000) localDepts.value = buildDeptTree(responses[1].data || []);
 }
 
 function openProbe(row: any) {
@@ -366,7 +425,7 @@ async function loadInvocations() {
 async function loadAll() {
   loading.value = true;
   try {
-    await Promise.all([loadApps(), loadCapabilities(), loadInvocations()]);
+    await Promise.all([loadApps(), loadCapabilities(), loadInvocations(), loadIAMOptions()]);
   } catch (error: any) {
     ElMessage.error(error?.msg || '能力目录加载失败');
   } finally {
@@ -398,6 +457,8 @@ async function save() {
   } catch (error: any) {
     return ElMessage.warning(error.message);
   }
+  if (form.access_scope === 'role' && !form.target_role.length) return ElMessage.warning('指定角色范围至少选择一个本地角色');
+  if (form.access_scope === 'dept' && !form.target_dept.length) return ElMessage.warning('指定部门范围至少选择一个本地部门');
   saving.value = true;
   try {
     const payload: any = {
@@ -415,6 +476,9 @@ async function save() {
       idempotency_required: form.idempotency_required,
       audit_required: form.audit_required,
       version: form.version.trim() || 'v1',
+      access_scope: form.access_scope,
+      target_role: form.target_role,
+      target_dept: form.target_dept,
       input_schema,
       output_schema,
     };

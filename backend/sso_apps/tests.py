@@ -7,7 +7,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from dvadmin.system.models import AuthAuditLog
+from dvadmin.system.models import AuthAuditLog, Role
 from portal.models import PortalPage
 
 from .management_summary import build_sso_management_summary
@@ -20,6 +20,7 @@ from .integration_summary import build_sso_integration_summary
 from .adapter_contract import build_data_adapter_contract
 from .target_alignment import build_internal_sso_alignment
 from .capability_executor import SubsystemApiError, call_readonly_capability, cleanup_stale_subsystem_api_invocations
+from .visibility import visible_sso_capabilities
 from agent_runtime.route_registry import build_assistant_route_catalog, find_readonly_subsystem_api_route, validate_assistant_route_request
 
 
@@ -774,6 +775,37 @@ class SsoCapabilityRegistryTests(TestCase):
 
         self.assertFalse(serializer.is_valid())
         self.assertTrue(serializer.errors)
+
+    def test_capability_scope_limits_catalog_to_role(self):
+        allowed_role = Role.objects.create(name="耗材查询角色", key="material_query_role")
+        allowed_user = get_user_model().objects.create(
+            username="material-query-user",
+            name="耗材查询用户",
+            is_active=True,
+        )
+        allowed_user.role.add(allowed_role)
+        denied_user = get_user_model().objects.create(
+            username="material-denied-user",
+            name="无权限用户",
+            is_active=True,
+        )
+        capability = SsoAppCapability.objects.create(
+            app=self.app,
+            code="material.inventory.role-scoped",
+            name="按角色查询耗材库存",
+            path="/api/materials/inventory",
+            access_scope="role",
+            review_status="approved",
+            is_enabled=True,
+        )
+        capability.target_role.add(allowed_role)
+
+        self.assertTrue(visible_sso_capabilities(SsoAppCapability.objects.all(), allowed_user).filter(id=capability.id).exists())
+        self.assertFalse(visible_sso_capabilities(SsoAppCapability.objects.all(), denied_user).filter(id=capability.id).exists())
+        allowed_routes = build_assistant_route_catalog(allowed_user, limit=500)
+        denied_routes = build_assistant_route_catalog(denied_user, limit=500)
+        self.assertTrue(any(item["code"] == "subsystem.api.material.inventory.role-scoped" for item in allowed_routes["routes"]))
+        self.assertFalse(any(item["code"] == "subsystem.api.material.inventory.role-scoped" for item in denied_routes["routes"]))
 
     def test_review_flow_and_runtime_catalog_only_exposes_enabled_approved(self):
         response = self.client.post(

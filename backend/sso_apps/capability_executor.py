@@ -18,7 +18,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from sso_apps.models import SsoAppCapability, SsoAppCapabilityInvocation
-from sso_apps.visibility import visible_sso_apps
+from sso_apps.visibility import visible_sso_capabilities
 
 
 logger = logging.getLogger(__name__)
@@ -193,8 +193,7 @@ def _resolve_capability(user, capability_code: str) -> SsoAppCapability:
         app__is_enabled=True,
         app__is_deleted=False,
     )
-    if not (getattr(user, "is_superuser", False) or getattr(user, "is_staff", False)):
-        queryset = queryset.filter(app_id__in=visible_sso_apps(user).values("id"))
+    queryset = visible_sso_capabilities(queryset, user)
     capability = queryset.first()
     if capability is None:
         raise SubsystemApiError("SUBSYSTEM_API_NOT_AUTHORIZED", "当前用户没有可用的已审核只读 API 能力")

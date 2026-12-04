@@ -26,7 +26,7 @@ from agent_registry.models import McpTool
 from agent_registry.permissions import is_agent_registry_admin
 from dvadmin.system.menu_visibility import authorized_web_menus
 from sso_apps.models import SsoAppCapability
-from sso_apps.visibility import visible_sso_apps
+from sso_apps.visibility import visible_sso_capabilities
 
 
 _HIDDEN_SCHEMA_KEYS = {"default", "example", "examples", "const"}
@@ -353,7 +353,7 @@ def _dynamic_subsystem_api_routes(user) -> list[dict[str, Any]]:
         .order_by("app__sort", "sort", "id")
     )
     if not is_agent_registry_admin(user):
-        queryset = queryset.filter(app_id__in=visible_sso_apps(user).values("id"))
+        queryset = visible_sso_capabilities(queryset, user)
     routes = []
     for capability in queryset:
         code = _subsystem_api_route_code(capability)
@@ -632,7 +632,9 @@ def find_readonly_subsystem_api_route(user, route_code: str):
             app__is_deleted=False,
         ).first()
         if capability is not None:
-            if not is_agent_registry_admin(user) and not visible_sso_apps(user).filter(id=capability.app_id).exists():
+            if not is_agent_registry_admin(user) and not visible_sso_capabilities(
+                SsoAppCapability.objects.filter(id=capability.id), user
+            ).exists():
                 return None
             return route, capability
     return None

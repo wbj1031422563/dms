@@ -30,6 +30,8 @@ def build_capability_catalog(*, queryset=None):
             "path": capability.path,
             "operation": capability.operation,
             "risk_level": capability.risk_level,
+            "access_scope": capability.access_scope,
+            "access_scope_label": capability.get_access_scope_display(),
             "requires_confirmation": capability.requires_confirmation,
             "permission_code": capability.permission_code,
             "timeout_seconds": capability.timeout_seconds,

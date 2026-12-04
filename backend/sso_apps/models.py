@@ -281,6 +281,12 @@ class SsoAppCapability(SoftDeleteCoreModel):
         ("approved", "已审核"),
         ("rejected", "已驳回"),
     )
+    ACCESS_SCOPE_CHOICES = (
+        ("inherit_app", "继承系统入口范围"),
+        ("all", "系统可见用户"),
+        ("role", "指定角色"),
+        ("dept", "指定部门"),
+    )
 
     app = models.ForeignKey(
         to=SsoAppLink,
@@ -288,6 +294,30 @@ class SsoAppCapability(SoftDeleteCoreModel):
         on_delete=models.CASCADE,
         db_constraint=False,
         verbose_name="所属系统",
+    )
+    access_scope = models.CharField(
+        max_length=16,
+        choices=ACCESS_SCOPE_CHOICES,
+        default="inherit_app",
+        db_index=True,
+        verbose_name="调用范围",
+        help_text="继承系统入口范围或进一步限制到角色/部门；不扩大系统入口可见范围",
+    )
+    target_dept = models.ManyToManyField(
+        to="system.Dept",
+        blank=True,
+        db_constraint=False,
+        related_name="sso_capability_target_depts",
+        verbose_name="可调用部门",
+        db_table=table_prefix + "sso_app_capability_target_dept",
+    )
+    target_role = models.ManyToManyField(
+        to="system.Role",
+        blank=True,
+        db_constraint=False,
+        related_name="sso_capability_target_roles",
+        verbose_name="可调用角色",
+        db_table=table_prefix + "sso_app_capability_target_role",
     )
     code = models.CharField(
         max_length=128,
