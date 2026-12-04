@@ -104,6 +104,15 @@ class ProcessActionExecutorTests(TestCase):
                 return {"ticket": "T-1", "access_token": "must-not-leak"}
 
         request.return_value = Response()
+        preview = execute_process_action(
+            self.user,
+            action.action_code,
+            {"subject": "预检", "password": "preview-secret"},
+            dry_run=True,
+        )
+        self.assertEqual(preview["status"], "preview")
+        request.assert_not_called()
+
         result = execute_process_action(
             self.user,
             action.action_code,
@@ -119,6 +128,14 @@ class ProcessActionExecutorTests(TestCase):
         self.assertEqual(request.call_args.kwargs["json"], {"subject": "测试", "password": "input-secret"})
         self.assertFalse(request.call_args.kwargs["allow_redirects"])
         self.assertEqual(request.call_args.kwargs["timeout"], 20)
+
+    def test_dry_run_rejects_unregistered_domain_adapter(self):
+        action = self._action(code="demo.adapter.preflight")
+
+        with self.assertRaises(ActionExecutionError) as raised:
+            execute_process_action(self.user, action.action_code, {"value": "预检"}, dry_run=True)
+
+        self.assertEqual(raised.exception.code, "ACTION_ADAPTER_NOT_REGISTERED")
 
     @override_settings(
         AGENT_ACTION_REST_ROUTES={"tests.rest_action_unconfigured": {"method": "POST", "url": "https://api.example.test/submit"}},

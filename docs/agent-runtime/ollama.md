@@ -149,6 +149,7 @@ action_code
 通用执行接口：
 
 - `POST /api/agent-runtime/actions/execute/`：执行或试运行已授权动作；请求体包含 `action_code`、`input`、`confirmation_phrase`、`idempotency_key` 和可选 `dry_run`。
+- `dry_run=true` 会重新校验当前用户授权、输入契约和适配器登记；它不会访问 REST/MCP 上游、调用领域服务，也不会创建业务执行记录。
 - `GET /api/agent-runtime/action-executions/`：按当前用户查看执行记录；超级管理员可用于能力中心审计全部执行记录。
 - `GET /api/agent-runtime/action-executions/<execution_id>/`：读取当前用户自己的动作执行记录，适合断线恢复和审计页面。
 

@@ -246,7 +246,7 @@ def _domain_service(action, payload: dict[str, Any], user) -> Any:
     raise ActionExecutionError("ACTION_ADAPTER_NOT_REGISTERED", "当前领域服务动作尚未登记执行适配器。")
 
 
-def _rest_route(action, payload: dict[str, Any], user, execution_id: str) -> Any:
+def _rest_route_config(action) -> tuple[dict[str, Any], str, str, float]:
     route = _configured_handlers("AGENT_ACTION_REST_ROUTES").get(action.executor_ref)
     if not isinstance(route, dict):
         raise ActionExecutionError("ACTION_ROUTE_NOT_CONFIGURED", "当前 REST 动作没有配置受控路由。")
@@ -275,15 +275,51 @@ def _rest_route(action, payload: dict[str, Any], user, execution_id: str) -> Any
     method = str(route.get("method") or "POST").upper()
     if method not in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
         raise ActionExecutionError("ACTION_ROUTE_INVALID", "REST 动作只允许 GET、POST、PUT、PATCH 或 DELETE。")
-    headers = {"Content-Type": "application/json", "X-DMS-Agent-User-ID": str(user.id), "X-DMS-Action-Code": action.action_code, "X-DMS-Execution-ID": execution_id}
-    configured_headers = route.get("headers")
-    if isinstance(configured_headers, dict):
-        headers.update({str(key): str(value) for key, value in configured_headers.items()})
     try:
         configured_timeout = max(float(getattr(settings, "AGENT_ACTION_REST_TIMEOUT_SECONDS", 20)), 1)
         route_timeout = max(float(route.get("timeout_seconds") or configured_timeout), 1)
     except (TypeError, ValueError) as exc:
         raise ActionExecutionError("ACTION_ROUTE_INVALID", "REST 动作超时配置不是有效数字。") from exc
+    return route, route_url, method, min(route_timeout, configured_timeout)
+
+
+def _validate_action_adapter(action) -> None:
+    """Validate adapter registration without invoking a remote or business target."""
+    if action.executor_type == "domain_service":
+        builtins = {
+            "agent_runtime.assistant.flow_start",
+            "agent_runtime.assistant.draft_save",
+            "business_flow.modules.office_supplies.services.submit_requisition_for_agent",
+        }
+        if action.executor_ref not in builtins and not callable(_configured_handlers("AGENT_ACTION_DOMAIN_HANDLERS").get(action.executor_ref)):
+            raise ActionExecutionError("ACTION_ADAPTER_NOT_REGISTERED", "当前领域服务动作尚未登记执行适配器。")
+        return
+    if action.executor_type == "rest_api":
+        _rest_route_config(action)
+        return
+    if action.executor_type == "mcp_tool":
+        if not action.mcp_tool_id or not action.mcp_tool:
+            raise ActionExecutionError("ACTION_MCP_NOT_BOUND", "当前动作没有绑定 MCP 工具。")
+        if action.mcp_tool.status != "enabled":
+            raise ActionExecutionError("ACTION_MCP_DISABLED", "绑定的 MCP 工具尚未启用。")
+        server = getattr(action.mcp_tool, "server", None)
+        if server is None or server.status != "active":
+            raise ActionExecutionError("ACTION_MCP_SERVER_INACTIVE", "绑定的 MCP 服务尚未启用。")
+        return
+    if action.executor_type == "agent_route":
+        handler = _configured_handlers("AGENT_ACTION_ROUTE_HANDLERS").get(action.executor_ref or action.route_code)
+        if not callable(handler):
+            raise ActionExecutionError("ACTION_ROUTE_NOT_REGISTERED", "当前 Agent 路由尚未登记执行适配器。")
+        return
+    raise ActionExecutionError("ACTION_EXECUTOR_UNSUPPORTED", "当前动作执行方式暂不支持。")
+
+
+def _rest_route(action, payload: dict[str, Any], user, execution_id: str) -> Any:
+    route, route_url, method, timeout = _rest_route_config(action)
+    headers = {"Content-Type": "application/json", "X-DMS-Agent-User-ID": str(user.id), "X-DMS-Action-Code": action.action_code, "X-DMS-Execution-ID": execution_id}
+    configured_headers = route.get("headers")
+    if isinstance(configured_headers, dict):
+        headers.update({str(key): str(value) for key, value in configured_headers.items()})
     try:
         response = requests.request(
             method,
@@ -292,7 +328,7 @@ def _rest_route(action, payload: dict[str, Any], user, execution_id: str) -> Any
             json=payload if method != "GET" else None,
             headers=headers,
             allow_redirects=False,
-            timeout=min(route_timeout, configured_timeout),
+            timeout=timeout,
         )
     except requests.RequestException as exc:
         raise ActionExecutionError("ACTION_ROUTE_UNAVAILABLE", "REST 动作目标暂时不可用。") from exc
@@ -391,6 +427,7 @@ def execute_process_action(
     safe_payload = _safe_output(payload)
     validate_action_payload(action.input_schema or {}, payload)
     if dry_run:
+        _validate_action_adapter(action)
         return {
             "status": "preview",
             "action": descriptor,

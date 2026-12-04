@@ -267,7 +267,7 @@
 								<div class="agent-center__meta"><span>动作阶段：{{ actionKindLabel(action.action_kind) }}</span><span>子系统：{{ action.system_code }}</span><span>子流程：{{ action.flow_code || '未绑定' }}</span><span>路由：{{ action.route_code || '运行时默认' }}</span><span>授权 {{ action.grant_count }} 条</span></div>
 								<div class="agent-center__tool-tags"><el-tag size="small" :type="riskType(action.risk_level)">{{ riskLabel(action.risk_level) }}</el-tag><el-tag size="small" type="info">{{ executorLabel(action.executor_type) }}</el-tag><el-tag v-if="action.agent_name" size="small" type="success">Agent：{{ action.agent_name }}</el-tag><el-tag v-if="action.mcp_tool_name" size="small" type="warning">MCP：{{ action.mcp_tool_name }}</el-tag><el-tag v-else-if="action.allow_agent" size="small" type="success">Agent 可调用</el-tag></div>
 								<div class="agent-center__grant-tags"><el-tag v-for="grant in action.grants" :key="grant.id" size="small" effect="plain" :type="grant.effect === 'allow' ? 'success' : 'danger'">{{ grant.effect === 'allow' ? '允许' : '禁止' }} · {{ grant.subject_label }} {{ grant.subject_key }}</el-tag></div>
-								<div class="agent-center__action-footer"><span>确认：{{ action.confirmation_policy?.phrase || '按策略确认' }}</span><el-button link type="primary" @click="openGrantDialog(action)">添加授权</el-button></div>
+								<div class="agent-center__action-footer"><span>确认：{{ action.confirmation_policy?.phrase || '按策略确认' }}</span><div><el-button v-if="action.status === 'published' && action.is_enabled" link type="success" @click="openActionPreview(action)">动作预检</el-button><el-button link type="primary" @click="openGrantDialog(action)">添加授权</el-button></div></div>
 							</article>
 						</div>
 					</el-tab-pane>
@@ -396,6 +396,25 @@
 			<template #footer><el-button @click="toolInvokeDialogVisible = false">关闭</el-button><el-button type="success" :loading="toolInvokeLoading" @click="submitToolInvoke">执行只读验证</el-button></template>
 		</el-dialog>
 
+		<el-dialog v-model="actionPreviewDialogVisible" title="流程动作预检" width="820px" destroy-on-close>
+			<template v-if="actionPreviewAction">
+				<el-alert title="只做本地预检，不会调用远程接口或写入业务数据" description="预检会重新检查当前登录用户的动作授权、输入 Schema 和适配器配置，并展示确认策略；远程 REST、MCP 和领域服务均不会被执行。" type="info" :closable="false" show-icon />
+				<el-descriptions :column="2" border size="small" class="agent-center__preview-meta">
+					<el-descriptions-item label="动作"><strong>{{ actionPreviewAction.name }}</strong></el-descriptions-item>
+					<el-descriptions-item label="风险"><el-tag size="small" :type="riskType(actionPreviewAction.risk_level)">{{ riskLabel(actionPreviewAction.risk_level) }}</el-tag></el-descriptions-item>
+					<el-descriptions-item label="动作编码"><code>{{ actionPreviewAction.action_code }}</code></el-descriptions-item>
+					<el-descriptions-item label="执行方式">{{ executorLabel(actionPreviewAction.executor_type) }}</el-descriptions-item>
+					<el-descriptions-item label="确认策略" :span="2">{{ actionPreviewAction.confirmation_policy?.phrase || '只读动作无需确认，其他动作按 Runtime 策略确认' }}</el-descriptions-item>
+				</el-descriptions>
+				<el-row :gutter="16" class="agent-center__preview-grid">
+					<el-col :span="14"><h4>预检输入 JSON</h4><el-input v-model="actionPreviewInputText" type="textarea" :rows="12" spellcheck="false" /></el-col>
+					<el-col :span="10"><h4>登记的输入结构</h4><pre>{{ prettyJson(actionPreviewAction.input_schema || {}) }}</pre></el-col>
+				</el-row>
+				<div v-if="actionPreviewResult" class="agent-center__preview-result"><h4>预检结果</h4><pre>{{ prettyJson(actionPreviewResult) }}</pre></div>
+			</template>
+			<template #footer><el-button @click="actionPreviewDialogVisible = false">关闭</el-button><el-button type="success" :loading="actionPreviewLoading" @click="submitActionPreview">执行预检</el-button></template>
+		</el-dialog>
+
 		<el-dialog v-model="executionDialogVisible" title="动作执行详情" width="720px" destroy-on-close>
 			<template v-if="executionDetail">
 				<el-descriptions :column="2" border size="small">
@@ -467,7 +486,7 @@ import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getMcpInvocations, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, type AgentDefinition, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type SubsystemApiInvocation } from '/@/api/agentRegistry';
-import { cancelAgentRunAsAdmin, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAssistantRouteCatalog, getAgentRuntimeDiagnostics, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AssistantRoute, type AgentRuntimeDiagnostics, type OllamaProbe } from '/@/api/agentRuntime';
+import { cancelAgentRunAsAdmin, executeAgentAction, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAssistantRouteCatalog, getAgentRuntimeDiagnostics, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AssistantRoute, type AgentRuntimeDiagnostics, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
 const saving = ref(false);
@@ -532,6 +551,11 @@ const toolInvokeLoading = ref(false);
 const toolInvokeResult = ref<Record<string, unknown> | null>(null);
 const toolInvokeArguments = ref('{}');
 const toolInvokeTool = ref<McpTool | null>(null);
+const actionPreviewAction = ref<ProcessAction | null>(null);
+const actionPreviewDialogVisible = ref(false);
+const actionPreviewLoading = ref(false);
+const actionPreviewInputText = ref('{}');
+const actionPreviewResult = ref<Record<string, unknown> | null>(null);
 const agentFormRef = ref<FormInstance>();
 const serverFormRef = ref<FormInstance>();
 const actionFormRef = ref<FormInstance>();
@@ -586,6 +610,34 @@ function setOptionalEndpointWarning(key: string, label: string, error: any) {
 function clearOptionalEndpointWarning(key: string) {
 	delete optionalEndpointWarnings[key];
 	optionalEndpointWarning.value = Object.values(optionalEndpointWarnings).join(' ');
+}
+
+function openActionPreview(action: ProcessAction) {
+	actionPreviewAction.value = action;
+	actionPreviewInputText.value = '{}';
+	actionPreviewResult.value = null;
+	actionPreviewDialogVisible.value = true;
+}
+
+async function submitActionPreview() {
+	if (!actionPreviewAction.value) return;
+	let input: Record<string, unknown>;
+	try {
+		const parsed = JSON.parse(actionPreviewInputText.value || '{}');
+		if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error('not-object');
+		input = parsed;
+	} catch {
+		ElMessage.warning('预检输入必须是 JSON 对象');
+		return;
+	}
+	actionPreviewLoading.value = true;
+	try {
+		const response = await executeAgentAction({ action_code: actionPreviewAction.value.action_code, input, dry_run: true });
+		actionPreviewResult.value = response.data || {};
+		ElMessage.success('动作预检完成，未执行实际动作');
+	} catch (error: any) {
+		ElMessage.error(error?.msg || '动作预检失败');
+	} finally { actionPreviewLoading.value = false; }
 }
 
 async function loadDiagnostics() {
@@ -970,6 +1022,10 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__run-summary strong { display: block; margin-top: 5px; color: var(--el-text-color-primary); font-size: 22px; }
 .agent-center__run-summary strong.is-warning { color: var(--el-color-warning); }
 .agent-center__run-summary strong.is-danger { color: var(--el-color-danger); }
+.agent-center__preview-meta { margin: 16px 0; }
+.agent-center__preview-grid h4, .agent-center__preview-result h4 { margin: 0 0 8px; color: var(--el-text-color-primary); font-size: 14px; }
+.agent-center__preview-grid pre, .agent-center__preview-result pre { min-height: 160px; max-height: 320px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); color: var(--el-text-color-regular); font-family: Consolas, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+.agent-center__preview-result { margin-top: 16px; }
 .agent-center__grant-tags { min-height: 24px; }
 .agent-center__action-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__server-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
