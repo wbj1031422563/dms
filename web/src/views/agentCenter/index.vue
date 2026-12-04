@@ -219,6 +219,30 @@
 						</el-table>
 					</el-tab-pane>
 
+					<el-tab-pane label="子系统 API 审计" name="subsystemInvocations">
+						<div class="agent-center__tabbar">
+							<div><h2>子系统 API 调用审计</h2><span>查看已审核只读 API 的调用状态、目标系统和脱敏结果摘要</span></div>
+							<el-button plain :loading="subsystemInvocationsLoading" @click="loadSubsystemInvocations">刷新审计</el-button>
+						</div>
+						<div class="agent-center__audit-filters">
+							<el-select v-model="subsystemStatusFilter" clearable placeholder="全部状态" @change="loadSubsystemInvocations">
+								<el-option label="执行中" value="running" /><el-option label="已完成" value="completed" /><el-option label="已失败" value="failed" /><el-option label="已超时" value="timeout" />
+							</el-select>
+							<el-input v-model="subsystemCapabilityFilter" clearable placeholder="按能力编码筛选" @keyup.enter="loadSubsystemInvocations" />
+							<span class="agent-center__audit-count">当前显示 {{ subsystemInvocations.length }} 条</span>
+						</div>
+						<el-empty v-if="!subsystemInvocations.length" description="暂无子系统 API 调用记录" :image-size="72" />
+						<el-table v-else :data="subsystemInvocations" border class="agent-center__executions" size="small" @row-click="openSubsystemInvocationDetail">
+							<el-table-column label="能力 / 系统" min-width="250"><template #default="{ row }"><strong>{{ row.capability_name }}</strong><small>{{ row.system_code || row.app_name }} / {{ row.capability_code }}</small></template></el-table-column>
+							<el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small" :type="subsystemInvocationStatusType(row.status)">{{ subsystemInvocationStatusLabel(row.status) }}</el-tag></template></el-table-column>
+							<el-table-column label="来源 / 调用人" width="160"><template #default="{ row }"><div>{{ subsystemInvocationSourceLabel(row.source) }}</div><small>{{ row.actor_name || '系统调用' }}</small></template></el-table-column>
+							<el-table-column label="HTTP / 耗时" width="120"><template #default="{ row }">{{ row.result?.status_code || '—' }} / {{ row.duration_ms == null ? '—' : `${row.duration_ms} ms` }}</template></el-table-column>
+							<el-table-column label="结果 / 错误" min-width="220"><template #default="{ row }"><span v-if="row.error_message" class="agent-center__execution-error">{{ row.error_code }} · {{ row.error_message }}</span><code v-else>{{ compactJson(row.result) }}</code></template></el-table-column>
+							<el-table-column label="开始时间" width="170"><template #default="{ row }">{{ formatTime(row.started_at || row.create_datetime) }}</template></el-table-column>
+							<el-table-column label="操作" width="90" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openSubsystemInvocationDetail(row)">详情</el-button></template></el-table-column>
+						</el-table>
+					</el-tab-pane>
+
 					<el-tab-pane label="流程动作" name="actions">
 						<div class="agent-center__tabbar">
 							<div><h2>流程动作与授权</h2><span>把子系统、子流程和可执行动作登记成统一策略单元</span></div>
@@ -383,6 +407,27 @@
 			<template #footer><el-button @click="executionDialogVisible = false">关闭</el-button><el-button v-if="executionDetail?.status === 'failed'" type="danger" :loading="retryingExecutionId === executionDetail.execution_id" @click="retryExecution(executionDetail)">使用新幂等键重试</el-button></template>
 		</el-dialog>
 
+		<el-dialog v-model="subsystemInvocationDialogVisible" title="子系统 API 调用详情" width="780px" destroy-on-close>
+			<template v-if="subsystemInvocationDetail">
+				<el-descriptions :column="2" border size="small">
+					<el-descriptions-item label="能力"><strong>{{ subsystemInvocationDetail.capability_name }}</strong></el-descriptions-item>
+					<el-descriptions-item label="状态"><el-tag size="small" :type="subsystemInvocationStatusType(subsystemInvocationDetail.status)">{{ subsystemInvocationStatusLabel(subsystemInvocationDetail.status) }}</el-tag></el-descriptions-item>
+					<el-descriptions-item label="能力编码"><code>{{ subsystemInvocationDetail.capability_code }}</code></el-descriptions-item>
+					<el-descriptions-item label="目标系统">{{ subsystemInvocationDetail.app_name }}（{{ subsystemInvocationDetail.system_code || '未登记编码' }}）</el-descriptions-item>
+					<el-descriptions-item label="调用标识" :span="2"><code>{{ subsystemInvocationDetail.invocation_id }}</code></el-descriptions-item>
+					<el-descriptions-item label="Agent 运行标识" :span="2"><code>{{ subsystemInvocationDetail.run_id || '—' }}</code></el-descriptions-item>
+					<el-descriptions-item label="HTTP 状态">{{ subsystemInvocationDetail.result?.status_code || '—' }}</el-descriptions-item>
+					<el-descriptions-item label="耗时">{{ subsystemInvocationDetail.duration_ms == null ? '—' : `${subsystemInvocationDetail.duration_ms} ms` }}</el-descriptions-item>
+				</el-descriptions>
+				<el-alert v-if="subsystemInvocationDetail.error_message" class="agent-center__detail-alert" :title="subsystemInvocationDetail.error_message" :description="subsystemInvocationDetail.error_code" type="error" show-icon :closable="false" />
+				<div class="agent-center__execution-detail-grid">
+					<div><h4>脱敏输入</h4><pre>{{ prettyJson(subsystemInvocationDetail.arguments) }}</pre></div>
+					<div><h4>结果摘要</h4><pre>{{ prettyJson(subsystemInvocationDetail.result) }}</pre></div>
+				</div>
+			</template>
+			<template #footer><el-button @click="subsystemInvocationDialogVisible = false">关闭</el-button></template>
+		</el-dialog>
+
 		<el-dialog v-model="runDialogVisible" title="Agent Runtime 运行详情" width="820px" destroy-on-close>
 			<template v-if="runDetail">
 				<el-descriptions :column="3" border size="small">
@@ -413,7 +458,7 @@
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getMcpInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, type AgentDefinition, type McpInvocation, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
+import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getMcpInvocations, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, type AgentDefinition, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type SubsystemApiInvocation } from '/@/api/agentRegistry';
 import { cancelAgentRunAsAdmin, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAssistantRouteCatalog, getAgentRuntimeDiagnostics, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AssistantRoute, type AgentRuntimeDiagnostics, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
@@ -441,6 +486,7 @@ const actions = ref<ProcessAction[]>([]);
 const executions = ref<AgentActionExecution[]>([]);
 const runs = ref<AgentRun[]>([]);
 const mcpInvocations = ref<McpInvocation[]>([]);
+const subsystemInvocations = ref<SubsystemApiInvocation[]>([]);
 const executionsLoading = ref(false);
 const executionStatusFilter = ref('');
 const executionActionFilter = ref('');
@@ -456,9 +502,14 @@ const lastRunRefreshAt = ref<string | null>(null);
 const mcpInvocationsLoading = ref(false);
 const mcpStatusFilter = ref('');
 const mcpSourceFilter = ref('');
+const subsystemInvocationsLoading = ref(false);
+const subsystemStatusFilter = ref('');
+const subsystemCapabilityFilter = ref('');
 const executionDetail = ref<AgentActionExecution | null>(null);
 const executionDialogVisible = ref(false);
 const retryingExecutionId = ref('');
+const subsystemInvocationDetail = ref<SubsystemApiInvocation | null>(null);
+const subsystemInvocationDialogVisible = ref(false);
 const summary = reactive({ agents: 0, published_agents: 0, mcp_servers: 0, enabled_tools: 0, process_actions: 0, published_actions: 0, running_runs: 0 });
 const catalogPolicy = reactive<Record<string, any>>({ health_summary: {} });
 const agentDialogVisible = ref(false);
@@ -510,6 +561,9 @@ function executionStatusType(status: string) { return status === 'completed' ? '
 function mcpInvocationStatusLabel(status: string) { return ({ running: '执行中', completed: '已完成', failed: '已失败', denied: '已拒绝', timeout: '已超时' } as Record<string, string>)[status] || status; }
 function mcpInvocationStatusType(status: string) { return status === 'completed' ? 'success' : status === 'denied' ? 'warning' : status === 'timeout' || status === 'failed' ? 'danger' : 'info'; }
 function mcpInvocationSourceLabel(source: string) { return ({ admin_invoke: '管理员验证', agent_runtime: 'Agent Runtime', process_action: '流程动作' } as Record<string, string>)[source] || source; }
+function subsystemInvocationStatusLabel(status: string) { return ({ running: '执行中', completed: '已完成', failed: '已失败', timeout: '已超时' } as Record<string, string>)[status] || status; }
+function subsystemInvocationStatusType(status: string) { return status === 'completed' ? 'success' : status === 'timeout' || status === 'failed' ? 'danger' : 'warning'; }
+function subsystemInvocationSourceLabel(source: string) { return ({ agent_runtime: 'Agent Runtime', admin_probe: '管理员验证', process_action: '流程动作' } as Record<string, string>)[source] || source; }
 function compactJson(value: Record<string, unknown>) { const text = JSON.stringify(value || {}); return text.length > 180 ? `${text.slice(0, 177)}...` : text; }
 function prettyJson(value: Record<string, unknown>) { return JSON.stringify(value || {}, null, 2); }
 function formatTime(value: string | null) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'; }
@@ -584,6 +638,28 @@ async function loadExecutions() {
 	} catch (error: any) {
 		ElMessage.error(error?.msg || '执行记录加载失败');
 	} finally { executionsLoading.value = false; }
+}
+
+async function loadSubsystemInvocations() {
+	subsystemInvocationsLoading.value = true;
+	try {
+		const response = await getSubsystemApiInvocations({
+			limit: 100,
+			status: subsystemStatusFilter.value || undefined,
+			capability_code: subsystemCapabilityFilter.value.trim() || undefined,
+			notifyError: false,
+		});
+		subsystemInvocations.value = response.data?.items || [];
+		clearOptionalEndpointWarning('subsystemInvocations');
+	} catch (error: any) {
+		subsystemInvocations.value = [];
+		setOptionalEndpointWarning('subsystemInvocations', '子系统 API 审计', error);
+	} finally { subsystemInvocationsLoading.value = false; }
+}
+
+function openSubsystemInvocationDetail(row: SubsystemApiInvocation) {
+	subsystemInvocationDetail.value = row;
+	subsystemInvocationDialogVisible.value = true;
 }
 
 async function loadRuns() {
@@ -806,7 +882,7 @@ async function submitToolPolicy() {
 }
 
 onMounted(() => {
-	void loadCatalog(); void loadDiagnostics(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); void loadRuns();
+	void loadCatalog(); void loadDiagnostics(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); void loadSubsystemInvocations(); void loadRuns();
 	runtimeRefreshTimer = window.setInterval(() => {
 		if (activeTab.value === 'runs' && !runsLoading.value) void loadRuns();
 	}, 30000);

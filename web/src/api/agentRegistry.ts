@@ -54,6 +54,28 @@ export interface McpInvocation {
 	create_datetime: string | null;
 }
 
+export interface SubsystemApiInvocation {
+	id: number;
+	invocation_id: string;
+	capability_code: string;
+	capability_name: string;
+	app_name: string;
+	system_code: string;
+	actor_name: string;
+	source: 'agent_runtime' | 'admin_probe' | 'process_action';
+	run_id: string;
+	request_id: string;
+	status: 'running' | 'completed' | 'failed' | 'timeout';
+	arguments: Record<string, unknown>;
+	result: Record<string, unknown>;
+	error_code: string;
+	error_message: string;
+	started_at: string | null;
+	completed_at: string | null;
+	duration_ms: number | null;
+	create_datetime: string | null;
+}
+
 export interface McpServer {
 	id: number;
 	server_code: string;
@@ -189,6 +211,16 @@ export function getMcpInvocations(params: { limit?: number; status?: string; sou
 	const { notifyError = true, ...query } = params;
 	return request<{ data: { items: McpInvocation[]; count: number; limit: number } }>({
 		url: '/api/agent-registry/mcp-invocations/',
+		method: 'get',
+		params: query,
+		notifyError,
+	});
+}
+
+export function getSubsystemApiInvocations(params: { limit?: number; status?: string; capability_code?: string; notifyError?: boolean } = {}) {
+	const { notifyError = true, ...query } = params;
+	return request<{ data: { items: SubsystemApiInvocation[]; count: number; limit: number } }>({
+		url: '/api/sso_capabilities/invocations/',
 		method: 'get',
 		params: query,
 		notifyError,
