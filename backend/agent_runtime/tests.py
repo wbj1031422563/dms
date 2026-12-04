@@ -1412,6 +1412,35 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(planned["policy"]["decision"], "preview_only")
         self.assertTrue(planned["policy"]["requires_confirmation"])
 
+    @override_settings(AGENT_PLANNER_ENABLED=False)
+    def test_page_capability_request_returns_controls_and_permission_scoped_routes(self):
+        page_context = {
+            "path": "/office_supply_catalog",
+            "title": "办公耗材台账",
+            "text": "耗材目录 查询 添加",
+            "interactive": [
+                {"key": "control-0", "index": 0, "role": "button", "name": "查询", "disabled": False},
+                {"key": "control-1", "index": 1, "role": "button", "name": "删除", "disabled": False},
+            ],
+        }
+        planned = plan_assistant_request("当前页面能做什么", {"page_context": page_context}, user=self.user)
+        self.assertEqual(planned["intent"], "page_capability", planned)
+        self.assertEqual(planned["policy"]["decision"], "allow")
+        self.assertEqual(planned["steps"][0]["tool"], "dms_page_capability_catalog")
+
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "当前页面能做什么", "page_context": page_context},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "page_capability")
+        self.assertEqual(result["cards"][0]["kind"], "page_capability")
+        self.assertEqual(result["cards"][0]["controls"][1]["risk_level"], "confirm")
+        self.assertTrue(any(item["intent"] == "office_supply_catalog" for item in result["cards"][0]["routes"]))
+
     @override_settings(AGENT_PLANNER_ENABLED=True, AGENT_PLANNER_MODE="hybrid", AGENT_EXECUTION_MODE="strict")
     @patch("agent_runtime.assistant.select_intent")
     def test_model_action_arguments_are_carried_into_the_verified_plan(self, select_intent):

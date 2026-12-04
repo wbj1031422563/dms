@@ -41,6 +41,12 @@
 										<pre>{{ card.content || '当前页面没有可展示的结构化内容。' }}</pre>
 										<small>只读取当前页面可见内容，不代表后台全量数据</small>
 									</article>
+									<article v-for="card in pageCapabilityCards(message.cards)" :key="`page-capability-${card.id || card.title}`" class="page-assistant__data-card page-assistant__capability-card">
+										<strong>{{ card.title || '当前页面能力清单' }}</strong>
+										<div v-if="card.routes?.length" class="page-assistant__capability-list"><span v-for="item in card.routes.slice(0, 8)" :key="item.code">{{ item.title }} · {{ item.risk_level === 'readonly' ? '只读' : '需确认' }}</span></div>
+										<div v-if="card.controls?.length" class="page-assistant__capability-list"><span v-for="item in card.controls.slice(0, 8)" :key="item.key">{{ item.name }} · {{ item.risk_level === 'readonly' ? '可定位' : '需确认' }}</span></div>
+										<small>已结合当前页面控件与权限目录整理，不会自动执行操作</small>
+									</article>
 									<article v-for="card in subsystemApiCards(message.cards)" :key="'subsystem-' + (card.id || card.route_code || card.capability_code)" class="page-assistant__data-card page-assistant__subsystem-card">
 										<strong>{{ card.title || '子系统 API 结果' }}</strong>
 										<pre>{{ prettyJson(card.data || card.content || {}) }}</pre>
@@ -164,7 +170,7 @@ function contextualMessage(message: string) {
 }
 
 function shouldCapturePageContext(message: string) {
-	return /(当前页面|页面结构|页面元素|页面快照|页面内容|页面诊断|控制台|网络请求|点击|点一下|按一下|按下|选择|勾选|展开|收起|关闭|刷新|重置|查询按钮|添加按钮|新增按钮|导出按钮|导入按钮|编辑按钮|查看按钮|删除按钮|多少|几根|几个|几支|剩余|库存|数量|台账|表格|列表)/i.test(message);
+	return /(当前页面|这个页面能做什么|页面能力|可用功能|页面有哪些功能|页面结构|页面元素|页面快照|页面内容|页面诊断|控制台|网络请求|点击|点一下|按一下|按下|选择|勾选|展开|收起|关闭|刷新|重置|查询按钮|添加按钮|新增按钮|导出按钮|导入按钮|编辑按钮|查看按钮|删除按钮|多少|几根|几个|几支|剩余|库存|数量|台账|表格|列表)/i.test(message);
 }
 
 function pageInteractiveElements(root: ParentNode) {
@@ -225,6 +231,9 @@ function pageControlCards(cards?: AssistantCard[]) {
 
 function pageDataCards(cards?: AssistantCard[]) {
 	return (cards || []).filter((card) => card.kind === 'page_data');
+}
+function pageCapabilityCards(cards?: AssistantCard[]) {
+	return (cards || []).filter((card) => card.kind === 'page_capability');
 }
 
 function subsystemApiCards(cards?: AssistantCard[]) {
@@ -518,6 +527,9 @@ onBeforeUnmount(() => {
 .page-assistant__data-card pre { max-height: 180px; margin: 0; padding: 7px 10px; overflow: auto; color: var(--el-text-color-primary); font-size: 11px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
 .page-assistant__data-card small { padding: 0 10px 8px; color: var(--el-text-color-secondary); }
 .page-assistant__subsystem-card { border-color: var(--el-color-success-light-5); background: var(--el-color-success-light-9); }
+.page-assistant__capability-card { border-color: var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); }
+.page-assistant__capability-list { display: grid; gap: 4px; padding: 7px 10px 0; }
+.page-assistant__capability-list span { padding: 5px 7px; border-radius: 6px; background: rgb(255 255 255 / 65%); color: var(--el-text-color-regular); line-height: 1.35; }
 .page-assistant__suggestions { display: flex; gap: 6px; padding: 10px 14px 4px; overflow-x: auto; }
 .page-assistant__suggestions button { flex: 0 0 auto; padding: 5px 9px; border: 1px solid var(--el-border-color); border-radius: 999px; background: var(--el-bg-color); color: var(--el-text-color-secondary); cursor: pointer; font-size: 11px; white-space: nowrap; }
 .page-assistant__suggestions button:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); }

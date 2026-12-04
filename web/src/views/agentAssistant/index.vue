@@ -54,7 +54,7 @@
 								<div v-if="message.cards?.length" class="assistant-card-list">
 									<template v-for="card in message.cards" :key="`${card.kind}-${card.id || card.source_code || card.title}`">
 										<button
-											v-if="card.kind !== 'knowledge_source'"
+												v-if="card.kind !== 'knowledge_source' && card.kind !== 'page_capability'"
 											class="assistant-result-card"
 											:class="{ 'is-actionable': isActionableCard(card) }"
 											:disabled="!isActionableCard(card)"
@@ -68,6 +68,15 @@
 											<el-icon v-if="isActionableCard(card)"><ArrowRight /></el-icon>
 										</button>
 									</template>
+								</div>
+								<div v-if="pageCapabilityCards(message.cards).length" class="assistant-page-capabilities">
+									<div class="assistant-mcp-results__header"><strong>当前页面能力</strong><small>页面上下文 · 权限目录 · 只读说明</small></div>
+									<article v-for="card in pageCapabilityCards(message.cards)" :key="`page-capability-${card.id || card.title}`" class="assistant-page-capabilities__card">
+										<strong>{{ card.title }}</strong>
+										<div class="assistant-page-capabilities__summary"><el-tag size="small" type="info">控件 {{ card.summary?.controls || 0 }}</el-tag><el-tag size="small" type="success">只读 {{ card.summary?.readonly_controls || 0 }}</el-tag><el-tag size="small" type="warning">需确认 {{ card.summary?.confirm_controls || 0 }}</el-tag><el-tag size="small" type="primary">能力 {{ card.summary?.capabilities || 0 }}</el-tag></div>
+										<div v-if="card.routes?.length" class="assistant-page-capabilities__list"><span v-for="item in card.routes" :key="item.code"><strong>{{ item.title }}</strong><small>{{ item.description }} · {{ item.risk_level === 'readonly' ? '只读' : '需确认' }}</small></span></div>
+										<div v-if="card.controls?.length" class="assistant-page-capabilities__list"><span v-for="item in card.controls" :key="item.key"><strong>{{ item.name }}</strong><small>{{ item.role }} · {{ item.disabled ? '已禁用' : item.risk_level === 'readonly' ? '可定位' : '需确认' }}</small></span></div>
+									</article>
 								</div>
 								<div v-if="mcpCards(message.cards).length" class="assistant-mcp-results">
 									<div class="assistant-mcp-results__header"><strong>页面 MCP 结果</strong><small>只读页面诊断内容</small></div>
@@ -322,7 +331,7 @@ const activityLabel = computed(() => {
 
 function sleep(milliseconds: number) { return new Promise((resolve) => window.setTimeout(resolve, milliseconds)); }
 function formatTime(value: Date) { return value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
-function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', navigation_suggestion: '↗', page_control: '点', page_data: '数', process_action: '流', process_action_execution: '✓', mcp_result: '页', subsystem_api_result: 'API', knowledge_source: '知', knowledge_dataset: '库', knowledge_chat: '聊', knowledge_document: '文', gallery_album: '册', gallery_image: '图' } as Record<string, string>)[kind] || '•'; }
+function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', navigation_suggestion: '↗', page_capability: '能', page_control: '点', page_data: '数', process_action: '流', process_action_execution: '✓', mcp_result: '页', subsystem_api_result: 'API', knowledge_source: '知', knowledge_dataset: '库', knowledge_chat: '聊', knowledge_document: '文', gallery_album: '册', gallery_image: '图' } as Record<string, string>)[kind] || '•'; }
 function probeStatusType(status: string) { return ({ available: 'success', guarded: 'warning', planned: 'info', blocked: 'danger' } as Record<string, any>)[status] || 'info'; }
 function toolStatusLabel(status?: string) { return ({ completed: '已完成', denied: '已拒绝', failed: '失败', started: '进行中' } as Record<string, string>)[status || ''] || '已处理'; }
 function toolStatusType(status?: string) { return ({ completed: 'success', denied: 'warning', failed: 'danger', started: 'info' } as Record<string, any>)[status || ''] || 'info'; }
@@ -331,6 +340,7 @@ function knowledgeCards(cards?: AssistantCard[]) { return (cards || []).filter((
 function executionCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'process_action_execution'); }
 function mcpCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'mcp_result'); }
 function subsystemApiCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'subsystem_api_result'); }
+function pageCapabilityCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'page_capability'); }
 function prettyJson(value: unknown) { const text = JSON.stringify(value || {}, null, 2); return text.length > 4000 ? `${text.slice(0, 3997)}...` : text; }
 function formatCitationPosition(position: unknown) { return Array.isArray(position) ? position.join(', ') : String(position || '未返回'); }
 function openKnowledgeSource(card: AssistantCard, fallbackRank?: number) {
@@ -362,6 +372,7 @@ function cardSubtitle(card: AssistantCard) {
 	if (card.kind === 'navigation_suggestion') return `智能匹配 · 相似度 ${Math.round(Number(card.match_score || 0) * 100)}% · 点击确认`;
 	if (card.kind === 'page_control') return `${card.status === 'ready' ? '已定位' : '未执行'} · ${card.control_name || card.title || '页面控件'}`;
 	if (card.kind === 'page_data') return `当前页面快照 · ${card.readonly ? '只读' : '页面数据'}`;
+	if (card.kind === 'page_capability') return `当前页面能力 · 控件 ${card.summary?.controls || 0} · 已登记能力 ${card.summary?.capabilities || 0}`;
 	if (card.kind === 'process_action') return `${card.action_kind || '流程动作'} · ${card.risk_level || '需授权'} · ${card.executor_type || '受控执行'}`;
 	if (card.kind === 'process_action_execution') return `${card.status === 'completed' ? '已完成' : card.status || '已记录'} · ${card.executor_type || '受控执行'}`;
 	if (card.kind === 'mcp_result') return `${card.source || '页面 MCP'} · 只读诊断结果`;
@@ -652,6 +663,7 @@ onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(hea
 .assistant-mcp-results__header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }.assistant-mcp-results__header strong { color: var(--el-text-color-primary); font-size: 12px; }.assistant-mcp-results__header small { color: var(--el-text-color-secondary); font-size: 10px; }
 .assistant-mcp-result { border-top: 1px solid #e3ebf7; }.assistant-mcp-result__title { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; color: var(--el-text-color-primary); font-size: 11px; }.assistant-mcp-result pre { max-height: 360px; margin: 7px 0 0; padding: 10px; overflow: auto; border-radius: 8px; background: #fff; color: var(--el-text-color-regular); font: 11px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .assistant-subsystem-results { border-color: #dcefe6; background: #f7fcf9; }.assistant-subsystem-result__meta { display: block; margin-top: 3px; color: var(--el-text-color-secondary); font-size: 10px; font-weight: 400; }
+.assistant-page-capabilities { display: grid; gap: 8px; margin-top: 10px; padding: 12px 13px; border: 1px solid #d8d7f4; border-radius: 12px; background: #fbfaff; }.assistant-page-capabilities__card { display: grid; gap: 9px; padding-top: 9px; border-top: 1px solid #e8e5f8; color: var(--el-text-color-primary); font-size: 12px; }.assistant-page-capabilities__summary { display: flex; flex-wrap: wrap; gap: 6px; }.assistant-page-capabilities__list { display: grid; gap: 6px; }.assistant-page-capabilities__list span { display: grid; gap: 2px; padding: 7px 9px; border: 1px solid #e9e6f8; border-radius: 8px; background: #fff; }.assistant-page-capabilities__list small { color: var(--el-text-color-secondary); font-size: 10px; line-height: 1.45; }
 .assistant-action-plan { margin-top: 10px; padding: 13px 14px; border: 1px solid #f0d8a8; border-radius: 12px; background: #fffaf0; color: var(--el-text-color-primary); }
 .assistant-action-plan__header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .assistant-action-plan__title { margin-top: 9px; font-size: 13px; font-weight: 700; }

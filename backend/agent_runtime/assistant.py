@@ -85,6 +85,7 @@ READ_ONLY_INTENTS = {
     "knowledge_document_preview",
     "knowledge_chat_query",
     "gallery_search",
+    "page_capability",
     "page_context_query",
     "subsystem_api_query",
 }
@@ -553,6 +554,20 @@ def _page_control_request(message: str, context: dict[str, Any] | None = None) -
 
 
 PAGE_CONTEXT_QUERY_TERMS = ("当前页面", "这个页面", "页面上", "这里", "表格", "列表", "记录", "数据", "内容", "字段", "多少", "有几", "哪些", "状态")
+PAGE_CAPABILITY_KEYWORDS = ("当前页面能做什么", "这个页面能做什么", "当前页面有哪些功能", "当前页面有哪些能力", "页面能力", "页面有哪些功能", "页面有哪些按钮", "可用功能", "这里能做什么")
+
+
+def _page_capability_request(message: str, context: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    page_context = context.get("page_context") if isinstance(context, dict) else {}
+    if not isinstance(page_context, dict) or not (page_context.get("path") or page_context.get("title") or page_context.get("interactive") or page_context.get("tables")):
+        return None
+    text = _page_assistant_user_message(message).strip().lower()
+    if not any(keyword in text for keyword in PAGE_CAPABILITY_KEYWORDS):
+        return None
+    return {
+        "path": str(page_context.get("path") or "")[:240],
+        "title": str(page_context.get("title") or "当前页面")[:160],
+    }
 
 
 def _page_context_query_request(message: str, context: dict[str, Any] | None = None) -> dict[str, Any] | None:
@@ -615,6 +630,90 @@ def _page_context_lookup(page_context: dict[str, Any], query: str) -> dict[str, 
     else:
         visible_match = bool(visible_text)
     return {"query": query[:240], "keywords": keywords, "matches": matches[:30], "visible_match": visible_match, "visible_text": visible_text[:1800], "title": str(page_context.get("title") or "当前页面")[:160], "path": str(page_context.get("path") or "")[:240]}
+
+
+def _page_capability_snapshot(user, page_context: dict[str, Any] | None) -> dict[str, Any]:
+    """Build a safe, user-scoped capability view for the current page."""
+    page_context = page_context if isinstance(page_context, dict) else {}
+    path = str(page_context.get("path") or "")[:240]
+    title = str(page_context.get("title") or "当前页面")[:160]
+    interactive = page_context.get("interactive") if isinstance(page_context.get("interactive"), list) else []
+    controls = []
+    for index, item in enumerate(interactive[:40]):
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()[:160]
+        if not name:
+            continue
+        risk_level = "confirm" if any(keyword in name for keyword in PAGE_CONTROL_CONFIRM_KEYWORDS) else "readonly"
+        controls.append(
+            {
+                "key": str(item.get("key") or f"control-{index}"),
+                "name": name,
+                "role": str(item.get("role") or "button")[:40],
+                "type": str(item.get("type") or "")[:40],
+                "disabled": bool(item.get("disabled")),
+                "risk_level": risk_level,
+                "instruction": f"点击{name}",
+            }
+        )
+
+    routes = []
+    try:
+        catalog = build_assistant_route_catalog(user, limit=500)
+        path_key = _navigation_match_text(path)
+        title_key = _navigation_match_text(title)
+        for route in catalog.get("routes", []):
+            if not isinstance(route, dict) or route.get("intent") == "navigation" or route.get("model_discoverable") is False:
+                continue
+            route_intent = str(route.get("intent") or "")
+            haystack = _navigation_match_text(" ".join(str(route.get(key) or "") for key in ("intent", "title", "description", "tool_code", "action_code", "route_code", "source")))
+            applicable = False
+            if route_intent in {"page_context_query", "page_capability"}:
+                applicable = True
+            elif "gallery" in path_key and route_intent == "gallery_search":
+                applicable = True
+            elif any(token in path_key for token in ("office_supply", "officesupply", "耗材")) and ("office_supply" in haystack or "耗材" in haystack):
+                applicable = True
+            elif any(token in path_key for token in ("task", "todo", "待办")) and any(token in haystack for token in ("task", "todo", "待办", "任务")):
+                applicable = True
+            elif any(token in path_key for token in ("agent", "mcp", "能力")) and any(token in haystack for token in ("agent", "mcp", "能力", "action", "动作")):
+                applicable = True
+            elif title_key and (title_key in haystack or any(alias and _navigation_match_text(alias) in haystack for alias in (route.get("aliases") or [])[:12])):
+                applicable = True
+            if not applicable:
+                continue
+            confirmation_policy = route.get("confirmation_policy") if isinstance(route.get("confirmation_policy"), dict) else {}
+            routes.append(
+                {
+                    "code": str(route.get("code") or "")[:160],
+                    "title": str(route.get("title") or "未命名能力")[:160],
+                    "description": str(route.get("description") or "")[:300],
+                    "intent": route_intent,
+                    "risk_level": str(route.get("risk_level") or "readonly"),
+                    "executor_type": str(route.get("executor_type") or "")[:40],
+                    "tool_code": str(route.get("tool_code") or "")[:120],
+                    "action_code": str(route.get("action_code") or "")[:120],
+                    "requires_confirmation": bool(confirmation_policy.get("phrase") or route.get("risk_level") not in {"readonly", "low"}),
+                }
+            )
+            if len(routes) >= 12:
+                break
+    except (AttributeError, OperationalError, ProgrammingError, TypeError, ValueError):
+        routes = []
+
+    return {
+        "path": path,
+        "title": title,
+        "controls": controls,
+        "routes": routes,
+        "summary": {
+            "controls": len(controls),
+            "readonly_controls": sum(1 for item in controls if item["risk_level"] == "readonly" and not item["disabled"]),
+            "confirm_controls": sum(1 for item in controls if item["risk_level"] == "confirm" and not item["disabled"]),
+            "capabilities": len(routes),
+        },
+    }
 
 
 def _contextual_read_intent(message: str, context: dict[str, Any] | None = None) -> str | None:
@@ -849,6 +948,8 @@ def _classify(message: str, context: dict[str, Any] | None = None, user=None) ->
         return "capability_probe"
     if any(keyword in text for keyword in IDENTITY_KEYWORDS):
         return "assistant_identity"
+    if _page_capability_request(message, context):
+        return "page_capability"
     if _page_control_request(message, context):
         return "page_control"
     navigation_target = _navigation_target(message, user=user)
@@ -1234,7 +1335,12 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
     intent, planner = select_intent(message, planning_context, rule_intent)
     page_control = _page_control_request(message, context)
     page_context_query = _page_context_query_request(message, context)
-    if page_control:
+    page_capability = _page_capability_request(message, context)
+    if page_capability:
+        intent = "page_capability"
+        planner["intent_source"] = "rules_page_context"
+        planner["tool_arguments"] = page_capability
+    elif page_control:
         # A model may explain the target, but the browser reference must come
         # from the page snapshot supplied by the client. This prevents a model
         # from inventing selectors or clicking a different control.
@@ -1326,6 +1432,14 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             "decision": "allow",
             "requires_confirmation": False,
             "reason": "仅基于当前页面已展示的只读摘要和表格内容回答，不代表数据库全量数据",
+        }
+    elif intent == "page_capability":
+        parameters["page_context"] = context.get("page_context") if isinstance(context, dict) else {}
+        policy = {
+            "risk_level": "readonly",
+            "decision": "allow",
+            "requires_confirmation": False,
+            "reason": "只读取当前页面已观察到的控件和用户有权限的已登记能力，不执行页面操作",
         }
     elif (intent in READ_ONLY_INTENTS and intent != "navigation") or intent == "capability_probe":
         policy = {
@@ -1567,6 +1681,14 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
                 "id": "page-context-query",
                 "tool": "dms_page_context_query",
                 "input": {"query": parameters.get("query", ""), "path": parameters.get("page_context", {}).get("path", "")},
+            }
+        )
+    elif intent == "page_capability":
+        steps.append(
+            {
+                "id": "page-capability-catalog",
+                "tool": "dms_page_capability_catalog",
+                "input": {"path": parameters.get("page_context", {}).get("path", "")},
             }
         )
     elif intent == "process_action_execute" and policy["decision"] == "allow":
@@ -2314,6 +2436,40 @@ def _execute_intent(
             [],
             None,
         )
+
+    if intent == "page_capability":
+        page_context = plan.get("parameters", {}).get("page_context") or {}
+        payload = _page_capability_snapshot(user, page_context)
+        controls = payload.get("controls") or []
+        routes = payload.get("routes") or []
+        control_lines = [
+            f"- {item['name']}（{'只读' if item['risk_level'] == 'readonly' else '需确认'}{('，已禁用' if item['disabled'] else '')}）"
+            for item in controls[:20]
+        ]
+        route_lines = [
+            f"- {item['title']}：{item['description']}（{item['risk_level']}）"
+            for item in routes[:12]
+        ]
+        sections = [f"当前页面：{payload.get('title') or '当前页面'}（{payload.get('path') or '未提供路由'}）"]
+        if route_lines:
+            sections.append("已登记能力：\n" + "\n".join(route_lines))
+        if control_lines:
+            sections.append("页面控件：\n" + "\n".join(control_lines))
+        if not route_lines and not control_lines:
+            sections.append("当前没有观察到可解释的页面控件或已登记能力。")
+        answer = "\n\n".join(sections) + "\n\n只读查询可以继续直接询问；提交、保存、删除等动作仍需要单独确认。"
+        card = {
+            "kind": "page_capability",
+            "id": payload.get("path") or "page",
+            "title": f"{payload.get('title') or '当前页面'}能力清单",
+            "source": "当前页面上下文与 DMS 能力目录",
+            "path": payload.get("path") or "",
+            "controls": controls,
+            "routes": routes,
+            "summary": payload.get("summary") or {},
+            "readonly": True,
+        }
+        return intent, answer, [card], None
 
     if intent == "page_context_query":
         page_context = plan.get("parameters", {}).get("page_context") or {}

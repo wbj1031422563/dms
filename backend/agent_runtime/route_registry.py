@@ -209,6 +209,9 @@ BUILTIN_ROUTE_SPECS: tuple[AssistantRouteSpec, ...] = (
         "portal.navigation.internal", "navigation", "DMS 内部页面导航", "打开当前用户已授权的 DMS 内部页面，不接受外部 URL。", "readonly", "navigation", "dms_internal_navigation", aliases=("打开", "进入", "跳转", "导航"),
     ),
     AssistantRouteSpec(
+        "portal.page.capability", "page_capability", "当前页面能力清单", "结合当前页面上下文和用户权限目录，解释可查询能力、页面控件和确认边界。", "readonly", "domain_service", "dms_page_capability_catalog", aliases=("页面能力", "可用功能", "当前页面能做什么"),
+    ),
+    AssistantRouteSpec(
         "portal.office_supply.catalog", "office_supply_catalog", "耗材目录与库存", "查询当前用户可查看的耗材目录和库存状态。", "readonly", "domain_service", "dms_office_supply_catalog_lookup", aliases=("耗材", "库存", "办公用品"),
     ),
     AssistantRouteSpec(
