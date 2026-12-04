@@ -78,7 +78,7 @@ $env:MCP_PORT = "8200"
 uv run ragflow-mcp-gateway
 ```
 
-DMS 侧建议显式执行 `python manage.py configure_ragflow_mcp --endpoint http://127.0.0.1:8200/mcp` 登记测试态服务，完成 Token 注入和“探测并同步工具”后，再用 `--activate` 或智能能力中心启用。外部连接不通过数据库迁移自动创建，避免不同环境的迁移结果不一致。RAGFlow 对话桥接显式使用 `store_history_messages=false`，因此本阶段不会把门户会话写入 RAGFlow 历史。
+DMS 侧建议显式执行 `python manage.py configure_ragflow_mcp --endpoint http://127.0.0.1:8200/mcp` 登记测试态服务，完成 Token 注入和“探测并同步工具”后，再用 `--activate` 或智能能力中心启用。外部连接不通过数据库迁移自动创建，避免不同环境的迁移结果不一致。RAGFlow 对话桥接显式使用 `store_history_messages=false`，因此本阶段不会把门户会话写入 RAGFlow 历史。网关对只读请求提供有限重试：429、5xx、网络错误和超时默认最多重试 1 次，并使用指数退避；可通过 `RAGFLOW_RETRY_ATTEMPTS`（0–3）和 `RAGFLOW_RETRY_BACKOFF_SECONDS`（0–5 秒）调整。认证失败、参数错误和业务错误不会重试。
 
 如果 DMS 和网关一起用 Docker Compose 部署，可显式叠加 `docker-compose.ai.yml`。它会把网关暴露为 `dms-ragflow-mcp:8200`，然后在 DMS 容器内执行：
 

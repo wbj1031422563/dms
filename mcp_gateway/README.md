@@ -28,10 +28,12 @@ $env:RAGFLOW_BASE_URL = "http://127.0.0.1:9380"
 $env:RAGFLOW_API_KEY = "由部署环境注入"
 $env:MCP_AUTH_TOKEN = "dms-ragflow-mcp-token"
 $env:MCP_PORT = "8200"
+$env:RAGFLOW_RETRY_ATTEMPTS = "1"
+$env:RAGFLOW_RETRY_BACKOFF_SECONDS = "0.25"
 uv run ragflow-mcp-gateway
 ```
 
-RAGFlow API Key 只由网关持有，不能写成 `.env` 中的无名裸字符串；应使用 `RAGFLOW_API_KEY=...` 或 `DMS_RAGFLOW_API_KEY=...`。DMS 侧通过下面的命令登记 `ragflow.knowledge.readonly`：
+RAGFlow API Key 只由网关持有，不能写成 `.env` 中的无名裸字符串；应使用 `RAGFLOW_API_KEY=...` 或 `DMS_RAGFLOW_API_KEY=...`。网关对 429、5xx、超时和网络连接错误执行有限指数退避重试，默认最多重试 1 次；`RAGFLOW_RETRY_ATTEMPTS` 允许 `0-3`，`RAGFLOW_RETRY_BACKOFF_SECONDS` 允许 `0-5` 秒。认证失败、参数错误和业务错误不会重试。DMS 侧通过下面的命令登记 `ragflow.knowledge.readonly`：
 
 ```powershell
 cd backend

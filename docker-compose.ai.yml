@@ -17,6 +17,8 @@ services:
       MCP_PORT: "8200"
       MCP_PATH: /mcp
       RAGFLOW_TIMEOUT_SECONDS: ${RAGFLOW_TIMEOUT_SECONDS:-20}
+      RAGFLOW_RETRY_ATTEMPTS: ${RAGFLOW_RETRY_ATTEMPTS:-1}
+      RAGFLOW_RETRY_BACKOFF_SECONDS: ${RAGFLOW_RETRY_BACKOFF_SECONDS:-0.25}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

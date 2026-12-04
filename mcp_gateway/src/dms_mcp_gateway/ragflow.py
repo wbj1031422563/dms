@@ -7,6 +7,7 @@ delete, parse, chunk mutation, and chat-history writes.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 from dataclasses import dataclass
@@ -21,6 +22,8 @@ from .audit import AuditSink
 
 DEFAULT_BASE_URL = "http://127.0.0.1:9380"
 DEFAULT_TIMEOUT_SECONDS = 20.0
+DEFAULT_RETRY_ATTEMPTS = 1
+DEFAULT_RETRY_BACKOFF_SECONDS = 0.25
 MAX_PAGE_SIZE = 100
 MAX_CONTENT_LENGTH = 12000
 
@@ -39,6 +42,8 @@ class RagflowSettings:
     base_url: str = DEFAULT_BASE_URL
     api_key: str = ""
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS
+    retry_attempts: int = DEFAULT_RETRY_ATTEMPTS
+    retry_backoff_seconds: float = DEFAULT_RETRY_BACKOFF_SECONDS
 
     @classmethod
     def from_env(cls) -> "RagflowSettings":
@@ -47,10 +52,22 @@ class RagflowSettings:
             timeout = max(1.0, min(float(raw_timeout), 60.0))
         except ValueError:
             timeout = DEFAULT_TIMEOUT_SECONDS
+        raw_attempts = os.getenv("RAGFLOW_RETRY_ATTEMPTS", str(DEFAULT_RETRY_ATTEMPTS))
+        try:
+            retry_attempts = min(max(int(raw_attempts), 0), 3)
+        except ValueError:
+            retry_attempts = DEFAULT_RETRY_ATTEMPTS
+        raw_backoff = os.getenv("RAGFLOW_RETRY_BACKOFF_SECONDS", str(DEFAULT_RETRY_BACKOFF_SECONDS))
+        try:
+            retry_backoff_seconds = min(max(float(raw_backoff), 0.0), 5.0)
+        except ValueError:
+            retry_backoff_seconds = DEFAULT_RETRY_BACKOFF_SECONDS
         return cls(
             base_url=os.getenv("RAGFLOW_BASE_URL", DEFAULT_BASE_URL).rstrip("/"),
             api_key=(os.getenv("RAGFLOW_API_KEY") or os.getenv("DMS_RAGFLOW_API_KEY") or "").strip(),
             timeout_seconds=timeout,
+            retry_attempts=retry_attempts,
+            retry_backoff_seconds=retry_backoff_seconds,
         )
 
 
@@ -135,6 +152,14 @@ class RagflowApiClient:
     ) -> dict[str, Any]:
         client = self._http_client
         owns_client = client is None
+        try:
+            retry_attempts = min(max(int(self.settings.retry_attempts), 0), 3)
+        except (TypeError, ValueError):
+            retry_attempts = DEFAULT_RETRY_ATTEMPTS
+        try:
+            retry_backoff = min(max(float(self.settings.retry_backoff_seconds), 0.0), 5.0)
+        except (TypeError, ValueError):
+            retry_backoff = DEFAULT_RETRY_BACKOFF_SECONDS
         if client is None:
             client = httpx.AsyncClient(
                 base_url=self.settings.base_url,
@@ -142,29 +167,36 @@ class RagflowApiClient:
                 follow_redirects=False,
             )
         try:
-            response = await client.request(method, path, params=params, json=json_body, headers=self._headers())
-            if response.status_code in {401, 403}:
-                raise RagflowGatewayError("RAGFLOW_AUTH_FAILED", "RAGFlow API Key 无效或无权访问当前资源。")
-            if response.status_code == 429 or response.status_code >= 500:
-                raise RagflowGatewayError("RAGFLOW_UPSTREAM_RETRYABLE", f"RAGFlow 服务返回 HTTP {response.status_code}，请稍后重试。")
-            if response.status_code >= 400:
-                raise RagflowGatewayError("RAGFLOW_HTTP_ERROR", f"RAGFlow 服务返回 HTTP {response.status_code}。")
-            try:
-                payload = response.json()
-            except ValueError as exc:
-                raise RagflowGatewayError("RAGFLOW_INVALID_RESPONSE", "RAGFlow 返回了无法解析的 JSON。") from exc
-            if not isinstance(payload, dict):
-                raise RagflowGatewayError("RAGFLOW_INVALID_RESPONSE", "RAGFlow 返回的数据结构无效。")
-            code = payload.get("code")
-            if code not in (None, 0, "0"):
-                raise RagflowGatewayError("RAGFLOW_API_ERROR", "RAGFlow API 返回业务错误，请检查资源权限和配置。")
-            return payload
-        except RagflowGatewayError:
-            raise
-        except httpx.TimeoutException as exc:
-            raise RagflowGatewayError("RAGFLOW_TIMEOUT", "RAGFlow 请求超时，请检查服务健康状态。") from exc
-        except httpx.HTTPError as exc:
-            raise RagflowGatewayError("RAGFLOW_UNAVAILABLE", "无法连接 RAGFlow 服务，请检查地址和网络。") from exc
+            for attempt in range(retry_attempts + 1):
+                try:
+                    response = await client.request(method, path, params=params, json=json_body, headers=self._headers())
+                    if response.status_code in {401, 403}:
+                        raise RagflowGatewayError("RAGFLOW_AUTH_FAILED", "RAGFlow API Key 无效或无权访问当前资源。")
+                    if response.status_code == 429 or response.status_code >= 500:
+                        raise RagflowGatewayError("RAGFLOW_UPSTREAM_RETRYABLE", f"RAGFlow 服务返回 HTTP {response.status_code}，请稍后重试。")
+                    if response.status_code >= 400:
+                        raise RagflowGatewayError("RAGFLOW_HTTP_ERROR", f"RAGFlow 服务返回 HTTP {response.status_code}。")
+                    try:
+                        payload = response.json()
+                    except ValueError as exc:
+                        raise RagflowGatewayError("RAGFLOW_INVALID_RESPONSE", "RAGFlow 返回了无法解析的 JSON。") from exc
+                    if not isinstance(payload, dict):
+                        raise RagflowGatewayError("RAGFLOW_INVALID_RESPONSE", "RAGFlow 返回的数据结构无效。")
+                    code = payload.get("code")
+                    if code not in (None, 0, "0"):
+                        raise RagflowGatewayError("RAGFLOW_API_ERROR", "RAGFlow API 返回业务错误，请检查资源权限和配置。")
+                    return payload
+                except RagflowGatewayError as exc:
+                    if exc.code != "RAGFLOW_UPSTREAM_RETRYABLE" or attempt >= retry_attempts:
+                        raise
+                except httpx.TimeoutException as exc:
+                    if attempt >= retry_attempts:
+                        raise RagflowGatewayError("RAGFLOW_TIMEOUT", "RAGFlow 请求超时，请检查服务健康状态。") from exc
+                except httpx.HTTPError as exc:
+                    if attempt >= retry_attempts:
+                        raise RagflowGatewayError("RAGFLOW_UNAVAILABLE", "无法连接 RAGFlow 服务，请检查地址和网络。") from exc
+                await asyncio.sleep(retry_backoff * (2**attempt))
+            raise RagflowGatewayError("RAGFLOW_UNAVAILABLE", "RAGFlow 请求未完成，请稍后重试。")
         finally:
             if owns_client:
                 await client.aclose()

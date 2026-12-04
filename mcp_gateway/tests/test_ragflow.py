@@ -40,6 +40,34 @@ async def test_list_datasets_uses_bearer_key_and_returns_parsing_status():
 
 
 @pytest.mark.asyncio
+async def test_retryable_upstream_error_is_retried_once_with_bounded_backoff():
+    attempts = 0
+
+    async def handler(request: httpx.Request):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(503, json={"message": "temporary outage"})
+        return httpx.Response(200, json={"code": 0, "data": [], "total_datasets": 0})
+
+    transport = httpx.MockTransport(handler)
+    http_client = httpx.AsyncClient(base_url="http://ragflow.test", transport=transport)
+    settings = RagflowSettings(
+        base_url="http://ragflow.test",
+        api_key="secret-ragflow-key",
+        retry_attempts=1,
+        retry_backoff_seconds=0,
+    )
+    client = RagflowApiClient(settings=settings, http_client=http_client)
+    try:
+        result = await client.list_datasets(1, 30)
+        assert result["total"] == 0
+        assert attempts == 2
+    finally:
+        await http_client.aclose()
+
+
+@pytest.mark.asyncio
 async def test_retrieval_is_bounded_and_redacts_unlisted_fields():
     async def handler(request: httpx.Request):
         assert request.url.path == "/api/v1/retrieval"
