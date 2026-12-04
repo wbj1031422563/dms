@@ -132,6 +132,51 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
           column: { minWidth: 220 },
           form: { rules: [{ required: true, message: '请输入跳转地址' }], component: { placeholder: 'https://...' } },
         },
+        api_base_url: {
+          title: '业务 API 地址', type: 'input',
+          column: { show: false },
+          form: { value: '', component: { placeholder: 'https://.../api，可选；供适配器或 Agent 使用' }, helper: '与浏览器跳转地址分开登记，后续数据适配和 Agent 调用使用此地址' },
+        },
+        logout_url: {
+          title: '退出地址', type: 'input',
+          column: { show: false },
+          form: { value: '', component: { placeholder: 'https://.../logout，可选' } },
+        },
+        deployment_topology: {
+          title: '部署拓扑', type: 'dict-select',
+          dict: dict({
+            data: [
+              { label: '同服务器/同主机', value: 'same_host' },
+              { label: '跨服务器可联通', value: 'reachable_network' },
+              { label: '跨网络或外部系统', value: 'external_network' },
+              { label: '待确认', value: 'unknown' },
+            ],
+          }),
+          column: { width: 120 },
+          form: { value: 'unknown', helper: '用于判断服务间 API、反向代理和网络白名单配置' },
+        },
+        user_master_source: {
+          title: '用户主数据来源', type: 'dict-select',
+          dict: dict({
+            data: [
+              { label: 'DMS 门户', value: 'dms' },
+              { label: 'IAM/OA 认证中心', value: 'provider' },
+              { label: '子系统本地', value: 'target' },
+            ],
+          }),
+          column: { width: 125 },
+          form: { value: 'dms', helper: '推荐 DMS 为主数据源；目标系统保留本地映射和业务角色' },
+        },
+        version: {
+          title: '系统版本', type: 'input',
+          column: { width: 100 },
+          form: { value: '', component: { placeholder: '例如 v1.2.0' } },
+        },
+        integration_contract_version: {
+          title: '接入契约版本', type: 'input',
+          column: { show: false },
+          form: { value: 'sso-onboarding-v1', component: { placeholder: 'sso-onboarding-v1' }, helper: '用于子系统接入模板和接口兼容追踪' },
+        },
         iam_target_system_id: {
 		  title: '认证目标标识', type: 'input',
           column: {

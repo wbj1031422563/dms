@@ -48,6 +48,17 @@ class SsoAppLink(SoftDeleteCoreModel):
         (2, "按部门"),
         (3, "全员"),
     )
+    DEPLOYMENT_TOPOLOGY_CHOICES = (
+        ("same_host", "同服务器/同主机"),
+        ("reachable_network", "跨服务器可联通"),
+        ("external_network", "跨网络或外部系统"),
+        ("unknown", "待确认"),
+    )
+    USER_MASTER_SOURCE_CHOICES = (
+        ("dms", "DMS 门户"),
+        ("provider", "IAM/OA 认证中心"),
+        ("target", "子系统本地"),
+    )
 
     name = models.CharField(max_length=64, verbose_name="系统名称", help_text="系统名称")
     system_code = models.CharField(
@@ -59,6 +70,47 @@ class SsoAppLink(SoftDeleteCoreModel):
         help_text="系统接入登记用的稳定标识，不使用名称或 URL 作为主键",
     )
     url = models.CharField(max_length=512, verbose_name="跳转地址", help_text="跳转地址")
+    api_base_url = models.CharField(
+        max_length=512,
+        blank=True,
+        default="",
+        verbose_name="业务 API 地址",
+        help_text="服务端适配器或 Agent 访问目标系统的 API 根地址，不等于浏览器跳转地址",
+    )
+    logout_url = models.CharField(
+        max_length=512,
+        blank=True,
+        default="",
+        verbose_name="退出地址",
+        help_text="目标系统支持统一退出时填写；不填写时保留目标系统本地退出能力",
+    )
+    deployment_topology = models.CharField(
+        max_length=24,
+        choices=DEPLOYMENT_TOPOLOGY_CHOICES,
+        default="unknown",
+        verbose_name="部署拓扑",
+        help_text="用于判断网络、反向代理和服务间 API 接入边界",
+    )
+    version = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        verbose_name="系统版本",
+        help_text="目标系统当前版本，便于接口兼容和变更追踪",
+    )
+    user_master_source = models.CharField(
+        max_length=16,
+        choices=USER_MASTER_SOURCE_CHOICES,
+        default="dms",
+        verbose_name="用户主数据来源",
+        help_text="推荐使用 DMS 门户；子系统仍可保留本地用户映射和业务角色",
+    )
+    integration_contract_version = models.CharField(
+        max_length=32,
+        default="sso-onboarding-v1",
+        verbose_name="接入契约版本",
+        help_text="用于子系统接口和配置模板的兼容性追踪",
+    )
     icon = models.CharField(
         max_length=32, blank=True, default="Link",
         verbose_name="图标", help_text="Element Plus 图标名，如 Setting, Platform, Monitor 等"

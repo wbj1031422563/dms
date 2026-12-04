@@ -58,6 +58,16 @@
         <el-form-item label="入口地址" prop="url">
           <el-input v-model="form.url" placeholder="https://target.example.com/" />
         </el-form-item>
+        <el-form-item label="部署拓扑" prop="deployment_topology">
+          <el-select v-model="form.deployment_topology" style="width: 100%">
+            <el-option v-for="option in topologyOptions" :key="option.value" :label="option.label" :value="option.value" />
+          </el-select>
+          <div class="sso-onboarding__help">用于后续判断反向代理、网络白名单和服务间 API 是否可达。</div>
+        </el-form-item>
+        <el-form-item label="业务 API 地址" prop="api_base_url">
+          <el-input v-model="form.api_base_url" placeholder="可选，例如 https://target.example.com/api" />
+          <div class="sso-onboarding__help">后续数据适配器、Agent 或 MCP 应调用此地址，不要让浏览器直接携带目标系统密钥。</div>
+        </el-form-item>
         <el-form-item v-if="form.access_mode === 'internal'" label="内部 target" prop="target">
           <el-input v-model="form.target" maxlength="64" placeholder="例如：material_system" />
           <div class="sso-onboarding__help">最终登记为 internal:{{ form.target || '&lt;target&gt;' }}，必须与服务端 INTERNAL_SSO_TARGETS 的键一致。</div>
@@ -82,6 +92,17 @@
         <el-form-item label="责任部门" prop="owner_department">
           <el-input v-model="form.owner_department" placeholder="例如：信息化部" />
         </el-form-item>
+        <el-form-item label="用户主数据" prop="user_master_source">
+          <el-select v-model="form.user_master_source" style="width: 100%">
+            <el-option v-for="option in userSourceOptions" :key="option.value" :label="option.label" :value="option.value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="退出地址" prop="logout_url">
+          <el-input v-model="form.logout_url" placeholder="可选，例如 https://target.example.com/logout" />
+        </el-form-item>
+        <el-form-item label="系统版本" prop="version">
+          <el-input v-model="form.version" placeholder="可选，例如 v1.2.0" />
+        </el-form-item>
       </template>
 
       <template v-else>
@@ -92,6 +113,9 @@
           <el-descriptions-item label="接入方式">{{ accessLabel }}</el-descriptions-item>
           <el-descriptions-item label="初始状态"><el-tag size="small">建设中</el-tag></el-descriptions-item>
           <el-descriptions-item label="入口地址" :span="2">{{ form.url }}</el-descriptions-item>
+          <el-descriptions-item label="部署拓扑">{{ topologyLabel }}</el-descriptions-item>
+          <el-descriptions-item label="用户主数据">{{ userSourceLabel }}</el-descriptions-item>
+          <el-descriptions-item label="业务 API" :span="2">{{ form.api_base_url || '未登记，暂不启用数据适配或 Agent 调用' }}</el-descriptions-item>
           <el-descriptions-item v-if="form.access_mode === 'internal'" label="内部 target">internal:{{ form.target }}</el-descriptions-item>
           <el-descriptions-item v-if="form.access_mode === 'iam'" label="IAM appId">{{ form.target }}</el-descriptions-item>
           <el-descriptions-item v-if="form.access_mode === 'oa'" label="OA 应用标识">{{ form.oa_app_id }}</el-descriptions-item>
@@ -152,7 +176,24 @@ const form = reactive({
   health_check_url: '',
   owner_name: '',
   owner_department: '',
+  deployment_topology: 'unknown',
+  api_base_url: '',
+  logout_url: '',
+  version: '',
+  user_master_source: 'dms',
 });
+
+const topologyOptions = [
+  { value: 'same_host', label: '同服务器/同主机' },
+  { value: 'reachable_network', label: '跨服务器可联通' },
+  { value: 'external_network', label: '跨网络或外部系统' },
+  { value: 'unknown', label: '待确认' },
+];
+const userSourceOptions = [
+  { value: 'dms', label: 'DMS 门户' },
+  { value: 'provider', label: 'IAM/OA 认证中心' },
+  { value: 'target', label: '子系统本地' },
+];
 
 const rules: FormRules = {
   name: [{ required: true, message: '请输入系统名称', trigger: 'blur' }],
@@ -166,6 +207,8 @@ const rules: FormRules = {
 const envToken = computed(() => normalizeToken(form.system_code || form.target));
 const secretRef = computed(() => form.access_mode === 'internal' ? `DMS_SSO_${envToken.value}_SECRET` : form.access_mode === 'link' ? '无需 SSO 密钥' : '由对应 IAM/OA 管理端维护');
 const accessLabel = computed(() => accessOptions.find(item => item.value === form.access_mode)?.label || form.access_mode);
+const topologyLabel = computed(() => topologyOptions.find(item => item.value === form.deployment_topology)?.label || form.deployment_topology);
+const userSourceLabel = computed(() => userSourceOptions.find(item => item.value === form.user_master_source)?.label || form.user_master_source);
 const routeHint = computed(() => {
   if (form.access_mode === 'internal') return '内部票据系统会先以“建设中”登记，完成服务端 target 配置和 L0-L2 验证后再发布为可免密。';
   if (form.access_mode === 'iam') return 'IAM 系统需要目标系统自身完成 IAM appId 注册和换票实现，DMS 不保存 IAM 密钥。';
@@ -177,6 +220,7 @@ const previewChecks = computed(() => [
   { label: '认证目标', ready: form.access_mode === 'link' || Boolean(form.target || (form.access_mode === 'oa' && form.oa_app_id)), detail: form.access_mode === 'internal' ? '将登记为 internal:<target>' : '目标系统认证标识' },
   { label: '服务端密钥', ready: form.access_mode !== 'internal', detail: form.access_mode === 'internal' ? `需要配置 ${secretRef.value}` : '不由 DMS 向导保存' },
   { label: '健康检查', ready: Boolean(form.health_check_url), detail: form.health_check_url ? '创建后可在管理中心执行检查' : '建议补充 /healthz 地址' },
+  { label: '业务 API', ready: Boolean(form.api_base_url), detail: form.api_base_url ? '后续可供数据适配器或 Agent 使用' : '未登记时只提供门户跳转和 SSO' },
   { label: '真实链路验证', ready: false, detail: '创建后仍需完成 L0/L1/L2，不能直接发布为可免密' },
 ]);
 
@@ -232,6 +276,12 @@ async function submit() {
       oa_app_id: form.oa_app_id.trim(),
       getticket_url: form.getticket_url.trim(),
       health_check_url: form.health_check_url.trim(),
+      api_base_url: form.api_base_url.trim(),
+      logout_url: form.logout_url.trim(),
+      deployment_topology: form.deployment_topology,
+      user_master_source: form.user_master_source,
+      version: form.version.trim(),
+      integration_contract_version: 'sso-onboarding-v1',
       owner_name: form.owner_name.trim(),
       owner_department: form.owner_department.trim(),
       scene_group: 'other',

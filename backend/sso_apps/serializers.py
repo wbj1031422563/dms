@@ -58,11 +58,24 @@ class SsoAppLinkCreateUpdateSerializer(CustomModelSerializer):
                 raise serializers.ValidationError({"system_code": "系统标识已存在，必须保持唯一"})
         attrs["system_code"] = system_code
 
-        for field in ("getticket_url", "health_check_url"):
+        for field in ("getticket_url", "health_check_url", "api_base_url", "logout_url"):
             value = str(attrs.get(field, getattr(instance, field, "")) or "").strip()
             if value and not _is_http_url(value):
                 raise serializers.ValidationError({field: "地址必须是 http:// 或 https:// URL"})
             attrs[field] = value
+
+        deployment_topology = attrs.get(
+            "deployment_topology", getattr(instance, "deployment_topology", "unknown")
+        )
+        valid_topologies = {item[0] for item in SsoAppLink.DEPLOYMENT_TOPOLOGY_CHOICES}
+        if deployment_topology not in valid_topologies:
+            raise serializers.ValidationError({"deployment_topology": "部署拓扑选项不合法"})
+        user_master_source = attrs.get(
+            "user_master_source", getattr(instance, "user_master_source", "dms")
+        )
+        valid_sources = {item[0] for item in SsoAppLink.USER_MASTER_SOURCE_CHOICES}
+        if user_master_source not in valid_sources:
+            raise serializers.ValidationError({"user_master_source": "用户主数据来源选项不合法"})
 
         if instance is not None and "health_check_url" in attrs:
             old_health_url = str(getattr(instance, "health_check_url", "") or "").strip()

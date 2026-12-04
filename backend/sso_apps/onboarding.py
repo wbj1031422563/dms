@@ -83,6 +83,8 @@ def _configuration_template(link, target):
                 "introspect_path": "/api/internal-sso/introspect/",
                 "local_session_required": True,
                 "browser_must_not_compute_hmac": True,
+                "user_master_source": link.user_master_source,
+                "api_base_url_registered": bool(str(link.api_base_url or "").strip()),
             },
         }
     return {
@@ -94,6 +96,8 @@ def _configuration_template(link, target):
             "provider": link.access_mode,
             "target_must_support_provider_protocol": True,
             "local_session_required": True,
+            "user_master_source": link.user_master_source,
+            "api_base_url_registered": bool(str(link.api_base_url or "").strip()),
         },
     }
 
@@ -129,6 +133,12 @@ def build_onboarding_pack(link: SsoAppLink) -> dict:
             "owner_name": link.owner_name,
             "owner_department": link.owner_department,
             "entry_url": link.url,
+            "api_base_url": link.api_base_url,
+            "logout_url": link.logout_url,
+            "deployment_topology": link.deployment_topology,
+            "user_master_source": link.user_master_source,
+            "version": link.version,
+            "integration_contract_version": link.integration_contract_version,
         },
         "route": {
             "route_mode": _route_name(link.access_mode),
