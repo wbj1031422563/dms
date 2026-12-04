@@ -5,6 +5,7 @@ IAM 角色集成视图
 import logging
 from django.views.decorators.csrf import csrf_exempt
 from django.utils.decorators import method_decorator
+from rest_framework.permissions import BasePermission
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -18,8 +19,21 @@ from iam_role_integration.sync_service import role_sync_engine
 from iam_role_integration.cache import role_cache_manager
 from iam_role_integration.config import get_role_config
 from iam_integration.auth_views import get_client_ip
+from iam_role_integration.serializers import (
+    IAMDeptMappingSerializer,
+    IAMRoleMappingSerializer,
+    RoleSyncLogSerializer,
+)
 
 logger = logging.getLogger(__name__)
+
+
+class IAMMappingAdminPermission(BasePermission):
+    """角色/部门映射属于管理配置，只允许 Django 管理员或超级管理员。"""
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(user and user.is_authenticated and (user.is_superuser or user.is_staff))
 
 
 # ==================== IAM 角色映射管理 ====================
@@ -30,7 +44,9 @@ class IAMRoleMappingViewSet(CustomModelViewSet):
     IAM 角色映射管理
     提供映射的 CRUD 操作，用于管理员配置 IAM 角色 → 本地角色的对应关系
     """
-    queryset = IAMRoleMapping.objects.all()
+    queryset = IAMRoleMapping.objects.select_related('local_role').all()
+    serializer_class = IAMRoleMappingSerializer
+    permission_classes = [IAMMappingAdminPermission]
     ordering_fields = ('priority', 'sort', 'create_datetime')
     search_fields = ('iam_role_code', 'iam_role_name', 'local_role__name')
     filterset_fields = ('is_active', 'auto_sync', 'local_role')
@@ -40,7 +56,9 @@ class IAMDeptMappingViewSet(CustomModelViewSet):
     """
     IAM 部门映射管理
     """
-    queryset = IAMDeptMapping.objects.all()
+    queryset = IAMDeptMapping.objects.select_related('local_dept').all()
+    serializer_class = IAMDeptMappingSerializer
+    permission_classes = [IAMMappingAdminPermission]
     search_fields = ('iam_dept_code', 'iam_dept_name', 'local_dept__name')
     filterset_fields = ('is_active', 'auto_sync')
 
@@ -83,7 +101,9 @@ class RoleSyncLogViewSet(CustomModelViewSet):
     角色同步日志查询
     只读，查看历史同步记录
     """
-    queryset = RoleSyncLog.objects.all().order_by('-create_datetime')
+    queryset = RoleSyncLog.objects.select_related('user').all().order_by('-create_datetime')
+    serializer_class = RoleSyncLogSerializer
+    permission_classes = [IAMMappingAdminPermission]
     search_fields = ('user__username', 'sync_action', 'sync_result')
     filterset_fields = ('sync_action', 'sync_result')
 

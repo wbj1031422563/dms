@@ -122,6 +122,26 @@ SSO 接入说明
 
 DMS 仓库中只保存低敏的接入清单、模板和 `.env.example`，不要保存生产 `.env`、数据库密码、SSO secret、API Key 或 Token。
 
+## 7.1 组织与角色映射管理
+
+SSO 管理中心的“组织映射”页提供 IAM 标识到 DMS 本地 RBAC 的管理入口：
+
+- 角色映射：`IAM 角色编码 → DMS 本地角色`；
+- 部门映射：`IAM 部门编码 → DMS 本地部门`，支持按本地部门树选择；
+- 每条映射可单独控制启用状态和登录时自动同步；
+- 映射管理接口仅允许管理员或超级管理员，不会在页面保存 IAM 凭据；
+- 保存映射只修改 DMS 本地控制面，不会主动访问 IAM；登录同步仍由现有同步服务按配置执行。
+
+对应接口为：
+
+```text
+GET/POST/PUT /api/iam/roles/mappings/role/
+GET/POST/PUT /api/iam/roles/mappings/dept/
+GET         /api/iam/roles/sync/stats/
+```
+
+`PUT` 使用完整映射对象，便于兼容当前后端的权限过滤器；停用映射优先于删除，保留回溯信息。
+
 ## 8. 登记可供 Agent/MCP 使用的 API 能力
 
 当子系统已经具备稳定的业务 API 后，在 SSO 管理中心的“API 能力目录”登记能力。能力登记与系统入口复用同一条应用主数据，不再为 Agent 另建一套系统清单。

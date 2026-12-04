@@ -191,3 +191,43 @@ export function GetCapabilityCatalog(query: Record<string, any> = {}) {
 export function GetCapabilityInvocations(query: Record<string, any> = {}) {
   return request({ url: `${CAPABILITY_BASE}/invocations/`, method: 'get', params: query });
 }
+
+const IAM_ROLE_BASE = '/api/iam/roles';
+
+/** 获取 IAM 角色到 DMS 本地角色的映射。 */
+export function GetIAMRoleMappings(query: Record<string, any> = {}) {
+  return request({ url: `${IAM_ROLE_BASE}/mappings/role/`, method: 'get', params: query });
+}
+
+/** 创建 IAM 角色映射。 */
+export function AddIAMRoleMapping(data: Record<string, any>) {
+  return request({ url: `${IAM_ROLE_BASE}/mappings/role/`, method: 'post', data });
+}
+
+/** 更新 IAM 角色映射；当前使用完整 PUT，兼容旧版过滤器。 */
+export function UpdateIAMRoleMapping(data: Record<string, any>) {
+  return request({ url: `${IAM_ROLE_BASE}/mappings/role/${data.id}/`, method: 'put', data });
+}
+
+/** 获取 IAM 部门到 DMS 本地部门的映射。 */
+export function GetIAMDeptMappings(query: Record<string, any> = {}) {
+  return request({ url: `${IAM_ROLE_BASE}/mappings/dept/`, method: 'get', params: query });
+}
+
+/** 创建 IAM 部门映射。 */
+export function AddIAMDeptMapping(data: Record<string, any>) {
+  return request({ url: `${IAM_ROLE_BASE}/mappings/dept/`, method: 'post', data });
+}
+
+/** 更新 IAM 部门映射；当前使用完整 PUT，兼容旧版过滤器。 */
+export function UpdateIAMDeptMapping(data: Record<string, any>) {
+  return request({ url: `${IAM_ROLE_BASE}/mappings/dept/${data.id}/`, method: 'put', data });
+}
+
+/** 获取本地角色和部门下拉选项，不触发 IAM 请求。 */
+export function GetLocalIAMOptions() {
+  return Promise.all([
+    request({ url: '/api/system/role/all_role/', method: 'get' }),
+    request({ url: '/api/system/dept/all_dept/', method: 'get' }),
+  ]);
+}

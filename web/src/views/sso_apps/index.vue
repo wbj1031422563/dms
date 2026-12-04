@@ -46,6 +46,11 @@
           <CapabilityCenter ref="capabilityRef" />
         </div>
       </el-tab-pane>
+      <el-tab-pane label="组织映射" name="organization">
+        <div class="sso-organization-pane">
+          <OrganizationCenter ref="organizationRef" />
+        </div>
+      </el-tab-pane>
     </el-tabs>
   </fs-page>
 </template>
@@ -63,6 +68,7 @@ import ManagementSummary from './ManagementSummary.vue';
 import IntegrationCenter from './IntegrationCenter.vue';
 import VerificationCenter from './VerificationCenter.vue';
 import CapabilityCenter from './CapabilityCenter.vue';
+import OrganizationCenter from './OrganizationCenter.vue';
 
 const { crudBinding, crudRef, crudExpose, selectedRows } = useFs({ createCrudOptions });
 const activeTab = ref('summary');
@@ -70,6 +76,7 @@ const summaryRef = ref<InstanceType<typeof ManagementSummary>>();
 const verificationRef = ref<InstanceType<typeof VerificationCenter>>();
 const integrationRef = ref<InstanceType<typeof IntegrationCenter>>();
 const capabilityRef = ref<InstanceType<typeof CapabilityCenter>>();
+const organizationRef = ref<InstanceType<typeof OrganizationCenter>>();
 
 const selectedRowsCount = computed(() => selectedRows.value.length);
 
@@ -90,6 +97,7 @@ function handleTabChange(name: string) {
   if (name === 'verification') verificationRef.value?.reload();
   if (name === 'integration') integrationRef.value?.reload();
   if (name === 'capabilities') capabilityRef.value?.reload();
+  if (name === 'organization') organizationRef.value?.reload();
 }
 
 async function handleOpenVerification(appId: number) {
@@ -166,6 +174,12 @@ async function handleOpenVerification(appId: number) {
     height: 100%;
     min-height: 0;
     overflow: hidden;
+  }
+
+  .sso-organization-pane {
+    height: 100%;
+    min-height: 0;
+    overflow: auto;
   }
 
   :deep(.fs-crud-container) {
