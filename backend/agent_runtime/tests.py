@@ -775,7 +775,34 @@ class AgentRuntimeApiTests(TestCase):
         result = response.data["data"]["result"]
         self.assertEqual(result["intent"], "action_catalog")
         self.assertEqual(result["cards"][0]["action_code"], "office_supply.requisition.start")
+        self.assertIn("office_supply.requisition.start", result["cards"][0]["prompt"])
         catalog.assert_called_once_with(self.user, query="")
+
+    @override_settings(AGENT_PLANNER_ENABLED=False)
+    def test_registered_action_code_generates_generic_safe_plan(self):
+        action = ProcessAction.objects.create(
+            action_code="vehicle.request.create",
+            name="创建用车申请",
+            scene="vehicle",
+            system_code="vehicle",
+            action_kind="start",
+            status="published",
+            risk_level="confirm",
+            allow_agent=True,
+        )
+        ProcessActionGrant.objects.create(action=action, subject_type="all", subject_key="*", effect="allow")
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "生成创建用车申请的安全执行计划（动作编码：vehicle.request.create）"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "safety_plan")
+        self.assertEqual(result["action_plan"]["action_code"], "vehicle.request.create")
+        self.assertEqual(result["action_plan"]["title"], "创建用车申请")
+        self.assertIn("预检已登记的执行适配器", result["answer"])
 
     def test_portal_assistant_search_uses_permission_scoped_service(self):
         self.client.force_authenticate(user=self.user)

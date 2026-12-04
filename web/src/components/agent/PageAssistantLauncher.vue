@@ -47,6 +47,11 @@
 										<div v-if="card.controls?.length" class="page-assistant__capability-list"><span v-for="item in card.controls.slice(0, 8)" :key="item.key">{{ item.name }} · {{ item.risk_level === 'readonly' ? '可定位' : '需确认' }}</span></div>
 										<small>已结合当前页面控件与权限目录整理，不会自动执行操作</small>
 									</article>
+									<article v-for="card in processActionCards(message.cards)" :key="`process-action-${card.id || card.action_code}`" class="page-assistant__data-card page-assistant__action-card">
+										<strong>{{ card.title || card.action_code }}</strong>
+										<small>{{ card.description || '已登记流程动作' }} · {{ card.risk_level || '需确认' }}</small>
+										<el-button size="small" type="warning" plain @click="usePrompt(card.prompt || `生成“${card.title || card.action_code}”的安全执行计划（动作编码：${card.action_code}）`)">生成安全计划</el-button>
+									</article>
 									<article v-for="card in subsystemApiCards(message.cards)" :key="'subsystem-' + (card.id || card.route_code || card.capability_code)" class="page-assistant__data-card page-assistant__subsystem-card">
 										<strong>{{ card.title || '子系统 API 结果' }}</strong>
 										<pre>{{ prettyJson(card.data || card.content || {}) }}</pre>
@@ -234,6 +239,9 @@ function pageDataCards(cards?: AssistantCard[]) {
 }
 function pageCapabilityCards(cards?: AssistantCard[]) {
 	return (cards || []).filter((card) => card.kind === 'page_capability');
+}
+function processActionCards(cards?: AssistantCard[]) {
+	return (cards || []).filter((card) => card.kind === 'process_action');
 }
 
 function subsystemApiCards(cards?: AssistantCard[]) {
@@ -531,6 +539,7 @@ onBeforeUnmount(() => {
 .page-assistant__capability-list { display: grid; gap: 4px; padding: 7px 10px 0; }
 .page-assistant__capability-list button { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; padding: 5px 7px; border: 0; border-radius: 6px; background: rgb(255 255 255 / 65%); color: var(--el-color-primary); cursor: pointer; line-height: 1.35; text-align: left; }
 .page-assistant__capability-list button:hover { background: rgb(255 255 255 / 95%); }
+.page-assistant__action-card { border-color: var(--el-color-warning-light-5); background: var(--el-color-warning-light-9); }
 .page-assistant__suggestions { display: flex; gap: 6px; padding: 10px 14px 4px; overflow-x: auto; }
 .page-assistant__suggestions button { flex: 0 0 auto; padding: 5px 9px; border: 1px solid var(--el-border-color); border-radius: 999px; background: var(--el-bg-color); color: var(--el-text-color-secondary); cursor: pointer; font-size: 11px; white-space: nowrap; }
 .page-assistant__suggestions button:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); }

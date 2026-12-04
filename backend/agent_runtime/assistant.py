@@ -1092,6 +1092,46 @@ def _action_plan(message: str, context: dict[str, Any] | None = None) -> dict[st
     last_request = context.get("last_request") if isinstance(context.get("last_request"), dict) else {}
     last_text = str(last_request.get("message") or "")
     combined = f"{message} {last_text}".lower()
+    action_code = _extract_action_code(message) or _extract_action_code(last_text)
+    if action_code:
+        try:
+            registered_action = get_process_action(action_code)
+        except (OperationalError, ProgrammingError):
+            registered_action = None
+        if registered_action is not None:
+            risk_level = str(registered_action.risk_level or "confirm")
+            readonly = risk_level == "readonly"
+            steps = [
+                {"id": "identity", "label": "确认当前用户身份、部门和动作授权", "mode": "server_read"},
+                {"id": "input_schema", "label": "读取动作入参结构并检查必填字段", "mode": "server_read"},
+                {"id": "adapter", "label": "预检已登记的执行适配器，不调用业务目标", "mode": "dry_run"},
+            ]
+            if not readonly:
+                steps.extend(
+                    [
+                        {"id": "impact", "label": "展示提交前动作预览和影响范围", "mode": "user_review"},
+                        {"id": "confirm", "label": "等待用户明确确认语句", "mode": "user_confirm"},
+                    ]
+                )
+            steps.append({"id": "execute", "label": "按确认策略调用受控动作适配器", "mode": "readonly" if readonly else "write_after_confirmation"})
+            steps.append({"id": "audit", "label": "记录幂等键、执行结果和审计日志", "mode": "audit"})
+            return {
+                "action_code": action_code,
+                "title": registered_action.name or action_code,
+                "risk_level": risk_level,
+                "requires_confirmation": not readonly,
+                "write_operations": [] if readonly else [f"执行流程动作：{registered_action.name or action_code}"],
+                "steps": steps,
+            }
+        return {
+            "action_code": action_code,
+            "title": "未登记流程动作",
+            "risk_level": "confirm",
+            "requires_confirmation": True,
+            "write_operations": [],
+            "needs_clarification": True,
+            "steps": [{"id": "identify", "label": "确认动作是否已发布并授权给当前用户", "mode": "clarify"}],
+        }
     if "耗材" in combined:
         return {
             "action_code": "office_supply.requisition.start",
@@ -1969,6 +2009,7 @@ def _action_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "risk_level": item.get("risk_level"),
             "executor_type": item.get("executor_type"),
             "description": item.get("description"),
+            "prompt": f"生成“{item.get('name') or item.get('action_code') or '流程动作'}”的安全执行计划（动作编码：{item.get('action_code') or ''}）",
         }
         for item in payload.get("actions", [])[:20]
         if isinstance(item, dict)

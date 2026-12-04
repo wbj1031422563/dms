@@ -391,6 +391,7 @@ function cardSubtitle(card: AssistantCard) {
 function isActionableCard(card: AssistantCard) {
 	if (card.kind === 'app') return Boolean(card.url || card.iam_target_system_id);
 	if (card.kind === 'navigation' || card.kind === 'navigation_suggestion') return isSafeInternalTarget(card.target);
+	if (card.kind === 'process_action') return Boolean(card.action_code);
 	if (card.kind === 'knowledge_dataset') return Boolean(card.scope?.dataset_id || card.id);
 	if (card.kind === 'knowledge_chat') return Boolean(card.id);
 	if (card.kind === 'knowledge_document') return true;
@@ -555,6 +556,11 @@ function resetConversation() {
 }
 
 async function openCard(card: AssistantCard) {
+	if (card.kind === 'process_action') {
+		draft.value = card.prompt || `生成“${card.title || card.action_code}”的安全执行计划（动作编码：${card.action_code}）`;
+		void send();
+		return;
+	}
 	if (card.kind === 'knowledge_dataset') {
 		knowledgeScope.value = {
 			dataset_id: String(card.scope?.dataset_id || card.id),
