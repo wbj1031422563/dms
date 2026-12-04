@@ -18,6 +18,7 @@ from integration_core.lifecycle import (
 )
 
 from sso_apps.models import SsoAppLink
+from sso_apps.target_alignment import build_internal_sso_alignment
 
 
 def _snapshot(link):
@@ -38,9 +39,11 @@ def _data_adapter_status(link):
     return "planned" if link.access_mode != "link" else "not_applicable"
 
 
-def _app_item(link):
+def _app_item(link, alignment=None):
     snapshot = _snapshot(link)
     stage = derive_stage(snapshot)
+    alignment = alignment or {}
+    alignment_by_id = {item["id"]: item for item in alignment.get("apps", [])}
     return {
         "id": link.pk,
         "name": link.name,
@@ -57,16 +60,23 @@ def _app_item(link):
         "next_actions": list(next_actions(snapshot)),
         "capabilities": capabilities(snapshot),
         "data_adapter_status": _data_adapter_status(link),
+        "target_alignment": (
+            alignment_by_id.get(link.pk)
+            if link.access_mode == "internal"
+            else {"status": "not_applicable", "issues": [], "next_actions": []}
+        ),
     }
 
 
 def build_sso_integration_summary():
     apps = list(SsoAppLink.objects.all())
-    items = [_app_item(link) for link in apps]
+    alignment = build_internal_sso_alignment()
+    items = [_app_item(link, alignment) for link in apps]
     stage_counts = Counter(item["stage"] for item in items)
     return {
         "generated_at": timezone.now().isoformat(),
         "scope": "复用 SSO 应用登记册的本地接入治理视图，不代表 IAM/OA 或外部系统已真实可达",
+        "configuration_alignment": alignment,
         "overview": {
             "total": len(items),
             "enabled": sum(1 for item in items if item["capabilities"]["portal_entry"]),

@@ -15,6 +15,7 @@ from .serializers import SsoAppLinkCreateUpdateSerializer
 from .health import normalize_health_url, probe_health_url
 from .integration_summary import build_sso_integration_summary
 from .adapter_contract import build_data_adapter_contract
+from .target_alignment import build_internal_sso_alignment
 
 
 class SsoAppRegistrySerializerTests(TestCase):
@@ -88,6 +89,14 @@ class SsoAppRegistrySerializerTests(TestCase):
         serializer.save()
         link.refresh_from_db()
         self.assertEqual(link.verification_status, "unverified")
+
+    def test_protocol_entry_requires_stable_system_code(self):
+        serializer = SsoAppLinkCreateUpdateSerializer(
+            data=self.payload(system_code="", access_mode="internal")
+        )
+
+        self.assertFalse(serializer.is_valid())
+        self.assertTrue(serializer.errors)
 
 
 class SsoAppHealthProbeTests(SimpleTestCase):
@@ -235,6 +244,76 @@ class SsoIntegrationSummaryTests(TestCase):
         self.assertEqual(response.data["code"], 2000)
         self.assertIn("items", response.data["data"])
         self.assertNotIn("password", str(response.data).lower())
+
+    @override_settings(
+        INTERNAL_SSO_REQUIRE_TARGET_SECRET=True,
+        INTERNAL_SSO_TARGETS={
+            "aligned-system": {
+                "landing": "https://aligned.example/sso-ticket",
+                "introspect": "https://aligned.example/api/internal-sso/introspect/",
+                "secret": "server-only-secret",
+            },
+            "unused-system": {
+                "landing": "https://unused.example/sso-ticket",
+                "introspect": "https://unused.example/api/internal-sso/introspect/",
+                "secret": "unused-secret",
+            },
+        },
+    )
+    def test_target_alignment_reports_missing_and_unused_without_secrets(self):
+        SsoAppLink.objects.create(
+            name="对齐系统",
+            system_code="aligned-app",
+            url="https://aligned.example/",
+            access_mode="internal",
+            iam_target_system_id="internal:aligned-system",
+        )
+        SsoAppLink.objects.create(
+            name="缺失配置系统",
+            system_code="missing-app",
+            url="https://missing.example/",
+            access_mode="internal",
+            iam_target_system_id="internal:missing-system",
+        )
+
+        payload = build_internal_sso_alignment()
+
+        self.assertEqual(payload["status"], "mismatch")
+        self.assertEqual(payload["matched_apps"], 1)
+        self.assertEqual(payload["missing_apps"], 1)
+        self.assertEqual(payload["unused_targets"], ["unused-system"])
+        self.assertFalse(payload["sensitive_values_included"])
+        self.assertNotIn("server-only-secret", str(payload))
+        self.assertNotIn("aligned.example", str(payload))
+
+    @override_settings(
+        INTERNAL_SSO_REQUIRE_TARGET_SECRET=True,
+        INTERNAL_SSO_TARGETS={
+            "aligned-system": {
+                "landing": "https://aligned.example/sso-ticket",
+                "introspect": "https://aligned.example/api/internal-sso/introspect/",
+                "secret": "server-only-secret",
+            },
+        },
+    )
+    def test_config_consistency_endpoint_returns_low_sensitivity_report(self):
+        user = get_user_model().objects.create(username="consistency-admin", is_superuser=True, is_staff=True)
+        client = APIClient()
+        client.force_authenticate(user)
+        SsoAppLink.objects.create(
+            name="对齐系统",
+            system_code="aligned-app",
+            url="https://aligned.example/",
+            access_mode="internal",
+            iam_target_system_id="internal:aligned-system",
+        )
+
+        response = client.get("/api/sso_app_links/config-consistency/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["code"], 2000)
+        self.assertEqual(response.data["data"]["status"], "aligned")
+        self.assertNotIn("server-only-secret", str(response.data))
 
 
 class SsoRuntimeStatusTests(TestCase):
@@ -539,6 +618,8 @@ class SsoHealthCheckApiTests(TestCase):
         self.assertTrue(pack["data_adapter"]["security"]["server_side_only"])
         self.assertNotIn("system.example", str(pack["data_adapter"]))
         self.assertNotIn("sys_pack-secret", str(pack))
+        self.assertEqual(pack["configuration"]["required_env_vars"], ["DMS_SSO_ONBOARDING_PACK_SECRET"])
+        self.assertEqual(pack["configuration_alignment"]["status"], "missing")
 
     def test_data_adapter_contract_endpoint_is_planned_and_low_sensitivity(self):
         link = SsoAppLink.objects.create(

@@ -20,7 +20,9 @@ from sso_apps.health import probe_health_url
 from sso_apps.management_summary import build_sso_management_summary
 from sso_apps.onboarding import build_onboarding_pack
 from sso_apps.runtime_status import build_sso_runtime_status
+from sso_apps.target_alignment import build_internal_sso_alignment
 from sso_apps.integration_summary import build_sso_integration_summary
+from sso_apps.adapter_contract import build_data_adapter_contract
 from integration_core.source_registry import build_source_registry
 
 logger = logging.getLogger(__name__)
@@ -98,6 +100,11 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
         """返回集成中心首版接入阶段，不探测外部系统且不返回敏感配置。"""
         return DetailResponse(data=build_sso_integration_summary())
 
+    @action(detail=False, methods=["get"], url_path="config-consistency")
+    def config_consistency(self, request):
+        """检查应用登记册和部署环境内部 SSO 目标是否对齐，不探测外部网络。"""
+        return DetailResponse(data=build_internal_sso_alignment())
+
     @action(detail=False, methods=["get"], url_path="source-registry", permission_classes=[IsAuthenticated])
     def source_registry(self, request):
         """返回当前用户可见的来源系统能力目录，不返回外部地址或凭据。"""
@@ -107,6 +114,11 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
     def onboarding_pack(self, request, pk=None):
         """返回当前系统的新系统接入契约包，不返回任何 secret 或票据。"""
         return DetailResponse(data=build_onboarding_pack(self.get_object()))
+
+    @action(detail=True, methods=["get"], url_path="data-adapter-contract")
+    def data_adapter_contract(self, request, pk=None):
+        """返回只读数据摘要适配器契约，不调用目标系统。"""
+        return DetailResponse(data=build_data_adapter_contract(self.get_object()))
 
     @action(detail=False, methods=["get"], url_path="verification-records")
     def verification_records(self, request):

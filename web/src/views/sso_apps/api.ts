@@ -78,6 +78,11 @@ export function GetIntegrationSummary() {
   return request({ url: `${BASE}/integration-summary/`, method: 'get' });
 }
 
+/** 检查数据库应用登记与服务端 INTERNAL_SSO_TARGETS 是否对齐；不探测外部网络 */
+export function GetSsoConfigConsistency() {
+  return request({ url: `${BASE}/config-consistency/`, method: 'get' });
+}
+
 /** 获取当前用户可见的来源系统能力目录，不返回外部跳转地址或凭据。 */
 export function GetSourceRegistry() {
   return request({ url: `${BASE}/source-registry/`, method: 'get' });

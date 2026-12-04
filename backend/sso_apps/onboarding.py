@@ -12,6 +12,7 @@ from internal_sso.services import standalone_entry_enabled
 
 from .adapter_contract import build_data_adapter_contract
 from .models import SsoAppLink
+from .target_alignment import build_internal_sso_alignment
 from .verification import run_registration_checks
 
 
@@ -54,6 +55,49 @@ def _route_name(access_mode):
     }.get(access_mode, "manual-review")
 
 
+def _env_token(value):
+    """把系统编码转换为稳定的环境变量片段，不返回任何密钥。"""
+    value = str(value or "").strip().upper()
+    token = "".join(char if char.isalnum() else "_" for char in value)
+    return token.strip("_") or "SYSTEM"
+
+
+def _configuration_template(link, target):
+    """生成可交给子系统开发人员的低敏配置模板。"""
+    system_code = str(link.system_code or "").strip()
+    env_token = _env_token(system_code or target)
+    if link.access_mode == "internal":
+        return {
+            "source_of_truth": ["portal_sso_app_registry", "server_side_secret_config"],
+            "required_env_vars": [f"DMS_SSO_{env_token}_SECRET"],
+            "secret_ref": f"DMS_SSO_{env_token}_SECRET",
+            "server_target": {
+                "target": target,
+                "landing": "https://<target-host>/sso-ticket",
+                "introspect": "https://<target-host>/api/internal-sso/introspect/",
+                "secret": f"${{DMS_SSO_{env_token}_SECRET}}",
+                "standalone_enabled": False,
+            },
+            "target_contract": {
+                "landing_path": "/sso-ticket",
+                "introspect_path": "/api/internal-sso/introspect/",
+                "local_session_required": True,
+                "browser_must_not_compute_hmac": True,
+            },
+        }
+    return {
+        "source_of_truth": ["portal_sso_app_registry", "provider_side_configuration"],
+        "required_env_vars": [],
+        "secret_ref": "由对应 IAM/OA 管理端配置，不在 DMS 契约中保存",
+        "server_target": None,
+        "target_contract": {
+            "provider": link.access_mode,
+            "target_must_support_provider_protocol": True,
+            "local_session_required": True,
+        },
+    }
+
+
 def build_onboarding_pack(link: SsoAppLink) -> dict:
     """返回可给新系统开发人员使用的低敏接入包。"""
 
@@ -67,6 +111,11 @@ def build_onboarding_pack(link: SsoAppLink) -> dict:
     }
     l0 = run_registration_checks(link, level="l0")
     l1 = run_registration_checks(link, level="l1")
+    alignment = build_internal_sso_alignment()
+    alignment_row = next(
+        (item for item in alignment.get("apps", []) if item.get("id") == link.id),
+        None,
+    )
     return {
         "contract_version": CONTRACT_VERSION,
         "system": {
@@ -89,6 +138,12 @@ def build_onboarding_pack(link: SsoAppLink) -> dict:
             "inbound_exchange_endpoint": "POST /api/internal-sso/sso-ticket-exchange/",
         },
         "internal_target": target_status,
+        "configuration": _configuration_template(link, target),
+        "configuration_alignment": alignment_row or {
+            "status": "not_applicable",
+            "issues": [],
+            "next_actions": [],
+        },
         "standalone_entry": {
             "enabled": target_status["standalone_enabled"],
             "browser_path": f"/#{AUTHORIZE_PATH}",

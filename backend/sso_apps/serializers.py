@@ -81,6 +81,10 @@ class SsoAppLinkCreateUpdateSerializer(CustomModelSerializer):
         target_id = str(
             attrs.get("iam_target_system_id", getattr(instance, "iam_target_system_id", "")) or ""
         ).strip()
+        if access_mode != "link" and not system_code:
+            raise serializers.ValidationError({
+                "system_code": "IAM、OA 和内部票据接入必须填写稳定且唯一的系统标识",
+            })
         if access_mode == "internal" and not target_id.startswith("internal:"):
             raise serializers.ValidationError({
                 "iam_target_system_id": "内部票据接入必须填写 internal:<目标系统标识>",

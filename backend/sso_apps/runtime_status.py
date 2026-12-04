@@ -8,6 +8,8 @@ from django.core.cache import cache
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
+from sso_apps.target_alignment import build_internal_sso_alignment
+
 
 INTERNAL_TARGET_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}$")
 
@@ -65,47 +67,20 @@ def _portal_check():
 
 
 def _internal_sso_check():
-    from sso_apps.models import SsoAppLink
-
-    raw_targets = getattr(settings, "INTERNAL_SSO_TARGETS", {}) or {}
-    targets = {
-        str(target or "").strip()
-        for target in raw_targets
-    } if isinstance(raw_targets, dict) else set()
-    targets.discard("")
-    app_targets = set()
-    invalid_apps = 0
-    missing_apps = 0
-    matched_apps = 0
-    registered_apps = SsoAppLink.objects.filter(access_mode="internal").count()
-    for target_id in SsoAppLink.objects.filter(access_mode="internal").values_list(
-        "iam_target_system_id", flat=True
-    ):
-        target_id = str(target_id or "").strip()
-        target = target_id[len("internal:"):].strip() if target_id.startswith("internal:") else ""
-        if not target or not INTERNAL_TARGET_PATTERN.fullmatch(target):
-            invalid_apps += 1
-            continue
-        app_targets.add(target)
-        if target in targets:
-            matched_apps += 1
-        else:
-            missing_apps += 1
-    if not registered_apps:
-        status = "not_configured"
-    elif invalid_apps or missing_apps:
-        status = "mismatch"
-    else:
+    alignment = build_internal_sso_alignment()
+    status = alignment["status"]
+    if status == "aligned":
         status = "configured"
     return {
         "label": "内部 SSO 目标",
         "status": status,
-        "targets": len(targets),
-        "registered_apps": registered_apps,
-        "matched_apps": matched_apps,
-        "missing_apps": missing_apps,
-        "invalid_apps": invalid_apps,
-        "unused_targets": len(targets - app_targets),
+        "targets": alignment["target_count"],
+        "registered_apps": alignment["registered_apps"],
+        "matched_apps": alignment["matched_apps"],
+        "missing_apps": alignment["missing_apps"],
+        "invalid_apps": alignment["invalid_apps"],
+        "unused_targets": len(alignment["unused_targets"]),
+        "incomplete_apps": alignment["incomplete_apps"],
     }
 
 
