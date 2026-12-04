@@ -1,3 +1,5 @@
+import time
+
 from django.conf import settings
 from django.db.models import Count
 from django.shortcuts import get_object_or_404
@@ -44,6 +46,75 @@ def _remote_tool_policy(remote_tool):
         return "readonly", True
     # An unannotated remote tool is not safe to expose to a model by default.
     return "confirm", False
+
+
+def _sync_remote_tools(server, remote_tools, user):
+    """Synchronize a probed MCP catalog without changing existing policies."""
+
+    synced = []
+    skipped = []
+    for remote_tool in remote_tools:
+        tool_code = str(remote_tool.get("name") or "").strip()
+        if not tool_code or len(tool_code) > 96 or any(char.isupper() or char in " /\\:" for char in tool_code):
+            skipped.append({"name": tool_code, "reason": "工具名不符合 DMS 工具标识规范"})
+            continue
+        inferred_risk, inferred_allow_agent = _remote_tool_policy(remote_tool)
+        tool, created = McpTool.objects.update_or_create(
+            server=server,
+            tool_code=tool_code,
+            defaults={
+                "name": str(remote_tool.get("title") or remote_tool.get("name") or tool_code)[:128],
+                "input_schema": remote_tool.get("inputSchema") if isinstance(remote_tool.get("inputSchema"), dict) else {},
+                "remote_annotations": remote_tool.get("annotations") if isinstance(remote_tool.get("annotations"), dict) else {},
+                "last_synced_at": timezone.now(),
+                "description": str(remote_tool.get("description") or "")[:255],
+            },
+        )
+        if created:
+            tool.risk_level = inferred_risk
+            tool.allow_agent = inferred_allow_agent
+            tool.save(update_fields=("risk_level", "allow_agent", "update_datetime"))
+            # Existing admin-edited policies are intentionally preserved.
+            if tool.creator_id != user.id:
+                tool.creator = user
+                tool.save(update_fields=("creator", "update_datetime"))
+        synced.append({"id": tool.id, "tool_code": tool.tool_code, "created": created, "risk_level": tool.risk_level, "allow_agent": tool.allow_agent})
+    return synced, skipped
+
+
+def _probe_server_catalog(server, user, *, sync_tools=True):
+    started = time.monotonic()
+    try:
+        probe = probe_mcp_server(server)
+    except McpClientError as exc:
+        server.health_status = "unhealthy"
+        server.last_health_checked_at = timezone.now()
+        server.save(update_fields=("health_status", "last_health_checked_at", "update_datetime"))
+        return {
+            "ok": False,
+            "error_code": exc.code,
+            "error_message": exc.message,
+            "duration_ms": max(0, int((time.monotonic() - started) * 1000)),
+            "remote_tools": [],
+            "synced_tools": [],
+            "skipped_tools": [],
+        }
+
+    remote_tools = probe.get("tools", [])
+    synced, skipped = _sync_remote_tools(server, remote_tools, user) if sync_tools else ([], [])
+    server.health_status = "healthy"
+    server.last_health_checked_at = timezone.now()
+    server.save(update_fields=("health_status", "last_health_checked_at", "update_datetime"))
+    return {
+        "ok": True,
+        "probe": {key: value for key, value in probe.items() if key != "tools"},
+        "error_code": "",
+        "error_message": "",
+        "duration_ms": max(0, int((time.monotonic() - started) * 1000)),
+        "remote_tools": remote_tools,
+        "synced_tools": synced,
+        "skipped_tools": skipped,
+    }
 
 
 class AgentRegistryCatalogView(APIView):
@@ -174,57 +245,70 @@ class McpServerProbeView(APIView):
         sync_tools = request.data.get("sync_tools", True)
         if isinstance(sync_tools, str):
             sync_tools = sync_tools.lower() in {"1", "true", "yes", "on"}
-        try:
-            probe = probe_mcp_server(server)
-        except McpClientError as exc:
-            server.health_status = "unhealthy"
-            server.last_health_checked_at = timezone.now()
-            server.save(update_fields=("health_status", "last_health_checked_at", "update_datetime"))
-            return ErrorResponse(msg=f"{exc.code}: {exc.message}", code=4000, status=400)
-
-        synced = []
-        skipped = []
-        if sync_tools:
-            for remote_tool in probe.get("tools", []):
-                tool_code = str(remote_tool.get("name") or "").strip()
-                if not tool_code or len(tool_code) > 96 or any(char.isupper() or char in " /\\:" for char in tool_code):
-                    skipped.append({"name": tool_code, "reason": "工具名不符合 DMS 工具标识规范"})
-                    continue
-                inferred_risk, inferred_allow_agent = _remote_tool_policy(remote_tool)
-                tool, created = McpTool.objects.update_or_create(
-                    server=server,
-                    tool_code=tool_code,
-                    defaults={
-                        "name": str(remote_tool.get("title") or remote_tool.get("name") or tool_code)[:128],
-                        "input_schema": remote_tool.get("inputSchema") if isinstance(remote_tool.get("inputSchema"), dict) else {},
-                        "remote_annotations": remote_tool.get("annotations") if isinstance(remote_tool.get("annotations"), dict) else {},
-                        "last_synced_at": timezone.now(),
-                        "description": str(remote_tool.get("description") or "")[:255],
-                    },
-                )
-                if created:
-                    tool.risk_level = inferred_risk
-                    tool.allow_agent = inferred_allow_agent
-                    tool.save(update_fields=("risk_level", "allow_agent", "update_datetime"))
-                # update_or_create cannot use a conditional creator in defaults;
-                # only newly registered metadata is attributed to the probing admin.
-                if created and tool.creator_id != request.user.id:
-                    tool.creator = request.user
-                    tool.save(update_fields=("creator", "update_datetime"))
-                synced.append({"id": tool.id, "tool_code": tool.tool_code, "created": created, "risk_level": tool.risk_level, "allow_agent": tool.allow_agent})
-
-        server.health_status = "healthy"
-        server.last_health_checked_at = timezone.now()
-        server.save(update_fields=("health_status", "last_health_checked_at", "update_datetime"))
+        result = _probe_server_catalog(server, request.user, sync_tools=sync_tools)
+        if not result["ok"]:
+            return ErrorResponse(msg=f"{result['error_code']}: {result['error_message']}", code=4000, status=400)
         return DetailResponse(
             data={
                 "server": _server_serializer(server),
-                "probe": {key: value for key, value in probe.items() if key != "tools"},
-                "remote_tools": probe.get("tools", []),
-                "synced_tools": synced,
-                "skipped_tools": skipped,
+                "probe": result["probe"],
+                "remote_tools": result["remote_tools"],
+                "synced_tools": result["synced_tools"],
+                "skipped_tools": result["skipped_tools"],
             },
             msg="MCP 服务连接成功，工具目录已同步" if sync_tools else "MCP 服务连接成功",
+        )
+
+
+class McpServerBulkProbeView(APIView):
+    """Probe enabled/testing MCP servers without invoking business tools."""
+
+    permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
+
+    def post(self, request):
+        sync_tools = request.data.get("sync_tools", True)
+        if isinstance(sync_tools, str):
+            sync_tools = sync_tools.lower() in {"1", "true", "yes", "on"}
+        server_ids = request.data.get("server_ids")
+        queryset = McpServer.objects.filter(status__in=("active", "testing")).order_by("id")
+        if isinstance(server_ids, list):
+            valid_ids = [item for item in server_ids if isinstance(item, int) and item > 0]
+            queryset = queryset.filter(pk__in=valid_ids)
+
+        servers = list(queryset[:50])
+        items = []
+        for server in servers:
+            result = _probe_server_catalog(server, request.user, sync_tools=sync_tools)
+            items.append(
+                {
+                    "id": server.id,
+                    "server_code": server.server_code,
+                    "name": server.name,
+                    "status": server.status,
+                    "health_status": server.health_status,
+                    "ok": result["ok"],
+                    "error_code": result["error_code"],
+                    "error_message": result["error_message"],
+                    "duration_ms": result["duration_ms"],
+                    "remote_tool_count": len(result["remote_tools"]),
+                    "synced_tool_count": len(result["synced_tools"]),
+                    "skipped_tool_count": len(result["skipped_tools"]),
+                }
+            )
+
+        failed = sum(not item["ok"] for item in items)
+        return DetailResponse(
+            data={
+                "items": items,
+                "summary": {
+                    "total": len(items),
+                    "healthy": len(items) - failed,
+                    "failed": failed,
+                    "sync_tools": bool(sync_tools),
+                    "limited": queryset.count() > len(items),
+                },
+            },
+            msg="批量 MCP 健康探测完成" if not failed else f"批量探测完成，其中 {failed} 个服务异常",
         )
 
 

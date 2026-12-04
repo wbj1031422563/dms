@@ -146,6 +146,29 @@ export function probeMcpServer(serverId: number, syncTools = true) {
 	});
 }
 
+export interface McpBulkProbeItem {
+	id: number;
+	server_code: string;
+	name: string;
+	status: string;
+	health_status: 'unknown' | 'healthy' | 'unhealthy';
+	ok: boolean;
+	error_code: string;
+	error_message: string;
+	duration_ms: number;
+	remote_tool_count: number;
+	synced_tool_count: number;
+	skipped_tool_count: number;
+}
+
+export function probeAllMcpServers(syncTools = true, serverIds?: number[]) {
+	return request<{ data: { items: McpBulkProbeItem[]; summary: { total: number; healthy: number; failed: number; sync_tools: boolean; limited: boolean } } }>({
+		url: '/api/agent-registry/mcp-servers/probe-all/',
+		method: 'post',
+		data: { sync_tools: syncTools, ...(serverIds?.length ? { server_ids: serverIds } : {}) },
+	});
+}
+
 export function invokeReadonlyMcpTool(toolId: number, argumentsValue: Record<string, unknown> = {}) {
 	return request<{ data: { tool: McpTool; result: Record<string, unknown> } }>({
 		url: `/api/agent-registry/mcp-tools/${toolId}/invoke/`,

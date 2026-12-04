@@ -158,8 +158,15 @@
 					<el-tab-pane label="MCP 服务" name="servers">
 						<div class="agent-center__tabbar">
 							<div><h2>MCP 服务</h2><span>连接配置只展示主机摘要，不在页面回显 Token 或 OAuth 密钥</span></div>
-							<el-button type="primary" plain @click="openServerDialog">登记 MCP</el-button>
+							<div class="agent-center__actions">
+								<el-button plain :loading="bulkProbing" :disabled="!servers.length" @click="probeAllServers">批量健康探测</el-button>
+								<el-button type="primary" plain @click="openServerDialog">登记 MCP</el-button>
+							</div>
 						</div>
+						<el-alert v-if="lastBulkProbe" class="agent-center__bulk-probe" :type="lastBulkProbe.failed ? 'warning' : 'success'" :closable="false" show-icon>
+							<template #title>最近批量探测：{{ lastBulkProbe.healthy }}/{{ lastBulkProbe.total }} 个服务正常</template>
+							<template #default>{{ lastBulkProbe.failed ? `异常 ${lastBulkProbe.failed} 个，请查看服务卡片中的健康状态。` : '已完成 initialize 与 tools/list，未调用业务工具。' }}</template>
+						</el-alert>
 						<el-empty v-if="!servers.length" description="还没有登记 MCP 服务" :image-size="72" />
 						<div v-else class="agent-center__grid">
 							<article v-for="server in servers" :key="server.id" class="agent-center__item">
@@ -406,7 +413,7 @@
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getMcpInvocations, invokeReadonlyMcpTool, probeMcpServer, updateMcpTool, type AgentDefinition, type McpInvocation, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
+import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getMcpInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, type AgentDefinition, type McpInvocation, type McpServer, type McpTool, type ProcessAction } from '/@/api/agentRegistry';
 import { cancelAgentRunAsAdmin, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAssistantRouteCatalog, getAgentRuntimeDiagnostics, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AssistantRoute, type AgentRuntimeDiagnostics, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
@@ -420,6 +427,8 @@ const diagnostics = reactive<AgentRuntimeDiagnostics>({ status: 'unknown', check
 const ollamaLoading = ref(false);
 const ollamaTestLoading = ref(false);
 const probingServerId = ref<number | null>(null);
+const bulkProbing = ref(false);
+const lastBulkProbe = ref<{ total: number; healthy: number; failed: number } | null>(null);
 const ollamaProbe = reactive<OllamaProbe>({ provider: 'ollama', enabled: false, base_url: '', status: 'unavailable' });
 const ollamaToolCall = ref<Record<string, any> | null>(null);
 const activeTab = ref('agents');
@@ -670,6 +679,20 @@ async function probeServer(server: McpServer) {
 		ElMessage.error(error?.msg || `${server.name} 探测失败`);
 		await loadCatalog();
 	} finally { probingServerId.value = null; }
+}
+
+async function probeAllServers() {
+	bulkProbing.value = true;
+	try {
+		const response = await probeAllMcpServers(true);
+		const result = response.data?.summary || { total: 0, healthy: 0, failed: 0 };
+		lastBulkProbe.value = { total: result.total, healthy: result.healthy, failed: result.failed };
+		if (result.failed) ElMessage.warning(`批量探测完成：${result.healthy}/${result.total} 个服务正常`);
+		else ElMessage.success(`批量探测完成：${result.total} 个服务正常`);
+		await loadCatalog();
+	} catch (error: any) {
+		ElMessage.error(error?.msg || '批量 MCP 健康探测失败');
+	} finally { bulkProbing.value = false; }
 }
 
 function openAgentDialog() { Object.assign(agentForm, { code: '', name: '', scene: '', route_code: '', provider: '', stream_protocol: 'sse', status: 'draft' }); agentDialogVisible.value = true; }

@@ -76,6 +76,8 @@ POST /api/agent-runtime/runs/{run_id}/admin-cancel/
 
 MCP 熔断状态使用 Django Cache 保存：默认连续 3 次上游超时、连接失败、HTTP/RPC 或响应解析错误后暂时打开 60 秒，可通过 `DMS_MCP_CIRCUIT_FAILURE_THRESHOLD` 和 `DMS_MCP_CIRCUIT_OPEN_SECONDS` 调整。健康探测成功或一次正常工具调用会关闭熔断；缓存不可用时熔断降级为关闭状态，但不会阻断已有的本地权限校验和审计。
 
+智能能力中心的“批量健康探测”使用 `POST /api/agent-registry/mcp-servers/probe-all/`，只探测 `active/testing` 服务，最多处理 50 个连接。每个服务独立返回 `healthy/unhealthy`、耗时、远端工具数和同步工具数，单个上游失败不会中断其他服务；探测过程只执行 MCP `initialize` 与 `tools/list`，不会调用业务工具，也不会覆盖管理员已调整的工具风险策略。
+
 MCP 调用默认对只读工具允许 1 次瞬时故障重试，采用 250ms 起步的指数退避，最多不超过 3 次重试；写入工具默认不重试，避免超时后重复提交，可通过 `DMS_MCP_RETRY_ATTEMPTS`、`DMS_MCP_RETRY_BACKOFF_SECONDS` 和 `DMS_MCP_RETRY_WRITE_ENABLED` 调整。每个用户对每个 MCP 服务默认每分钟最多调用 60 次，可通过 `DMS_MCP_RATE_LIMIT_PER_MINUTE` 和 `DMS_MCP_RATE_LIMIT_WINDOW_SECONDS` 调整；限流键使用用户与服务隔离，缓存不可用时限流降级放行但仍保留审计。
 
 ## 监控字段

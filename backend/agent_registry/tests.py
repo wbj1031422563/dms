@@ -60,6 +60,47 @@ class AgentRegistryApiTests(TestCase):
         self.assertTrue(policy["mcp_audit_fail_closed"])
         self.assertEqual(policy["health_summary"]["active"], 0)
 
+    @patch("agent_registry.views.probe_mcp_server")
+    def test_bulk_probe_keeps_one_mcp_failure_isolated(self, probe):
+        healthy = McpServer.objects.create(
+            server_code="bulk-healthy",
+            name="批量正常服务",
+            endpoint_url="http://mcp.example.test/healthy",
+            status="active",
+        )
+        failing = McpServer.objects.create(
+            server_code="bulk-failing",
+            name="批量异常服务",
+            endpoint_url="http://mcp.example.test/failing",
+            status="testing",
+        )
+        probe.side_effect = [
+            {
+                "tools": [
+                    {
+                        "name": "read_data",
+                        "description": "只读测试工具",
+                        "inputSchema": {"type": "object"},
+                        "annotations": {"readOnlyHint": True},
+                    }
+                ],
+                "protocol_version": "2025-06-18",
+            },
+            McpClientError("MCP_TIMEOUT", "upstream timeout"),
+        ]
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.post("/api/agent-registry/mcp-servers/probe-all/", {}, format="json")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        summary = response.data["data"]["summary"]
+        self.assertEqual(summary["total"], 2)
+        self.assertEqual(summary["healthy"], 1)
+        self.assertEqual(summary["failed"], 1)
+        self.assertEqual(McpTool.objects.filter(server=healthy, tool_code="read_data", allow_agent=True).count(), 1)
+        failing.refresh_from_db()
+        self.assertEqual(failing.health_status, "unhealthy")
+
     def test_active_governance_role_grants_access_and_disabled_role_is_revoked(self):
         role = Role.objects.create(name="能力管理员", key="administrator", status=True)
         self.user.role.add(role)
