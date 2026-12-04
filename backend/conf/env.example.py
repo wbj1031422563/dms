@@ -97,6 +97,10 @@ try:
     MCP_SERVER_TOKENS = json.loads(os.environ.get("DMS_MCP_SERVER_TOKENS", "{}"))
 except json.JSONDecodeError:
     MCP_SERVER_TOKENS = {}
+# Optional redacted Git-tracked control-plane snapshot used by the Agent Center.
+# Leave empty to auto-discover docs/database/dms-control-plane-inventory-*.json
+# in local development; production should mount an explicit safe snapshot.
+CONTROL_PLANE_MANIFEST_PATH = os.environ.get("DMS_CONTROL_PLANE_MANIFEST_PATH", "")
 AGENT_OPENAI_COMPATIBLE_BASE_URL = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_BASE_URL", "http://127.0.0.1:8001/v1")
 AGENT_OPENAI_COMPATIBLE_MODEL = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_MODEL", "")
 AGENT_OPENAI_COMPATIBLE_API_KEY = os.environ.get("DMS_AGENT_OPENAI_COMPATIBLE_API_KEY", "")

@@ -1,6 +1,8 @@
 import json
 from datetime import timedelta
 from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from django.core.management import call_command
@@ -59,6 +61,32 @@ class AgentRegistryApiTests(TestCase):
         self.assertTrue(policy["mcp_require_https"])
         self.assertTrue(policy["mcp_audit_fail_closed"])
         self.assertEqual(policy["health_summary"]["active"], 0)
+
+    def test_control_plane_endpoint_reports_readonly_drift_and_sync_plan(self):
+        agent = AgentDefinition.objects.create(
+            code="control-plane-ui-test",
+            name="控制面 UI 测试 Agent",
+            scene="portal.assistant",
+            status="published",
+            route_code="portal.assistant.v1",
+            stream_protocol="internal",
+        )
+        from .management.commands.export_control_plane_manifest import build_manifest
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "control-plane.json"
+            path.write_text(json.dumps(build_manifest(), ensure_ascii=False), encoding="utf-8")
+            agent.status = "disabled"
+            agent.save(update_fields=["status", "update_datetime"])
+            self.client.force_authenticate(user=self.admin)
+            with patch("agent_registry.views._control_plane_manifest_path", return_value=path):
+                response = self.client.get("/api/agent-registry/control-plane/")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["status"], "drift")
+        self.assertFalse(response.data["data"]["sync_plan"]["write_enabled"])
+        self.assertTrue(response.data["data"]["sync_plan"]["requires_admin_confirmation"])
+        self.assertTrue(any(item["type"] == "drift" for item in response.data["data"]["comparison"]["issues"]))
 
     @patch("agent_registry.views.probe_mcp_server")
     def test_bulk_probe_keeps_one_mcp_failure_isolated(self, probe):

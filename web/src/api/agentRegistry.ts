@@ -149,8 +149,38 @@ export interface AgentRegistryCatalog {
 	policy: { secrets_in_ui: boolean; write_tools_require_confirmation: boolean; process_actions_require_grants?: boolean; streaming_runtime: string; mcp_allowed_hosts_configured?: boolean; rest_allowed_hosts_configured?: boolean; mcp_require_https?: boolean; mcp_audit_fail_closed?: boolean; health_summary?: { total: number; active: number; healthy: number; unknown: number; unhealthy: number; discoverable_readonly_tools: number } };
 }
 
+export interface ControlPlaneComparison {
+	ok: boolean;
+	missing: Array<{ collection: string; item: string }>;
+	drift: Array<{ collection: string; item: string; fields: string[] }>;
+	extra: Array<{ collection: string; item: string }>;
+	issues: Array<{ type: string; collection?: string; item?: string; value?: string; fields?: string[] }>;
+	expected_generated_at: string;
+}
+
+export interface ControlPlaneStatus {
+	status: 'healthy' | 'drift' | 'unconfigured';
+	strict: boolean;
+	baseline: { available: boolean; file_name?: string; generated_at?: string; reason?: string };
+	current: { generated_at: string; counts: Record<string, number | null>; missing_tables: string[] };
+	comparison: ControlPlaneComparison | null;
+	sync_plan: {
+		schema_version: string;
+		mode: 'dry_run';
+		write_enabled: false;
+		requires_admin_confirmation: true;
+		operations: Array<{ operation: string; resource?: string; identity?: string; changes?: string[]; reason: string }>;
+		next_steps?: string[];
+	};
+}
+
 export function getAgentRegistryCatalog() {
 	return request<{ data: AgentRegistryCatalog }>({ url: '/api/agent-registry/catalog/', method: 'get' });
+}
+
+export function getControlPlaneStatus(params: { strict?: boolean; notifyError?: boolean } = {}) {
+	const { notifyError = false, ...query } = params;
+	return request<{ data: ControlPlaneStatus }>({ url: '/api/agent-registry/control-plane/', method: 'get', params: query, notifyError });
 }
 
 export function createAgentDefinition(data: Partial<AgentDefinition>) {

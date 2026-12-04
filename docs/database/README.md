@@ -12,6 +12,7 @@
 | 运行控制面清单 | `dms-control-plane-inventory-*.json` | MCP、Agent、流程动作和数量统计的脱敏记录 | 否，仅供核对 |
 | 控制面导出命令 | `backend/agent_registry/management/commands/export_control_plane_manifest.py` | 从目标数据库重新生成脱敏清单 | 只读导出，不是导入备份 |
 | 控制面校验命令 | `backend/agent_registry/management/commands/check_control_plane_manifest.py` | 对比目标数据库与脱敏清单的配置漂移 | 只读校验，不修改数据库 |
+| 智能能力中心校验接口 | `/api/agent-registry/control-plane/` | 管理员在页面查看基线、缺失项、漂移项和只读同步计划 | 只读，不自动写库 |
 | 历史本地快照 | 根目录 `dms.sql` | 旧设备初始化参考 | 不代表当前生产库，不应作为跨环境同步方案 |
 
 ## 数据库同步原则
@@ -38,3 +39,5 @@ python manage.py check_control_plane_manifest --manifest ../docs/database/dms-co
 ```
 
 之后在“智能能力中心”执行 MCP 探测、启用工具并配置授权。RAGFlow API Key、MCP Token、数据库密码和 MinIO 密钥只通过部署环境注入。导出命令不会包含这些秘密，也不会包含用户、会话、日志或业务数据。
+
+智能能力中心的“控制面一致性”卡片会读取 `DMS_CONTROL_PLANE_MANIFEST_PATH` 指定的脱敏基线；本地开发未配置时会尝试使用仓库 `docs/database/` 下最新的 `dms-control-plane-inventory-*.json`。页面只显示摘要和人工复核计划，任何同步仍需通过部署流程或管理员确认完成。

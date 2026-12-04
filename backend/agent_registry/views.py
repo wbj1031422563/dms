@@ -1,4 +1,7 @@
+import json
+import os
 import time
+from pathlib import Path
 
 from django.conf import settings
 from django.db.models import Count
@@ -15,6 +18,8 @@ from sso_apps.capability_catalog import build_capability_catalog_summary
 from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant
 from sso_apps.models import SsoAppCapabilityInvocation
 from .mcp_client import McpClientError, call_registered_mcp_tool, mcp_circuit_status, probe_mcp_server
+from .management.commands.check_control_plane_manifest import build_sync_plan, compare_manifest
+from .management.commands.export_control_plane_manifest import build_manifest
 from .permissions import AgentRegistryAdminPermission
 from .serializers import (
     AgentDefinitionSerializer,
@@ -180,6 +185,83 @@ class AgentRegistryCatalogView(APIView):
                     "mcp_audit_fail_closed": bool(getattr(settings, "MCP_AUDIT_FAIL_CLOSED", True)),
                     "health_summary": health_summary,
                 },
+            }
+        )
+
+
+def _control_plane_manifest_path() -> Path | None:
+    configured = str(
+        os.getenv("DMS_CONTROL_PLANE_MANIFEST_PATH")
+        or getattr(settings, "CONTROL_PLANE_MANIFEST_PATH", "")
+        or ""
+    ).strip()
+    if configured:
+        path = Path(configured).expanduser()
+        if not path.is_absolute():
+            path = Path(settings.BASE_DIR) / path
+        return path
+
+    # Local development can use the latest redacted snapshot tracked in Git;
+    # production deployments should explicitly mount/configure one instead.
+    inventory_dir = Path(settings.BASE_DIR).parent / "docs" / "database"
+    candidates = sorted(inventory_dir.glob("dms-control-plane-inventory-*.json"))
+    return candidates[-1] if candidates else None
+
+
+def _read_control_plane_baseline() -> tuple[dict | None, dict]:
+    path = _control_plane_manifest_path()
+    if path is None:
+        return None, {"available": False, "reason": "未配置脱敏控制面清单。"}
+    if not path.is_file():
+        return None, {"available": False, "reason": "脱敏控制面清单文件不存在。"}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None, {"available": False, "reason": "脱敏控制面清单无法读取或格式无效。"}
+    if not isinstance(payload, dict):
+        return None, {"available": False, "reason": "脱敏控制面清单格式无效。"}
+    return payload, {
+        "available": True,
+        "file_name": path.name,
+        "generated_at": str(payload.get("generated_at") or ""),
+    }
+
+
+class AgentRegistryControlPlaneView(APIView):
+    """Expose a safe, read-only control-plane drift view for administrators."""
+
+    permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
+
+    def get(self, request):
+        expected, baseline = _read_control_plane_baseline()
+        actual = build_manifest()
+        if expected is None:
+            return DetailResponse(
+                data={
+                    "status": "unconfigured",
+                    "strict": True,
+                    "baseline": baseline,
+                    "current": {"generated_at": actual.get("generated_at", ""), "counts": actual.get("counts", {}), "missing_tables": actual.get("missing_tables", [])},
+                    "comparison": None,
+                    "sync_plan": {
+                        "schema_version": "1.0",
+                        "mode": "dry_run",
+                        "write_enabled": False,
+                        "requires_admin_confirmation": True,
+                        "operations": [],
+                    },
+                }
+            )
+        strict = str(request.query_params.get("strict", "true")).strip().lower() not in {"0", "false", "no"}
+        comparison = compare_manifest(expected, actual, strict=strict)
+        return DetailResponse(
+            data={
+                "status": "healthy" if comparison["ok"] else "drift",
+                "strict": strict,
+                "baseline": baseline,
+                "current": {"generated_at": actual.get("generated_at", ""), "counts": actual.get("counts", {}), "missing_tables": actual.get("missing_tables", [])},
+                "comparison": comparison,
+                "sync_plan": build_sync_plan(comparison),
             }
         )
 

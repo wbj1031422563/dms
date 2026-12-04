@@ -15,6 +15,7 @@
 | MCP 注册命令 | `backend/agent_registry/management/commands/` | 新设备登记外部 MCP、RAGFlow 和页面 MCP |
 | 控制面导出命令 | `backend/agent_registry/management/commands/export_control_plane_manifest.py` | 只读生成脱敏的 Agent/MCP/流程动作清单 |
 | 控制面校验命令 | `backend/agent_registry/management/commands/check_control_plane_manifest.py` | 只读检查目标环境是否缺少能力或发生配置漂移 |
+| 控制面一致性接口 | `/api/agent-registry/control-plane/`、智能能力中心“控制面一致性”卡片 | 面向管理员展示基线摘要、差异和不会自动写库的同步计划 |
 | 部署与切换文档 | `docs/agent-runtime/`、`docs/database/`、`docs/CentOS7离线Docker部署指南.md` | 环境变量、令牌、离线包和恢复顺序 |
 | 脱敏运行记录 | `docs/database/dms-control-plane-inventory-*.json` | 仅记录控制面摘要和数量，不含业务正文 |
 

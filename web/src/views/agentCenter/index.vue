@@ -70,6 +70,45 @@
 				</div>
 			</el-card>
 
+			<el-card shadow="never" class="agent-center__control-plane-card">
+				<div class="agent-center__tabbar">
+					<div><h2>控制面一致性</h2><span>对比 Git 中的脱敏基线与当前数据库，只读展示差异，不会自动改库</span></div>
+					<div class="agent-center__diagnostics-actions">
+						<el-tag :type="controlPlaneStatusType(controlPlane.status)" effect="plain">{{ controlPlaneStatusLabel(controlPlane.status) }}</el-tag>
+						<el-button plain :loading="controlPlaneLoading" @click="loadControlPlane">重新校验</el-button>
+					</div>
+				</div>
+				<el-alert v-if="controlPlane.status === 'unconfigured'" :title="controlPlane.baseline.reason || '尚未配置脱敏控制面清单'" type="info" show-icon :closable="false">
+					<template #default>可通过 DMS_CONTROL_PLANE_MANIFEST_PATH 指定清单路径，或在仓库 docs/database 中放置脱敏快照。</template>
+				</el-alert>
+				<template v-else>
+					<div class="agent-center__control-plane-summary">
+						<div><span>基线清单</span><strong>{{ controlPlane.baseline.file_name || '—' }}</strong><small>{{ formatTime(controlPlane.baseline.generated_at || null) }}</small></div>
+						<div><span>缺失记录</span><strong :class="{ 'is-danger': controlPlane.comparison?.missing.length }">{{ controlPlane.comparison?.missing.length || 0 }}</strong><small>Agent / MCP / 流程动作</small></div>
+						<div><span>配置漂移</span><strong :class="{ 'is-warning': controlPlane.comparison?.drift.length }">{{ controlPlane.comparison?.drift.length || 0 }}</strong><small>字段不一致</small></div>
+						<div><span>额外记录</span><strong>{{ controlPlane.comparison?.extra.length || 0 }}</strong><small>严格模式 {{ controlPlane.strict ? '已开启' : '已关闭' }}</small></div>
+					</div>
+					<el-alert v-if="controlPlane.status === 'drift'" class="agent-center__control-plane-alert" title="发现控制面差异" type="warning" show-icon :closable="false">
+						<template #default>下面的同步计划仅用于人工复核和部署编排，不包含凭据，也不会自动创建、更新或删除记录。</template>
+					</el-alert>
+					<div v-if="controlPlane.comparison?.issues?.length" class="agent-center__control-plane-issues">
+						<div v-for="(issue, index) in controlPlane.comparison.issues.slice(0, 20)" :key="`${issue.type}-${issue.collection}-${issue.item}-${index}`" class="agent-center__control-plane-issue">
+							<el-tag size="small" :type="controlPlaneIssueType(issue.type)">{{ controlPlaneIssueLabel(issue.type) }}</el-tag>
+							<strong>{{ controlPlaneCollectionLabel(issue.collection || 'schema') }}</strong>
+							<code>{{ issue.item || issue.value || '—' }}</code>
+							<span v-if="issue.fields?.length">{{ issue.fields.join('；') }}</span>
+						</div>
+						<p v-if="controlPlane.comparison.issues.length > 20" class="agent-center__control-plane-more">仅展示前 20 项，请下载或执行管理命令查看完整计划。</p>
+					</div>
+					<div v-else class="agent-center__control-plane-clean"><el-tag type="success" effect="plain">已一致</el-tag><span>当前数据库与脱敏基线一致。</span></div>
+					<div class="agent-center__control-plane-plan">
+						<div><strong>只读同步计划</strong><el-tag size="small" type="warning" effect="plain">不会自动写入</el-tag></div>
+						<p v-if="!controlPlane.sync_plan.operations.length">当前没有待人工处理的同步操作。</p>
+						<ol v-else><li v-for="operation in controlPlane.sync_plan.operations.slice(0, 8)" :key="`${operation.operation}-${operation.resource}-${operation.identity}`">{{ controlPlaneOperationLabel(operation.operation) }}：{{ operation.resource }} · {{ operation.identity }}<small>{{ operation.reason }}</small></li></ol>
+					</div>
+				</template>
+			</el-card>
+
 			<el-card shadow="never" class="agent-center__provider-card">
 				<div class="agent-center__tabbar">
 					<div><h2>本地模型提供方</h2><span>Ollama 只负责结构化规划提议，工具执行仍由 Agent Runtime 授权</span></div>
@@ -485,7 +524,7 @@
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getMcpInvocations, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, type AgentDefinition, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type SubsystemApiInvocation } from '/@/api/agentRegistry';
+import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getControlPlaneStatus, getMcpInvocations, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, type AgentDefinition, type ControlPlaneStatus, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type SubsystemApiInvocation } from '/@/api/agentRegistry';
 import { cancelAgentRunAsAdmin, executeAgentAction, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAssistantRouteCatalog, getAgentRuntimeDiagnostics, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AssistantRoute, type AgentRuntimeDiagnostics, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
@@ -496,6 +535,8 @@ const optionalEndpointWarnings = reactive<Record<string, string>>({});
 const diagnosticsLoading = ref(false);
 const diagnosticsWarning = ref('');
 const diagnostics = reactive<AgentRuntimeDiagnostics>({ status: 'unknown', checked_at: '', checks: [], summary: {}, policy: { remote_probe_on_load: false, write_actions_in_diagnostics: false } });
+const controlPlaneLoading = ref(false);
+const controlPlane = reactive<ControlPlaneStatus>({ status: 'unconfigured', strict: true, baseline: { available: false }, current: { generated_at: '', counts: {}, missing_tables: [] }, comparison: null, sync_plan: { schema_version: '1.0', mode: 'dry_run', write_enabled: false, requires_admin_confirmation: true, operations: [] } });
 const ollamaLoading = ref(false);
 const ollamaTestLoading = ref(false);
 const probingServerId = ref<number | null>(null);
@@ -602,6 +643,12 @@ function prettyJson(value: Record<string, unknown>) { return JSON.stringify(valu
 function formatTime(value: string | null) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'; }
 function diagnosticStatusLabel(status: string) { return ({ healthy: '正常', warning: '需关注', error: '异常', info: '已配置', disabled: '未启用', unknown: '待检查' } as Record<string, string>)[status] || status; }
 function diagnosticStatusType(status: string) { return status === 'healthy' ? 'success' : status === 'warning' ? 'warning' : status === 'error' ? 'danger' : status === 'disabled' ? 'info' : ''; }
+function controlPlaneStatusLabel(status: string) { return ({ healthy: '已一致', drift: '存在差异', unconfigured: '未配置基线' } as Record<string, string>)[status] || status; }
+function controlPlaneStatusType(status: string) { return status === 'healthy' ? 'success' : status === 'drift' ? 'warning' : 'info'; }
+function controlPlaneIssueLabel(type: string) { return ({ missing: '缺失', drift: '漂移', extra: '额外', missing_table: '缺表' } as Record<string, string>)[type] || type; }
+function controlPlaneIssueType(type: string) { return type === 'missing_table' || type === 'missing' ? 'danger' : type === 'drift' ? 'warning' : 'info'; }
+function controlPlaneCollectionLabel(collection: string) { return ({ mcp_servers: 'MCP 服务', mcp_tools: 'MCP 工具', agents: 'Agent', process_actions: '流程动作', authorization_summary: '授权摘要', counts: '数量统计', database_table: '数据库表', schema: '结构' } as Record<string, string>)[collection] || collection; }
+function controlPlaneOperationLabel(operation: string) { return ({ migrate_or_repair: '迁移/修复', register_or_restore: '登记/恢复', review_update: '复核更新', review_extra: '复核额外记录' } as Record<string, string>)[operation] || operation; }
 function setOptionalEndpointWarning(key: string, label: string, error: any) {
 	const status = Number(error?.response?.status || error?.status || 0);
 	optionalEndpointWarnings[key] = status === 404 ? `${label}接口未在当前后端版本中注册，请重启 Django 服务。` : `${label}暂时不可用（${error?.msg || error?.message || '服务异常'}）。`;
@@ -651,6 +698,17 @@ async function loadDiagnostics() {
 	} finally { diagnosticsLoading.value = false; }
 }
 
+async function loadControlPlane() {
+	controlPlaneLoading.value = true;
+	try {
+		const response = await getControlPlaneStatus({ strict: true, notifyError: false });
+		Object.assign(controlPlane, response.data || {});
+		clearOptionalEndpointWarning('controlPlane');
+	} catch (error: any) {
+		setOptionalEndpointWarning('controlPlane', '控制面一致性', error);
+	} finally { controlPlaneLoading.value = false; }
+}
+
 async function loadCatalog() {
 	loading.value = true;
 	errorMessage.value = '';
@@ -663,7 +721,7 @@ async function loadCatalog() {
 		servers.value = response.data?.servers || [];
 		tools.value = response.data?.tools || [];
 		actions.value = response.data?.actions || [];
-		await loadRoutes();
+		await Promise.all([loadRoutes(), loadControlPlane()]);
 	} catch (error: any) {
 		errorMessage.value = error?.msg || '智能能力目录加载失败，请稍后重试';
 	} finally { loading.value = false; }
@@ -990,6 +1048,27 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__diagnostic-item { min-width: 0; padding: 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }
 .agent-center__diagnostic-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .agent-center__diagnostic-item p { min-height: 38px; margin: 9px 0 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.55; }
+.agent-center__control-plane-card { margin-bottom: 16px; border-radius: 14px; }
+.agent-center__control-plane-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.agent-center__control-plane-summary > div { min-width: 0; padding: 12px 14px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }
+.agent-center__control-plane-summary span, .agent-center__control-plane-summary small { display: block; color: var(--el-text-color-secondary); font-size: 12px; }
+.agent-center__control-plane-summary strong { display: block; margin: 6px 0 3px; overflow: hidden; color: var(--el-text-color-primary); font-size: 19px; text-overflow: ellipsis; white-space: nowrap; }
+.agent-center__control-plane-summary strong.is-danger { color: var(--el-color-danger); }
+.agent-center__control-plane-summary strong.is-warning { color: var(--el-color-warning); }
+.agent-center__control-plane-summary small { color: var(--el-text-color-placeholder); font-size: 11px; }
+.agent-center__control-plane-alert { margin-bottom: 12px; }
+.agent-center__control-plane-issues { display: grid; gap: 7px; max-height: 260px; padding-right: 4px; overflow: auto; }
+.agent-center__control-plane-issue { display: grid; grid-template-columns: auto 90px minmax(130px, .8fr) minmax(0, 2fr); align-items: center; gap: 9px; min-width: 0; padding: 8px 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 9px; background: var(--el-bg-color); color: var(--el-text-color-secondary); font-size: 12px; }
+.agent-center__control-plane-issue code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-center__control-plane-issue span { overflow: hidden; color: var(--el-text-color-placeholder); text-overflow: ellipsis; white-space: nowrap; }
+.agent-center__control-plane-more { margin: 4px 0 0; color: var(--el-text-color-placeholder); font-size: 11px; }
+.agent-center__control-plane-clean { display: flex; align-items: center; gap: 8px; padding: 12px; border: 1px solid var(--el-color-success-light-5); border-radius: 9px; background: var(--el-color-success-light-9); color: var(--el-color-success-dark-2); font-size: 12px; }
+.agent-center__control-plane-plan { margin-top: 14px; padding: 12px 14px; border: 1px dashed var(--el-border-color); border-radius: 10px; background: var(--el-fill-color-extra-light); }
+.agent-center__control-plane-plan > div { display: flex; align-items: center; gap: 8px; color: var(--el-text-color-primary); font-size: 13px; }
+.agent-center__control-plane-plan p, .agent-center__control-plane-plan ol { margin: 9px 0 0; color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.6; }
+.agent-center__control-plane-plan ol { padding-left: 22px; }
+.agent-center__control-plane-plan li { padding: 2px 0; }
+.agent-center__control-plane-plan li small { display: block; color: var(--el-text-color-placeholder); }
 .agent-center__provider-card { margin-bottom: 16px; border-radius: 14px; }
 .agent-center__planner-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; color: var(--el-text-color-regular); font-size: 12px; }
 .agent-center__planner-fallback { color: var(--el-text-color-placeholder); }
@@ -1054,8 +1133,8 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__invoke-grid pre, .agent-center__invoke-result pre { min-height: 220px; max-height: 360px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); color: var(--el-text-color-regular); font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .agent-center__invoke-result { margin-top: 16px; }
 .agent-center__full { width: 100%; }
-@media (max-width: 1100px) { .agent-center__diagnostics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .agent-center__diagnostics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .agent-center__control-plane-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1000px) { .agent-center__summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions, .agent-center__diagnostics-actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid, .agent-center__run-summary, .agent-center__diagnostics-grid { grid-template-columns: 1fr; } .agent-center__run-filters { align-items: stretch; flex-direction: column; } .agent-center__run-filters .el-select, .agent-center__run-filters .el-input { width: 100%; max-width: none; } }
+@media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions, .agent-center__diagnostics-actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid, .agent-center__run-summary, .agent-center__diagnostics-grid, .agent-center__control-plane-summary { grid-template-columns: 1fr; } .agent-center__control-plane-issue { grid-template-columns: auto 1fr; } .agent-center__control-plane-issue code, .agent-center__control-plane-issue span { grid-column: 1 / -1; } .agent-center__run-filters { align-items: stretch; flex-direction: column; } .agent-center__run-filters .el-select, .agent-center__run-filters .el-input { width: 100%; max-width: none; } }
 @media (max-width: 480px) { .agent-center__summary { grid-template-columns: 1fr 1fr; } .agent-center__summary-card:last-child { grid-column: 1 / -1; } .agent-center h1 { font-size: 25px; } .agent-center__tool-row { align-items: flex-start; flex-direction: column; } .agent-center__execution-detail-grid, .agent-center__invoke-grid { grid-template-columns: 1fr; } }
 </style>
