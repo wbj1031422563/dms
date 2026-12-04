@@ -659,12 +659,51 @@ def _page_capability_snapshot(user, page_context: dict[str, Any] | None) -> dict
         )
 
     routes = []
+    if page_context.get("text") or page_context.get("tables"):
+        routes.append(
+            {
+                "code": "portal.page.context_query",
+                "title": "当前页面数据查询",
+                "description": "只读取当前页面已经展示的文字和表格，不代表后台全量数据。",
+                "intent": "page_context_query",
+                "risk_level": "readonly",
+                "executor_type": "domain_service",
+                "tool_code": "dms_page_context_query",
+                "action_code": "",
+                "requires_confirmation": False,
+                "prompt": "查看当前页面数据",
+            }
+        )
+
+    def capability_prompt(route: dict[str, Any]) -> str:
+        route_intent = str(route.get("intent") or "")
+        title = str(route.get("title") or "当前能力")
+        if route.get("action_code") or route_intent in {"process_action_execute", "flow_start", "draft_save", "flow_submit_request", "flow_submit_confirm"} or route.get("risk_level") not in {"readonly", "low"}:
+            return f"生成“{title}”的安全执行计划"
+        prompts = {
+            "task_center": "查询我的待办",
+            "office_supply_catalog": "查询当前耗材库存",
+            "office_supply_requisitions": "查看我的耗材申请记录",
+            "gallery_search": "查找当前图库内容",
+            "profile": "查看我属于哪个部门",
+            "source_registry": "查看当前 SSO 和系统能力",
+            "capability": "查看当前可用能力",
+            "action_catalog": "查看我能发起哪些流程",
+            "knowledge_query": "检索知识库内容",
+            "knowledge_datasets": "查看有哪些知识库",
+            "knowledge_documents": "查看当前知识库文档",
+            "knowledge_chat_query": "询问当前知识助手",
+            "subsystem_api_query": f"查询{title}",
+            "mcp_readonly_query": f"查看{title}",
+        }
+        return prompts.get(route_intent, f"查看{title}")
+
     try:
         catalog = build_assistant_route_catalog(user, limit=500)
         path_key = _navigation_match_text(path)
         title_key = _navigation_match_text(title)
         for route in catalog.get("routes", []):
-            if not isinstance(route, dict) or route.get("intent") == "navigation" or route.get("model_discoverable") is False:
+            if not isinstance(route, dict) or route.get("intent") in {"navigation", "page_capability"} or route.get("model_discoverable") is False:
                 continue
             route_intent = str(route.get("intent") or "")
             haystack = _navigation_match_text(" ".join(str(route.get(key) or "") for key in ("intent", "title", "description", "tool_code", "action_code", "route_code", "source")))
@@ -695,6 +734,7 @@ def _page_capability_snapshot(user, page_context: dict[str, Any] | None) -> dict
                     "tool_code": str(route.get("tool_code") or "")[:120],
                     "action_code": str(route.get("action_code") or "")[:120],
                     "requires_confirmation": bool(confirmation_policy.get("phrase") or route.get("risk_level") not in {"readonly", "low"}),
+                    "prompt": capability_prompt(route),
                 }
             )
             if len(routes) >= 12:

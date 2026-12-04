@@ -1440,6 +1440,8 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result["cards"][0]["kind"], "page_capability")
         self.assertEqual(result["cards"][0]["controls"][1]["risk_level"], "confirm")
         self.assertTrue(any(item["intent"] == "office_supply_catalog" for item in result["cards"][0]["routes"]))
+        self.assertTrue(any(item["prompt"] == "查询当前耗材库存" for item in result["cards"][0]["routes"]))
+        self.assertTrue(any(item["prompt"] == "查看当前页面数据" for item in result["cards"][0]["routes"]))
 
     @override_settings(AGENT_PLANNER_ENABLED=True, AGENT_PLANNER_MODE="hybrid", AGENT_EXECUTION_MODE="strict")
     @patch("agent_runtime.assistant.select_intent")

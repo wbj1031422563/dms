@@ -43,7 +43,7 @@
 									</article>
 									<article v-for="card in pageCapabilityCards(message.cards)" :key="`page-capability-${card.id || card.title}`" class="page-assistant__data-card page-assistant__capability-card">
 										<strong>{{ card.title || '当前页面能力清单' }}</strong>
-										<div v-if="card.routes?.length" class="page-assistant__capability-list"><span v-for="item in card.routes.slice(0, 8)" :key="item.code">{{ item.title }} · {{ item.risk_level === 'readonly' ? '只读' : '需确认' }}</span></div>
+										<div v-if="card.routes?.length" class="page-assistant__capability-list"><button v-for="item in card.routes.slice(0, 8)" :key="item.code" type="button" @click.stop="usePrompt(item.prompt || `查看${item.title}`)"><span>{{ item.title }} · {{ item.risk_level === 'readonly' ? '查询' : '生成计划' }}</span><el-icon><ArrowRight /></el-icon></button></div>
 										<div v-if="card.controls?.length" class="page-assistant__capability-list"><span v-for="item in card.controls.slice(0, 8)" :key="item.key">{{ item.name }} · {{ item.risk_level === 'readonly' ? '可定位' : '需确认' }}</span></div>
 										<small>已结合当前页面控件与权限目录整理，不会自动执行操作</small>
 									</article>
@@ -529,7 +529,8 @@ onBeforeUnmount(() => {
 .page-assistant__subsystem-card { border-color: var(--el-color-success-light-5); background: var(--el-color-success-light-9); }
 .page-assistant__capability-card { border-color: var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); }
 .page-assistant__capability-list { display: grid; gap: 4px; padding: 7px 10px 0; }
-.page-assistant__capability-list span { padding: 5px 7px; border-radius: 6px; background: rgb(255 255 255 / 65%); color: var(--el-text-color-regular); line-height: 1.35; }
+.page-assistant__capability-list button { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; padding: 5px 7px; border: 0; border-radius: 6px; background: rgb(255 255 255 / 65%); color: var(--el-color-primary); cursor: pointer; line-height: 1.35; text-align: left; }
+.page-assistant__capability-list button:hover { background: rgb(255 255 255 / 95%); }
 .page-assistant__suggestions { display: flex; gap: 6px; padding: 10px 14px 4px; overflow-x: auto; }
 .page-assistant__suggestions button { flex: 0 0 auto; padding: 5px 9px; border: 1px solid var(--el-border-color); border-radius: 999px; background: var(--el-bg-color); color: var(--el-text-color-secondary); cursor: pointer; font-size: 11px; white-space: nowrap; }
 .page-assistant__suggestions button:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); }
