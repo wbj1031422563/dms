@@ -11,6 +11,7 @@ from dvadmin.system.models import AuthAuditLog
 from portal.models import PortalPage
 
 from .management_summary import build_sso_management_summary
+from .organization_governance import build_organization_governance_summary
 from .models import SsoAppCapability, SsoAppCapabilityInvocation, SsoAppLink, SsoVerificationRecord
 from .runtime_status import build_sso_runtime_status
 from .serializers import SsoAppCapabilityCreateUpdateSerializer, SsoAppLinkCreateUpdateSerializer
@@ -206,6 +207,32 @@ class SsoManagementSummaryTests(TestCase):
         self.assertNotIn("ip", summary["recent_audits"][0])
         self.assertNotIn("detail", summary["recent_audits"][0])
         self.assertNotIn("must-not-be-returned", str(summary))
+
+    def test_summary_includes_low_sensitivity_organization_governance(self):
+        from iam_role_integration.models import IAMDeptMapping, IAMRoleMapping
+        from dvadmin.system.models import Dept, Role
+
+        role = Role.objects.create(name="门户测试角色", key="portal_test_role")
+        dept = Dept.objects.create(name="门户测试部门")
+        IAMRoleMapping.objects.create(
+            iam_role_code="PORTAL_TEST_ROLE",
+            iam_role_name="门户测试角色",
+            local_role=role,
+            auto_sync=True,
+        )
+        IAMDeptMapping.objects.create(
+            iam_dept_code="PORTAL_TEST_DEPT",
+            iam_dept_name="门户测试部门",
+            local_dept=dept,
+            auto_sync=True,
+        )
+
+        governance = build_organization_governance_summary()
+        self.assertEqual(governance["status"], "ready")
+        self.assertEqual(governance["role_mappings"]["active"], 1)
+        self.assertEqual(governance["dept_mappings"]["active"], 1)
+        self.assertNotIn("PORTAL_TEST_ROLE", str(governance))
+        self.assertNotIn("门户测试部门", str(governance))
 
 
 class SsoIntegrationSummaryTests(TestCase):

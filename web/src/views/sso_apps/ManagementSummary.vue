@@ -116,6 +116,30 @@
       </div>
     </el-card>
 
+    <el-card shadow="never" class="sso-summary__organization-card">
+      <template #header>
+        <div class="sso-summary__card-header">
+          <span>组织与角色治理</span>
+          <el-tag :type="organizationTagType(organizationGovernance.status)" size="small">
+            {{ organizationGovernance.status_label || '待检查' }}
+          </el-tag>
+        </div>
+      </template>
+      <div class="sso-summary__organization-note">
+        DMS 负责门户菜单、按钮和数据权限；这里仅展示 IAM 身份与组织映射状态，不会在打开页面时访问 IAM。
+      </div>
+      <div class="sso-summary__organization-metrics">
+        <div><span>角色映射</span><strong>{{ organizationGovernance.role_mappings?.active || 0 }}</strong><small>启用 {{ organizationGovernance.role_mappings?.auto_sync || 0 }} 条自动同步</small></div>
+        <div><span>部门映射</span><strong>{{ organizationGovernance.dept_mappings?.active || 0 }}</strong><small>启用 {{ organizationGovernance.dept_mappings?.auto_sync || 0 }} 条自动同步</small></div>
+        <div><span>近 24 小时同步</span><strong>{{ organizationGovernance.sync_24h?.total || 0 }}</strong><small>成功 {{ organizationGovernance.sync_24h?.success || 0 }} · 失败 {{ organizationGovernance.sync_24h?.failed || 0 }}</small></div>
+      </div>
+      <el-alert v-if="organizationGovernance.reason" :title="organizationGovernance.reason" type="info" :closable="false" show-icon />
+      <div v-if="organizationGovernance.next_actions?.length" class="sso-summary__organization-actions">
+        <span>下一步</span>
+        <el-tag v-for="action in organizationGovernance.next_actions" :key="action" size="small" type="warning" effect="plain">{{ action }}</el-tag>
+      </div>
+    </el-card>
+
     <div class="sso-summary__metrics">
       <el-card v-for="metric in metrics" :key="metric.label" shadow="hover" class="sso-summary__metric">
         <div class="sso-summary__metric-label">{{ metric.label }}</div>
@@ -194,6 +218,7 @@ const summary = ref<any>({
   overview: { total: 0, enabled: 0, ready_for_sso: 0, building: 0, health_unhealthy: 0 },
   channels: [], verification: [], health: [], attention: [],
   audit_24h: { total: 0, success: 0, failure: 0, providers: [] }, recent_audits: [],
+  organization_governance: { status: 'not_configured', status_label: '尚未配置', role_mappings: {}, dept_mappings: {}, sync_24h: {}, next_actions: [] },
 });
 const authProviders = ref<any[]>([]);
 const runtimeStatus = ref<any>({ overall: 'unknown', checks: {} });
@@ -207,6 +232,7 @@ const attention = computed(() => (summary.value.attention || []).filter((item: a
 const audit24h = computed(() => summary.value.audit_24h || { total: 0, success: 0, failure: 0 });
 const recentAudits = computed(() => summary.value.recent_audits || []);
 const runtimeChecks = computed(() => Object.values(runtimeStatus.value.checks || {}) as any[]);
+const organizationGovernance = computed(() => summary.value.organization_governance || { status: 'not_configured', status_label: '尚未配置', role_mappings: {}, dept_mappings: {}, sync_24h: {}, next_actions: [] });
 const metrics = computed(() => [
   { label: '登记应用', value: overview.value.total, note: `已启用 ${overview.value.enabled}` },
   { label: '可免密发布', value: overview.value.ready_for_sso, note: '已验证且处于可免密状态' },
@@ -248,6 +274,10 @@ function runtimeCheckLabel(state: string) {
 
 function runtimeTagType(state: string) {
   return state === 'ok' || state === 'configured' || state === 'ready' ? 'success' : state === 'not_configured' || state === 'waiting_target' || state === 'pending' ? 'warning' : state === 'mismatch' || state === 'blocked' || state === 'error' ? 'danger' : 'info';
+}
+
+function organizationTagType(state: string) {
+  return state === 'ready' ? 'success' : state === 'partial' ? 'warning' : state === 'unavailable' ? 'danger' : 'info';
 }
 
 function capabilityTagType(state: string) {

@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from dvadmin.system.models import AuthAuditLog
 from sso_apps.models import SsoAppLink
+from sso_apps.organization_governance import build_organization_governance_summary
 
 
 def _choice_counts(queryset, field, choices):
@@ -88,4 +89,5 @@ def build_sso_management_summary(*, now=None):
             ],
         },
         "recent_audits": recent_audits,
+        "organization_governance": build_organization_governance_summary(now=now),
     }

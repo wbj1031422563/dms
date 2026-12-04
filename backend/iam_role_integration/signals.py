@@ -23,7 +23,7 @@ def on_role_mapping_changed(sender, instance, created, **kwargs):
     确保映射变更后立即生效
     """
     # 清理该 IAM 角色编码的映射缓存
-    role_cache_manager._local_cache.delete(f"iam:role:mapping:{instance.iam_role_code}")
+    role_cache_manager.delete_mapping_cache(instance.iam_role_code)
 
     if not created:
         logger.info(
@@ -44,7 +44,7 @@ def on_role_mapping_deleted(sender, instance, **kwargs):
     """
     角色映射删除时，清理相关缓存
     """
-    role_cache_manager._local_cache.delete(f"iam:role:mapping:{instance.iam_role_code}")
+    role_cache_manager.delete_mapping_cache(instance.iam_role_code)
     logger.warning(
         f"角色映射已删除: IAM[{instance.iam_role_code}] → "
         f"本地[{instance.local_role.name}], 请检查受影响的用户"

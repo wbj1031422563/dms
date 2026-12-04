@@ -209,6 +209,16 @@ class RoleCacheManager:
 
         _local_cache.set(cache_key, mapping_info, min(ttl, self.local_ttl))
 
+    def delete_mapping_cache(self, iam_role_code: str):
+        """清除单个 IAM 角色映射缓存。"""
+        cache_key = f"iam:role:mapping:{iam_role_code}"
+        if self.use_redis:
+            try:
+                django_cache.delete(cache_key)
+            except Exception:
+                pass
+        _local_cache.delete(cache_key)
+
 
 # 创建全局缓存管理器实例
 role_cache_manager = RoleCacheManager()
