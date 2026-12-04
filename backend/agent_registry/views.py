@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 
 from agent_runtime.models import AgentRun
+from sso_apps.capability_catalog import build_capability_catalog_summary
 
 from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant
 from .mcp_client import McpClientError, call_registered_mcp_tool, mcp_circuit_status, probe_mcp_server
@@ -160,6 +161,7 @@ class AgentRegistryCatalogView(APIView):
                 "servers": [_server_serializer(server) for server in server_rows],
                 "tools": McpToolSerializer(tools, many=True).data,
                 "actions": [_action_serializer(action) for action in actions],
+                "subsystem_api": build_capability_catalog_summary(),
                 "policy": {
                     "secrets_in_ui": False,
                     "write_tools_require_confirmation": True,

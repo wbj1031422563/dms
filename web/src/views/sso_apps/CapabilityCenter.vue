@@ -1,0 +1,375 @@
+<template>
+  <div v-loading="loading" class="capability-center">
+    <div class="capability-center__toolbar">
+      <div>
+        <h3>API 能力目录</h3>
+        <p>登记子系统可供统一助手使用的 API，经过审核并启用后才会投影到 Agent/MCP 目录。</p>
+      </div>
+      <div class="capability-center__actions">
+        <el-button :icon="Refresh" @click="loadAll">刷新</el-button>
+        <el-button type="primary" @click="openCreate">新增能力</el-button>
+      </div>
+    </div>
+
+    <el-alert
+      title="当前阶段只做能力登记和目录治理，不会直接调用子系统 API。后续执行器仍需接入权限校验、用户确认、幂等键、超时回收和审计。"
+      type="info"
+      :closable="false"
+      show-icon
+      class="capability-center__alert"
+    />
+
+    <div class="capability-center__filters">
+      <el-select v-model="filters.app" clearable filterable placeholder="所属系统" @change="loadCapabilities">
+        <el-option v-for="app in apps" :key="app.id" :label="appLabel(app)" :value="app.id" />
+      </el-select>
+      <el-select v-model="filters.review_status" clearable placeholder="审核状态" @change="loadCapabilities">
+        <el-option label="草稿" value="draft" />
+        <el-option label="待审核" value="pending" />
+        <el-option label="已审核" value="approved" />
+        <el-option label="已驳回" value="rejected" />
+      </el-select>
+      <el-input v-model="filters.search" clearable placeholder="搜索编码、名称或路径" @keyup.enter="loadCapabilities" @clear="loadCapabilities">
+        <template #append><el-button :icon="Search" @click="loadCapabilities" /></template>
+      </el-input>
+    </div>
+
+    <el-table :data="capabilities" row-key="id" border stripe class="capability-center__table" empty-text="暂无能力登记">
+      <el-table-column label="所属系统" min-width="150">
+        <template #default="{ row }">
+          <div>{{ row.app_name || '-' }}</div>
+          <small>{{ row.system_code || '未登记 system_code' }}</small>
+        </template>
+      </el-table-column>
+      <el-table-column label="能力" min-width="220">
+        <template #default="{ row }">
+          <div class="capability-center__name">{{ row.name }}</div>
+          <code>{{ row.code }}</code>
+          <small>{{ row.description || '暂无说明' }}</small>
+        </template>
+      </el-table-column>
+      <el-table-column label="接口" min-width="230">
+        <template #default="{ row }"><code>{{ row.method }} {{ row.path }}</code></template>
+      </el-table-column>
+      <el-table-column label="风险" width="100">
+        <template #default="{ row }"><el-tag :type="riskType(row.risk_level)" size="small">{{ row.risk_level_label || row.risk_level }}</el-tag></template>
+      </el-table-column>
+      <el-table-column label="治理状态" width="150">
+        <template #default="{ row }">
+          <el-tag :type="reviewType(row.review_status)" size="small">{{ row.review_status_label || row.review_status }}</el-tag>
+          <el-tag v-if="row.is_enabled" type="success" size="small" class="capability-center__enabled">运行中</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="确认/审计" width="120">
+        <template #default="{ row }">
+          <div>{{ row.requires_confirmation ? '需确认' : '无需确认' }}</div>
+          <small>{{ row.audit_required ? '记录审计' : '不记录审计' }}</small>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" fixed="right" width="250">
+        <template #default="{ row }">
+          <el-button v-if="row.review_status === 'draft' || row.review_status === 'rejected'" link type="primary" @click="submitReview(row)">提交审核</el-button>
+          <template v-if="row.review_status === 'pending'">
+            <el-button link type="success" @click="approve(row)">通过</el-button>
+            <el-button link type="danger" @click="reject(row)">驳回</el-button>
+          </template>
+          <el-button v-if="row.review_status === 'approved' && !row.is_enabled" link type="success" @click="enable(row)">启用</el-button>
+          <el-button v-if="row.is_enabled" link type="warning" @click="disable(row)">停用</el-button>
+          <el-button link @click="openEdit(row)">编辑</el-button>
+          <el-button link type="danger" @click="remove(row)">删除</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑 API 能力' : '新增 API 能力'" width="760px" class="capability-center__dialog">
+      <el-form label-width="120px" class="capability-center__form">
+        <el-alert v-if="editingId" title="修改能力定义会自动退回草稿并停用，需重新提交审核。" type="warning" :closable="false" class="capability-center__form-alert" />
+        <el-form-item label="所属系统" required>
+          <el-select v-model="form.app" filterable placeholder="选择已登记系统">
+            <el-option v-for="app in apps" :key="app.id" :label="appLabel(app)" :value="app.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="能力编码" required>
+          <el-input v-model="form.code" placeholder="例如 material.inventory.search" />
+        </el-form-item>
+        <el-form-item label="能力名称" required><el-input v-model="form.name" placeholder="例如 查询耗材库存" /></el-form-item>
+        <el-form-item label="能力说明"><el-input v-model="form.description" type="textarea" :rows="2" placeholder="说明返回什么数据或执行什么动作" /></el-form-item>
+        <el-row :gutter="16">
+          <el-col :span="8"><el-form-item label="HTTP 方法" required><el-select v-model="form.method"><el-option v-for="method in methods" :key="method" :label="method" :value="method" /></el-select></el-form-item></el-col>
+          <el-col :span="16"><el-form-item label="相对路径" required><el-input v-model="form.path" placeholder="/api/materials/inventory" /></el-form-item></el-col>
+        </el-row>
+        <el-row :gutter="16">
+          <el-col :span="8"><el-form-item label="操作类型" required><el-select v-model="form.operation" @change="handleOperationChange"><el-option label="查询/读取" value="read" /><el-option label="业务动作" value="action" /></el-select></el-form-item></el-col>
+          <el-col :span="8"><el-form-item label="风险等级" required><el-select v-model="form.risk_level"><el-option label="低风险" value="low" /><el-option label="需确认" value="confirm" /><el-option label="管理员" value="admin" /></el-select></el-form-item></el-col>
+          <el-col :span="8"><el-form-item label="超时秒数"><el-input-number v-model="form.timeout_seconds" :min="1" :max="60" /></el-form-item></el-col>
+        </el-row>
+        <el-row :gutter="16">
+          <el-col :span="8"><el-form-item label="业务权限编码"><el-input v-model="form.permission_code" placeholder="可选，如 material.read" /></el-form-item></el-col>
+          <el-col :span="8"><el-form-item label="能力版本"><el-input v-model="form.version" placeholder="v1" /></el-form-item></el-col>
+          <el-col :span="8"><el-form-item label="确认策略"><el-switch v-model="form.requires_confirmation" active-text="需确认" /></el-form-item></el-col>
+        </el-row>
+        <el-form-item label="执行约束">
+          <el-space wrap>
+            <el-checkbox v-model="form.idempotency_required">要求幂等键</el-checkbox>
+            <el-checkbox v-model="form.audit_required">记录审计</el-checkbox>
+          </el-space>
+        </el-form-item>
+        <el-form-item label="输入字段 JSON"><el-input v-model="form.input_schema_text" type="textarea" :rows="4" placeholder='{"keyword":{"type":"string","required":true}}' /></el-form-item>
+        <el-form-item label="输出字段 JSON"><el-input v-model="form.output_schema_text" type="textarea" :rows="4" placeholder='{"items":{"type":"array"}}' /></el-form-item>
+      </el-form>
+      <template #footer><el-button @click="dialogVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="save">保存登记</el-button></template>
+    </el-dialog>
+  </div>
+</template>
+
+<script lang="ts" setup>
+import { onMounted, reactive, ref } from 'vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { Refresh, Search } from '@element-plus/icons-vue';
+import {
+  AddCapability,
+  ApproveCapability,
+  DeleteCapability,
+  DisableCapability,
+  EnableCapability,
+  GetCapabilities,
+  UpdateCapability,
+  RejectCapability,
+  SubmitCapabilityReview,
+} from './api';
+import { GetList } from './api';
+
+const loading = ref(false);
+const saving = ref(false);
+const apps = ref<any[]>([]);
+const capabilities = ref<any[]>([]);
+const dialogVisible = ref(false);
+const editingId = ref<number | null>(null);
+const filters = reactive({ app: '' as number | '', review_status: '', search: '' });
+const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
+const emptyForm = () => ({
+  app: '' as number | '',
+  code: '',
+  name: '',
+  description: '',
+  method: 'GET',
+  path: '',
+  operation: 'read',
+  risk_level: 'low',
+  requires_confirmation: false,
+  permission_code: '',
+  timeout_seconds: 10,
+  idempotency_required: false,
+  audit_required: true,
+  version: 'v1',
+  input_schema_text: '{}',
+  output_schema_text: '{}',
+});
+const form = reactive(emptyForm());
+
+function appLabel(app: any) {
+  return `${app.name || '未命名系统'}${app.system_code ? `（${app.system_code}）` : ''}`;
+}
+
+function riskType(value: string) {
+  return value === 'admin' ? 'danger' : value === 'confirm' ? 'warning' : 'success';
+}
+
+function reviewType(value: string) {
+  return value === 'approved' ? 'success' : value === 'pending' ? 'warning' : value === 'rejected' ? 'danger' : 'info';
+}
+
+function resetForm() {
+  Object.assign(form, emptyForm());
+  editingId.value = null;
+}
+
+function openCreate() {
+  resetForm();
+  dialogVisible.value = true;
+}
+
+function openEdit(row: any) {
+  resetForm();
+  editingId.value = row.id;
+  Object.assign(form, {
+    app: row.app,
+    code: row.code || '',
+    name: row.name || '',
+    description: row.description || '',
+    method: row.method || 'GET',
+    path: row.path || '',
+    operation: row.operation || 'read',
+    risk_level: row.risk_level || 'low',
+    requires_confirmation: !!row.requires_confirmation,
+    permission_code: row.permission_code || '',
+    timeout_seconds: row.timeout_seconds || 10,
+    idempotency_required: !!row.idempotency_required,
+    audit_required: row.audit_required !== false,
+    version: row.version || 'v1',
+    input_schema_text: JSON.stringify(row.input_schema || {}, null, 2),
+    output_schema_text: JSON.stringify(row.output_schema || {}, null, 2),
+  });
+  dialogVisible.value = true;
+}
+
+function handleOperationChange(value: string) {
+  if (value === 'read') {
+    form.method = 'GET';
+    form.risk_level = 'low';
+    form.requires_confirmation = false;
+  } else {
+    if (form.method === 'GET') form.method = 'POST';
+    if (form.risk_level === 'low') form.risk_level = 'confirm';
+    form.requires_confirmation = true;
+    form.idempotency_required = true;
+    form.audit_required = true;
+  }
+}
+
+function parseSchema(text: string, label: string) {
+  try {
+    const parsed = JSON.parse(text || '{}');
+    if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error('not-object');
+    return parsed;
+  } catch {
+    throw new Error(`${label}必须是 JSON 对象`);
+  }
+}
+
+async function loadApps() {
+  const response: any = await GetList({ page: 1, limit: 200 });
+  const data = response?.data;
+  apps.value = Array.isArray(data) ? data : data?.results || [];
+}
+
+async function loadCapabilities() {
+  const params: Record<string, any> = { page: 1, limit: 200 };
+  if (filters.app) params.app = filters.app;
+  if (filters.review_status) params.review_status = filters.review_status;
+  if (filters.search.trim()) params.search = filters.search.trim();
+  const response: any = await GetCapabilities(params);
+  const data = response?.data;
+  capabilities.value = Array.isArray(data) ? data : data?.results || [];
+}
+
+async function loadAll() {
+  loading.value = true;
+  try {
+    await Promise.all([loadApps(), loadCapabilities()]);
+  } catch (error: any) {
+    ElMessage.error(error?.msg || '能力目录加载失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function save() {
+  if (!form.app || !form.code.trim() || !form.name.trim() || !form.path.trim()) return ElMessage.warning('请填写所属系统、能力编码、名称和相对路径');
+  let input_schema: Record<string, any>;
+  let output_schema: Record<string, any>;
+  try {
+    input_schema = parseSchema(form.input_schema_text, '输入字段');
+    output_schema = parseSchema(form.output_schema_text, '输出字段');
+  } catch (error: any) {
+    return ElMessage.warning(error.message);
+  }
+  saving.value = true;
+  try {
+    const payload: any = {
+      app: form.app,
+      code: form.code.trim(),
+      name: form.name.trim(),
+      description: form.description.trim(),
+      method: form.method,
+      path: form.path.trim(),
+      operation: form.operation,
+      risk_level: form.risk_level,
+      requires_confirmation: form.requires_confirmation,
+      permission_code: form.permission_code.trim(),
+      timeout_seconds: form.timeout_seconds,
+      idempotency_required: form.idempotency_required,
+      audit_required: form.audit_required,
+      version: form.version.trim() || 'v1',
+      input_schema,
+      output_schema,
+    };
+    if (editingId.value) {
+      payload.id = editingId.value;
+      await UpdateCapability(payload);
+    } else {
+      await AddCapability(payload);
+    }
+    ElMessage.success(editingId.value ? '能力登记已更新，并退回草稿' : '能力登记已创建');
+    dialogVisible.value = false;
+    await loadCapabilities();
+  } catch (error: any) {
+    ElMessage.error(error?.msg || '能力登记保存失败');
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function submitReview(row: any) {
+  await SubmitCapabilityReview(row.id);
+  ElMessage.success('已提交审核');
+  await loadCapabilities();
+}
+
+async function approve(row: any) {
+  await ApproveCapability(row.id);
+  ElMessage.success('能力已审核通过，请再次确认后启用');
+  await loadCapabilities();
+}
+
+async function reject(row: any) {
+  const { value } = await ElMessageBox.prompt('请输入驳回原因', '驳回能力', { inputPlaceholder: '例如：路径未经过 API 白名单审批' });
+  await RejectCapability(row.id, value || '请补充能力定义和安全边界');
+  ElMessage.warning('能力已驳回');
+  await loadCapabilities();
+}
+
+async function enable(row: any) {
+  await ElMessageBox.confirm('启用后该能力会进入 Agent/MCP 只读目录，当前仍不会自动执行 API。确定启用吗？', '确认启用', { type: 'warning' });
+  await EnableCapability(row.id);
+  ElMessage.success('能力已启用');
+  await loadCapabilities();
+}
+
+async function disable(row: any) {
+  await DisableCapability(row.id);
+  ElMessage.success('能力已停用');
+  await loadCapabilities();
+}
+
+async function remove(row: any) {
+  await ElMessageBox.confirm(`确定删除“${row.name}”吗？`, '删除能力', { type: 'warning' });
+  await DeleteCapability(row.id);
+  ElMessage.success('能力已删除');
+  await loadCapabilities();
+}
+
+defineExpose({ reload: loadAll });
+onMounted(loadAll);
+</script>
+
+<style scoped lang="scss">
+.capability-center { height: 100%; min-height: 0; padding: 4px 4px 24px; overflow: auto; }
+.capability-center__toolbar, .capability-center__actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.capability-center__toolbar { margin-bottom: 16px; h3 { margin: 0 0 6px; font-size: 20px; color: var(--el-text-color-primary); } p { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; } }
+.capability-center__actions { justify-content: flex-end; flex-wrap: wrap; }
+.capability-center__alert { margin-bottom: 16px; }
+.capability-center__filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.capability-center__filters .el-select { width: 180px; }
+.capability-center__filters .el-input { width: 300px; }
+.capability-center__table { min-width: 1050px; }
+.capability-center__table small { display: block; margin-top: 3px; color: var(--el-text-color-secondary); font-size: 12px; }
+.capability-center__table code { color: var(--el-color-primary); font-family: Consolas, monospace; font-size: 12px; word-break: break-all; }
+.capability-center__name { font-weight: 600; }
+.capability-center__enabled { margin-left: 4px; }
+.capability-center__form-alert { margin-bottom: 16px; }
+.capability-center__form :deep(.el-select), .capability-center__form :deep(.el-input-number) { width: 100%; }
+:deep(.capability-center__dialog .el-dialog__body) { max-height: calc(100vh - 180px); overflow: auto; }
+@media (max-width: 720px) { .capability-center__toolbar { align-items: flex-start; flex-direction: column; } .capability-center__actions { justify-content: flex-start; } .capability-center__filters .el-input, .capability-center__filters .el-select { width: 100%; } }
+</style>

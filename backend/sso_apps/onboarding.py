@@ -163,6 +163,15 @@ def build_onboarding_pack(link: SsoAppLink) -> dict:
             "requires_browser_bound_state": True,
         } if link.access_mode == "internal" else None,
         "data_adapter": build_data_adapter_contract(link),
+        "api_capabilities": {
+            "registered": link.capabilities.count(),
+            "approved": link.capabilities.filter(review_status="approved").count(),
+            "runtime_ready": link.capabilities.filter(
+                review_status="approved", is_enabled=True
+            ).count(),
+            "catalog_endpoint": "/api/sso_capabilities/catalog/",
+            "execution_enabled": False,
+        },
         "checks": {
             "l0": l0,
             "l1": l1,

@@ -5,7 +5,7 @@ from dvadmin.system.models import Users
 from integration_core.adapters import AdapterTaskPage, register_task_adapter, unregister_task_adapter
 from integration_core.source_registry import build_source_registry
 
-from .models import SsoAppLink
+from .models import SsoAppCapability, SsoAppLink
 
 
 class DemoTaskAdapter:
@@ -67,3 +67,27 @@ class SourceRegistryTests(TestCase):
         self.assertEqual(source["name"], "仅入口系统")
         self.assertNotIn("url", source)
         self.assertNotIn("public.example", str(response.data))
+
+    def test_projection_reports_approved_subsystem_api_capabilities(self):
+        app = SsoAppLink.objects.create(
+            name="耗材 API 系统",
+            system_code="material-api",
+            url="https://material.example/",
+        )
+        SsoAppCapability.objects.create(
+            app=app,
+            code="material.inventory.search",
+            name="查询耗材库存",
+            method="GET",
+            path="/api/materials/inventory",
+            operation="read",
+            risk_level="low",
+            review_status="approved",
+            is_enabled=True,
+        )
+
+        source = build_source_registry(self.user)["sources"][0]
+        capability_map = {item["code"]: item for item in source["capabilities"]}
+        self.assertEqual(capability_map["api_read"]["status"], "ready")
+        self.assertEqual(source["api_capabilities"]["runtime_ready"], 1)
+        self.assertNotIn("material.example", str(source))

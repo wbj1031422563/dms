@@ -41,6 +41,11 @@
           <VerificationCenter ref="verificationRef" />
         </div>
       </el-tab-pane>
+      <el-tab-pane label="API 能力目录" name="capabilities">
+        <div class="sso-capability-pane">
+          <CapabilityCenter ref="capabilityRef" />
+        </div>
+      </el-tab-pane>
     </el-tabs>
   </fs-page>
 </template>
@@ -57,12 +62,14 @@ import FsIconUpload from '/@/components/fsIconUpload/index.vue';
 import ManagementSummary from './ManagementSummary.vue';
 import IntegrationCenter from './IntegrationCenter.vue';
 import VerificationCenter from './VerificationCenter.vue';
+import CapabilityCenter from './CapabilityCenter.vue';
 
 const { crudBinding, crudRef, crudExpose, selectedRows } = useFs({ createCrudOptions });
 const activeTab = ref('summary');
 const summaryRef = ref<InstanceType<typeof ManagementSummary>>();
 const verificationRef = ref<InstanceType<typeof VerificationCenter>>();
 const integrationRef = ref<InstanceType<typeof IntegrationCenter>>();
+const capabilityRef = ref<InstanceType<typeof CapabilityCenter>>();
 
 const selectedRowsCount = computed(() => selectedRows.value.length);
 
@@ -82,6 +89,7 @@ function handleTabChange(name: string) {
   if (name === 'apps') crudExpose.doRefresh();
   if (name === 'verification') verificationRef.value?.reload();
   if (name === 'integration') integrationRef.value?.reload();
+  if (name === 'capabilities') capabilityRef.value?.reload();
 }
 
 async function handleOpenVerification(appId: number) {
@@ -152,6 +160,12 @@ async function handleOpenVerification(appId: number) {
     height: 100%;
     min-height: 0;
     overflow: auto;
+  }
+
+  .sso-capability-pane {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
   }
 
   :deep(.fs-crud-container) {

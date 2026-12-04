@@ -1,0 +1,161 @@
+from django.utils import timezone
+from rest_framework.decorators import action
+from rest_framework.permissions import IsAuthenticated
+
+from dvadmin.utils.json_response import DetailResponse, ErrorResponse
+from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
+from agent_registry.permissions import is_agent_registry_admin
+from sso_apps.capability_catalog import build_capability_catalog, build_capability_catalog_summary
+from sso_apps.models import SsoAppCapability
+from sso_apps.serializers import (
+    SsoAppCapabilityCreateUpdateSerializer,
+    SsoAppCapabilitySerializer,
+)
+from sso_apps.visibility import visible_sso_apps
+
+
+class SsoAppCapabilityViewSet(SoftDeleteViewSet):
+    """子系统 API 能力登记、审核和运行时目录投影。"""
+
+    queryset = SsoAppCapability.objects.select_related("app").filter(app__is_deleted=False)
+    serializer_class = SsoAppCapabilitySerializer
+    create_serializer_class = SsoAppCapabilityCreateUpdateSerializer
+    update_serializer_class = SsoAppCapabilityCreateUpdateSerializer
+    search_fields = ["code", "name", "path", "description"]
+    filterset_fields = [
+        "app",
+        "method",
+        "operation",
+        "risk_level",
+        "review_status",
+        "is_enabled",
+        "requires_confirmation",
+    ]
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        app_id = str(self.request.query_params.get("app_id") or "").strip()
+        if app_id:
+            try:
+                queryset = queryset.filter(app_id=int(app_id))
+            except ValueError:
+                queryset = queryset.none()
+        system_code = str(self.request.query_params.get("system_code") or "").strip()
+        if system_code:
+            queryset = queryset.filter(app__system_code=system_code)
+        return queryset
+
+    @staticmethod
+    def _review_guard(request):
+        if not is_agent_registry_admin(request.user):
+            return ErrorResponse(msg="只有管理员可以审核和启用 API 能力", code=403, status=403)
+        return None
+
+    @staticmethod
+    def _reviewer_name(request):
+        return str(
+            getattr(request.user, "name", "")
+            or getattr(request.user, "username", "")
+            or request.user
+        )[:64]
+
+    @staticmethod
+    def _validate_candidate(capability):
+        serializer = SsoAppCapabilityCreateUpdateSerializer(
+            instance=capability,
+            data={},
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+
+    @action(detail=True, methods=["post"], url_path="submit-review")
+    def submit_review(self, request, pk=None):
+        capability = self.get_object()
+        if capability.review_status == "approved" and capability.is_enabled:
+            return ErrorResponse(msg="运行中的能力需要先停用后再重新提交审核")
+        capability.review_status = "pending"
+        capability.is_enabled = False
+        capability.review_note = ""
+        capability.reviewed_by = ""
+        capability.reviewed_at = None
+        capability.save(update_fields=["review_status", "is_enabled", "review_note", "reviewed_by", "reviewed_at", "update_datetime"])
+        return DetailResponse(data=SsoAppCapabilitySerializer(capability).data, msg="已提交能力审核")
+
+    @action(detail=True, methods=["post"], url_path="approve")
+    def approve(self, request, pk=None):
+        guard = self._review_guard(request)
+        if guard:
+            return guard
+        capability = self.get_object()
+        if capability.review_status != "pending":
+            return ErrorResponse(msg="只有待审核能力可以通过审核")
+        try:
+            self._validate_candidate(capability)
+        except Exception as exc:
+            return ErrorResponse(msg=f"能力定义校验未通过：{exc}")
+        capability.review_status = "approved"
+        capability.is_enabled = False
+        capability.review_note = str(request.data.get("review_note") or "审核通过，等待管理员启用")[:512]
+        capability.reviewed_by = self._reviewer_name(request)
+        capability.reviewed_at = timezone.now()
+        capability.save(update_fields=["review_status", "is_enabled", "review_note", "reviewed_by", "reviewed_at", "update_datetime"])
+        return DetailResponse(data=SsoAppCapabilitySerializer(capability).data, msg="能力已审核通过，请确认后启用")
+
+    @action(detail=True, methods=["post"], url_path="reject")
+    def reject(self, request, pk=None):
+        guard = self._review_guard(request)
+        if guard:
+            return guard
+        capability = self.get_object()
+        if capability.review_status != "pending":
+            return ErrorResponse(msg="只有待审核能力可以驳回")
+        capability.review_status = "rejected"
+        capability.is_enabled = False
+        capability.review_note = str(request.data.get("review_note") or "请补充能力定义和安全边界")[:512]
+        capability.reviewed_by = self._reviewer_name(request)
+        capability.reviewed_at = timezone.now()
+        capability.save(update_fields=["review_status", "is_enabled", "review_note", "reviewed_by", "reviewed_at", "update_datetime"])
+        return DetailResponse(data=SsoAppCapabilitySerializer(capability).data, msg="能力已驳回")
+
+    @action(detail=True, methods=["post"], url_path="enable")
+    def enable(self, request, pk=None):
+        guard = self._review_guard(request)
+        if guard:
+            return guard
+        capability = self.get_object()
+        if capability.review_status != "approved":
+            return ErrorResponse(msg="只有已审核能力可以启用")
+        if not capability.app.is_enabled:
+            return ErrorResponse(msg="所属系统未启用，不能单独启用能力")
+        capability.is_enabled = True
+        capability.save(update_fields=["is_enabled", "update_datetime"])
+        return DetailResponse(data=SsoAppCapabilitySerializer(capability).data, msg="能力已进入运行时目录")
+
+    @action(detail=True, methods=["post"], url_path="disable")
+    def disable(self, request, pk=None):
+        guard = self._review_guard(request)
+        if guard:
+            return guard
+        capability = self.get_object()
+        capability.is_enabled = False
+        capability.save(update_fields=["is_enabled", "update_datetime"])
+        return DetailResponse(data=SsoAppCapabilitySerializer(capability).data, msg="能力已停用")
+
+    @action(detail=False, methods=["get"], url_path="catalog", permission_classes=[IsAuthenticated])
+    def catalog(self, request):
+        """向 Agent/MCP 提供已审核、已启用的低敏能力目录，不执行任何 API。"""
+        queryset = self.get_queryset()
+        if not (
+            getattr(request.user, "is_superuser", False)
+            or getattr(request.user, "is_staff", False)
+        ):
+            visible_apps = visible_sso_apps(request.user)
+            queryset = queryset.filter(app_id__in=visible_apps.values("id"))
+        return DetailResponse(data={
+            "generated_at": timezone.now().isoformat(),
+            "summary": build_capability_catalog_summary(queryset=queryset),
+            "items": build_capability_catalog(queryset=queryset),
+            "execution_enabled": False,
+            "note": "当前接口只提供能力目录；实际调用仍需经过统一执行器、权限、确认、幂等和审计策略。",
+        })
+

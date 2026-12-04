@@ -6,11 +6,22 @@ from rest_framework import serializers
 from application import dispatch
 from dvadmin.utils.minio_storage import minio_build_url
 from dvadmin.utils.serializers import CustomModelSerializer
-from sso_apps.models import SsoAppLink, SsoVerificationRecord
+from sso_apps.models import SsoAppCapability, SsoAppLink, SsoVerificationRecord
 
 
 SYSTEM_CODE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}$")
 INTERNAL_TARGET_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}$")
+CAPABILITY_CODE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,127}$")
+SENSITIVE_SCHEMA_KEYS = {
+    "password",
+    "secret",
+    "token",
+    "authorization",
+    "cookie",
+    "credential",
+    "api_key",
+    "apikey",
+}
 
 
 def _is_http_url(value):
@@ -148,6 +159,170 @@ class SsoAppLinkCreateUpdateSerializer(CustomModelSerializer):
             "verification_status",
             "last_verified_at",
             "last_verified_by",
+        )
+
+
+def _validate_capability_schema(value, field_name):
+    """能力字段定义只允许描述输入输出，不允许把凭证登记进 JSON。"""
+    if value in (None, ""):
+        return {}
+    if not isinstance(value, dict):
+        raise serializers.ValidationError({field_name: "字段定义必须是 JSON 对象"})
+    if len(str(value)) > 16000:
+        raise serializers.ValidationError({field_name: "字段定义过大，请只保留字段名、类型和说明"})
+
+    def walk(item):
+        if isinstance(item, dict):
+            for key, nested in item.items():
+                normalized = str(key).strip().lower().replace("-", "_")
+                if normalized in SENSITIVE_SCHEMA_KEYS or any(
+                    token in normalized for token in ("password", "secret", "token", "authorization", "cookie")
+                ):
+                    raise serializers.ValidationError({field_name: f"不允许在字段定义中登记敏感字段：{key}"})
+                walk(nested)
+        elif isinstance(item, list):
+            for nested in item:
+                walk(nested)
+
+    walk(value)
+    return value
+
+
+class SsoAppCapabilitySerializer(CustomModelSerializer):
+    app_name = serializers.CharField(source="app.name", read_only=True)
+    system_code = serializers.CharField(source="app.system_code", read_only=True)
+    method_label = serializers.CharField(source="get_method_display", read_only=True)
+    operation_label = serializers.CharField(source="get_operation_display", read_only=True)
+    risk_level_label = serializers.CharField(source="get_risk_level_display", read_only=True)
+    review_status_label = serializers.CharField(source="get_review_status_display", read_only=True)
+    runtime_ready = serializers.SerializerMethodField(read_only=True)
+
+    def get_runtime_ready(self, obj):
+        return bool(
+            obj.is_enabled
+            and obj.review_status == "approved"
+            and not obj.is_deleted
+            and obj.app.is_enabled
+            and not obj.app.is_deleted
+        )
+
+    class Meta:
+        model = SsoAppCapability
+        fields = "__all__"
+
+
+class SsoAppCapabilityCreateUpdateSerializer(CustomModelSerializer):
+    app = serializers.PrimaryKeyRelatedField(queryset=SsoAppLink.objects.all())
+
+    def validate(self, attrs):
+        instance = getattr(self, "instance", None)
+        app = attrs.get("app", getattr(instance, "app", None))
+        if app is None or app.is_deleted:
+            raise serializers.ValidationError({"app": "所属系统不存在或已删除"})
+
+        code = str(attrs.get("code", getattr(instance, "code", "")) or "").strip()
+        if not CAPABILITY_CODE_RE.fullmatch(code):
+            raise serializers.ValidationError({"code": "能力编码只能使用字母开头的字母、数字、下划线、点、冒号或短横线"})
+        duplicate = SsoAppCapability.objects.filter(code=code)
+        if instance is not None:
+            duplicate = duplicate.exclude(id=instance.id)
+        if duplicate.exists():
+            raise serializers.ValidationError({"code": "能力编码已存在，必须保持全局唯一"})
+        attrs["code"] = code
+
+        path = str(attrs.get("path", getattr(instance, "path", "")) or "").strip()
+        if (
+            not path.startswith("/")
+            or path.startswith("//")
+            or "://" in path
+            or "\\" in path
+            or ".." in path
+            or "?" in path
+            or "#" in path
+            or any(char.isspace() for char in path)
+        ):
+            raise serializers.ValidationError({"path": "只能填写不带域名、查询串或片段的安全相对路径"})
+        attrs["path"] = path
+
+        method = str(attrs.get("method", getattr(instance, "method", "GET")) or "GET").upper()
+        valid_methods = {item[0] for item in SsoAppCapability.METHOD_CHOICES}
+        if method not in valid_methods:
+            raise serializers.ValidationError({"method": "HTTP 方法不合法"})
+        attrs["method"] = method
+
+        operation = attrs.get("operation", getattr(instance, "operation", "read"))
+        risk_level = attrs.get("risk_level", getattr(instance, "risk_level", "low"))
+        requires_confirmation = attrs.get(
+            "requires_confirmation", getattr(instance, "requires_confirmation", False)
+        )
+        idempotency_required = attrs.get(
+            "idempotency_required", getattr(instance, "idempotency_required", False)
+        )
+        if operation not in {item[0] for item in SsoAppCapability.OPERATION_CHOICES}:
+            raise serializers.ValidationError({"operation": "操作类型不合法"})
+        if risk_level not in {item[0] for item in SsoAppCapability.RISK_LEVEL_CHOICES}:
+            raise serializers.ValidationError({"risk_level": "风险等级不合法"})
+        if operation == "read" and (method != "GET" or risk_level != "low" or requires_confirmation):
+            raise serializers.ValidationError({"operation": "查询能力必须是 GET、低风险且无需确认"})
+        if operation == "action" and (method == "GET" or risk_level == "low" or not requires_confirmation):
+            raise serializers.ValidationError({"operation": "业务动作必须是非 GET、需确认且风险等级为需确认或管理员"})
+        if operation == "action" and not idempotency_required:
+            raise serializers.ValidationError({"idempotency_required": "业务动作必须要求幂等键，避免重复提交"})
+        attrs["operation"] = operation
+        attrs["risk_level"] = risk_level
+        attrs["requires_confirmation"] = bool(requires_confirmation)
+
+        try:
+            timeout_seconds = int(attrs.get("timeout_seconds", getattr(instance, "timeout_seconds", 10)))
+        except (TypeError, ValueError):
+            timeout_seconds = 0
+        if not 1 <= timeout_seconds <= 60:
+            raise serializers.ValidationError({"timeout_seconds": "超时秒数必须在 1 到 60 之间"})
+        attrs["timeout_seconds"] = timeout_seconds
+
+        attrs["input_schema"] = _validate_capability_schema(
+            attrs.get("input_schema", getattr(instance, "input_schema", {})), "input_schema"
+        )
+        attrs["output_schema"] = _validate_capability_schema(
+            attrs.get("output_schema", getattr(instance, "output_schema", {})), "output_schema"
+        )
+        attrs["permission_code"] = str(
+            attrs.get("permission_code", getattr(instance, "permission_code", "")) or ""
+        ).strip()
+        attrs["version"] = str(attrs.get("version", getattr(instance, "version", "v1")) or "v1").strip() or "v1"
+
+        if operation == "action":
+            attrs["audit_required"] = True
+
+        if instance is not None and set(attrs).intersection({
+            "app", "code", "name", "description", "method", "path", "operation",
+            "risk_level", "requires_confirmation", "permission_code", "timeout_seconds",
+            "idempotency_required", "audit_required", "input_schema", "output_schema", "version",
+        }):
+            attrs.update({
+                "review_status": "draft",
+                "is_enabled": False,
+                "review_note": "",
+                "reviewed_by": "",
+                "reviewed_at": None,
+            })
+        return attrs
+
+    class Meta:
+        model = SsoAppCapability
+        fields = "__all__"
+        read_only_fields = (
+            "review_status",
+            "review_note",
+            "reviewed_by",
+            "reviewed_at",
+            "is_enabled",
+            "is_deleted",
+            "creator",
+            "modifier",
+            "dept_belong_id",
+            "create_datetime",
+            "update_datetime",
         )
 
 

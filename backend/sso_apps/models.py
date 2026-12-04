@@ -248,6 +248,110 @@ class SsoAppLink(SoftDeleteCoreModel):
         ordering = ("sort", "id")
 
 
+class SsoAppCapability(SoftDeleteCoreModel):
+    """子系统 API 能力登记。
+
+    能力登记只描述“允许未来调用什么”，不在本模型中保存凭证，也不代表
+    Agent/MCP 已经可以直接执行。真正进入运行时目录必须同时满足：已审核、
+    已启用、所属系统启用，并且调用方通过后续的权限和确认策略。
+    """
+
+    METHOD_CHOICES = (
+        ("GET", "GET"),
+        ("POST", "POST"),
+        ("PUT", "PUT"),
+        ("PATCH", "PATCH"),
+        ("DELETE", "DELETE"),
+    )
+    OPERATION_CHOICES = (
+        ("read", "查询/读取"),
+        ("action", "业务动作"),
+    )
+    RISK_LEVEL_CHOICES = (
+        ("low", "低风险"),
+        ("confirm", "需确认"),
+        ("admin", "管理员"),
+    )
+    REVIEW_STATUS_CHOICES = (
+        ("draft", "草稿"),
+        ("pending", "待审核"),
+        ("approved", "已审核"),
+        ("rejected", "已驳回"),
+    )
+
+    app = models.ForeignKey(
+        to=SsoAppLink,
+        related_name="capabilities",
+        on_delete=models.CASCADE,
+        db_constraint=False,
+        verbose_name="所属系统",
+    )
+    code = models.CharField(
+        max_length=128,
+        unique=True,
+        db_index=True,
+        verbose_name="能力编码",
+        help_text="稳定的 Agent/MCP 能力标识，例如 material.inventory.search",
+    )
+    name = models.CharField(max_length=128, verbose_name="能力名称")
+    description = models.CharField(max_length=512, blank=True, default="", verbose_name="能力说明")
+    method = models.CharField(max_length=8, choices=METHOD_CHOICES, default="GET", verbose_name="HTTP 方法")
+    path = models.CharField(
+        max_length=255,
+        verbose_name="相对路径",
+        help_text="只允许相对 API 路径，例如 /api/materials/inventory；不保存完整 URL",
+    )
+    operation = models.CharField(
+        max_length=16,
+        choices=OPERATION_CHOICES,
+        default="read",
+        verbose_name="操作类型",
+    )
+    risk_level = models.CharField(
+        max_length=16,
+        choices=RISK_LEVEL_CHOICES,
+        default="low",
+        verbose_name="风险等级",
+    )
+    requires_confirmation = models.BooleanField(default=False, verbose_name="是否需要用户确认")
+    permission_code = models.CharField(
+        max_length=128,
+        blank=True,
+        default="",
+        verbose_name="业务权限编码",
+        help_text="交给后续权限适配器校验的业务权限，不等于 DMS 菜单权限",
+    )
+    timeout_seconds = models.PositiveSmallIntegerField(default=10, verbose_name="超时秒数")
+    idempotency_required = models.BooleanField(default=False, verbose_name="是否要求幂等键")
+    audit_required = models.BooleanField(default=True, verbose_name="是否记录审计")
+    input_schema = models.JSONField(default=dict, blank=True, verbose_name="输入字段定义")
+    output_schema = models.JSONField(default=dict, blank=True, verbose_name="输出字段定义")
+    version = models.CharField(max_length=32, blank=True, default="v1", verbose_name="能力版本")
+    review_status = models.CharField(
+        max_length=16,
+        choices=REVIEW_STATUS_CHOICES,
+        default="draft",
+        db_index=True,
+        verbose_name="审核状态",
+    )
+    review_note = models.CharField(max_length=512, blank=True, default="", verbose_name="审核备注")
+    reviewed_by = models.CharField(max_length=64, blank=True, default="", verbose_name="审核人")
+    reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name="审核时间")
+    sort = models.IntegerField(default=1, verbose_name="排序")
+    is_enabled = models.BooleanField(
+        default=False,
+        db_index=True,
+        verbose_name="是否启用",
+        help_text="只有已审核且启用的能力才会进入 Agent/MCP 运行时目录",
+    )
+
+    class Meta:
+        db_table = table_prefix + "sso_app_capability"
+        verbose_name = "子系统 API 能力"
+        verbose_name_plural = verbose_name
+        ordering = ("sort", "id")
+
+
 class SsoVerificationRecord(CoreModel):
     """SSO 接入验证历史，不保存 ticket、token 或明文 secret。"""
 

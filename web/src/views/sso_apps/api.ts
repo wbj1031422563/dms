@@ -1,6 +1,7 @@
 import { request } from '/@/utils/service';
 
 const BASE = '/api/sso_app_links';
+const CAPABILITY_BASE = '/api/sso_capabilities';
 
 export function GetList(query: any) {
   return request({ url: BASE + '/', method: 'get', params: query });
@@ -129,4 +130,54 @@ export function RecordVerification(id: number, data: {
   error_code?: string;
 }) {
   return request({ url: `${BASE}/${id}/record-verification/`, method: 'post', data });
+}
+
+/** 获取子系统 API 能力登记列表。 */
+export function GetCapabilities(query: Record<string, any> = {}) {
+  return request({ url: `${CAPABILITY_BASE}/`, method: 'get', params: query });
+}
+
+/** 新增子系统 API 能力登记。 */
+export function AddCapability(data: Record<string, any>) {
+  return request({ url: `${CAPABILITY_BASE}/`, method: 'post', data });
+}
+
+/** 更新子系统 API 能力登记；更新核心定义会自动退回草稿。 */
+export function UpdateCapability(data: Record<string, any>) {
+  return request({ url: `${CAPABILITY_BASE}/${data.id}/`, method: 'put', data });
+}
+
+/** 删除能力登记（软删除）。 */
+export function DeleteCapability(id: number) {
+  return request({ url: `${CAPABILITY_BASE}/${id}/`, method: 'delete' });
+}
+
+/** 提交能力审核。 */
+export function SubmitCapabilityReview(id: number) {
+  return request({ url: `${CAPABILITY_BASE}/${id}/submit-review/`, method: 'post' });
+}
+
+/** 审核通过能力。 */
+export function ApproveCapability(id: number, review_note = '') {
+  return request({ url: `${CAPABILITY_BASE}/${id}/approve/`, method: 'post', data: { review_note } });
+}
+
+/** 驳回能力。 */
+export function RejectCapability(id: number, review_note = '') {
+  return request({ url: `${CAPABILITY_BASE}/${id}/reject/`, method: 'post', data: { review_note } });
+}
+
+/** 进入 Agent/MCP 运行时目录。 */
+export function EnableCapability(id: number) {
+  return request({ url: `${CAPABILITY_BASE}/${id}/enable/`, method: 'post' });
+}
+
+/** 从 Agent/MCP 运行时目录停用。 */
+export function DisableCapability(id: number) {
+  return request({ url: `${CAPABILITY_BASE}/${id}/disable/`, method: 'post' });
+}
+
+/** 获取已审核并启用的能力目录；当前只读，不执行 API。 */
+export function GetCapabilityCatalog(query: Record<string, any> = {}) {
+  return request({ url: `${CAPABILITY_BASE}/catalog/`, method: 'get', params: query });
 }

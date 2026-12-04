@@ -9,9 +9,9 @@ from dvadmin.system.models import AuthAuditLog
 from portal.models import PortalPage
 
 from .management_summary import build_sso_management_summary
-from .models import SsoAppLink, SsoVerificationRecord
+from .models import SsoAppCapability, SsoAppLink, SsoVerificationRecord
 from .runtime_status import build_sso_runtime_status
-from .serializers import SsoAppLinkCreateUpdateSerializer
+from .serializers import SsoAppCapabilityCreateUpdateSerializer, SsoAppLinkCreateUpdateSerializer
 from .health import normalize_health_url, probe_api_url, probe_health_url
 from .integration_summary import build_sso_integration_summary
 from .adapter_contract import build_data_adapter_contract
@@ -383,6 +383,7 @@ class SsoRuntimeStatusTests(TestCase):
 class SsoRuntimeStatusApiTests(TestCase):
     def setUp(self):
         self.client = APIClient()
+        self.client.defaults["HTTP_USER_AGENT"] = "sso-tests"
         self.user = get_user_model()(
             username="sso-runtime-admin",
             is_superuser=True,
@@ -672,3 +673,124 @@ class SsoHealthCheckApiTests(TestCase):
         self.assertFalse(contract["security"]["sensitive_values_included"])
         self.assertNotIn("adapter.example", str(contract))
         self.assertEqual(contract, build_data_adapter_contract(link))
+
+
+class SsoCapabilityRegistryTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.client.defaults["HTTP_USER_AGENT"] = "sso-tests"
+        self.user = get_user_model()(
+            username="capability-admin",
+            is_superuser=True,
+            is_staff=True,
+            is_active=True,
+        )
+        self.user.set_password("test-password")
+        self.user.save()
+        self.client.force_authenticate(self.user)
+        self.app = SsoAppLink.objects.create(
+            name="耗材系统",
+            system_code="material-system",
+            url="https://material.example/",
+            api_base_url="https://material.example/api",
+        )
+
+    def capability_payload(self, **overrides):
+        payload = {
+            "app": self.app.id,
+            "code": "material.inventory.search",
+            "name": "查询耗材库存",
+            "description": "按名称和规格查询可用库存",
+            "method": "GET",
+            "path": "/api/materials/inventory",
+            "operation": "read",
+            "risk_level": "low",
+            "requires_confirmation": False,
+            "permission_code": "material.inventory.read",
+            "timeout_seconds": 10,
+            "idempotency_required": False,
+            "audit_required": True,
+            "input_schema": {"keyword": {"type": "string"}},
+            "output_schema": {"items": {"type": "array"}},
+            "version": "v1",
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_serializer_rejects_absolute_path_and_sensitive_schema(self):
+        absolute = SsoAppCapabilityCreateUpdateSerializer(data=self.capability_payload(path="https://evil.example/api"))
+        sensitive = SsoAppCapabilityCreateUpdateSerializer(
+            data=self.capability_payload(input_schema={"authorization": {"type": "string"}})
+        )
+
+        self.assertFalse(absolute.is_valid())
+        self.assertFalse(sensitive.is_valid())
+        self.assertTrue(absolute.errors)
+        self.assertTrue(sensitive.errors)
+
+    def test_action_requires_confirmation_and_audit(self):
+        serializer = SsoAppCapabilityCreateUpdateSerializer(
+            data=self.capability_payload(
+                code="material.request.create",
+                name="创建耗材申请",
+                method="POST",
+                path="/api/materials/requests",
+                operation="action",
+                risk_level="confirm",
+                requires_confirmation=False,
+            )
+        )
+
+        self.assertFalse(serializer.is_valid())
+        self.assertTrue(serializer.errors)
+
+    def test_review_flow_and_runtime_catalog_only_exposes_enabled_approved(self):
+        response = self.client.post(
+            "/api/sso_capabilities/",
+            self.capability_payload(),
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        capability_id = response.data["data"]["id"]
+
+        self.assertEqual(
+            self.client.post(f"/api/sso_capabilities/{capability_id}/submit-review/").status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(f"/api/sso_capabilities/{capability_id}/approve/", {"review_note": "通过"}, format="json").status_code,
+            200,
+        )
+        catalog_before_enable = self.client.get("/api/sso_capabilities/catalog/")
+        self.assertEqual(catalog_before_enable.status_code, 200)
+        self.assertEqual(catalog_before_enable.data["data"]["items"], [])
+
+        self.assertEqual(
+            self.client.post(f"/api/sso_capabilities/{capability_id}/enable/").status_code,
+            200,
+        )
+        catalog = self.client.get("/api/sso_capabilities/catalog/")
+        self.assertEqual(catalog.status_code, 200)
+        self.assertTrue(catalog.data["data"]["execution_enabled"] is False)
+        self.assertEqual(catalog.data["data"]["items"][0]["code"], "material.inventory.search")
+        self.assertNotIn("material.example", str(catalog.data))
+
+    def test_editing_runtime_capability_returns_it_to_draft_and_disables_it(self):
+        payload = self.capability_payload()
+        payload["app"] = self.app
+        capability = SsoAppCapability.objects.create(
+            **payload,
+            review_status="approved",
+            is_enabled=True,
+        )
+
+        response = self.client.put(
+            f"/api/sso_capabilities/{capability.id}/",
+            self.capability_payload(name="查询当前耗材库存"),
+            format="json",
+        )
+
+        capability.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(capability.review_status, "draft")
+        self.assertFalse(capability.is_enabled)
