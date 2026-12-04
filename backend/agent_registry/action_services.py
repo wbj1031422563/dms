@@ -5,6 +5,8 @@ from typing import Any
 from django.db.models import Q
 from django.utils import timezone
 
+from sso_apps.visibility import user_org_ids
+
 from .models import ProcessAction, ProcessActionGrant
 
 
@@ -42,7 +44,10 @@ def _grant_matches_user(grant: ProcessActionGrant, user, role_keys: set[str]) ->
     if subject_type == "user":
         return subject_key == str(getattr(user, "id", ""))
     if subject_type == "dept":
-        return bool(getattr(user, "dept_id", None)) and subject_key == str(user.dept_id)
+        # Match the same organization ancestry used by SSO app and capability
+        # visibility. A grant on a parent department therefore covers its
+        # child departments, while a grant on an unrelated branch does not.
+        return subject_key in {str(item) for item in user_org_ids(user)}
     if subject_type == "role":
         return subject_key in role_keys
     return False

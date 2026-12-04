@@ -12,7 +12,7 @@ from django.db import IntegrityError
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from dvadmin.system.models import Role, Users
+from dvadmin.system.models import Dept, Role, Users
 
 from .action_services import authorize_process_action
 from .mcp_client import (
@@ -683,3 +683,31 @@ class AgentRegistryApiTests(TestCase):
         self.assertEqual(registered["grant_count"], 2)
         self.assertEqual(catalog.data["data"]["summary"]["process_actions"], ProcessAction.objects.count())
         self.assertEqual(ProcessActionGrant.objects.filter(action_id=action_id).count(), 2)
+
+    def test_department_grant_includes_child_department_and_section_ancestry(self):
+        parent = Dept.objects.create(name="研发中心", key="agent-grant-parent")
+        child = Dept.objects.create(name="试验室", key="agent-grant-child", parent=parent)
+        unrelated = Dept.objects.create(name="财务中心", key="agent-grant-unrelated")
+        self.user.dept = child
+        self.user.save(update_fields=["dept"])
+
+        action = ProcessAction.objects.create(
+            action_code="vehicle.department.start",
+            name="部门流程发起",
+            scene="vehicle",
+            system_code="vehicle",
+            status="published",
+            risk_level="confirm",
+            executor_type="domain_service",
+        )
+        ProcessActionGrant.objects.create(
+            action=action,
+            subject_type="dept",
+            subject_key=str(parent.id),
+            effect="allow",
+        )
+
+        self.assertTrue(authorize_process_action(self.user, action.action_code)["allowed"])
+        self.user.dept = unrelated
+        self.user.save(update_fields=["dept"])
+        self.assertFalse(authorize_process_action(self.user, action.action_code)["allowed"])

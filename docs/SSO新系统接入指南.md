@@ -165,6 +165,7 @@ GET         /api/iam/roles/sync/stats/
 6. 只有“已审核且启用”的能力会出现在 `GET /api/sso_capabilities/catalog/`；
 7. 满足 `read + GET + 已审核 + 已启用 + 所属系统启用` 的能力，会自动投影为助手只读路由 `subsystem.api.<能力编码>`；助手只接受登记的路由，不接受模型生成的 URL、方法或请求头；
 8. 运行时还会校验服务端主机白名单、HTTPS 策略、系统入口可见范围、能力角色/部门范围、输入字段和响应脱敏。目标系统的 Bearer Token 只能通过服务端环境变量 `DMS_SUBSYSTEM_API_TOKENS` 注入，不能填写在能力登记表或返回给前端；
+9. 流程动作授权沿用同一套组织层级：授权给父部门时，子部门用户也会命中；拒绝规则优先于允许规则，且没有命中允许规则时默认拒绝。
 9. `DMS_SUBSYSTEM_API_ALLOWED_HOSTS`、`DMS_SUBSYSTEM_API_REQUIRE_HTTPS` 和 `DMS_SUBSYSTEM_API_TIMEOUT_SECONDS` 控制统一调用边界。调用失败会返回安全摘要，并记录在本次 Agent Run 的执行元数据中；当前阶段不执行 POST/PUT/PATCH/DELETE，不自动提交业务动作。
 
 调用状态会写入子系统 API 调用审计：`running → completed / failed / timeout`。管理员可以通过 `GET /api/sso_capabilities/invocations/` 查看脱敏的能力编码、调用人、HTTP 状态、耗时和错误摘要；回收任务会自动关闭超过 `DMS_MCP_INVOCATION_STALE_SECONDS` 仍处于 `running` 的记录。
