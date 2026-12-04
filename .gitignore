@@ -28,6 +28,12 @@ deploy_backups/
 /docs/server-config/env.py
 /scripts/server_env.py
 
+# 本机环境变量：只提交 *.example 模板，禁止把设备地址、密码、API Key 和 Token 带入仓库
+.env
+web/.env
+web/.env.*
+!web/.env.example
+
 # 服务器代码快照备份（含 conf/env.py 生产密钥）
 /server_snapshot/
 

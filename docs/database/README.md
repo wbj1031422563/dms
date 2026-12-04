@@ -1,0 +1,32 @@
+# 数据库与运行数据交付说明
+
+本目录只保存可以进入 Git 的数据库结构和脱敏控制面记录，不保存生产用户数据、会话内容、审计正文、上传文件或密钥。
+
+## 当前仓库包含
+
+| 内容 | 文件/目录 | 用途 | 是否可直接导入 |
+| --- | --- | --- | --- |
+| Django 数据库结构 | `backend/**/migrations/` | 新设备按代码版本创建表和索引 | 是，执行 `python manage.py migrate` |
+| 可选初始化数据 | `backend/**/fixtures/`、各模块 `initialize.py` | 菜单、角色、字典和基础配置初始化 | 按部署说明选择性执行 |
+| Portal 结构补充 | `backend/portal/sql/portal_bootstrap.mysql.sql` | 特定 MySQL 环境的补充脚本 | 先检查目标数据库版本 |
+| 运行控制面清单 | `dms-control-plane-inventory-20261203.json` | MCP、Agent、流程动作和数量统计的脱敏记录 | 否，仅供核对 |
+| 历史本地快照 | 根目录 `dms.sql` | 旧设备初始化参考 | 不代表当前生产库，不应作为跨环境同步方案 |
+
+## 数据库同步原则
+
+1. 新设备优先执行迁移，再执行明确的初始化命令；不要把整库快照当作代码发布物。
+2. MCP 服务、工具、Agent 和流程动作属于 DMS 数据库控制面，跨设备迁移时使用初始化命令或管理页面重新登记，令牌由目标环境重新注入。
+3. 真实数据库备份应放在受控备份介质或私有备份仓库，不放在 GitHub；如果必须交付，先做用户、密码、Token、日志正文和业务数据脱敏。
+4. `dms-control-plane-inventory-*.json` 只用于确认“代码、迁移和运行控制面是否一致”，不具备恢复数据的能力。
+
+## 新设备恢复顺序
+
+```powershell
+cd backend
+python manage.py migrate
+python manage.py init_agent_center_menu
+python manage.py configure_page_mcps --help
+python manage.py configure_ragflow_mcp --help
+```
+
+之后在“智能能力中心”执行 MCP 探测、启用工具并配置授权。RAGFlow API Key、MCP Token、数据库密码和 MinIO 密钥只通过部署环境注入。
