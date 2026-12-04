@@ -82,6 +82,7 @@ READ_ONLY_INTENTS = {
     "knowledge_document_preview",
     "knowledge_chat_query",
     "gallery_search",
+    "page_context_query",
 }
 NAVIGATION_VERBS = (
     "打开",
@@ -506,6 +507,71 @@ def _page_control_request(message: str, context: dict[str, Any] | None = None) -
     return control
 
 
+PAGE_CONTEXT_QUERY_TERMS = ("当前页面", "这个页面", "页面上", "这里", "表格", "列表", "记录", "数据", "内容", "字段", "多少", "有几", "哪些", "状态")
+
+
+def _page_context_query_request(message: str, context: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Recognize a read-only question about the currently visible page.
+
+    Domain adapters (inventory, gallery, tasks, knowledge) remain higher
+    priority. This fallback makes ordinary list/detail pages queryable without
+    inventing a new API for every route.
+    """
+    page_context = context.get("page_context") if isinstance(context, dict) else {}
+    if not isinstance(page_context, dict) or not (page_context.get("text") or page_context.get("tables")):
+        return None
+    text = _page_assistant_user_message(message).strip()
+    if not text or _page_control_request(message, context) or _looks_like_navigation_request(message) or _looks_like_gallery_request(message):
+        return None
+    if _page_mcp_route(message, user=None) or _looks_like_knowledge_query(message):
+        return None
+    path = str(page_context.get("path") or "")
+    lowered = text.lower()
+    # The inventory adapter has stronger permission-aware and unit-aware
+    # behavior, so let it handle supply questions instead of this fallback.
+    if path.startswith("/office_supply_catalog") and any(keyword in lowered for keyword in ("耗材", "库存", "台笔", "签字笔", "有几", "多少", "剩余")):
+        return None
+    if not any(term in text for term in PAGE_CONTEXT_QUERY_TERMS):
+        return None
+    return {"query": text[:240], "path": path[:240], "title": str(page_context.get("title") or "当前页面")[:160]}
+
+
+def _page_context_query_keywords(query: str) -> list[str]:
+    cleaned = str(query or "")
+    for phrase in ("当前页面", "这个页面", "页面上", "请问", "帮我", "查询", "查看", "找一下", "告诉我", "有哪些", "有多少", "有几条", "有几项", "记录", "数据", "内容", "列表", "表格", "字段", "吗", "？", "?"):
+        cleaned = cleaned.replace(phrase, " ")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if not cleaned:
+        return []
+    tokens = re.findall(r"[A-Za-z0-9][A-Za-z0-9_.-]*|[\u4e00-\u9fff]{2,}", cleaned)
+    return [token[:80] for token in tokens if token not in {"当前", "页面", "这里", "里面", "中的", "的"}][:8]
+
+
+def _page_context_lookup(page_context: dict[str, Any], query: str) -> dict[str, Any]:
+    """Search only the sanitized, currently visible page snapshot."""
+    keywords = _page_context_query_keywords(query)
+    tables = page_context.get("tables") if isinstance(page_context.get("tables"), list) else []
+    matches = []
+    for table_index, table in enumerate(tables[:20]):
+        if not isinstance(table, dict):
+            continue
+        headers = [str(value or "").strip()[:120] for value in (table.get("headers") or [])[:30]]
+        rows = table.get("rows") if isinstance(table.get("rows"), list) else []
+        for row_index, row in enumerate(rows[:80]):
+            if not isinstance(row, list):
+                continue
+            values = [str(value or "").strip()[:240] for value in row[:30]]
+            row_text = " | ".join(value for value in values if value)
+            if row_text and (not keywords or any(keyword.casefold() in row_text.casefold() for keyword in keywords)):
+                matches.append({"table": table.get("key") or f"table-{table_index}", "row": row_index, "headers": headers, "values": values})
+    visible_text = re.sub(r"\s+", " ", str(page_context.get("text") or "").strip())[:5000]
+    if keywords and not matches:
+        visible_match = any(keyword.casefold() in visible_text.casefold() for keyword in keywords)
+    else:
+        visible_match = bool(visible_text)
+    return {"query": query[:240], "keywords": keywords, "matches": matches[:30], "visible_match": visible_match, "visible_text": visible_text[:1800], "title": str(page_context.get("title") or "当前页面")[:160], "path": str(page_context.get("path") or "")[:240]}
+
+
 def _contextual_read_intent(message: str, context: dict[str, Any] | None = None) -> str | None:
     """Keep short read-only follow-ups attached to the previous query."""
     text = str(message or "").strip().lower()
@@ -750,6 +816,8 @@ def _classify(message: str, context: dict[str, Any] | None = None, user=None) ->
         return "gallery_search"
     if _page_mcp_route(message, user=user):
         return "mcp_readonly_query"
+    if _page_context_query_request(message, context):
+        return "page_context_query"
     if navigation_target:
         return "navigation"
     if _looks_like_navigation_request(message) and not _looks_like_gallery_request(message):
@@ -1118,6 +1186,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         planning_context["available_routes"] = route_catalog.get("routes", [])
     intent, planner = select_intent(message, planning_context, rule_intent)
     page_control = _page_control_request(message, context)
+    page_context_query = _page_context_query_request(message, context)
     if page_control:
         # A model may explain the target, but the browser reference must come
         # from the page snapshot supplied by the client. This prevents a model
@@ -1125,6 +1194,10 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         intent = "page_control"
         planner["intent_source"] = "rules_page_context"
         planner["tool_arguments"] = page_control
+    elif page_context_query and intent not in {"mcp_readonly_query", "navigation", "gallery_search"}:
+        intent = "page_context_query"
+        planner["intent_source"] = "rules_page_context"
+        planner["tool_arguments"] = page_context_query
     page_mcp_route = _page_mcp_route(message, user=user)
     if intent == "mcp_readonly_query" and page_mcp_route:
         # Common page diagnostics must not depend on a small local model
@@ -1179,6 +1252,15 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             "decision": decision,
             "requires_confirmation": decision != "allow",
             "reason": reason,
+        }
+    elif intent == "page_context_query":
+        parameters["query"] = page_context_query.get("query", "") if page_context_query else _page_assistant_user_message(message)
+        parameters["page_context"] = context.get("page_context") if isinstance(context, dict) else {}
+        policy = {
+            "risk_level": "readonly",
+            "decision": "allow",
+            "requires_confirmation": False,
+            "reason": "仅基于当前页面已展示的只读摘要和表格内容回答，不代表数据库全量数据",
         }
     elif (intent in READ_ONLY_INTENTS and intent != "navigation") or intent == "capability_probe":
         policy = {
@@ -1403,6 +1485,14 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
                     "control_name": control.get("name", ""),
                     "control_index": control.get("index"),
                 },
+            }
+        )
+    elif intent == "page_context_query":
+        steps.append(
+            {
+                "id": "page-context-query",
+                "tool": "dms_page_context_query",
+                "input": {"query": parameters.get("query", ""), "path": parameters.get("page_context", {}).get("path", "")},
             }
         )
     elif intent == "process_action_execute" and policy["decision"] == "allow":
@@ -2150,6 +2240,45 @@ def _execute_intent(
             [],
             None,
         )
+
+    if intent == "page_context_query":
+        page_context = plan.get("parameters", {}).get("page_context") or {}
+        query = str(plan.get("parameters", {}).get("query") or message).strip()
+        payload = _page_context_lookup(page_context, query)
+        matches = payload.get("matches") or []
+        content_lines = []
+        for match in matches[:20]:
+            headers = match.get("headers") or []
+            values = match.get("values") or []
+            pairs = []
+            for index, value in enumerate(values):
+                if not value:
+                    continue
+                label = headers[index] if index < len(headers) and headers[index] else f"字段{index + 1}"
+                pairs.append(f"{label}：{value}")
+            if pairs:
+                content_lines.append("；".join(pairs))
+        if matches:
+            answer = f"我从当前页面“{payload.get('title') or '当前页面'}”的可见表格中找到 {len(matches)} 条匹配记录：\n" + "\n".join(f"{index}. {line}" for index, line in enumerate(content_lines[:10], 1))
+            content = "\n".join(f"- {line}" for line in content_lines[:20])
+        elif payload.get("visible_match"):
+            answer = f"当前页面“{payload.get('title') or '当前页面'}”的可见内容中包含相关信息，但没有解析出结构化表格记录。"
+            content = str(payload.get("visible_text") or "")
+        else:
+            answer = f"当前页面“{payload.get('title') or '当前页面'}”已展示内容中没有找到与“{query}”匹配的记录。"
+            content = "当前页面没有找到匹配的可见内容。"
+        card = {
+            "kind": "page_data",
+            "id": f"{payload.get('path') or 'page'}:{payload.get('query') or 'snapshot'}",
+            "title": f"{payload.get('title') or '当前页面'}数据",
+            "source": "当前页面快照",
+            "path": payload.get("path") or "",
+            "query": payload.get("query") or "",
+            "content": content[:6000],
+            "matches": matches[:30],
+            "readonly": True,
+        }
+        return intent, answer, [card], None
 
     if intent == "page_control":
         control = plan.get("parameters", {}).get("page_control") or {}

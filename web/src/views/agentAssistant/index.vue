@@ -315,7 +315,7 @@ const activityLabel = computed(() => {
 
 function sleep(milliseconds: number) { return new Promise((resolve) => window.setTimeout(resolve, milliseconds)); }
 function formatTime(value: Date) { return value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
-function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', page_control: '点', process_action: '流', process_action_execution: '✓', mcp_result: '页', knowledge_source: '知', knowledge_dataset: '库', knowledge_chat: '聊', knowledge_document: '文', gallery_album: '册', gallery_image: '图' } as Record<string, string>)[kind] || '•'; }
+function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', page_control: '点', page_data: '数', process_action: '流', process_action_execution: '✓', mcp_result: '页', knowledge_source: '知', knowledge_dataset: '库', knowledge_chat: '聊', knowledge_document: '文', gallery_album: '册', gallery_image: '图' } as Record<string, string>)[kind] || '•'; }
 function probeStatusType(status: string) { return ({ available: 'success', guarded: 'warning', planned: 'info', blocked: 'danger' } as Record<string, any>)[status] || 'info'; }
 function toolStatusLabel(status?: string) { return ({ completed: '已完成', denied: '已拒绝', failed: '失败', started: '进行中' } as Record<string, string>)[status || ''] || '已处理'; }
 function toolStatusType(status?: string) { return ({ completed: 'success', denied: 'warning', failed: 'danger', started: 'info' } as Record<string, any>)[status || ''] || 'info'; }
@@ -352,6 +352,7 @@ function cardSubtitle(card: AssistantCard) {
 	if (card.kind === 'requisition') return `${card.status_label || '状态未知'} · ${card.purpose || '耗材领用申请'}`;
 	if (card.kind === 'navigation') return `${card.target?.path || 'DMS 页面'} · 点击进入`;
 	if (card.kind === 'page_control') return `${card.status === 'ready' ? '已定位' : '未执行'} · ${card.control_name || card.title || '页面控件'}`;
+	if (card.kind === 'page_data') return `当前页面快照 · ${card.readonly ? '只读' : '页面数据'}`;
 	if (card.kind === 'process_action') return `${card.action_kind || '流程动作'} · ${card.risk_level || '需授权'} · ${card.executor_type || '受控执行'}`;
 	if (card.kind === 'process_action_execution') return `${card.status === 'completed' ? '已完成' : card.status || '已记录'} · ${card.executor_type || '受控执行'}`;
 	if (card.kind === 'mcp_result') return `${card.source || '页面 MCP'} · 只读诊断结果`;

@@ -103,6 +103,9 @@ class AgentAssistantChatSerializer(serializers.Serializer):
         interactive = value.get("interactive")
         if interactive is not None and not isinstance(interactive, list):
             raise serializers.ValidationError("page_context.interactive 必须是数组。")
+        tables = value.get("tables")
+        if tables is not None and not isinstance(tables, list):
+            raise serializers.ValidationError("page_context.tables 必须是数组。")
         return {
             "path": path[:240],
             "title": str(value.get("title") or "").strip()[:160],
@@ -118,6 +121,19 @@ class AgentAssistantChatSerializer(serializers.Serializer):
                 }
                 for item in interactive[:60]
                 if isinstance(item, dict) and (item.get("name") or item.get("role"))
+            ],
+            "tables": [
+                {
+                    "key": str(table.get("key") or "")[:48],
+                    "headers": [str(cell or "").strip()[:120] for cell in (table.get("headers") or [])[:20]],
+                    "rows": [
+                        [str(cell or "").strip()[:160] for cell in row[:20]]
+                        for row in (table.get("rows") or [])[:40]
+                        if isinstance(row, list)
+                    ],
+                }
+                for table in (tables or [])[:10]
+                if isinstance(table, dict)
             ],
         }
 

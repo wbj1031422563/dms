@@ -1509,6 +1509,32 @@ class AgentRuntimeApiTests(TestCase):
         self.assertIn("10 支", result["answer"])
         self.assertEqual(result["cards"][0]["quantity"], 10)
 
+    @override_settings(AGENT_PLANNER_ENABLED=False)
+    def test_page_assistant_queries_visible_table_as_generic_fallback(self):
+        self.client.force_authenticate(user=self.user)
+        message = "当前页面是“测试列表”，路由为 /demo。用户问题：当前表格有几条启用记录"
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {
+                "message": message,
+                "page_context": {
+                    "path": "/demo",
+                    "title": "测试列表",
+                    "text": "名称 状态 A 启用 B 停用",
+                    "tables": [{"key": "table-0", "headers": ["名称", "状态"], "rows": [["A", "启用"], ["B", "停用"]]}],
+                    "interactive": [],
+                },
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "page_context_query")
+        self.assertIn("1 条匹配记录", result["answer"])
+        self.assertIn("A", result["answer"])
+        self.assertEqual(result["cards"][0]["kind"], "page_data")
+
     def test_portal_assistant_reads_only_current_users_requisition_rows(self):
         self.client.force_authenticate(user=self.user)
         OfficeSupply.objects.create(category="office", name="测试便签", quantity=20, unit="本")

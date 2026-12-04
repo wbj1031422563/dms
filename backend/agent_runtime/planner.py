@@ -44,6 +44,7 @@ PLANNER_INTENTS = (
     "gallery_search",
     "mcp_readonly_query",
     "page_control",
+    "page_context_query",
     "flow_start",
     "safety_plan",
     "flow_submit_request",
@@ -68,7 +69,7 @@ GUARDED_INTENTS = frozenset(
         "process_action_execute",
     }
 )
-NON_OVERRIDE_INTENTS = frozenset({"assistant_identity", "compound_readonly", "knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "knowledge_document_preview", "knowledge_chat_query", "gallery_search", "navigation", "mcp_readonly_query", "page_control"})
+NON_OVERRIDE_INTENTS = frozenset({"assistant_identity", "compound_readonly", "knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "knowledge_document_preview", "knowledge_chat_query", "gallery_search", "navigation", "mcp_readonly_query", "page_control", "page_context_query"})
 PLANNER_MODES = frozenset({"off", "shadow", "hybrid", "llm"})
 
 PLANNER_TOOL = {
@@ -258,6 +259,7 @@ def _planner_context(context: dict[str, Any] | None) -> dict[str, Any]:
     available_actions = context.get("available_actions") if isinstance(context.get("available_actions"), list) else []
     available_routes = context.get("available_routes") if isinstance(context.get("available_routes"), list) else []
     page_context = context.get("page_context") if isinstance(context.get("page_context"), dict) else {}
+    page_tables = page_context.get("tables") if isinstance(page_context.get("tables"), list) else []
     return {
         "session_state": str(context.get("session_state") or ""),
         "execution_mode": str(context.get("execution_mode") or "strict"),
@@ -273,6 +275,7 @@ def _planner_context(context: dict[str, Any] | None) -> dict[str, Any]:
             "title": str(page_context.get("title") or "")[:160],
             "text": str(page_context.get("text") or "")[:2500],
             "interactive": page_context.get("interactive")[:30] if isinstance(page_context.get("interactive"), list) else [],
+            "tables": page_tables[:10],
         },
         "available_routes": [
             {
@@ -338,6 +341,7 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
         "用户要找图库中的相册、图片或照片，或要打开带有具体名称的图库相册时选择 gallery_search，工具使用 DMS 只读图库搜索；结果卡片可跳转到已授权的图库内部页面。"
         "用户要求查看当前页面结构、页面元素、可访问性快照、控制台错误、网络请求或页面截图时，若 available_routes 中有匹配的 mcp.readonly.* 路由，选择 mcp_readonly_query 并原样填写对应 route code。"
         "用户明确要求点击、按下、选择、展开、收起或操作当前页面已观察到的按钮时选择 page_control；只能从 session.page_context.interactive 选择控件，并把控件 key/name/index 放入 arguments，不得生成 CSS、XPath、JavaScript 或未观察到的控件。"
+        "用户询问当前页面、当前表格、列表或可见内容中的记录、数量、状态时选择 page_context_query；只能依据 session.page_context.text 和 tables 回答，不得把页面摘要当作数据库全量数据。"
     )
     planner_context = _planner_context(context)
     user_payload = {"message": message[:2000], "session": planner_context}

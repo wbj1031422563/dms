@@ -36,6 +36,11 @@
 										<span>{{ card.title || card.control_name || '目标控件' }}</span>
 										<small>{{ card.status === 'ready' ? '已按安全策略触发一次点击' : card.status === 'ambiguous' ? '目标不唯一，请补充按钮序号' : '需要确认或当前页面未找到该控件' }}</small>
 									</article>
+									<article v-for="card in pageDataCards(message.cards)" :key="`page-data-${card.id || card.title}`" class="page-assistant__data-card">
+										<strong>{{ card.title || '当前页面数据' }}</strong>
+										<pre>{{ card.content || '当前页面没有可展示的结构化内容。' }}</pre>
+										<small>只读取当前页面可见内容，不代表后台全量数据</small>
+									</article>
 								</div>
 							<div v-if="message.actions?.length" class="page-assistant__result-actions">
 								<button v-for="action in message.actions" :key="action.key" type="button" @click="openAction(action)">{{ action.title }} <el-icon><ArrowRight /></el-icon></button>
@@ -177,7 +182,17 @@ function buildPageContext(): AssistantPageContext | null {
 			disabled: element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true',
 		}))
 		.filter((item) => item.name || item.role);
-	return { path: route.path, title: pageTitle.value, text, interactive };
+	const tableElements = Array.from(clone.querySelectorAll('table')).slice(0, 10);
+	const tableRows = tableElements.map((table) => Array.from(table.querySelectorAll('tr')).slice(0, 40).map((row) => Array.from(row.querySelectorAll('th,td')).slice(0, 20).map((cell) => String(cell.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160)).filter(Boolean)).filter((row) => row.length));
+	const sharedHeaders = tableElements
+		.map((table, index) => ({ index, className: String((table as HTMLElement).className || ''), rows: tableRows[index] || [] }))
+		.find((table) => /header|thead/i.test(table.className) && table.rows[0]?.length)?.rows[0] || [];
+	const tables = tableRows.map((rows, index) => ({
+		key: `table-${index}`,
+		headers: /header|thead/i.test(String((tableElements[index] as HTMLElement)?.className || '')) ? (rows[0] || []) : sharedHeaders,
+		rows: /header|thead/i.test(String((tableElements[index] as HTMLElement)?.className || '')) ? rows.slice(1) : rows,
+	})).filter((table) => table.headers.length || table.rows.length);
+	return { path: route.path, title: pageTitle.value, text, interactive, tables };
 }
 
 function extractActions(cards: AssistantCard[] = []) {
@@ -201,6 +216,10 @@ function mcpCardContent(card: AssistantCard) {
 
 function pageControlCards(cards?: AssistantCard[]) {
 	return (cards || []).filter((card) => card.kind === 'page_control');
+}
+
+function pageDataCards(cards?: AssistantCard[]) {
+	return (cards || []).filter((card) => card.kind === 'page_data');
 }
 
 function executePageControl(card: AssistantCard) {
@@ -480,6 +499,10 @@ onBeforeUnmount(() => {
 .page-assistant__control-card { display: grid; gap: 3px; padding: 9px 10px; border: 1px solid var(--el-color-success-light-5); border-radius: 10px; background: var(--el-color-success-light-9); color: var(--el-text-color-primary); font-size: 11px; }
 .page-assistant__control-card span { font-weight: 600; }
 .page-assistant__control-card small { color: var(--el-text-color-secondary); line-height: 1.4; }
+.page-assistant__data-card { overflow: hidden; border: 1px solid var(--el-color-info-light-5); border-radius: 10px; background: var(--el-color-info-light-9); color: var(--el-text-color-primary); font-size: 11px; }
+.page-assistant__data-card strong, .page-assistant__data-card small { display: block; padding: 8px 10px 0; }
+.page-assistant__data-card pre { max-height: 180px; margin: 0; padding: 7px 10px; overflow: auto; color: var(--el-text-color-primary); font-size: 11px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.page-assistant__data-card small { padding: 0 10px 8px; color: var(--el-text-color-secondary); }
 .page-assistant__suggestions { display: flex; gap: 6px; padding: 10px 14px 4px; overflow-x: auto; }
 .page-assistant__suggestions button { flex: 0 0 auto; padding: 5px 9px; border: 1px solid var(--el-border-color); border-radius: 999px; background: var(--el-bg-color); color: var(--el-text-color-secondary); cursor: pointer; font-size: 11px; white-space: nowrap; }
 .page-assistant__suggestions button:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); }
