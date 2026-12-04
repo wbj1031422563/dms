@@ -13,6 +13,7 @@ from sso_apps.serializers import (
     SsoAppCapabilityInvocationSerializer,
 )
 from sso_apps.visibility import visible_sso_apps
+from sso_apps.capability_executor import SubsystemApiError, call_readonly_capability
 
 
 class SsoAppCapabilityViewSet(SoftDeleteViewSet):
@@ -141,6 +142,32 @@ class SsoAppCapabilityViewSet(SoftDeleteViewSet):
         capability.is_enabled = False
         capability.save(update_fields=["is_enabled", "update_datetime"])
         return DetailResponse(data=SsoAppCapabilitySerializer(capability).data, msg="能力已停用")
+
+    @action(detail=True, methods=["post"], url_path="probe", permission_classes=[IsAuthenticated, AgentRegistryAdminPermission])
+    def probe(self, request, pk=None):
+        """Allow an administrator to verify one enabled readonly capability."""
+        capability = self.get_object()
+        if capability.operation != "read" or capability.method != "GET":
+            return ErrorResponse(msg="试调用只允许 GET 只读能力，写入型能力必须绑定流程动作", code=4000, status=400)
+        if capability.review_status != "approved" or not capability.is_enabled:
+            return ErrorResponse(msg="只有已审核并启用的能力可以试调用", code=4000, status=400)
+        arguments = request.data.get("arguments", {})
+        if not isinstance(arguments, dict):
+            return ErrorResponse(msg="arguments 必须是 JSON 对象", code=4000, status=400)
+        try:
+            result = call_readonly_capability(
+                request.user,
+                capability.code,
+                arguments,
+                request_id=str(request.headers.get("X-Request-ID") or "")[:96],
+                source="admin_probe",
+            )
+        except SubsystemApiError as exc:
+            return ErrorResponse(msg=f"{exc.code}: {exc.message}", code=4000, status=400)
+        return DetailResponse(
+            data={"capability": SsoAppCapabilitySerializer(capability).data, "result": result},
+            msg="只读 API 试调用成功",
+        )
 
     @action(detail=False, methods=["get"], url_path="catalog", permission_classes=[IsAuthenticated])
     def catalog(self, request):

@@ -12,7 +12,7 @@
     </div>
 
     <el-alert
-      title="已审核并启用的 GET 只读能力可由助手按权限调用；调用会记录脱敏审计和超时状态。POST/PUT/PATCH/DELETE 仍需后续绑定受控流程动作。"
+      title="已审核并启用的 GET 只读能力可由助手按权限调用，管理员也可在此页试调用；调用会记录脱敏审计和超时状态。POST/PUT/PATCH/DELETE 仍需后续绑定受控流程动作。"
       type="info"
       :closable="false"
       show-icon
@@ -66,8 +66,9 @@
           <small>{{ row.audit_required ? '记录审计' : '不记录审计' }}</small>
         </template>
       </el-table-column>
-      <el-table-column label="操作" fixed="right" width="250">
+      <el-table-column label="操作" fixed="right" width="310">
         <template #default="{ row }">
+          <el-button v-if="row.review_status === 'approved' && row.is_enabled && row.method === 'GET' && row.operation === 'read'" link type="success" @click="openProbe(row)">试调用</el-button>
           <el-button v-if="row.review_status === 'draft' || row.review_status === 'rejected'" link type="primary" @click="submitReview(row)">提交审核</el-button>
           <template v-if="row.review_status === 'pending'">
             <el-button link type="success" @click="approve(row)">通过</el-button>
@@ -80,6 +81,42 @@
         </template>
       </el-table-column>
     </el-table>
+
+    <el-dialog v-model="probeDialogVisible" :title="`试调用只读 API · ${probeCapability?.name || ''}`" width="820px" destroy-on-close>
+      <template v-if="probeCapability">
+        <el-alert
+          title="管理员只读验证"
+          description="本入口只能调用已审核并启用的 GET 只读能力。请求仍会执行服务端主机白名单、输入 Schema、超时和脱敏审计策略。"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="capability-center__form-alert"
+        />
+        <el-descriptions :column="2" border size="small" class="capability-center__probe-meta">
+          <el-descriptions-item label="所属系统">{{ probeCapability.app_name || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="接口"><code>{{ probeCapability.method }} {{ probeCapability.path }}</code></el-descriptions-item>
+          <el-descriptions-item label="能力编码" :span="2"><code>{{ probeCapability.code }}</code></el-descriptions-item>
+        </el-descriptions>
+        <el-row :gutter="16" class="capability-center__probe-grid">
+          <el-col :span="14">
+            <h4>输入参数 JSON</h4>
+            <el-input v-model="probeArgumentsText" type="textarea" :rows="12" spellcheck="false" />
+          </el-col>
+          <el-col :span="10">
+            <h4>登记的输入结构</h4>
+            <pre>{{ JSON.stringify(probeCapability.input_schema || {}, null, 2) }}</pre>
+          </el-col>
+        </el-row>
+        <div v-if="probeResult" class="capability-center__probe-result">
+          <h4>最近一次结果（服务端已脱敏）</h4>
+          <pre>{{ JSON.stringify(probeResult, null, 2) }}</pre>
+        </div>
+      </template>
+      <template #footer>
+        <el-button @click="probeDialogVisible = false">关闭</el-button>
+        <el-button type="success" :loading="probeLoading" @click="submitProbe">执行只读试调用</el-button>
+      </template>
+    </el-dialog>
 
     <div class="capability-center__audit-toolbar">
       <div>
@@ -156,6 +193,7 @@ import {
   EnableCapability,
   GetCapabilities,
   UpdateCapability,
+  ProbeCapability,
   RejectCapability,
   SubmitCapabilityReview,
   GetCapabilityInvocations,
@@ -168,6 +206,11 @@ const apps = ref<any[]>([]);
 const capabilities = ref<any[]>([]);
 const invocations = ref<any[]>([]);
 const invocationsLoading = ref(false);
+const probeDialogVisible = ref(false);
+const probeLoading = ref(false);
+const probeArgumentsText = ref('{}');
+const probeCapability = ref<any | null>(null);
+const probeResult = ref<Record<string, any> | null>(null);
 const dialogVisible = ref(false);
 const editingId = ref<number | null>(null);
 const filters = reactive({ app: '' as number | '', review_status: '', search: '' });
@@ -250,6 +293,37 @@ function handleOperationChange(value: string) {
     form.requires_confirmation = true;
     form.idempotency_required = true;
     form.audit_required = true;
+  }
+}
+
+function openProbe(row: any) {
+  probeCapability.value = row;
+  probeArgumentsText.value = '{}';
+  probeResult.value = null;
+  probeDialogVisible.value = true;
+}
+
+async function submitProbe() {
+  if (!probeCapability.value) return;
+  let argumentsValue: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(probeArgumentsText.value || '{}');
+    if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') throw new Error('not-object');
+    argumentsValue = parsed;
+  } catch {
+    ElMessage.warning('输入参数必须是 JSON 对象');
+    return;
+  }
+  probeLoading.value = true;
+  try {
+    const response: any = await ProbeCapability(probeCapability.value.id, argumentsValue);
+    probeResult.value = response?.data?.result || response?.data || {};
+    ElMessage.success('只读 API 试调用成功');
+    await loadInvocations();
+  } catch (error: any) {
+    ElMessage.error(error?.msg || '只读 API 试调用失败');
+  } finally {
+    probeLoading.value = false;
   }
 }
 
@@ -422,6 +496,10 @@ onMounted(loadAll);
 .capability-center__audit-toolbar p { margin: 0; color: var(--el-text-color-secondary); font-size: 12px; }
 .capability-center__audit-result { display: block; overflow: hidden; color: var(--el-text-color-secondary); font-family: Consolas, monospace; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .capability-center__audit-table { margin-bottom: 8px; }
+.capability-center__probe-meta { margin-bottom: 16px; }
+.capability-center__probe-grid h4, .capability-center__probe-result h4 { margin: 0 0 8px; color: var(--el-text-color-primary); font-size: 14px; }
+.capability-center__probe-grid pre, .capability-center__probe-result pre { min-height: 160px; max-height: 320px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); color: var(--el-text-color-regular); font-family: Consolas, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+.capability-center__probe-result { margin-top: 16px; }
 .capability-center__form-alert { margin-bottom: 16px; }
 .capability-center__form :deep(.el-select), .capability-center__form :deep(.el-input-number) { width: 100%; }
 :deep(.capability-center__dialog .el-dialog__body) { max-height: calc(100vh - 180px); overflow: auto; }

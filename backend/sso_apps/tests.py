@@ -848,6 +848,59 @@ class SsoCapabilityRegistryTests(TestCase):
         self.assertEqual(history.data["data"]["count"], 1)
         self.assertEqual(history.data["data"]["items"][0]["capability_code"], capability.code)
 
+    @override_settings(SUBSYSTEM_API_ALLOWED_HOSTS=("material.example",))
+    @patch("sso_apps.capability_executor.requests.get")
+    def test_admin_probe_endpoint_executes_and_marks_admin_source(self, request_get):
+        self.app.api_base_url = "https://material.example/api"
+        self.app.api_status = "available"
+        self.app.save(update_fields=["api_base_url", "api_status", "update_datetime"])
+        capability = SsoAppCapability.objects.create(
+            app=self.app,
+            code="material.inventory.search",
+            name="查询耗材库存",
+            path="/api/materials/inventory",
+            input_schema={"keyword": {"type": "string"}},
+            review_status="approved",
+            is_enabled=True,
+        )
+        response = Mock(status_code=200, content=b"{}", text="")
+        response.json.return_value = {"items": [{"name": "桌面台笔", "quantity": 10}]}
+        request_get.return_value = response
+
+        result = self.client.post(
+            f"/api/sso_capabilities/{capability.id}/probe/",
+            {"arguments": {"keyword": "桌面台笔"}},
+            format="json",
+            HTTP_X_REQUEST_ID="admin-probe-1",
+        )
+
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertEqual(result.data["data"]["result"]["data"]["items"][0]["quantity"], 10)
+        invocation = SsoAppCapabilityInvocation.objects.get(invocation_id=result.data["data"]["result"]["invocation_id"])
+        self.assertEqual(invocation.source, "admin_probe")
+        self.assertEqual(invocation.request_id, "admin-probe-1")
+
+    def test_admin_probe_endpoint_rejects_write_capability(self):
+        capability = SsoAppCapability.objects.create(
+            app=self.app,
+            code="material.request.create",
+            name="创建耗材申请",
+            method="POST",
+            operation="action",
+            path="/api/materials/requests",
+            review_status="approved",
+            is_enabled=True,
+        )
+
+        response = self.client.post(
+            f"/api/sso_capabilities/{capability.id}/probe/",
+            {"arguments": {}},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("GET 只读", response.data["msg"])
+
     @override_settings(SUBSYSTEM_API_ALLOWED_HOSTS=("other.example",))
     def test_readonly_capability_rejects_host_outside_server_allowlist(self):
         self.app.api_base_url = "https://material.example"

@@ -148,6 +148,8 @@ DMS 仓库中只保存低敏的接入清单、模板和 `.env.example`，不要�
 
 调用状态会写入子系统 API 调用审计：`running → completed / failed / timeout`。管理员可以通过 `GET /api/sso_capabilities/invocations/` 查看脱敏的能力编码、调用人、HTTP 状态、耗时和错误摘要；回收任务会自动关闭超过 `DMS_MCP_INVOCATION_STALE_SECONDS` 仍处于 `running` 的记录。
 
+管理员可以对已审核并启用的 GET 只读能力调用 `POST /api/sso_capabilities/{id}/probe/` 进行联调，请求体使用 `{ "arguments": { ... } }`。该入口不会接受写入型能力，并且复用服务端 API 主机白名单、参数 Schema、超时、凭证注入和脱敏审计策略。
+
 部署环境示例（值按实际子系统替换，Token 不要提交到 Git）：
 
 ```env

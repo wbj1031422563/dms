@@ -177,6 +177,11 @@ export function DisableCapability(id: number) {
   return request({ url: `${CAPABILITY_BASE}/${id}/disable/`, method: 'post' });
 }
 
+/** 管理员试调用已审核启用的 GET 只读能力；服务端会执行白名单、Schema、超时和审计。 */
+export function ProbeCapability(id: number, argumentsValue: Record<string, unknown> = {}) {
+  return request({ url: `${CAPABILITY_BASE}/${id}/probe/`, method: 'post', data: { arguments: argumentsValue } });
+}
+
 /** 获取已审核并启用的能力目录；当前只读，不执行 API。 */
 export function GetCapabilityCatalog(query: Record<string, any> = {}) {
   return request({ url: `${CAPABILITY_BASE}/catalog/`, method: 'get', params: query });
