@@ -238,7 +238,7 @@ class SsoManagementSummaryTests(TestCase):
 
 class SsoIntegrationSummaryTests(TestCase):
     def test_integration_summary_reuses_registry_and_explains_next_actions(self):
-        SsoAppLink.objects.create(
+        ready_app = SsoAppLink.objects.create(
             name="已就绪内部系统",
             system_code="ready-internal",
             url="https://ready.example/",
@@ -249,6 +249,14 @@ class SsoIntegrationSummaryTests(TestCase):
             health_check_url="https://ready.example/healthz",
             health_status="healthy",
             owner_name="系统负责人",
+        )
+        SsoAppCapability.objects.create(
+            app=ready_app,
+            code="ready.internal.query",
+            name="查询已就绪系统",
+            path="/api/ready/query",
+            review_status="approved",
+            is_enabled=True,
         )
         SsoAppLink.objects.create(
             name="待治理系统",
@@ -267,6 +275,8 @@ class SsoIntegrationSummaryTests(TestCase):
         pending = next(item for item in payload["items"] if item["system_code"] == "pending-system")
         self.assertEqual(ready["stage"], "ready")
         self.assertTrue(ready["capabilities"]["sso"])
+        self.assertEqual(ready["api_capabilities"]["registered"], 1)
+        self.assertEqual(ready["api_capabilities"]["runtime_ready"], 1)
         self.assertEqual(ready["data_adapter_status"], "planned")
         self.assertEqual(pending["stage"], "building")
         self.assertIn("登记负责人", pending["next_actions"])

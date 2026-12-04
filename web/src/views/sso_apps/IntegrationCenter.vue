@@ -98,6 +98,9 @@
               <el-tag v-if="row.capabilities?.sso" type="success" size="small">可免密</el-tag>
               <el-tag v-if="row.capabilities?.health_check" type="info" size="small">健康检查</el-tag>
               <el-tag v-if="row.api_ready" :type="apiStatusType(row.api_status)" size="small">API {{ apiStatusLabel(row.api_status) }}</el-tag>
+              <el-tag v-if="row.api_capabilities?.registered" type="primary" size="small">
+                API 能力 {{ row.api_capabilities.runtime_ready || 0 }}/{{ row.api_capabilities.registered }}
+              </el-tag>
               <el-tag v-if="row.capabilities?.verification" type="warning" size="small">需验收</el-tag>
               <el-tag v-if="row.capabilities?.data_adapter" type="info" size="small">数据适配</el-tag>
               <el-tag v-else-if="row.data_adapter_status === 'planned'" type="info" size="small">数据适配规划中</el-tag>

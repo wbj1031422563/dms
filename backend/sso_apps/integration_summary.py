@@ -59,7 +59,7 @@ def _app_item(link, alignment=None):
         "api_ready": bool(str(link.api_base_url or "").strip()),
         "api_status": link.api_status,
         "api_message": link.last_api_message,
-        "capabilities": {
+        "api_capabilities": {
             "registered": link.capabilities.count(),
             "approved": link.capabilities.filter(review_status="approved").count(),
             "runtime_ready": link.capabilities.filter(
