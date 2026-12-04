@@ -154,7 +154,7 @@ function contextualMessage(message: string) {
 }
 
 function shouldCapturePageContext(message: string) {
-	return /(当前页面|页面结构|页面元素|页面快照|页面内容|页面诊断|控制台|网络请求|点击|点一下|按一下|按下|选择|勾选|展开|收起|关闭|刷新|重置|查询按钮|添加按钮|新增按钮|导出按钮|导入按钮|编辑按钮|查看按钮|删除按钮)/i.test(message);
+	return /(当前页面|页面结构|页面元素|页面快照|页面内容|页面诊断|控制台|网络请求|点击|点一下|按一下|按下|选择|勾选|展开|收起|关闭|刷新|重置|查询按钮|添加按钮|新增按钮|导出按钮|导入按钮|编辑按钮|查看按钮|删除按钮|多少|几根|几个|几支|剩余|库存|数量|台账|表格|列表)/i.test(message);
 }
 
 function pageInteractiveElements(root: ParentNode) {

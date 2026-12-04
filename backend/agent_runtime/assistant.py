@@ -932,6 +932,11 @@ def _search_request(message: str) -> tuple[str, str]:
 
 def _office_supply_search(message: str) -> str:
     query = message.strip().lower()
+    # Page assistant requests may ask for a quantity instead of using the
+    # words “查询库存”. Keep the item name while removing the quantity
+    # wrapper, for example “还有多少根桌面台笔” -> “桌面台笔”.
+    query = re.sub(r"(?:还有|当前|目前|剩余|库存中|现有)\s*(?:有)?\s*(?:多少|几)(?:个|根|支|件|盒|套|台|本|张|把|包|箱)?", " ", query)
+    query = re.sub(r"(?:多少|几)(?:个|根|支|件|盒|套|台|本|张|把|包|箱)?\s*(?:还有|剩余)?", " ", query)
     for phrase in (
         "我有哪些待办",
         "我有什么待办",
@@ -974,6 +979,11 @@ def _office_supply_search(message: str) -> str:
     ):
         query = query.replace(phrase, " ")
     return re.sub(r"\s+", " ", query).strip()
+
+
+def _looks_like_stock_quantity_request(message: str) -> bool:
+    text = _page_assistant_user_message(message).lower()
+    return any(keyword in text for keyword in ("多少", "几根", "几个", "几支", "剩余", "数量"))
 
 
 def _safe_supply_category_label(value: Any) -> str:
@@ -1429,7 +1439,8 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             }
         )
     elif intent == "office_supply_catalog":
-        parameters["query"] = _office_supply_search(_contextual_query_message(message, context))
+        query_message = _page_assistant_user_message(_contextual_query_message(message, context))
+        parameters["query"] = _office_supply_search(query_message)
         steps.append({"id": "office-supply-catalog", "tool": "dms_office_supply_catalog_lookup", "input": {"query": parameters["query"]}})
     elif intent == "office_supply_requisitions":
         steps.append({"id": "office-supply-requisitions", "tool": "dms_office_supply_requisition_list", "input": {"scope": "mine"}})
@@ -2441,6 +2452,9 @@ def _execute_intent(
                 answer = f"当前有库存的耗材共 {len(available_items)} 条，已按你的权限展示前 {len(available_items)} 条。"
             else:
                 answer = "当前没有查询到有库存的耗材记录。"
+        elif payload["total"] == 1 and _looks_like_stock_quantity_request(message):
+            item = items[0]
+            answer = f"“{item.get('name') or payload.get('query') or '该耗材'}”当前库存为 {item.get('quantity', 0)} {item.get('unit') or '件'}，状态：{item.get('stock_status_label') or '未知'}。"
         elif payload["total"]:
             query_hint = f"（关键词：{payload['query']}）" if payload.get("query") else ""
             answer = f"我从耗材目录查到 {payload['total']} 条你当前可查看的记录{query_hint}，展示前 {len(items)} 条。库存状态已按当前台账计算。"

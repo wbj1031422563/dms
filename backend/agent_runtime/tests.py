@@ -1484,6 +1484,31 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result["cards"][0]["quantity"], 12)
         self.assertEqual(result["cards"][0]["stock_status"], "available")
 
+    @override_settings(AGENT_PLANNER_ENABLED=False)
+    def test_page_assistant_answers_quantity_from_current_supply_page(self):
+        self.client.force_authenticate(user=self.user)
+        OfficeSupply.objects.create(category="office", name="桌面台笔", brand="DMS", quantity=10, unit="支")
+        message = "当前页面是“办公耗材台账”，路由为 /office_supply_catalog。用户问题：还有多少根桌面台笔"
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {
+                "message": message,
+                "page_context": {
+                    "path": "/office_supply_catalog",
+                    "title": "办公耗材台账",
+                    "text": "桌面台笔 当前库存 10 支",
+                    "interactive": [],
+                },
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "office_supply_catalog")
+        self.assertIn("桌面台笔", result["answer"])
+        self.assertIn("10 支", result["answer"])
+        self.assertEqual(result["cards"][0]["quantity"], 10)
+
     def test_portal_assistant_reads_only_current_users_requisition_rows(self):
         self.client.force_authenticate(user=self.user)
         OfficeSupply.objects.create(category="office", name="测试便签", quantity=20, unit="本")
