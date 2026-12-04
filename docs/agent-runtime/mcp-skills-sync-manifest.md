@@ -11,6 +11,7 @@
 
 - DMS 门户只读 MCP Gateway；
 - RAGFlow 只读 Streamable HTTP Bridge；
+- 离线文件只读 MCP 的启动脚本和通用外部 MCP 注册命令；
 - HTTP mock 测试；
 - `Dockerfile`、`pyproject.toml`、`uv.lock`；
 - `.env.example` 和启动/登记说明。
@@ -20,6 +21,7 @@
 - `docker-compose.ai.yml`；
 - `mcp_gateway/README.md`；
 - `docs/agent-runtime/mcp-device-export-config.md`。
+- `scripts/start_offline_filesystem_mcp.ps1` + `python manage.py configure_external_mcp`。
 
 设备切换时只复制代码和模板，再由部署环境注入 `RAGFLOW_API_KEY`、`RAGFLOW_MCP_AUTH_TOKEN`、数据库密码等真实值。不要复制旧设备的 `.env`、`backend/conf/env.py` 或 MCP 运行时目录。
 

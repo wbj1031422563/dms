@@ -58,6 +58,26 @@ python manage.py configure_ragflow_mcp --endpoint http://dms-ragflow-mcp:8200/mc
 
 如果 RAGFlow 位于另一台机器，只修改 `RAGFLOW_BASE_URL` 和允许访问的主机白名单，不新增一套业务 MCP。
 
+## 3.1 离线文档只读 MCP
+
+离线服务器可以使用仓库中的 `scripts/start_offline_filesystem_mcp.ps1` 暴露一个受限目录，适合让 Agent 阅读部署手册、接口说明和内部文档。建议只把 `docs` 或专门的知识资料目录作为 Root，不要把整个工作区、用户目录或密钥目录暴露给 MCP。
+
+```powershell
+$env:OFFLINE_FILESYSTEM_MCP_TOKEN = "<随机生成的长令牌>"
+.\scripts\start_offline_filesystem_mcp.ps1 -Root .\docs -Port 8934
+
+cd backend
+$env:DMS_MCP_CLIENT_ALLOWED_HOSTS = "127.0.0.1,localhost"
+$env:DMS_MCP_TOKEN_OFFLINE_FILESYSTEM_READONLY = $env:OFFLINE_FILESYSTEM_MCP_TOKEN
+python manage.py configure_external_mcp `
+  --server-code offline.filesystem.readonly `
+  --name "离线文档只读 MCP" `
+  --endpoint http://127.0.0.1:8934/mcp `
+  --auth-mode api_key --probe --activate
+```
+
+远端文件 MCP 的读取工具会按 `readOnlyHint` 自动进入只读 Agent 路由；写入、移动、复制和编辑类工具会保留为确认/写入级，不会因为服务探测成功而自动开放。文件 Root 限制仍由 MCP 进程执行，DMS 的动态路由和审计策略是第二层保护。
+
 ## 4. MinIO / 文件导出设备
 
 `DMS_FILE_ENGINE` 决定文件落点：
