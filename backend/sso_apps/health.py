@@ -73,3 +73,19 @@ def probe_health_url(url: str, *, http=None) -> dict[str, str]:
         return {"status": "unhealthy", "message": "请求失败或目标系统不可达"}
     finally:
         _close_response(response)
+
+
+def probe_api_url(url: str, *, http=None) -> dict[str, str]:
+    """检查已登记 API 根地址的可达性，不携带业务凭证、不读取响应正文。
+
+    401/403 说明网络和路由通常可达，但仍需要目标系统授权，因此单独返回
+    ``unauthorized``，避免把“需要授权”误报成“服务不可用”。
+    """
+
+    result = probe_health_url(url, http=http)
+    message = str(result.get("message") or "")
+    if message in {"HTTP 401", "HTTP 403"}:
+        return {"status": "unauthorized", "message": message}
+    if result.get("status") == "healthy":
+        return {"status": "available", "message": message}
+    return {"status": "unavailable", "message": message}

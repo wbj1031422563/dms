@@ -59,6 +59,12 @@ class SsoAppLink(SoftDeleteCoreModel):
         ("provider", "IAM/OA 认证中心"),
         ("target", "子系统本地"),
     )
+    API_STATUS_CHOICES = (
+        ("unknown", "未检查"),
+        ("available", "可访问"),
+        ("unauthorized", "需要授权"),
+        ("unavailable", "不可用"),
+    )
 
     name = models.CharField(max_length=64, verbose_name="系统名称", help_text="系统名称")
     system_code = models.CharField(
@@ -110,6 +116,25 @@ class SsoAppLink(SoftDeleteCoreModel):
         default="sso-onboarding-v1",
         verbose_name="接入契约版本",
         help_text="用于子系统接口和配置模板的兼容性追踪",
+    )
+    api_status = models.CharField(
+        max_length=16,
+        choices=API_STATUS_CHOICES,
+        default="unknown",
+        verbose_name="API 状态",
+        help_text="由管理端显式检查登记的 API 地址，不代表业务权限已经授权",
+    )
+    last_api_checked_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name="最近 API 检查时间",
+    )
+    last_api_message = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        verbose_name="最近 API 检查摘要",
+        help_text="只保存 HTTP 状态或低敏网络摘要，不保存响应正文",
     )
     icon = models.CharField(
         max_length=32, blank=True, default="Link",

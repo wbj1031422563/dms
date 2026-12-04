@@ -102,6 +102,20 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
               crudExpose.doRefresh();
             },
           },
+          api: {
+            text: '检查 API',
+            type: 'text',
+            show: compute((ctx: any) => auth('ssoAppLink:Update') && !!ctx.row?.api_base_url) as any,
+            click: async ({ row }: any) => {
+              const res: any = await api.CheckApi(row.id);
+              const status = res?.data?.api_status || 'unknown';
+              const message = res?.data?.last_api_message || res?.msg || 'API 检查完成';
+              if (status === 'available') ElMessage.success(message);
+              else if (status === 'unauthorized') ElMessage.warning(`API 可达但需要授权：${message}`);
+              else ElMessage.warning(message);
+              crudExpose.doRefresh();
+            },
+          },
         },
       },
       columns: {
@@ -136,6 +150,30 @@ export const createCrudOptions = function ({ crudExpose }: CreateCrudOptionsProp
           title: '业务 API 地址', type: 'input',
           column: { show: false },
           form: { value: '', component: { placeholder: 'https://.../api，可选；供适配器或 Agent 使用' }, helper: '与浏览器跳转地址分开登记，后续数据适配和 Agent 调用使用此地址' },
+        },
+        api_status: {
+          title: 'API 状态', type: 'dict-select',
+          search: { show: true },
+          dict: dict({
+            data: [
+              { label: '未检查', value: 'unknown', color: '#909399' },
+              { label: '可访问', value: 'available', color: '#67C23A' },
+              { label: '需要授权', value: 'unauthorized', color: '#E6A23C' },
+              { label: '不可用', value: 'unavailable', color: '#F56C6C' },
+            ],
+          }),
+          column: { width: 95 },
+          form: { show: false },
+        },
+        last_api_checked_at: {
+          title: '最近 API 检查', type: 'datetime',
+          column: { width: 170 },
+          form: { show: false },
+        },
+        last_api_message: {
+          title: 'API 检查摘要', type: 'text',
+          column: { minWidth: 150 },
+          form: { show: false },
         },
         logout_url: {
           title: '退出地址', type: 'input',

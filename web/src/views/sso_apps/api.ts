@@ -58,6 +58,11 @@ export function CheckHealth(id: number) {
   return request({ url: `${BASE}/${id}/check-health/`, method: 'post' });
 }
 
+/** 只检查登记过的业务 API 地址，不携带业务凭证 */
+export function CheckApi(id: number) {
+  return request({ url: `${BASE}/${id}/check-api/`, method: 'post' });
+}
+
 /** SSO 管理中心低敏概览 */
 export function GetManagementSummary() {
   return request({ url: `${BASE}/management-summary/`, method: 'get' });

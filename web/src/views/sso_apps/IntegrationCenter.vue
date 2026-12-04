@@ -97,6 +97,7 @@
               <el-tag v-if="row.capabilities?.portal_entry" type="success" size="small">门户入口</el-tag>
               <el-tag v-if="row.capabilities?.sso" type="success" size="small">可免密</el-tag>
               <el-tag v-if="row.capabilities?.health_check" type="info" size="small">健康检查</el-tag>
+              <el-tag v-if="row.api_ready" :type="apiStatusType(row.api_status)" size="small">API {{ apiStatusLabel(row.api_status) }}</el-tag>
               <el-tag v-if="row.capabilities?.verification" type="warning" size="small">需验收</el-tag>
               <el-tag v-if="row.capabilities?.data_adapter" type="info" size="small">数据适配</el-tag>
               <el-tag v-else-if="row.data_adapter_status === 'planned'" type="info" size="small">数据适配规划中</el-tag>
@@ -193,6 +194,21 @@ function alignmentStatusLabel(status: string) {
     invalid: '目标格式错误',
     not_applicable: '不适用',
   }[status] || '未配置';
+}
+
+function apiStatusType(status: string) {
+  if (status === 'available') return 'success';
+  if (status === 'unauthorized') return 'warning';
+  if (status === 'unavailable') return 'danger';
+  return 'info';
+}
+
+function apiStatusLabel(status: string) {
+  return {
+    available: '可访问',
+    unauthorized: '需授权',
+    unavailable: '不可用',
+  }[status] || '未检查';
 }
 
 async function reload() {

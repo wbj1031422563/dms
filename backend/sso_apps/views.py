@@ -16,7 +16,7 @@ from dvadmin.utils.minio_storage import minio_upload, minio_build_url
 from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
 from sso_apps.models import SsoAppLink, SsoVerificationRecord
 from sso_apps.visibility import visible_sso_apps
-from sso_apps.health import probe_health_url
+from sso_apps.health import probe_api_url, probe_health_url
 from sso_apps.management_summary import build_sso_management_summary
 from sso_apps.onboarding import build_onboarding_pack
 from sso_apps.runtime_status import build_sso_runtime_status
@@ -440,4 +440,53 @@ class SsoAppLinkViewSet(SoftDeleteViewSet):
                 "last_health_message": link.last_health_message,
             },
             msg="健康检查通过" if link.health_status == "healthy" else "健康检查异常",
+        )
+
+    @action(detail=True, methods=["post"], url_path="check-api")
+    def check_api(self, request, pk=None):
+        """检查已登记的业务 API 地址，不接受前端临时 URL，也不携带业务凭证。"""
+        link = self.get_object()
+        now = timezone.now()
+        api_url = str(link.api_base_url or "").strip()
+        if not api_url:
+            link.api_status = "unknown"
+            link.last_api_checked_at = now
+            link.last_api_message = "未登记业务 API 地址"
+            link.save(update_fields=[
+                "api_status", "last_api_checked_at", "last_api_message", "update_datetime",
+            ])
+            return DetailResponse(
+                data={
+                    "id": link.id,
+                    "api_status": link.api_status,
+                    "last_api_checked_at": link.last_api_checked_at,
+                    "last_api_message": link.last_api_message,
+                },
+                msg="未登记业务 API 地址",
+            )
+
+        try:
+            result = probe_api_url(api_url)
+        except ValueError:
+            result = {"status": "unavailable", "message": "登记 API 地址格式无效"}
+        link.api_status = result["status"]
+        link.last_api_checked_at = now
+        link.last_api_message = result["message"][:255]
+        link.save(update_fields=[
+            "api_status", "last_api_checked_at", "last_api_message", "update_datetime",
+        ])
+        return DetailResponse(
+            data={
+                "id": link.id,
+                "api_status": link.api_status,
+                "last_api_checked_at": link.last_api_checked_at,
+                "last_api_message": link.last_api_message,
+            },
+            msg=(
+                "业务 API 可访问"
+                if link.api_status == "available"
+                else "业务 API 可达但需要授权"
+                if link.api_status == "unauthorized"
+                else "业务 API 检查异常"
+            ),
         )

@@ -86,6 +86,15 @@ class SsoAppLinkCreateUpdateSerializer(CustomModelSerializer):
                     "last_health_message": "",
                 })
 
+        if instance is not None and "api_base_url" in attrs:
+            old_api_url = str(getattr(instance, "api_base_url", "") or "").strip()
+            if attrs["api_base_url"] != old_api_url:
+                attrs.update({
+                    "api_status": "unknown",
+                    "last_api_checked_at": None,
+                    "last_api_message": "",
+                })
+
         access_mode = attrs.get("access_mode", getattr(instance, "access_mode", "link"))
         release_state = attrs.get("release_state", getattr(instance, "release_state", "link"))
         verification_status = attrs.get(
@@ -133,6 +142,9 @@ class SsoAppLinkCreateUpdateSerializer(CustomModelSerializer):
             "health_status",
             "last_health_checked_at",
             "last_health_message",
+            "api_status",
+            "last_api_checked_at",
+            "last_api_message",
             "verification_status",
             "last_verified_at",
             "last_verified_by",

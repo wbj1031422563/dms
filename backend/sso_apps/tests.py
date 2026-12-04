@@ -1,4 +1,4 @@
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import requests
 from django.contrib.auth import get_user_model
@@ -12,7 +12,7 @@ from .management_summary import build_sso_management_summary
 from .models import SsoAppLink, SsoVerificationRecord
 from .runtime_status import build_sso_runtime_status
 from .serializers import SsoAppLinkCreateUpdateSerializer
-from .health import normalize_health_url, probe_health_url
+from .health import normalize_health_url, probe_api_url, probe_health_url
 from .integration_summary import build_sso_integration_summary
 from .adapter_contract import build_data_adapter_contract
 from .target_alignment import build_internal_sso_alignment
@@ -149,6 +149,14 @@ class SsoAppHealthProbeTests(SimpleTestCase):
             normalize_health_url("https://admin:secret@system.example/healthz")
         with self.assertRaises(ValueError):
             normalize_health_url("https://system.example/healthz#private")
+
+    def test_probe_api_distinguishes_authorization_from_unavailable(self):
+        http = Mock()
+        http.head.return_value = self.response(401)
+
+        result = probe_api_url("https://system.example/api", http=http)
+
+        self.assertEqual(result, {"status": "unauthorized", "message": "HTTP 401"})
 
 
 class SsoManagementSummaryTests(TestCase):
@@ -433,6 +441,29 @@ class SsoHealthCheckApiTests(TestCase):
         self.assertEqual(response.data["code"], 2000)
         self.assertEqual(response.data["data"]["health_status"], "unknown")
         self.assertEqual(response.data["msg"], "未登记健康检查地址")
+
+    @patch("sso_apps.views.probe_api_url")
+    def test_api_check_only_uses_registered_api_url(self, probe):
+        probe.return_value = {"status": "available", "message": "HTTP 200"}
+        link = SsoAppLink.objects.create(
+            name="API 检查系统",
+            system_code="api-check",
+            url="https://system.example/",
+            api_base_url="https://system.example/api",
+        )
+
+        response = self.client.post(
+            f"/api/sso_app_links/{link.id}/check-api/",
+            {},
+            format="json",
+            HTTP_USER_AGENT="sso-tests",
+        )
+
+        link.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["data"]["api_status"], "available")
+        self.assertEqual(link.last_api_message, "HTTP 200")
+        probe.assert_called_once_with("https://system.example/api")
 
     def test_l0_validation_creates_low_sensitivity_record(self):
         link = SsoAppLink.objects.create(

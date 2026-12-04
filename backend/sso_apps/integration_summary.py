@@ -57,6 +57,8 @@ def _app_item(link, alignment=None):
         "owner_department": link.owner_department,
         "deployment_topology": link.deployment_topology,
         "api_ready": bool(str(link.api_base_url or "").strip()),
+        "api_status": link.api_status,
+        "api_message": link.last_api_message,
         "user_master_source": link.user_master_source,
         "version": link.version,
         "stage": stage,

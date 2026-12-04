@@ -134,6 +134,8 @@ def build_onboarding_pack(link: SsoAppLink) -> dict:
             "owner_department": link.owner_department,
             "entry_url": link.url,
             "api_base_url": link.api_base_url,
+            "api_status": link.api_status,
+            "last_api_message": link.last_api_message,
             "logout_url": link.logout_url,
             "deployment_topology": link.deployment_topology,
             "user_master_source": link.user_master_source,
