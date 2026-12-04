@@ -275,8 +275,14 @@
 				<el-alert title="参数会先回到当前会话" description="参数会经过输入 Schema 校验；需要写入的动作仍需输入动作确认口令，只读动作不会修改业务数据。" type="warning" :closable="false" show-icon />
 				<el-form label-width="128px" class="assistant-action-input-form">
 					<el-form-item v-for="field in actionInputFields" :key="field.name" :label="field.title" :required="field.required">
-						<el-input v-model="actionInputValues[field.name]" :placeholder="field.description || `请输入${field.title}`" clearable />
+						<el-select v-if="field.options.length" v-model="actionInputValues[field.name]" :placeholder="field.description || `请选择${field.title}`" clearable>
+							<el-option v-for="option in field.options" :key="String(option.value)" :label="option.label" :value="option.value" />
+						</el-select>
+						<el-input-number v-else-if="field.type === 'integer' || field.type === 'number'" v-model="actionInputValues[field.name]" :min="field.minimum" :max="field.maximum" :precision="field.type === 'integer' ? 0 : undefined" controls-position="right" />
+						<el-switch v-else-if="field.type === 'boolean'" v-model="actionInputValues[field.name]" active-text="是" inactive-text="否" />
+						<el-input v-else v-model="actionInputValues[field.name]" :type="field.multiline ? 'textarea' : 'text'" :autosize="field.multiline ? { minRows: 3, maxRows: 7 } : undefined" :placeholder="field.description || `请输入${field.title}`" clearable />
 						<small v-if="field.description" class="assistant-action-input-form__hint">{{ field.description }}</small>
+						<small v-if="field.type === 'object' || field.type === 'array'" class="assistant-action-input-form__hint">请输入合法 JSON。</small>
 					</el-form-item>
 				</el-form>
 				<template #footer>
@@ -313,7 +319,7 @@ const selectedKnowledgeCard = ref<AssistantCard | null>(null);
 const actionInputDialogVisible = ref(false);
 const actionInputSubmitting = ref(false);
 const actionInputPlan = ref<AssistantActionPlan | null>(null);
-const actionInputValues = reactive<Record<string, string>>({});
+const actionInputValues = reactive<Record<string, any>>({});
 const messages = ref<ChatMessage[]>([
 	{ id: 'welcome', role: 'assistant', content: '你好，我是 DMS 智能助手。你可以让我查待办、找系统、看公告、检索制度文档，或者了解当前哪些系统已经接入统一能力。', createdAt: new Date() },
 ]);
@@ -377,6 +383,10 @@ const actionInputFields = computed(() => {
 			description: String(field.description || ''),
 			required: required.has(name),
 			type: String(field.type || 'string'),
+			minimum: typeof field.minimum === 'number' ? field.minimum : undefined,
+			maximum: typeof field.maximum === 'number' ? field.maximum : undefined,
+			multiline: field.format === 'textarea' || field.multiline === true || field.type === 'object' || field.type === 'array',
+			options: Array.isArray(field.enum) ? field.enum.slice(0, 50).map((value: unknown) => ({ label: String(value), value })) : [],
 		};
 	});
 });
@@ -388,29 +398,32 @@ function openActionInput(plan?: AssistantActionPlan | null) {
 	if (!plan) return;
 	actionInputPlan.value = plan;
 	Object.keys(actionInputValues).forEach((key) => delete actionInputValues[key]);
-	for (const field of actionInputFields.value) actionInputValues[field.name] = '';
+	for (const field of actionInputFields.value) actionInputValues[field.name] = field.type === 'string' ? '' : undefined;
 	actionInputDialogVisible.value = true;
 }
-function parseActionInputValue(value: string, type: string): unknown {
-	if (!value.trim()) return '';
-	if (type === 'integer') return Number.parseInt(value, 10);
-	if (type === 'number') return Number(value);
-	if (type === 'boolean') return ['true', '1', '是', '是的', 'yes'].includes(value.trim().toLowerCase());
+function hasActionInputValue(value: unknown) {
+	return value !== undefined && value !== null && (typeof value === 'boolean' || String(value).trim() !== '');
+}
+function parseActionInputValue(value: unknown, type: string): unknown {
+	if (!hasActionInputValue(value)) return '';
+	if (type === 'integer') return typeof value === 'number' ? Math.trunc(value) : Number.parseInt(String(value), 10);
+	if (type === 'number') return typeof value === 'number' ? value : Number(value);
+	if (type === 'boolean') return typeof value === 'boolean' ? value : ['true', '1', '是', '是的', 'yes'].includes(String(value).trim().toLowerCase());
 	if (type === 'object' || type === 'array') {
-		try { return JSON.parse(value); } catch { return value; }
+		try { return JSON.parse(String(value)); } catch { return value; }
 	}
 	return value;
 }
 async function submitActionInput() {
 	const plan = actionInputPlan.value;
 	if (!plan) return;
-	const missing = actionInputFields.value.filter((field) => field.required && !String(actionInputValues[field.name] || '').trim());
+	const missing = actionInputFields.value.filter((field) => field.required && !hasActionInputValue(actionInputValues[field.name]));
 	if (missing.length) {
 		ElMessage.warning(`请补充：${missing.map((item) => item.title).join('、')}`);
 		return;
 	}
 	const input = Object.fromEntries(actionInputFields.value
-		.filter((field) => String(actionInputValues[field.name] || '').trim())
+		.filter((field) => hasActionInputValue(actionInputValues[field.name]))
 		.map((field) => [field.name, parseActionInputValue(actionInputValues[field.name], field.type)]));
 	actionInputSubmitting.value = true;
 	actionInputDialogVisible.value = false;
