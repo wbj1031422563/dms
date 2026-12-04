@@ -78,6 +78,27 @@ python manage.py configure_external_mcp `
 
 远端文件 MCP 的读取工具会按 `readOnlyHint` 自动进入只读 Agent 路由；写入、移动、复制和编辑类工具会保留为确认/写入级，不会因为服务探测成功而自动开放。文件 Root 限制仍由 MCP 进程执行，DMS 的动态路由和审计策略是第二层保护。
 
+### 3.1.1 离线包预热
+
+联网设备可以先构建 Node MCP 包目录，再把该目录通过受控介质复制到离线服务器。构建产物默认位于 `qa-artifacts/offline-mcp-bundle`，不会进入 Git：
+
+```powershell
+.\scripts\prepare_offline_mcp_bundle.ps1
+```
+
+离线服务器启动文件 MCP 和页面 MCP 时，分别设置包根目录和离线模式：
+
+```powershell
+$env:OFFLINE_MCP_PACKAGE_ROOT = "D:\dms-mcp\offline-mcp-bundle"
+$env:OFFLINE_MCP_OFFLINE = "true"
+$env:PAGE_MCP_PACKAGE_ROOT = "D:\dms-mcp\offline-mcp-bundle"
+$env:PAGE_MCP_OFFLINE = "true"
+```
+
+Browser Use 使用 Python/uvx，不包含在 Node 包目录内；离线服务器应预装对应 Python 环境，并通过 `PAGE_MCP_BROWSER_USE_LOCAL_PYTHON` 指向该环境。若使用 uv 缓存，则需要在联网设备预热并整体迁移 uv 缓存目录。
+
+如果离线服务器暂时没有 Browser Use 的 Python 环境，可以先用 `.\scripts\start_page_mcps.ps1 -SkipBrowserUse` 启动 Playwright 和 Chrome DevTools 两个 Node MCP，后续再补齐 Browser Use。
+
 ## 4. MinIO / 文件导出设备
 
 `DMS_FILE_ENGINE` 决定文件落点：
