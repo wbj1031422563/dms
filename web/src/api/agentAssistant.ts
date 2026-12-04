@@ -8,6 +8,13 @@ export interface AssistantCard {
 	[key: string]: any;
 }
 
+export interface AssistantPageContext {
+	path: string;
+	title?: string;
+	text?: string;
+	interactive?: Array<{ role?: string; name?: string; type?: string }>;
+}
+
 export interface AssistantCapabilityProbe {
 	mode: 'dry_run' | string;
 	query?: string;
@@ -95,6 +102,7 @@ export function sendAssistantMessage(data: {
 	background?: boolean;
 	notifyError?: boolean;
 	knowledge_scope?: { dataset_id?: string; dataset_name?: string; document_id?: string; document_name?: string; chat_id?: string; chat_name?: string } | null;
+	page_context?: AssistantPageContext | null;
 }) {
 	const { notifyError, ...payload } = data;
 	return request<{ data: AssistantRunResult }>({ url: '/api/agent-runtime/assistant/', method: 'post', data: payload, notifyError });

@@ -1271,12 +1271,26 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(planned["intent"], "mcp_readonly_query", planned)
         self.assertEqual(planned["parameters"]["route_code"], "mcp.readonly.page.playwright.browser_snapshot")
         self.client.force_authenticate(user=self.user)
-        response = self.client.post("/api/agent-runtime/assistant/", {"message": "查看当前页面结构"}, format="json")
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {
+                "message": "查看当前页面结构",
+                "page_context": {
+                    "path": "/home",
+                    "title": "首页",
+                    "text": "工作台 图库入口 任务中心",
+                    "interactive": [{"role": "button", "name": "打开图库"}],
+                },
+            },
+            format="json",
+        )
 
         self.assertEqual(response.status_code, 200, response.data)
         result = response.data["data"]["result"]
         self.assertEqual(result.get("intent"), "mcp_readonly_query", response.data)
-        self.assertEqual(result["cards"][0]["content"], "页面包含图库入口和工作台模块")
+        self.assertIn("当前门户页面上下文", result["cards"][0]["content"])
+        self.assertIn("工作台 图库入口 任务中心", result["cards"][0]["content"])
+        self.assertIn("页面包含图库入口和工作台模块", result["cards"][0]["content"])
         call_tool.assert_called_once()
 
     @override_settings(AGENT_PLANNER_ENABLED=True, AGENT_PLANNER_MODE="hybrid", AGENT_EXECUTION_MODE="strict")

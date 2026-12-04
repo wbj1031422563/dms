@@ -65,7 +65,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ArrowRight, Close, FullScreen, Promotion, VideoPause } from '@element-plus/icons-vue';
-import { sendAssistantMessage, getAssistantRun, heartbeatAgentRun, cancelAgentRun, streamAgentRunEvents, type AssistantCard } from '/@/api/agentAssistant';
+import { sendAssistantMessage, getAssistantRun, heartbeatAgentRun, cancelAgentRun, streamAgentRunEvents, type AssistantCard, type AssistantPageContext } from '/@/api/agentAssistant';
 import type { AgentRunEvent, AgentRunStatus } from '/@/api/agentRuntime';
 import { ensureDynamicRoutes } from '/@/router';
 
@@ -148,6 +148,28 @@ function contextualMessage(message: string) {
 	return `当前页面是“${pageTitle.value}”，路由为 ${route.path}。如果问题与当前页面有关，请结合这个页面场景回答；用户问题：${message}`.slice(0, 1900);
 }
 
+function shouldCapturePageContext(message: string) {
+	return /(当前页面|页面结构|页面元素|页面快照|页面内容|页面诊断|控制台|网络请求)/i.test(message);
+}
+
+function buildPageContext(): AssistantPageContext | null {
+	if (typeof document === 'undefined') return null;
+	const app = document.querySelector('#app');
+	if (!app) return { path: route.path, title: pageTitle.value };
+	const clone = app.cloneNode(true) as HTMLElement;
+	clone.querySelectorAll('.page-assistant').forEach((node) => node.remove());
+	const text = String(clone.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 5000);
+	const interactive = Array.from(clone.querySelectorAll('a,button,input,select,textarea,[role="button"]'))
+		.slice(0, 60)
+		.map((element) => ({
+			role: element.getAttribute('role') || element.tagName.toLowerCase(),
+			name: String(element.getAttribute('aria-label') || element.textContent || element.getAttribute('placeholder') || '').replace(/\s+/g, ' ').trim().slice(0, 160),
+			type: element.getAttribute('type') || '',
+		}))
+		.filter((item) => item.name || item.role);
+	return { path: route.path, title: pageTitle.value, text, interactive };
+}
+
 function extractActions(cards: AssistantCard[] = []) {
 	return cards.flatMap((card, index) => {
 		const target = card.target || {};
@@ -177,7 +199,7 @@ function appendAssistantText(text: string) {
 	if (current?.role === 'assistant') current.content += text;
 }
 
-async function createAssistantRun(message: string) {
+async function createAssistantRun(message: string, pageContext?: AssistantPageContext | null) {
 	// Page actions are short, read-only or navigational requests. Execute them
 	// synchronously so the floating assistant remains useful when a local
 	// deployment has no Celery worker consuming the background queue. The full
@@ -188,6 +210,7 @@ async function createAssistantRun(message: string) {
 		request_id: `page-assistant-sync-${Date.now()}`,
 		deadline_seconds: 120,
 		background: false,
+		page_context: pageContext,
 		notifyError: false,
 	})).data;
 }
@@ -214,7 +237,7 @@ async function send() {
 	abortController.value = new AbortController();
 	await scrollMessages();
 	try {
-		const run = await createAssistantRun(contextualMessage(message));
+		const run = await createAssistantRun(contextualMessage(message), shouldCapturePageContext(message) ? buildPageContext() : null);
 		sessionId.value = run.session_id || sessionId.value;
 		activeRunId.value = run.run_id;
 		status.value = run.status;

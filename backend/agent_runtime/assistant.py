@@ -1056,6 +1056,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
                 "route_code": route_code,
                 "route": route_validation.get("route") or {},
                 "tool_arguments": planner.get("tool_arguments") if isinstance(planner.get("tool_arguments"), dict) else {},
+                "page_context": context.get("page_context") if isinstance(context, dict) else {},
             }
         )
         policy = {
@@ -1532,6 +1533,27 @@ def _mcp_text_content(result: dict[str, Any] | None) -> str:
             if text:
                 texts.append(text)
     return "\n".join(texts)
+
+
+def _page_context_text(page_context: dict[str, Any] | None) -> str:
+    """Render sanitized client page context for a read-only result card."""
+    if not isinstance(page_context, dict):
+        return ""
+    title = str(page_context.get("title") or "当前页面").strip()[:160]
+    path = str(page_context.get("path") or "").strip()[:240]
+    text = re.sub(r"\s+", " ", str(page_context.get("text") or "").strip())[:5000]
+    interactive = page_context.get("interactive") if isinstance(page_context.get("interactive"), list) else []
+    controls = [
+        f"{item.get('role')}: {item.get('name')}"
+        for item in interactive[:30]
+        if isinstance(item, dict) and item.get("name")
+    ]
+    lines = [f"页面：{title}{f' ({path})' if path else ''}"]
+    if text:
+        lines.append(f"可见内容：{text}")
+    if controls:
+        lines.append("可交互元素：" + "、".join(controls))
+    return "\n".join(lines)
 
 
 def _knowledge_source_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -2043,6 +2065,9 @@ def _execute_intent(
             except (TypeError, ValueError):
                 text = str(upstream or "")
         content = text[:6000]
+        page_context_text = _page_context_text(plan.get("parameters", {}).get("page_context"))
+        if page_context_text and tool.tool_code in {"browser_snapshot", "take_snapshot", "get_accessibility_snapshot"}:
+            content = f"【当前门户页面上下文】\n{page_context_text}\n\n【页面 MCP 返回】\n{content}"
         execution_meta["mcp_route"] = {"route_code": route_code, "tool_code": tool.tool_code, "status": "completed"}
         card = {
             "kind": "mcp_result",
@@ -2052,7 +2077,7 @@ def _execute_intent(
             "route_code": route_code,
             "tool_code": tool.tool_code,
             "content": content,
-            "truncated": len(text) > len(content),
+            "truncated": len(text) > 6000,
             "arguments": arguments,
         }
         return intent, f"已通过已登记的只读 MCP 路由“{route.get('title') or tool.name}”完成查询，结果已整理在下方。", [card], None

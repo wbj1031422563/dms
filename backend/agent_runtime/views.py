@@ -65,6 +65,7 @@ class AgentAssistantChatSerializer(serializers.Serializer):
     deadline_seconds = serializers.IntegerField(min_value=1, max_value=600, default=120)
     background = serializers.BooleanField(required=False, default=False)
     knowledge_scope = serializers.JSONField(required=False, allow_null=True, default=None)
+    page_context = serializers.JSONField(required=False, allow_null=True, default=None)
 
     def validate_knowledge_scope(self, value):
         if value in (None, {}):
@@ -89,6 +90,32 @@ class AgentAssistantChatSerializer(serializers.Serializer):
             "document_name": str(value.get("document_name") or "").strip()[:160],
             "chat_id": chat_id,
             "chat_name": str(value.get("chat_name") or "").strip()[:160],
+        }
+
+    def validate_page_context(self, value):
+        if value in (None, {}):
+            return None
+        if not isinstance(value, dict):
+            raise serializers.ValidationError("page_context 必须是 JSON 对象。")
+        path = str(value.get("path") or "").strip()
+        if path and (len(path) > 240 or not path.startswith("/") or "//" in path or "://" in path):
+            raise serializers.ValidationError("page_context.path 只能是内部页面路径。")
+        interactive = value.get("interactive")
+        if interactive is not None and not isinstance(interactive, list):
+            raise serializers.ValidationError("page_context.interactive 必须是数组。")
+        return {
+            "path": path[:240],
+            "title": str(value.get("title") or "").strip()[:160],
+            "text": str(value.get("text") or "").strip()[:5000],
+            "interactive": [
+                {
+                    "role": str(item.get("role") or "").strip()[:40],
+                    "name": str(item.get("name") or "").strip()[:160],
+                    "type": str(item.get("type") or "").strip()[:40],
+                }
+                for item in interactive[:60]
+                if isinstance(item, dict) and (item.get("name") or item.get("role"))
+            ],
         }
 
 
@@ -270,12 +297,17 @@ class AgentAssistantChatView(APIView):
                 request_id=values.get("request_id", ""),
                 deadline_seconds=values.get("deadline_seconds", 120),
             )
-            if "knowledge_scope" in request.data and run.session:
+            if run.session:
                 session_context = dict(run.session.context or {})
-                if values.get("knowledge_scope"):
-                    session_context["knowledge_scope"] = values["knowledge_scope"]
+                if "knowledge_scope" in request.data:
+                    if values.get("knowledge_scope"):
+                        session_context["knowledge_scope"] = values["knowledge_scope"]
+                    else:
+                        session_context.pop("knowledge_scope", None)
+                if values.get("page_context"):
+                    session_context["page_context"] = values["page_context"]
                 else:
-                    session_context.pop("knowledge_scope", None)
+                    session_context.pop("page_context", None)
                 run.session.context = session_context
                 run.session.save(update_fields=["context", "last_activity_at", "update_datetime"])
             run = start_run(run)
