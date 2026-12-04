@@ -62,6 +62,8 @@ const failureMessage = ref('');
 const scrollRef = ref<InstanceType<typeof PortalWidgetScroll>>();
 let requestVersion = 0;
 let activatedOnce = false;
+let lastLoadedKey = '';
+let lastLoadedAt = 0;
 const MAX_ITEMS = 200;
 const MAX_PAGES = 20;
 
@@ -102,6 +104,10 @@ async function loadPage(reset: boolean, force = false) {
 	const version = ++requestVersion;
 	const currentSource = source.value;
 	const nextPage = reset ? 1 : page.value + 1;
+	const requestKey = `${currentSource || 'unknown'}:${nextPage}:${pageSize.value}:${noticeTab.value}`;
+	// Keep-alive 激活、布局刷新或父级重排都可能再次触发初始化。
+	// 10 秒内已经成功加载过的首屏不再清空列表，避免“空一下再回来”的闪动。
+	if (reset && !force && lastLoadedKey === requestKey && Date.now() - lastLoadedAt < 10000) return;
 	failure.value = '';
 	if (reset) {
 		rows.value = [];
@@ -137,6 +143,8 @@ async function loadPage(reset: boolean, force = false) {
 		total.value = result.total;
 		hasNext.value = result.hasNext && !repeatedPage;
 		legacyLimited.value = result.legacyLimited || repeatedPage;
+		lastLoadedKey = requestKey;
+		lastLoadedAt = Date.now();
 		if (reset) await nextTick(() => scrollRef.value?.scrollToTop());
 	} catch (error: unknown) {
 		if (version !== requestVersion) return;
@@ -173,7 +181,7 @@ function onOpen(row: PortalArticleRow) {
 	}
 }
 
-watch(() => [source.value, pageSize.value, noticeTab.value], reload, { immediate: true });
+watch(() => [source.value, pageSize.value, noticeTab.value], () => void reload(), { immediate: true });
 onActivated(() => {
 	if (activatedOnce) void reload();
 	activatedOnce = true;
