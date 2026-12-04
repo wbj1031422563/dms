@@ -31,6 +31,11 @@
 										<pre>{{ mcpCardContent(card) }}</pre>
 										<small v-if="card.truncated" class="page-assistant__mcp-card-hint">结果较长，已截取部分内容；进入完整助手可查看完整回执。</small>
 									</article>
+									<article v-for="card in pageControlCards(message.cards)" :key="`page-control-${card.id || card.title}`" class="page-assistant__control-card">
+										<strong>{{ card.status === 'ready' ? '页面按钮指令' : '页面按钮未执行' }}</strong>
+										<span>{{ card.title || card.control_name || '目标控件' }}</span>
+										<small>{{ card.status === 'ready' ? '已按安全策略触发一次点击' : card.status === 'ambiguous' ? '目标不唯一，请补充按钮序号' : '需要确认或当前页面未找到该控件' }}</small>
+									</article>
 								</div>
 							<div v-if="message.actions?.length" class="page-assistant__result-actions">
 								<button v-for="action in message.actions" :key="action.key" type="button" @click="openAction(action)">{{ action.title }} <el-icon><ArrowRight /></el-icon></button>
@@ -149,7 +154,11 @@ function contextualMessage(message: string) {
 }
 
 function shouldCapturePageContext(message: string) {
-	return /(当前页面|页面结构|页面元素|页面快照|页面内容|页面诊断|控制台|网络请求)/i.test(message);
+	return /(当前页面|页面结构|页面元素|页面快照|页面内容|页面诊断|控制台|网络请求|点击|点一下|按一下|按下|选择|勾选|展开|收起|关闭|刷新|重置|查询按钮|添加按钮|新增按钮|导出按钮|导入按钮|编辑按钮|查看按钮|删除按钮)/i.test(message);
+}
+
+function pageInteractiveElements(root: ParentNode) {
+	return Array.from(root.querySelectorAll('a,button,input,select,textarea,[role="button"]')).filter((element) => !element.closest('.page-assistant')).slice(0, 60);
 }
 
 function buildPageContext(): AssistantPageContext | null {
@@ -159,12 +168,13 @@ function buildPageContext(): AssistantPageContext | null {
 	const clone = app.cloneNode(true) as HTMLElement;
 	clone.querySelectorAll('.page-assistant').forEach((node) => node.remove());
 	const text = String(clone.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 5000);
-	const interactive = Array.from(clone.querySelectorAll('a,button,input,select,textarea,[role="button"]'))
-		.slice(0, 60)
-		.map((element) => ({
+	const interactive = pageInteractiveElements(clone).map((element, index) => ({
+			key: `control-${index}`,
+			index,
 			role: element.getAttribute('role') || element.tagName.toLowerCase(),
 			name: String(element.getAttribute('aria-label') || element.textContent || element.getAttribute('placeholder') || '').replace(/\s+/g, ' ').trim().slice(0, 160),
 			type: element.getAttribute('type') || '',
+			disabled: element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true',
 		}))
 		.filter((item) => item.name || item.role);
 	return { path: route.path, title: pageTitle.value, text, interactive };
@@ -187,6 +197,23 @@ function mcpCardTitle(card: AssistantCard) {
 function mcpCardContent(card: AssistantCard) {
 	const content = String(card.content || '').trim();
 	return content || 'MCP 已返回，但没有可展示的页面内容。请确认页面 MCP 已打开目标页面。';
+}
+
+function pageControlCards(cards?: AssistantCard[]) {
+	return (cards || []).filter((card) => card.kind === 'page_control');
+}
+
+function executePageControl(card: AssistantCard) {
+	if (card.status !== 'ready' || card.action !== 'click') return false;
+	const app = document.querySelector('#app');
+	if (!app) return false;
+	const elements = pageInteractiveElements(app);
+	const rawIndex = card.control_index ?? String(card.control_key || '').replace(/^control-/, '');
+	const index = Number(rawIndex);
+	const element = Number.isInteger(index) ? elements[index] as HTMLElement | undefined : undefined;
+	if (!element || element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true') return false;
+	element.click();
+	return true;
 }
 
 async function scrollMessages() {
@@ -254,6 +281,11 @@ async function send() {
 			const cards = finalRun.result?.cards || [];
 			current.cards = cards;
 			current.actions = extractActions(cards);
+			const pageControlCard = cards.find((card: AssistantCard) => card.kind === 'page_control');
+			if (pageControlCard?.status === 'ready') {
+				const executed = executePageControl(pageControlCard);
+				current.content += executed ? `\n已在当前页面点击“${pageControlCard.control_name || pageControlCard.title || '目标按钮'}”。` : '\n已识别按钮，但当前页面控件已变化，未执行点击。';
+			}
 			const navigationCard = cards.find((card: AssistantCard) => card.kind === 'navigation');
 			const navigationAction = navigationCard ? extractActions([navigationCard])[0] : undefined;
 			if (navigationAction) await openAction(navigationAction);
@@ -445,6 +477,9 @@ onBeforeUnmount(() => {
 .page-assistant__mcp-card-head span { overflow: hidden; color: var(--el-text-color-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .page-assistant__mcp-card pre { max-height: 190px; margin: 0; padding: 9px 10px; overflow: auto; color: var(--el-text-color-primary); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
 .page-assistant__mcp-card-hint { display: block; padding: 0 10px 8px; color: var(--el-color-warning); font-size: 10px; }
+.page-assistant__control-card { display: grid; gap: 3px; padding: 9px 10px; border: 1px solid var(--el-color-success-light-5); border-radius: 10px; background: var(--el-color-success-light-9); color: var(--el-text-color-primary); font-size: 11px; }
+.page-assistant__control-card span { font-weight: 600; }
+.page-assistant__control-card small { color: var(--el-text-color-secondary); line-height: 1.4; }
 .page-assistant__suggestions { display: flex; gap: 6px; padding: 10px 14px 4px; overflow-x: auto; }
 .page-assistant__suggestions button { flex: 0 0 auto; padding: 5px 9px; border: 1px solid var(--el-border-color); border-radius: 999px; background: var(--el-bg-color); color: var(--el-text-color-secondary); cursor: pointer; font-size: 11px; white-space: nowrap; }
 .page-assistant__suggestions button:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); }

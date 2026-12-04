@@ -1293,6 +1293,49 @@ class AgentRuntimeApiTests(TestCase):
         self.assertIn("页面包含图库入口和工作台模块", result["cards"][0]["content"])
         call_tool.assert_called_once()
 
+    @override_settings(AGENT_PLANNER_ENABLED=False)
+    def test_page_button_command_returns_safe_control_reference(self):
+        page_context = {
+            "path": "/office_supply_catalog",
+            "title": "办公耗材台账",
+            "text": "耗材目录 查询 添加",
+            "interactive": [
+                {"key": "control-0", "index": 0, "role": "button", "name": "查询", "disabled": False},
+            ],
+        }
+        planned = plan_assistant_request("点击查询按钮", {"page_context": page_context}, user=self.user)
+
+        self.assertEqual(planned["intent"], "page_control", planned)
+        self.assertEqual(planned["policy"]["decision"], "allow")
+        self.assertEqual(planned["parameters"]["page_control"]["key"], "control-0")
+        self.assertEqual(planned["steps"][0]["tool"], "dms_page_control")
+
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "点击查询按钮", "page_context": page_context},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result.get("intent"), "page_control")
+        self.assertEqual(result["cards"][0]["status"], "ready")
+        self.assertEqual(result["cards"][0]["control_key"], "control-0")
+
+    @override_settings(AGENT_PLANNER_ENABLED=False)
+    def test_page_button_command_blocks_risky_control(self):
+        page_context = {
+            "path": "/office_supply_requisition",
+            "title": "耗材申请",
+            "interactive": [{"key": "control-0", "index": 0, "role": "button", "name": "提交", "disabled": False}],
+        }
+        planned = plan_assistant_request("点击提交按钮", {"page_context": page_context}, user=self.user)
+
+        self.assertEqual(planned["intent"], "page_control", planned)
+        self.assertEqual(planned["policy"]["decision"], "preview_only")
+        self.assertTrue(planned["policy"]["requires_confirmation"])
+
     @override_settings(AGENT_PLANNER_ENABLED=True, AGENT_PLANNER_MODE="hybrid", AGENT_EXECUTION_MODE="strict")
     @patch("agent_runtime.assistant.select_intent")
     def test_model_action_arguments_are_carried_into_the_verified_plan(self, select_intent):

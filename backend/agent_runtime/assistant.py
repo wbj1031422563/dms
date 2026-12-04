@@ -434,6 +434,78 @@ def _page_mcp_route(message: str, user=None) -> dict[str, Any] | None:
     return None
 
 
+PAGE_CONTROL_EXPLICIT_VERBS = ("点击", "点一下", "按一下", "按下", "选择", "勾选", "展开", "收起", "关闭")
+PAGE_CONTROL_CONFIRM_KEYWORDS = ("删除", "批量删除", "提交", "保存", "导入", "发送", "审批", "通过", "驳回", "确认")
+
+
+def _page_control_request(message: str, context: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """Resolve an explicit button command against the client-observed controls.
+
+    The server only returns a safe control reference. It never receives or
+    executes a selector, script, URL, or arbitrary browser command.
+    """
+    page_context = context.get("page_context") if isinstance(context, dict) else {}
+    interactive = page_context.get("interactive") if isinstance(page_context, dict) else []
+    if not isinstance(interactive, list) or not interactive:
+        return None
+    text = _page_assistant_user_message(message).strip()
+    normalized_text = _navigation_match_text(text)
+    explicit = any(verb in text for verb in PAGE_CONTROL_EXPLICIT_VERBS)
+    direct_match = any(
+        isinstance(item, dict)
+        and item.get("name")
+        and _navigation_match_text(text.rstrip("按钮")) == _navigation_match_text(item.get("name"))
+        for item in interactive
+    )
+    if not explicit and not direct_match:
+        return None
+
+    ordinal = None
+    ordinal_match = re.search(r"第\s*(一|二|三|四|五|六|七|八|九|十|\d+)\s*个", text)
+    if ordinal_match:
+        raw = ordinal_match.group(1)
+        ordinal_map = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+        ordinal_number = ordinal_map.get(raw)
+        if ordinal_number is None and raw.isdigit():
+            ordinal_number = int(raw)
+        ordinal = ordinal_number - 1 if ordinal_number else None
+
+    matches = []
+    for index, item in enumerate(interactive[:60]):
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        name_key = _navigation_match_text(name)
+        if not name_key:
+            continue
+        if name_key in normalized_text or normalized_text == name_key:
+            matches.append(
+                {
+                    "key": str(item.get("key") or f"control-{index}"),
+                    "index": int(item.get("index", index)) if str(item.get("index", index)).isdigit() else index,
+                    "role": str(item.get("role") or "button")[:40],
+                    "name": name[:160],
+                    "type": str(item.get("type") or "")[:40],
+                    "disabled": bool(item.get("disabled")),
+                }
+            )
+    if ordinal is not None and 0 <= ordinal < len(matches):
+        matches = [matches[ordinal]]
+    if not matches:
+        return {"status": "not_found", "action": "click", "requested": text[:160]}
+    if len(matches) > 1:
+        return {
+            "status": "ambiguous",
+            "action": "click",
+            "requested": text[:160],
+            "candidates": matches[:8],
+        }
+    control = matches[0]
+    control["status"] = "blocked" if control["disabled"] else "ready"
+    control["risk_level"] = "confirm" if any(keyword in control["name"] for keyword in PAGE_CONTROL_CONFIRM_KEYWORDS) else "readonly"
+    return control
+
+
 def _contextual_read_intent(message: str, context: dict[str, Any] | None = None) -> str | None:
     """Keep short read-only follow-ups attached to the previous query."""
     text = str(message or "").strip().lower()
@@ -666,6 +738,8 @@ def _classify(message: str, context: dict[str, Any] | None = None, user=None) ->
         return "capability_probe"
     if any(keyword in text for keyword in IDENTITY_KEYWORDS):
         return "assistant_identity"
+    if _page_control_request(message, context):
+        return "page_control"
     navigation_target = _navigation_target(message, user=user)
     if navigation_target and not _looks_like_gallery_request(message):
         return "navigation"
@@ -1033,6 +1107,14 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         route_catalog = build_assistant_route_catalog(user, limit=120)
         planning_context["available_routes"] = route_catalog.get("routes", [])
     intent, planner = select_intent(message, planning_context, rule_intent)
+    page_control = _page_control_request(message, context)
+    if page_control:
+        # A model may explain the target, but the browser reference must come
+        # from the page snapshot supplied by the client. This prevents a model
+        # from inventing selectors or clicking a different control.
+        intent = "page_control"
+        planner["intent_source"] = "rules_page_context"
+        planner["tool_arguments"] = page_control
     page_mcp_route = _page_mcp_route(message, user=user)
     if intent == "mcp_readonly_query" and page_mcp_route:
         # Common page diagnostics must not depend on a small local model
@@ -1064,6 +1146,29 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             "decision": "allow" if route_validation.get("accepted") else "deny",
             "requires_confirmation": False,
             "reason": route_validation.get("reason") or "动态助手路由未通过本地策略校验",
+        }
+    elif intent == "page_control":
+        control = page_control or {}
+        status = str(control.get("status") or "not_found")
+        risk_level = str(control.get("risk_level") or "readonly")
+        if status == "ready" and risk_level == "readonly":
+            decision = "allow"
+            reason = "仅点击当前页面已观察到的低风险控件，不执行脚本或任意选择器"
+        elif status == "ready":
+            decision = "preview_only"
+            reason = "该页面控件可能产生业务或外部状态变化，需要用户明确确认后再点击"
+        elif status == "ambiguous":
+            decision = "preview_only"
+            reason = "当前页面有多个同名控件，请补充序号后再执行"
+        else:
+            decision = "preview_only"
+            reason = "当前页面未观察到匹配的可操作控件"
+        parameters["page_control"] = control
+        policy = {
+            "risk_level": risk_level,
+            "decision": decision,
+            "requires_confirmation": decision != "allow",
+            "reason": reason,
         }
     elif (intent in READ_ONLY_INTENTS and intent != "navigation") or intent == "capability_probe":
         policy = {
@@ -1274,6 +1379,20 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
                 "id": "mcp-readonly-route",
                 "tool": str(parameters.get("route_code") or ""),
                 "input": parameters.get("tool_arguments") or {},
+            }
+        )
+    elif intent == "page_control" and policy["decision"] == "allow":
+        control = parameters.get("page_control") or {}
+        steps.append(
+            {
+                "id": "page-control",
+                "tool": "dms_page_control",
+                "input": {
+                    "action": control.get("action", "click"),
+                    "control_key": control.get("key", ""),
+                    "control_name": control.get("name", ""),
+                    "control_index": control.get("index"),
+                },
             }
         )
     elif intent == "process_action_execute" and policy["decision"] == "allow":
@@ -1544,8 +1663,9 @@ def _page_context_text(page_context: dict[str, Any] | None) -> str:
     text = re.sub(r"\s+", " ", str(page_context.get("text") or "").strip())[:5000]
     interactive = page_context.get("interactive") if isinstance(page_context.get("interactive"), list) else []
     controls = [
-        f"{item.get('role')}: {item.get('name')}"
-        for item in interactive[:30]
+        f"{item.get('key') or 'control-' + str(index)} {item.get('role')}: {item.get('name')}"
+        + ("（禁用）" if item.get("disabled") else "")
+        for index, item in enumerate(interactive[:30])
         if isinstance(item, dict) and item.get("name")
     ]
     lines = [f"页面：{title}{f' ({path})' if path else ''}"]
@@ -2019,6 +2139,33 @@ def _execute_intent(
             [],
             None,
         )
+
+    if intent == "page_control":
+        control = plan.get("parameters", {}).get("page_control") or {}
+        status = str(control.get("status") or "not_found")
+        name = str(control.get("name") or control.get("requested") or "目标控件")
+        if status == "ambiguous":
+            candidates = control.get("candidates") if isinstance(control.get("candidates"), list) else []
+            labels = "、".join(str(item.get("name") or "") for item in candidates[:5] if isinstance(item, dict))
+            suffix = f"候选：{labels}。" if labels else ""
+            return intent, f"当前页面有多个可能的“{name}”控件，请补充序号，例如“点击第一个{name}”。{suffix}", [{"kind": "page_control", "id": "ambiguous", "title": name, **control}], None
+        if status != "ready" or plan.get("policy", {}).get("decision") != "allow":
+            if status == "ready":
+                blocked_card = {**control, "status": "blocked", "requires_confirmation": True}
+                return intent, f"我识别到页面控件“{name}”，但它可能改变页面或业务状态。请在确认后再点击。", [{"kind": "page_control", "id": control.get("key") or name, "title": name, **blocked_card}], None
+            return intent, f"当前页面没有观察到可点击的“{name}”控件。请先确认页面已加载，或换用页面上显示的按钮文字。", [{"kind": "page_control", "id": "not-found", "title": name, **control}], None
+        card = {
+            "kind": "page_control",
+            "id": control.get("key") or control.get("index"),
+            "title": name,
+            "action": control.get("action", "click"),
+            "control_key": control.get("key", ""),
+            "control_index": control.get("index"),
+            "control_name": name,
+            "status": "ready",
+            "risk_level": "readonly",
+        }
+        return intent, f"已定位当前页面按钮“{name}”，正在执行一次低风险点击。", [card], None
 
     if intent == "navigation":
         target = plan["parameters"].get("target") or {}

@@ -43,6 +43,7 @@ PLANNER_INTENTS = (
     "knowledge_chat_query",
     "gallery_search",
     "mcp_readonly_query",
+    "page_control",
     "flow_start",
     "safety_plan",
     "flow_submit_request",
@@ -67,7 +68,7 @@ GUARDED_INTENTS = frozenset(
         "process_action_execute",
     }
 )
-NON_OVERRIDE_INTENTS = frozenset({"assistant_identity", "compound_readonly", "knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "knowledge_document_preview", "knowledge_chat_query", "gallery_search", "navigation", "mcp_readonly_query"})
+NON_OVERRIDE_INTENTS = frozenset({"assistant_identity", "compound_readonly", "knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "knowledge_document_preview", "knowledge_chat_query", "gallery_search", "navigation", "mcp_readonly_query", "page_control"})
 PLANNER_MODES = frozenset({"off", "shadow", "hybrid", "llm"})
 
 PLANNER_TOOL = {
@@ -86,6 +87,10 @@ PLANNER_TOOL = {
                 "tab": {"type": "string", "enum": ["pending", "initiated", "completed"]},
                 "action_code": {"type": "string", "description": "如果涉及流程，只能提出动作标识，不代表已授权"},
                 "route_code": {"type": "string", "description": "如果涉及页面导航，填写 available_routes 中匹配的 route code，或填写一个已登记的内部路径，例如 /gallery；不能生成外部 URL"},
+                "control_key": {"type": "string", "description": "如果是 page_control，只能填写 session.page_context.interactive 中的控件 key"},
+                "control_name": {"type": "string", "description": "如果是 page_control，填写观察到的控件文本"},
+                "control_index": {"type": "integer", "minimum": 0, "description": "如果是 page_control，填写观察到的控件序号"},
+                "control_action": {"type": "string", "enum": ["click"], "description": "页面控件动作，目前只允许 click"},
             },
             "required": ["intent", "confidence"],
         },
@@ -332,6 +337,7 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
         "用户已选择 RAGFlow 对话助手并提出知识问题时选择 knowledge_chat_query，工具使用 ragflow_chat_completion；该工具不保存聊天历史，只返回回答和引用。"
         "用户要找图库中的相册、图片或照片，或要打开带有具体名称的图库相册时选择 gallery_search，工具使用 DMS 只读图库搜索；结果卡片可跳转到已授权的图库内部页面。"
         "用户要求查看当前页面结构、页面元素、可访问性快照、控制台错误、网络请求或页面截图时，若 available_routes 中有匹配的 mcp.readonly.* 路由，选择 mcp_readonly_query 并原样填写对应 route code。"
+        "用户明确要求点击、按下、选择、展开、收起或操作当前页面已观察到的按钮时选择 page_control；只能从 session.page_context.interactive 选择控件，并把控件 key/name/index 放入 arguments，不得生成 CSS、XPath、JavaScript 或未观察到的控件。"
     )
     planner_context = _planner_context(context)
     user_payload = {"message": message[:2000], "session": planner_context}

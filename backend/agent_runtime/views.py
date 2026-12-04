@@ -109,9 +109,12 @@ class AgentAssistantChatSerializer(serializers.Serializer):
             "text": str(value.get("text") or "").strip()[:5000],
             "interactive": [
                 {
+                    "key": str(item.get("key") or "")[:48],
+                    "index": max(0, min(int(item.get("index", 0)), 59)) if str(item.get("index", "0")).lstrip("-").isdigit() else 0,
                     "role": str(item.get("role") or "").strip()[:40],
                     "name": str(item.get("name") or "").strip()[:160],
                     "type": str(item.get("type") or "").strip()[:40],
+                    "disabled": bool(item.get("disabled")),
                 }
                 for item in interactive[:60]
                 if isinstance(item, dict) and (item.get("name") or item.get("role"))
