@@ -22,6 +22,16 @@
 							<strong>{{ message.role === 'assistant' ? '页面助手' : '我' }}</strong>
 							<p v-if="message.content">{{ message.content }}</p>
 							<span v-else class="page-assistant__typing"><i></i><i></i><i></i></span>
+								<div v-if="message.cards?.length" class="page-assistant__cards">
+									<article v-for="card in message.cards" :key="`${card.kind}-${card.id || card.route_code || card.title}`" v-show="card.kind === 'mcp_result'" class="page-assistant__mcp-card">
+										<div class="page-assistant__mcp-card-head">
+											<strong>{{ mcpCardTitle(card) }}</strong>
+											<span>{{ card.source || '页面 MCP' }}</span>
+										</div>
+										<pre>{{ mcpCardContent(card) }}</pre>
+										<small v-if="card.truncated" class="page-assistant__mcp-card-hint">结果较长，已截取部分内容；进入完整助手可查看完整回执。</small>
+									</article>
+								</div>
 							<div v-if="message.actions?.length" class="page-assistant__result-actions">
 								<button v-for="action in message.actions" :key="action.key" type="button" @click="openAction(action)">{{ action.title }} <el-icon><ArrowRight /></el-icon></button>
 							</div>
@@ -61,7 +71,7 @@ import { ensureDynamicRoutes } from '/@/router';
 
 type MiniStatus = AgentRunStatus | 'idle';
 type MiniAction = { key: string; title: string; path: string; query?: Record<string, unknown> };
-type MiniMessage = { id: string; role: 'assistant' | 'user'; content: string; actions?: MiniAction[] };
+type MiniMessage = { id: string; role: 'assistant' | 'user'; content: string; actions?: MiniAction[]; cards?: AssistantCard[] };
 type DockSide = 'none' | 'left' | 'right';
 type AssistantPosition = { left: number; top: number };
 
@@ -147,6 +157,16 @@ function extractActions(cards: AssistantCard[] = []) {
 	}).slice(0, 3);
 }
 
+function mcpCardTitle(card: AssistantCard) {
+	const title = String(card.title || card.tool_code || '页面 MCP 结果');
+	return title === 'browser_snapshot' ? '当前页面结构快照' : title;
+}
+
+function mcpCardContent(card: AssistantCard) {
+	const content = String(card.content || '').trim();
+	return content || 'MCP 已返回，但没有可展示的页面内容。请确认页面 MCP 已打开目标页面。';
+}
+
 async function scrollMessages() {
 	await nextTick();
 	messageListRef.value?.scrollTo({ top: messageListRef.value.scrollHeight, behavior: 'smooth' });
@@ -209,6 +229,7 @@ async function send() {
 		if (current?.role === 'assistant') {
 			if (!current.content) current.content = finalRun.result?.answer || '运行已结束，但没有返回可展示内容。';
 			const cards = finalRun.result?.cards || [];
+			current.cards = cards;
 			current.actions = extractActions(cards);
 			const navigationCard = cards.find((card: AssistantCard) => card.kind === 'navigation');
 			const navigationAction = navigationCard ? extractActions([navigationCard])[0] : undefined;
@@ -395,6 +416,12 @@ onBeforeUnmount(() => {
 .page-assistant__result-actions { display: grid; gap: 6px; margin-top: 7px; }
 .page-assistant__result-actions button { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 9px; border: 1px solid var(--el-color-primary-light-7); border-radius: 8px; background: var(--el-color-primary-light-9); color: var(--el-color-primary); cursor: pointer; font-size: 12px; text-align: left; }
 .page-assistant__result-actions button:hover { background: var(--el-color-primary-light-8); }
+.page-assistant__cards { display: grid; gap: 7px; margin-top: 7px; }
+.page-assistant__mcp-card { overflow: hidden; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-bg-color); }
+.page-assistant__mcp-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--el-border-color-lighter); background: var(--el-color-primary-light-9); color: var(--el-text-color-primary); font-size: 11px; }
+.page-assistant__mcp-card-head span { overflow: hidden; color: var(--el-text-color-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.page-assistant__mcp-card pre { max-height: 190px; margin: 0; padding: 9px 10px; overflow: auto; color: var(--el-text-color-primary); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.page-assistant__mcp-card-hint { display: block; padding: 0 10px 8px; color: var(--el-color-warning); font-size: 10px; }
 .page-assistant__suggestions { display: flex; gap: 6px; padding: 10px 14px 4px; overflow-x: auto; }
 .page-assistant__suggestions button { flex: 0 0 auto; padding: 5px 9px; border: 1px solid var(--el-border-color); border-radius: 999px; background: var(--el-bg-color); color: var(--el-text-color-secondary); cursor: pointer; font-size: 11px; white-space: nowrap; }
 .page-assistant__suggestions button:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); }

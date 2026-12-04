@@ -69,6 +69,13 @@
 										</button>
 									</template>
 								</div>
+								<div v-if="mcpCards(message.cards).length" class="assistant-mcp-results">
+									<div class="assistant-mcp-results__header"><strong>页面 MCP 结果</strong><small>只读页面诊断内容</small></div>
+									<article v-for="card in mcpCards(message.cards)" :key="`mcp-${card.id || card.route_code || card.tool_code}`" class="assistant-mcp-result">
+										<div class="assistant-mcp-result__title"><strong>{{ cardTitle(card) === 'browser_snapshot' ? '当前页面结构快照' : cardTitle(card) }}</strong><el-tag size="small" type="success">只读</el-tag></div>
+										<pre>{{ card.content || 'MCP 已返回，但没有可展示的页面内容。请确认页面 MCP 已打开目标页面。' }}</pre>
+									</article>
+								</div>
 								<div v-if="executionCards(message.cards).length" class="assistant-execution-receipts">
 									<div class="assistant-execution-receipts__header"><strong>流程执行回执</strong><small>已记录，可按执行编号追溯</small></div>
 									<article v-for="card in executionCards(message.cards)" :key="`execution-${card.id || card.action_code}`" class="assistant-execution-receipt">
@@ -308,13 +315,14 @@ const activityLabel = computed(() => {
 
 function sleep(milliseconds: number) { return new Promise((resolve) => window.setTimeout(resolve, milliseconds)); }
 function formatTime(value: Date) { return value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
-function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', process_action: '流', process_action_execution: '✓', knowledge_source: '知', knowledge_dataset: '库', knowledge_chat: '聊', knowledge_document: '文', gallery_album: '册', gallery_image: '图' } as Record<string, string>)[kind] || '•'; }
+function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', process_action: '流', process_action_execution: '✓', mcp_result: '页', knowledge_source: '知', knowledge_dataset: '库', knowledge_chat: '聊', knowledge_document: '文', gallery_album: '册', gallery_image: '图' } as Record<string, string>)[kind] || '•'; }
 function probeStatusType(status: string) { return ({ available: 'success', guarded: 'warning', planned: 'info', blocked: 'danger' } as Record<string, any>)[status] || 'info'; }
 function toolStatusLabel(status?: string) { return ({ completed: '已完成', denied: '已拒绝', failed: '失败', started: '进行中' } as Record<string, string>)[status || ''] || '已处理'; }
 function toolStatusType(status?: string) { return ({ completed: 'success', denied: 'warning', failed: 'danger', started: 'info' } as Record<string, any>)[status || ''] || 'info'; }
 function cardTitle(card: AssistantCard) { return card.title || card.name || card.source_code || '未命名结果'; }
 function knowledgeCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'knowledge_source'); }
 function executionCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'process_action_execution'); }
+function mcpCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'mcp_result'); }
 function prettyJson(value: unknown) { const text = JSON.stringify(value || {}, null, 2); return text.length > 4000 ? `${text.slice(0, 3997)}...` : text; }
 function formatCitationPosition(position: unknown) { return Array.isArray(position) ? position.join(', ') : String(position || '未返回'); }
 function openKnowledgeSource(card: AssistantCard, fallbackRank?: number) {
@@ -345,6 +353,7 @@ function cardSubtitle(card: AssistantCard) {
 	if (card.kind === 'navigation') return `${card.target?.path || 'DMS 页面'} · 点击进入`;
 	if (card.kind === 'process_action') return `${card.action_kind || '流程动作'} · ${card.risk_level || '需授权'} · ${card.executor_type || '受控执行'}`;
 	if (card.kind === 'process_action_execution') return `${card.status === 'completed' ? '已完成' : card.status || '已记录'} · ${card.executor_type || '受控执行'}`;
+	if (card.kind === 'mcp_result') return `${card.source || '页面 MCP'} · 只读诊断结果`;
 	if (card.kind === 'knowledge_dataset') {
 		const documentCount = card.metadata?.document_count ?? card.metadata?.doc_count;
 		return `${card.catalog_type || '知识库'} · ${documentCount !== undefined ? `${documentCount} 个文档 · ` : ''}${card.description || '点击后限定范围检索'}`;
@@ -627,6 +636,9 @@ onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(hea
 .assistant-card-list { display: grid; gap: 7px; margin-top: 9px; }
 .assistant-execution-receipts { display: grid; gap: 8px; margin-top: 10px; padding: 12px 13px; border: 1px solid #cde8d7; border-radius: 12px; background: #f7fcf8; }
 .assistant-execution-receipts__header, .assistant-execution-receipt__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }.assistant-execution-receipts__header strong { color: #176b3a; font-size: 12px; }.assistant-execution-receipts__header small, .assistant-execution-receipt__head small { color: var(--el-text-color-secondary); font-size: 10px; }.assistant-execution-receipt { padding-top: 9px; border-top: 1px solid #e0eee4; }.assistant-execution-receipt__head > div { min-width: 0; }.assistant-execution-receipt__head strong, .assistant-execution-receipt__head small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.assistant-execution-receipt__head small { margin-top: 3px; }.assistant-execution-receipt__id { margin-top: 7px; color: var(--el-text-color-secondary); font-size: 10px; }.assistant-execution-receipt pre { max-height: 180px; margin: 8px 0 0; padding: 9px; overflow: auto; border-radius: 8px; background: #fff; color: var(--el-text-color-regular); font: 11px/1.55 var(--el-font-family); white-space: pre-wrap; word-break: break-word; }
+.assistant-mcp-results { display: grid; gap: 8px; margin-top: 10px; padding: 12px 13px; border: 1px solid #d9e4f5; border-radius: 12px; background: #f8fbff; }
+.assistant-mcp-results__header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }.assistant-mcp-results__header strong { color: var(--el-text-color-primary); font-size: 12px; }.assistant-mcp-results__header small { color: var(--el-text-color-secondary); font-size: 10px; }
+.assistant-mcp-result { border-top: 1px solid #e3ebf7; }.assistant-mcp-result__title { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; color: var(--el-text-color-primary); font-size: 11px; }.assistant-mcp-result pre { max-height: 360px; margin: 7px 0 0; padding: 10px; overflow: auto; border-radius: 8px; background: #fff; color: var(--el-text-color-regular); font: 11px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .assistant-action-plan { margin-top: 10px; padding: 13px 14px; border: 1px solid #f0d8a8; border-radius: 12px; background: #fffaf0; color: var(--el-text-color-primary); }
 .assistant-action-plan__header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .assistant-action-plan__title { margin-top: 9px; font-size: 13px; font-weight: 700; }
