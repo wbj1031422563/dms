@@ -90,7 +90,11 @@ class AgentRegistryApiTests(TestCase):
         ]
         self.client.force_authenticate(user=self.admin)
 
-        response = self.client.post("/api/agent-registry/mcp-servers/probe-all/", {}, format="json")
+        response = self.client.post(
+            "/api/agent-registry/mcp-servers/probe-all/",
+            {"server_ids": [healthy.id, failing.id]},
+            format="json",
+        )
 
         self.assertEqual(response.status_code, 200, response.data)
         summary = response.data["data"]["summary"]

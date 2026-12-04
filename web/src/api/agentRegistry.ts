@@ -141,6 +141,7 @@ export interface ProcessAction {
 
 export interface AgentRegistryCatalog {
 	summary: { agents: number; published_agents: number; mcp_servers: number; enabled_tools: number; process_actions: number; published_actions: number; running_runs: number; mcp_healthy?: number; mcp_unknown?: number; mcp_unhealthy?: number };
+	subsystem_api?: { registered: number; pending_review: number; approved: number; runtime_ready: number; read: number; actions: number; confirmation_required: number; invocations_total?: number; invocations_running?: number; invocations_failed?: number };
 	agents: AgentDefinition[];
 	servers: McpServer[];
 	tools: McpTool[];

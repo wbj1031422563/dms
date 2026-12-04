@@ -13,6 +13,7 @@ from agent_runtime.models import AgentRun
 from sso_apps.capability_catalog import build_capability_catalog_summary
 
 from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant
+from sso_apps.models import SsoAppCapabilityInvocation
 from .mcp_client import McpClientError, call_registered_mcp_tool, mcp_circuit_status, probe_mcp_server
 from .permissions import AgentRegistryAdminPermission
 from .serializers import (
@@ -143,6 +144,12 @@ class AgentRegistryCatalogView(APIView):
                 allow_agent=True,
             ).count(),
         }
+        subsystem_api_summary = build_capability_catalog_summary()
+        subsystem_api_summary.update({
+            "invocations_total": SsoAppCapabilityInvocation.objects.count(),
+            "invocations_running": SsoAppCapabilityInvocation.objects.filter(status="running").count(),
+            "invocations_failed": SsoAppCapabilityInvocation.objects.filter(status__in=("failed", "timeout")).count(),
+        })
         return DetailResponse(
             data={
                 "summary": {
@@ -161,7 +168,7 @@ class AgentRegistryCatalogView(APIView):
                 "servers": [_server_serializer(server) for server in server_rows],
                 "tools": McpToolSerializer(tools, many=True).data,
                 "actions": [_action_serializer(action) for action in actions],
-                "subsystem_api": build_capability_catalog_summary(),
+                "subsystem_api": subsystem_api_summary,
                 "policy": {
                     "secrets_in_ui": False,
                     "write_tools_require_confirmation": True,

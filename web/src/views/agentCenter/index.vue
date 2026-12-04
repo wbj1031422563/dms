@@ -32,6 +32,14 @@
 				</div>
 			</section>
 
+			<section class="agent-center__integration-summary" aria-label="子系统 API 概览">
+				<div><span>子系统 API 能力</span><strong>{{ subsystemApiSummary.runtime_ready || 0 }}<small> / {{ subsystemApiSummary.registered || 0 }} 已进入运行态</small></strong></div>
+				<div><span>API 调用总量</span><strong>{{ subsystemApiSummary.invocations_total || 0 }}</strong></div>
+				<div><span>执行中</span><strong class="is-warning">{{ subsystemApiSummary.invocations_running || 0 }}</strong></div>
+				<div><span>失败 / 超时</span><strong class="is-danger">{{ subsystemApiSummary.invocations_failed || 0 }}</strong></div>
+				<el-button link type="primary" @click="activeTab = 'subsystemInvocations'">查看 API 审计</el-button>
+			</section>
+
 			<el-alert class="agent-center__policy" type="info" :closable="false" show-icon>
 				<template #title>安全边界</template>
 				<template #default>页面只维护元数据、路由和风险等级；密钥由部署配置或密钥中心注入，业务写入工具必须经过人工确认、幂等校验和审计。</template>
@@ -511,6 +519,7 @@ const retryingExecutionId = ref('');
 const subsystemInvocationDetail = ref<SubsystemApiInvocation | null>(null);
 const subsystemInvocationDialogVisible = ref(false);
 const summary = reactive({ agents: 0, published_agents: 0, mcp_servers: 0, enabled_tools: 0, process_actions: 0, published_actions: 0, running_runs: 0 });
+const subsystemApiSummary = reactive({ registered: 0, runtime_ready: 0, invocations_total: 0, invocations_running: 0, invocations_failed: 0 });
 const catalogPolicy = reactive<Record<string, any>>({ health_summary: {} });
 const agentDialogVisible = ref(false);
 const serverDialogVisible = ref(false);
@@ -596,6 +605,7 @@ async function loadCatalog() {
 	try {
 		const response = await getAgentRegistryCatalog();
 		Object.assign(summary, response.data?.summary || {});
+		Object.assign(subsystemApiSummary, response.data?.subsystem_api || {});
 		Object.assign(catalogPolicy, response.data?.policy || {});
 		agents.value = response.data?.agents || [];
 		servers.value = response.data?.servers || [];
@@ -913,6 +923,13 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__summary-label { color: var(--el-text-color-secondary); font-size: 13px; }
 .agent-center__summary-card strong { display: block; margin: 9px 0 4px; color: var(--el-color-primary); font-size: 28px; }
 .agent-center__summary-card span { color: var(--el-text-color-placeholder); font-size: 12px; }
+.agent-center__integration-summary { display: flex; align-items: center; gap: 12px; margin: -4px 0 16px; padding: 12px 14px; overflow-x: auto; border: 1px solid var(--el-border-color-light); border-radius: 12px; background: var(--el-bg-color); }
+.agent-center__integration-summary > div { min-width: 150px; padding-right: 14px; border-right: 1px solid var(--el-border-color-lighter); }
+.agent-center__integration-summary span { display: block; color: var(--el-text-color-secondary); font-size: 12px; }
+.agent-center__integration-summary strong { display: block; margin-top: 4px; color: var(--el-text-color-primary); font-size: 20px; }
+.agent-center__integration-summary strong small { color: var(--el-text-color-placeholder); font-size: 11px; font-weight: 400; }
+.agent-center__integration-summary strong.is-warning { color: var(--el-color-warning); }
+.agent-center__integration-summary strong.is-danger { color: var(--el-color-danger); }
 .agent-center__policy { margin-bottom: 16px; }
 .agent-center__diagnostics-card { margin-bottom: 16px; border-radius: 14px; }
 .agent-center__diagnostics-actions { display: flex; align-items: center; gap: 10px; }
