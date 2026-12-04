@@ -129,7 +129,7 @@ function usePrompt(prompt: string) {
 
 function contextualMessage(message: string) {
 	const trimmed = message.trim();
-	const isNavigationRequest = /(打开|进入|跳转到|前往|导航到|去看看)/.test(trimmed);
+	const isNavigationRequest = /(打开|进入|跳转到|前往|导航到|去看看|返回|回到|回首页|回主页|切回首页|切换到|切到)/.test(trimmed);
 	const isGalleryLookup = /(图库|图片库|图库中心|相册|照片|图片)/.test(trimmed) && /(找|查|搜索|检索|打开|进入|查看)/.test(trimmed);
 	// Navigation and gallery lookups already carry their own target. Sending
 	// them verbatim prevents the page description from becoming a false search

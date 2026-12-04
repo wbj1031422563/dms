@@ -83,7 +83,23 @@ READ_ONLY_INTENTS = {
     "knowledge_chat_query",
     "gallery_search",
 }
-NAVIGATION_VERBS = ("打开", "进入", "跳转到", "前往", "带我去", "导航到", "去")
+NAVIGATION_VERBS = (
+    "打开",
+    "进入",
+    "跳转到",
+    "前往",
+    "带我去",
+    "导航到",
+    "去看看",
+    "去",
+    "返回",
+    "回到",
+    "回首页",
+    "回主页",
+    "切回首页",
+    "切换到",
+    "切到",
+)
 # Keep the deterministic fallback and the route catalog on the same semantic
 # dictionary.  Dynamic menu routes are still filtered by the current user.
 NAVIGATION_TARGETS = BUILTIN_NAVIGATION_TARGETS
@@ -249,6 +265,17 @@ def _navigation_target(message: str, user=None, route_code: str = "") -> dict[st
     except (AttributeError, OperationalError, ProgrammingError, TypeError, ValueError):
         return None
     return None
+
+
+def _looks_like_navigation_request(message: str) -> bool:
+    """Recognize a navigation request even when its target is not registered.
+
+    Keeping this separate from ``_navigation_target`` lets the assistant return
+    an actionable explanation for an unknown page instead of falling through to
+    the generic help answer.
+    """
+    text = _page_assistant_user_message(message).lower()
+    return any(verb in text for verb in NAVIGATION_VERBS)
 
 
 def _gallery_query(message: str) -> str:
@@ -588,6 +615,8 @@ def _classify(message: str, context: dict[str, Any] | None = None, user=None) ->
     if _looks_like_gallery_request(message):
         return "gallery_search"
     if navigation_target:
+        return "navigation"
+    if _looks_like_navigation_request(message) and not _looks_like_gallery_request(message):
         return "navigation"
     if any(keyword in text for keyword in ACTION_CATALOG_KEYWORDS):
         return "action_catalog"
@@ -1034,7 +1063,7 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             "risk_level": "readonly",
             "decision": "allow",
             "requires_confirmation": False,
-            "reason": "仅打开已登记的 DMS 内部页面，不执行业务写入",
+            "reason": "仅打开已登记的 DMS 内部页面，不执行业务写入；未登记目标会返回可解释提示",
         }
     elif intent in {"flow_start", "safety_plan"}:
         parameters["action_plan"] = _action_plan(message, context)
@@ -1902,6 +1931,16 @@ def _execute_intent(
 
     if intent == "navigation":
         target = plan["parameters"].get("target") or {}
+        if not target.get("path"):
+            catalog = build_assistant_route_catalog(user, limit=500)
+            suggestions = [
+                str(item.get("title") or "").strip()
+                for item in catalog.get("routes", [])
+                if isinstance(item, dict) and item.get("intent") == "navigation" and item.get("title")
+            ][:5]
+            hint = "、".join(suggestions)
+            suffix = f"你可以试试：{hint}。" if hint else "请换一个菜单名称或先确认自己有该菜单权限。"
+            return intent, f"我没有找到可以打开的内部页面。{suffix}", [], None
         title = target.get("title") or "目标页面"
         return intent, f"已为你打开“{title}”。", [{"kind": "navigation", "id": target.get("path"), "title": title, "target": target}], None
 

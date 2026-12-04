@@ -14,7 +14,7 @@ from dvadmin.gallery.models import GalleryAlbum, GalleryImage
 from dvadmin.system.models import Dept, Menu, Role, RoleMenuPermission, Users
 
 from .models import AgentEvent, AgentRunStatus
-from .assistant import plan_assistant_request
+from .assistant import _classify, plan_assistant_request
 from .planner import _planner_context
 from .route_registry import build_assistant_route_catalog, find_readonly_mcp_route
 from .services import (
@@ -907,6 +907,55 @@ class AgentRuntimeApiTests(TestCase):
             self.assertEqual(result["policy"]["decision"], "allow")
             self.assertEqual(result["cards"][0]["target"]["path"], expected_path)
             self.assertIn("dms_internal_navigation", [step["tool"] for step in result["plan"]["steps"]])
+
+    def test_portal_assistant_resolves_return_home_navigation(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "返回首页"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "navigation")
+        self.assertEqual(result["cards"][0]["target"]["path"], "/home")
+
+    def test_portal_assistant_discovers_authorized_catalog_navigation(self):
+        role = Role.objects.create(name="日志目录角色", key="log-catalog-role")
+        self.user.role.add(role)
+        menu = Menu.objects.create(
+            name="日志管理",
+            web_path="/log",
+            component="",
+            is_catalog=True,
+        )
+        RoleMenuPermission.objects.create(role=role, menu=menu)
+        self.client.force_authenticate(user=self.user)
+
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "打开日志管理"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "navigation")
+        self.assertEqual(result["cards"][0]["target"]["path"], "/log")
+
+    def test_unknown_navigation_returns_explainable_fallback(self):
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post(
+            "/api/agent-runtime/assistant/",
+            {"message": "打开不存在的测试页面"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "navigation")
+        self.assertIn("没有找到可以打开的内部页面", result["answer"])
+
+    def test_answer_phrase_is_not_misclassified_as_navigation(self):
+        self.assertNotEqual(_classify("回答我的问题", user=self.user), "navigation")
 
     def test_planner_context_exposes_safe_route_semantics_to_model(self):
         context = _planner_context(

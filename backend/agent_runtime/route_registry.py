@@ -34,7 +34,7 @@ _HIDDEN_SCHEMA_KEYS = {"default", "example", "examples", "const"}
 # target is still checked against the user-scoped menu catalog before a
 # dynamic route is executed.
 ROUTE_ALIAS_DICTIONARY: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("/home", "门户首页", ("首页", "门户首页", "工作台", "应用列表", "应用中心", "系统应用", "应用入口")),
+    ("/home", "门户首页", ("首页", "门户首页", "工作台", "门户主页", "应用列表", "应用中心", "系统应用", "应用入口", "返回首页", "回到首页", "回主页", "切回首页")),
     ("/task-center", "任务中心", ("任务中心", "待办中心", "我的待办", "工作任务", "待处理事项")),
     ("/agent-assistant", "智能助手", ("智能助手", "助手对话", "AI助手", "人工智能助手")),
     ("/agent-center", "智能能力中心", ("智能能力中心", "能力中心", "Agent中心", "Agent管理", "MCP管理")),
@@ -299,10 +299,12 @@ def _dynamic_menu_routes(user) -> list[dict[str, Any]]:
     try:
         menus = list(
             authorized_web_menus(user)
-            .filter(is_catalog=False, is_link=False, is_iframe=False)
-            .exclude(component="")
+            # Catalog menus are valid navigation targets too.  A request such
+            # as “打开日志管理” targets the parent route /log, even though the
+            # parent menu intentionally has no leaf component of its own.
+            .filter(is_link=False, is_iframe=False)
             .order_by("sort", "id")
-            .values("id", "name", "web_path", "parent_id", "visible")
+            .values("id", "name", "web_path", "parent_id", "visible", "is_catalog")
         )
         menu_names = {int(item["id"]): str(item.get("name") or "").strip() for item in menus}
         menu_parents = {int(item["id"]): item.get("parent_id") for item in menus}
@@ -345,7 +347,9 @@ def _dynamic_menu_routes(user) -> list[dict[str, Any]]:
                     model_discoverable=True,
                     enabled=True,
                     health_status="ready",
-                    health_reason="页面菜单已授权" if item.get("visible", True) else "页面菜单已授权（隐藏菜单）",
+                    health_reason=("目录菜单已授权" if item.get("is_catalog") else "页面菜单已授权")
+                    if item.get("visible", True)
+                    else ("目录菜单已授权（隐藏菜单）" if item.get("is_catalog") else "页面菜单已授权（隐藏菜单）"),
                 ).as_dict()
             )
     except (AttributeError, OperationalError, ProgrammingError, TypeError, ValueError):
