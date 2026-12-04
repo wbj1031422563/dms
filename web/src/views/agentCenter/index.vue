@@ -395,8 +395,15 @@
 		<el-dialog v-model="grantDialogVisible" title="添加流程动作授权" width="480px" destroy-on-close>
 			<el-form ref="grantFormRef" :model="grantForm" :rules="grantRules" label-width="100px">
 				<el-form-item label="流程动作"><el-input v-model="grantForm.action_name" disabled /></el-form-item>
-				<el-form-item label="授权主体"><el-select v-model="grantForm.subject_type" class="agent-center__full"><el-option label="所有登录用户" value="all" /><el-option label="用户" value="user" /><el-option label="角色" value="role" /><el-option label="部门" value="dept" /></el-select></el-form-item>
-				<el-form-item label="主体标识" prop="subject_key"><el-input v-model="grantForm.subject_key" :placeholder="grantForm.subject_type === 'all' ? '*' : '填写用户 ID、角色 key 或部门 ID'" /></el-form-item>
+				<el-form-item label="授权主体"><el-select v-model="grantForm.subject_type" class="agent-center__full" @change="handleGrantSubjectTypeChange"><el-option label="所有登录用户" value="all" /><el-option label="用户" value="user" /><el-option label="角色" value="role" /><el-option label="部门" value="dept" /></el-select></el-form-item>
+				<el-form-item v-if="grantForm.subject_type !== 'all'" label="主体标识" prop="subject_key">
+					<el-select v-if="grantForm.subject_type === 'role'" v-model="grantForm.subject_key" class="agent-center__full" filterable placeholder="选择本地角色">
+						<el-option v-for="role in localRoles" :key="role.key" :label="`${role.name} · ${role.key}`" :value="role.key" />
+					</el-select>
+					<el-tree-select v-else-if="grantForm.subject_type === 'dept'" v-model="grantForm.subject_key" class="agent-center__full" :data="localDepts" node-key="id" filterable check-strictly :props="{ label: 'name', value: 'id', children: 'children' }" placeholder="选择本地部门" @change="handleGrantDeptChange" />
+					<el-input v-else v-model="grantForm.subject_key" placeholder="填写用户 ID" />
+				</el-form-item>
+				<el-alert v-if="grantForm.subject_type === 'dept'" class="agent-center__grant-hint" type="info" :closable="false" show-icon title="部门授权包含下级部门" description="授权给父部门后，子部门用户也会命中；拒绝规则仍然优先。" />
 				<el-form-item label="授权效果"><el-select v-model="grantForm.effect" class="agent-center__full"><el-option label="允许" value="allow" /><el-option label="禁止" value="deny" /></el-select></el-form-item>
 				<el-form-item label="说明"><el-input v-model="grantForm.description" type="textarea" :rows="2" /></el-form-item>
 			</el-form>
@@ -524,7 +531,7 @@
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getControlPlaneStatus, getMcpInvocations, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, type AgentDefinition, type ControlPlaneStatus, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type SubsystemApiInvocation } from '/@/api/agentRegistry';
+import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getControlPlaneStatus, getMcpInvocations, getProcessActionAuthorizationOptions, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, type AgentDefinition, type ControlPlaneStatus, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type SubsystemApiInvocation } from '/@/api/agentRegistry';
 import { cancelAgentRunAsAdmin, executeAgentAction, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAssistantRouteCatalog, getAgentRuntimeDiagnostics, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AssistantRoute, type AgentRuntimeDiagnostics, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
@@ -546,6 +553,9 @@ const ollamaProbe = reactive<OllamaProbe>({ provider: 'ollama', enabled: false, 
 const ollamaToolCall = ref<Record<string, any> | null>(null);
 const activeTab = ref('agents');
 const agents = ref<AgentDefinition[]>([]);
+const localRoles = ref<any[]>([]);
+const localDepts = ref<any[]>([]);
+const authorizationOptionsLoaded = ref(false);
 const assistantRoutes = ref<AssistantRoute[]>([]);
 const routesLoading = ref(false);
 const servers = ref<McpServer[]>([]);
@@ -894,6 +904,42 @@ async function probeAllServers() {
 function openAgentDialog() { Object.assign(agentForm, { code: '', name: '', scene: '', route_code: '', provider: '', stream_protocol: 'sse', status: 'draft' }); agentDialogVisible.value = true; }
 function openServerDialog() { Object.assign(serverForm, { server_code: '', name: '', transport: 'streamable_http', endpoint_url: '', auth_mode: 'none', status: 'draft' }); serverDialogVisible.value = true; }
 function openActionDialog() { Object.assign(actionForm, { action_code: '', name: '', scene: '', system_code: '', flow_code: '', action_kind: 'submit', status: 'draft', risk_level: 'confirm', executor_type: 'domain_service', executor_ref: '', route_code: '', route_version: '1', input_schema_json: '{}', output_schema_json: '{}', agent: null, mcp_tool: null, confirmation_phrase: '', allow_agent: true }); actionDialogVisible.value = true; }
+function buildDeptTree(items: any[]) {
+	const nodes = items.map((item) => ({ ...item, children: [] as any[] }));
+	const byId = new Map(nodes.map((item) => [item.id, item]));
+	const roots: any[] = [];
+	nodes.forEach((node) => {
+		const parent = byId.get(node.parent);
+		if (parent) parent.children.push(node);
+		else roots.push(node);
+	});
+	return roots;
+}
+
+async function loadAuthorizationOptions() {
+	if (authorizationOptionsLoaded.value) return;
+	try {
+		const responses: any[] = await getProcessActionAuthorizationOptions();
+		const roles = responses?.[0]?.data;
+		const depts = responses?.[1]?.data;
+		localRoles.value = Array.isArray(roles) ? roles : roles?.results || [];
+		const deptItems = Array.isArray(depts) ? depts : depts?.results || [];
+		localDepts.value = buildDeptTree(deptItems);
+		authorizationOptionsLoaded.value = true;
+	} catch (error: any) {
+		ElMessage.warning(error?.msg || '角色和部门选项加载失败，可暂时手工填写主体标识');
+	}
+}
+
+function handleGrantSubjectTypeChange(value: string) {
+	grantForm.subject_key = value === 'all' ? '*' : '';
+	if (value === 'role' || value === 'dept') void loadAuthorizationOptions();
+}
+
+function handleGrantDeptChange(value: number | string | null) {
+	grantForm.subject_key = value == null ? '' : String(value);
+}
+
 function openGrantDialog(action: ProcessAction) { Object.assign(grantForm, { action_id: action.id, action_name: action.name, subject_type: 'all', subject_key: '*', effect: 'allow', description: '' }); grantDialogVisible.value = true; }
 function openToolPolicyDialog(tool: McpTool) {
 	Object.assign(toolPolicyForm, { tool_id: tool.id, tool_name: tool.name, tool_code: tool.tool_code, risk_level: tool.risk_level, status: tool.status, allow_agent: tool.allow_agent !== false });
@@ -1002,7 +1048,7 @@ async function submitToolPolicy() {
 }
 
 onMounted(() => {
-	void loadCatalog(); void loadDiagnostics(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); void loadSubsystemInvocations(); void loadRuns();
+	void loadCatalog(); void loadDiagnostics(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); void loadSubsystemInvocations(); void loadRuns(); void loadAuthorizationOptions();
 	runtimeRefreshTimer = window.setInterval(() => {
 		if (activeTab.value === 'runs' && !runsLoading.value) void loadRuns();
 	}, 30000);
@@ -1041,6 +1087,7 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__integration-summary strong.is-warning { color: var(--el-color-warning); }
 .agent-center__integration-summary strong.is-danger { color: var(--el-color-danger); }
 .agent-center__policy { margin-bottom: 16px; }
+.agent-center__grant-hint { margin-bottom: 16px; }
 .agent-center__diagnostics-card { margin-bottom: 16px; border-radius: 14px; }
 .agent-center__diagnostics-actions { display: flex; align-items: center; gap: 10px; }
 .agent-center__diagnostics-warning { margin-bottom: 0; }

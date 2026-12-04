@@ -265,3 +265,11 @@ export function createProcessAction(data: Record<string, unknown>) {
 export function createProcessActionGrant(actionId: number, data: Record<string, unknown>) {
 	return request<{ data: ProcessActionGrant }>({ url: `/api/agent-registry/process-actions/${actionId}/grants/`, method: 'post', data });
 }
+
+/** 读取本地角色和部门，用于流程动作授权主体选择；不触发 IAM 同步。 */
+export function getProcessActionAuthorizationOptions() {
+	return Promise.all([
+		request({ url: '/api/system/role/all_role/', method: 'get' }),
+		request({ url: '/api/system/dept/all_dept/', method: 'get' }),
+	]);
+}
