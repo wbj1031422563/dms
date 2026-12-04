@@ -16,6 +16,7 @@ from .action_services import authorize_process_action
 from .mcp_client import (
     McpClientError,
     McpClientSettings,
+    StreamableHttpMcpClient,
     _validate_endpoint,
     call_registered_mcp_tool,
     clear_mcp_circuit,
@@ -77,6 +78,29 @@ class AgentRegistryApiTests(TestCase):
         with self.assertRaises(McpClientError) as raised:
             _validate_endpoint("https://mcp.example.test/mcp", McpClientSettings.from_django())
         self.assertEqual(raised.exception.code, "MCP_HOST_NOT_ALLOWED")
+
+    @override_settings(MCP_CLIENT_ALLOWED_HOSTS=("mcp.example.test",), MCP_SERVER_TOKENS={"page.playwright": "page-secret"})
+    def test_api_key_mcp_uses_x_api_key_without_changing_bearer_mode(self):
+        api_key_server = McpServer.objects.create(
+            server_code="page.playwright",
+            name="Playwright 页面 MCP",
+            endpoint_url="http://mcp.example.test/mcp",
+            auth_mode="api_key",
+        )
+        headers = StreamableHttpMcpClient(api_key_server)._headers()
+        self.assertEqual(headers.get("X-API-Key"), "page-secret")
+        self.assertNotIn("Authorization", headers)
+
+        bearer_server = McpServer.objects.create(
+            server_code="bearer-service",
+            name="Bearer MCP",
+            endpoint_url="http://mcp.example.test/bearer",
+            auth_mode="token",
+        )
+        with patch.dict("os.environ", {"DMS_MCP_TOKEN_BEARER_SERVICE": "bearer-secret"}, clear=False):
+            bearer_headers = StreamableHttpMcpClient(bearer_server)._headers()
+        self.assertEqual(bearer_headers.get("Authorization"), "Bearer bearer-secret")
+        self.assertNotIn("X-API-Key", bearer_headers)
 
     @override_settings(MCP_AUDIT_FAIL_CLOSED=True, MCP_CLIENT_ALLOWED_HOSTS=("mcp.example.test",))
     @patch("agent_registry.mcp_client._begin_mcp_audit", return_value=None)

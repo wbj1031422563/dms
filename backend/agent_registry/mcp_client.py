@@ -462,11 +462,14 @@ class StreamableHttpMcpClient:
         if self.config.origin:
             headers["Origin"] = self.config.origin
         server_auth_mode = str(self.server.auth_mode or "none")
-        if server_auth_mode == "token":
+        if server_auth_mode in {"token", "api_key"}:
             token = _server_token(self.server.server_code)
             if not token:
                 raise McpClientError("MCP_TOKEN_MISSING", "MCP 服务配置为 Token 认证，但服务端没有注入令牌。")
-            headers["Authorization"] = f"Bearer {token}"
+            if server_auth_mode == "api_key":
+                headers["X-API-Key"] = token
+            else:
+                headers["Authorization"] = f"Bearer {token}"
         elif server_auth_mode in {"oauth2", "iam"}:
             raise McpClientError("MCP_AUTH_UNSUPPORTED", "当前客户端暂未直接托管 OAuth2/IAM 令牌，请通过网关注入认证。")
         return headers

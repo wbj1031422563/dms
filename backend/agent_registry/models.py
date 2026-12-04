@@ -50,6 +50,7 @@ class McpServer(CoreModel):
     AUTH_MODE_CHOICES = (
         ("none", "无认证"),
         ("token", "Token"),
+        ("api_key", "X-API-Key"),
         ("oauth2", "OAuth2"),
         ("iam", "统一身份认证"),
     )
