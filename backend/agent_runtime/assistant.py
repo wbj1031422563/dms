@@ -49,6 +49,7 @@ from .planner import select_intent, synthesize_assistant_answer
 from .probe import build_capability_probe
 from .route_registry import (
     BUILTIN_NAVIGATION_TARGETS,
+    _safe_schema,
     build_assistant_route_catalog,
     find_readonly_mcp_route,
     find_readonly_subsystem_api_route,
@@ -1121,6 +1122,7 @@ def _action_plan(message: str, context: dict[str, Any] | None = None) -> dict[st
                 "risk_level": risk_level,
                 "requires_confirmation": not readonly,
                 "write_operations": [] if readonly else [f"执行流程动作：{registered_action.name or action_code}"],
+                "input_schema": _safe_schema(registered_action.input_schema if isinstance(registered_action.input_schema, dict) else {}),
                 "steps": steps,
             }
         return {
@@ -2009,6 +2011,7 @@ def _action_cards(payload: dict[str, Any]) -> list[dict[str, Any]]:
             "risk_level": item.get("risk_level"),
             "executor_type": item.get("executor_type"),
             "description": item.get("description"),
+            "input_schema": _safe_schema(item.get("input_schema") if isinstance(item.get("input_schema"), dict) else {}),
             "prompt": f"生成“{item.get('name') or item.get('action_code') or '流程动作'}”的安全执行计划（动作编码：{item.get('action_code') or ''}）",
         }
         for item in payload.get("actions", [])[:20]

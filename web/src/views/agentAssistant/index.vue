@@ -118,7 +118,7 @@
 								<div v-if="message.actionPlan?.steps?.length" class="assistant-action-plan">
 									<div class="assistant-action-plan__header">
 										<strong>安全执行计划</strong>
-										<el-tag size="small" type="warning">需确认</el-tag>
+										<el-tag size="small" :type="message.actionPlan.requires_confirmation ? 'warning' : 'success'">{{ message.actionPlan.requires_confirmation ? '需确认' : '只读' }}</el-tag>
 									</div>
 									<div class="assistant-action-plan__title">{{ message.actionPlan.title }}</div>
 									<ol>
@@ -128,6 +128,10 @@
 										</li>
 									</ol>
 									<small class="assistant-action-plan__write">写入动作：{{ message.actionPlan.write_operations?.join('、') || '待确认' }}</small>
+									<div v-if="actionPlanHasFields(message.actionPlan)" class="assistant-action-plan__actions">
+										<el-button size="small" type="warning" plain @click="openActionInput(message.actionPlan)">进入参数填写</el-button>
+										<small>{{ message.actionPlan.requires_confirmation ? '提交参数后仍需确认口令，不会直接执行' : '提交参数后仅执行只读调用' }}</small>
+									</div>
 								</div>
 								<div v-if="message.draftPreview?.status === 'ready'" class="assistant-draft-preview">
 									<div class="assistant-draft-preview__header">
@@ -266,12 +270,26 @@
 					<div class="assistant-knowledge-drawer__citation"><span>{{ selectedKnowledgeCard.kind === 'knowledge_document' ? '权限说明' : '引用说明' }}</span><p>{{ selectedKnowledgeCard.kind === 'knowledge_document' ? '当前文档目录遵循 RAGFlow MCP Token 的可访问范围。上传、删除、重新解析等写入操作尚未开放。' : '回答仅依据该次 RAGFlow 检索结果整理；相似度用于排序参考，不代表业务结论的绝对正确性。需要正式执行流程时，仍需回到业务表单和权限校验。' }}</p></div>
 				</div>
 			</el-drawer>
+
+			<el-dialog v-model="actionInputDialogVisible" title="流程动作参数填写" width="620px" destroy-on-close>
+				<el-alert title="参数会先回到当前会话" description="参数会经过输入 Schema 校验；需要写入的动作仍需输入动作确认口令，只读动作不会修改业务数据。" type="warning" :closable="false" show-icon />
+				<el-form label-width="128px" class="assistant-action-input-form">
+					<el-form-item v-for="field in actionInputFields" :key="field.name" :label="field.title" :required="field.required">
+						<el-input v-model="actionInputValues[field.name]" :placeholder="field.description || `请输入${field.title}`" clearable />
+						<small v-if="field.description" class="assistant-action-input-form__hint">{{ field.description }}</small>
+					</el-form-item>
+				</el-form>
+				<template #footer>
+					<el-button @click="actionInputDialogVisible = false">取消</el-button>
+					<el-button type="warning" :loading="actionInputSubmitting" @click="submitActionInput">提交参数并预览</el-button>
+				</template>
+			</el-dialog>
 		</div>
 	</div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { ArrowLeft, ArrowRight, ChatDotRound, Connection, CopyDocument, Promotion, Refresh, VideoPause } from '@element-plus/icons-vue';
 import { useRouter } from 'vue-router';
@@ -291,6 +309,10 @@ const status = ref<AgentRunStatus | 'idle'>('idle');
 const sending = ref(false);
 const knowledgeDrawerVisible = ref(false);
 const selectedKnowledgeCard = ref<AssistantCard | null>(null);
+const actionInputDialogVisible = ref(false);
+const actionInputSubmitting = ref(false);
+const actionInputPlan = ref<AssistantActionPlan | null>(null);
+const actionInputValues = reactive<Record<string, string>>({});
 const messages = ref<ChatMessage[]>([
 	{ id: 'welcome', role: 'assistant', content: '你好，我是 DMS 智能助手。你可以让我查待办、找系统、看公告、检索制度文档，或者了解当前哪些系统已经接入统一能力。', createdAt: new Date() },
 ]);
@@ -342,6 +364,58 @@ function mcpCards(cards?: AssistantCard[]) { return (cards || []).filter((card) 
 function subsystemApiCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'subsystem_api_result'); }
 function pageCapabilityCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'page_capability'); }
 function prettyJson(value: unknown) { const text = JSON.stringify(value || {}, null, 2); return text.length > 4000 ? `${text.slice(0, 3997)}...` : text; }
+const actionInputFields = computed(() => {
+	const schema = actionInputPlan.value?.input_schema;
+	const properties = schema?.properties && typeof schema.properties === 'object' ? schema.properties : {};
+	const required = new Set(Array.isArray(schema?.required) ? schema.required.map(String) : []);
+	return Object.entries(properties).slice(0, 30).map(([name, raw]) => {
+		const field = raw && typeof raw === 'object' ? raw as Record<string, any> : {};
+		return {
+			name,
+			title: String(field.title || name),
+			description: String(field.description || ''),
+			required: required.has(name),
+			type: String(field.type || 'string'),
+		};
+	});
+});
+function actionPlanHasFields(plan?: AssistantActionPlan | null) {
+	const properties = plan?.input_schema?.properties;
+	return Boolean(properties && typeof properties === 'object' && Object.keys(properties).length);
+}
+function openActionInput(plan?: AssistantActionPlan | null) {
+	if (!plan) return;
+	actionInputPlan.value = plan;
+	Object.keys(actionInputValues).forEach((key) => delete actionInputValues[key]);
+	for (const field of actionInputFields.value) actionInputValues[field.name] = '';
+	actionInputDialogVisible.value = true;
+}
+function parseActionInputValue(value: string, type: string): unknown {
+	if (!value.trim()) return '';
+	if (type === 'integer') return Number.parseInt(value, 10);
+	if (type === 'number') return Number(value);
+	if (type === 'boolean') return ['true', '1', '是', '是的', 'yes'].includes(value.trim().toLowerCase());
+	if (type === 'object' || type === 'array') {
+		try { return JSON.parse(value); } catch { return value; }
+	}
+	return value;
+}
+async function submitActionInput() {
+	const plan = actionInputPlan.value;
+	if (!plan) return;
+	const missing = actionInputFields.value.filter((field) => field.required && !String(actionInputValues[field.name] || '').trim());
+	if (missing.length) {
+		ElMessage.warning(`请补充：${missing.map((item) => item.title).join('、')}`);
+		return;
+	}
+	const input = Object.fromEntries(actionInputFields.value
+		.filter((field) => String(actionInputValues[field.name] || '').trim())
+		.map((field) => [field.name, parseActionInputValue(actionInputValues[field.name], field.type)]));
+	actionInputSubmitting.value = true;
+	actionInputDialogVisible.value = false;
+	draft.value = `执行动作 ${plan.action_code} 参数：${JSON.stringify(input)}`;
+	try { await send(); } finally { actionInputSubmitting.value = false; }
+}
 function formatCitationPosition(position: unknown) { return Array.isArray(position) ? position.join(', ') : String(position || '未返回'); }
 function openKnowledgeSource(card: AssistantCard, fallbackRank?: number) {
 	selectedKnowledgeCard.value = {
@@ -677,6 +751,10 @@ onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(hea
 .assistant-action-plan li { padding-left: 2px; }
 .assistant-action-plan li small { display: block; margin-top: 2px; color: #a16b18; font-size: 11px; }
 .assistant-action-plan__write { display: block; color: var(--el-text-color-secondary); font-size: 11px; line-height: 1.5; }
+.assistant-action-plan__actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.assistant-action-plan__actions small { color: var(--el-text-color-secondary); font-size: 10px; }
+.assistant-action-input-form { margin-top: 16px; }
+.assistant-action-input-form__hint { display: block; margin-top: 4px; color: var(--el-text-color-secondary); font-size: 10px; line-height: 1.4; }
 .assistant-draft-preview { display: grid; gap: 9px; margin-top: 10px; padding: 13px 14px; border: 1px solid #cfe0ff; border-radius: 12px; background: #f7faff; }
 .assistant-draft-preview__header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .assistant-draft-preview__line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-primary); font-size: 12px; }

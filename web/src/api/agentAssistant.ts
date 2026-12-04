@@ -60,6 +60,7 @@ export interface AssistantActionPlan {
 	title: string;
 	risk_level: string;
 	requires_confirmation: boolean;
+	input_schema?: Record<string, any>;
 	write_operations?: string[];
 	needs_clarification?: boolean;
 	steps: AssistantActionPlanStep[];

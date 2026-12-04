@@ -789,6 +789,7 @@ class AgentRuntimeApiTests(TestCase):
             status="published",
             risk_level="confirm",
             allow_agent=True,
+            input_schema={"type": "object", "required": ["vehicle_id"], "properties": {"vehicle_id": {"type": "integer", "title": "车辆 ID"}}},
         )
         ProcessActionGrant.objects.create(action=action, subject_type="all", subject_key="*", effect="allow")
         self.client.force_authenticate(user=self.user)
@@ -802,6 +803,7 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result["intent"], "safety_plan")
         self.assertEqual(result["action_plan"]["action_code"], "vehicle.request.create")
         self.assertEqual(result["action_plan"]["title"], "创建用车申请")
+        self.assertEqual(result["action_plan"]["input_schema"]["required"], ["vehicle_id"])
         self.assertIn("预检已登记的执行适配器", result["answer"])
 
     def test_portal_assistant_search_uses_permission_scoped_service(self):
