@@ -88,6 +88,7 @@ import { getSsoAppLinksPublic } from '/@/views/sso_apps/api';
 import type { PortalWidgetProps } from '/@/types/portalWidget';
 import { isPortalAppUnavailable, launchPortalApp } from './appLaunch';
 import PortalWidgetScroll from './PortalWidgetScroll.vue';
+import { loadHomeData } from '../homeRequestCache';
 
 const props = defineProps<PortalWidgetProps>();
 
@@ -118,7 +119,7 @@ const candidates = computed(() => {
 async function load() {
 	loading.value = true;
 	try {
-		const res: any = await getSsoAppLinksPublic();
+		const res: any = await loadHomeData('portal-home:sso-apps', () => getSsoAppLinksPublic());
 		const d = res?.data ?? res;
 		permitted.value = Array.isArray(d) ? d : d?.records || [];
 	} catch {

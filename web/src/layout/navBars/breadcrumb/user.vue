@@ -110,7 +110,7 @@
 </template>
 
 <script setup lang="ts" name="layoutBreadcrumbUser">
-import { defineAsyncComponent, ref, computed, reactive, onMounted, unref, watch } from 'vue';
+import { defineAsyncComponent, ref, computed, reactive, onBeforeUnmount, onMounted, unref } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessageBox, ElMessage } from 'element-plus';
 import screenfull from 'screenfull';
@@ -228,9 +228,8 @@ const onHandleCommandClick = (path: string) => {
 							if (response?.code === 2000 && response.data?.logout_url) {
 								globalLogoutUrl = String(response.data.logout_url);
 							}
-						} catch (error) {
+						} catch {
 							// Provider 注销失败不阻塞 DMS 本地退出；下次登录仍会重新校验。
-							console.warn('统一注销编排不可用，继续执行本地退出', error);
 						}
 					}
 				// 清除缓存/token等
@@ -285,17 +284,19 @@ const bellUnreadTotal = computed(() => messageCenter.unread || 0);
 let eventSource: EventSource | null = null;
 const token = Session.get('token');
 const isConnected = ref(false);
+let sseErrorCount = 0;
+let sseDisabled = false;
 
 const getMessageCenterCount = () => {
+	if (eventSource || sseDisabled || !token) return;
 	eventSource = new EventSource(`${getBaseURL()}sse/?token=${token}`);
 	eventSource.onopen = function () {
+		sseErrorCount = 0;
 		if (!isConnected.value) {
-			console.log('SSE 首次连接成功');
 			isConnected.value = true;
 		}
 	};
 	eventSource.onmessage = function (event) {
-		console.log(event.data);
 		let msgCount = 0;
 		try {
 			const o = JSON.parse(event.data);
@@ -309,10 +310,12 @@ const getMessageCenterCount = () => {
 		}
 		messageCenter.setUnread(msgCount);
 	};
-	eventSource.onerror = function (err) {
-		console.error('SSE 错误:', err);
-		if (eventSource !== null && eventSource.readyState === EventSource.CLOSED) {
-			console.log('连接已关闭');
+	eventSource.onerror = function () {
+		sseErrorCount += 1;
+		if (sseErrorCount >= 3) {
+			sseDisabled = true;
+			eventSource?.close();
+			eventSource = null;
 		}
 	};
 };
@@ -323,6 +326,11 @@ onMounted(() => {
 		initI18nOrSize('globalI18n', 'disabledI18n');
 	}
 	getMessageCenterCount();
+});
+
+onBeforeUnmount(() => {
+	eventSource?.close();
+	eventSource = null;
 });
 </script>
 

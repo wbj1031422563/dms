@@ -161,7 +161,7 @@
 			:sub-title="topicCode ? '专题可能尚未发布、已停用或超出您的可见范围' : '可重试，或回到旧版首页'"
 		>
 			<template #extra>
-				<el-button type="primary" @click="load">重试</el-button>
+				<el-button type="primary" @click="load(true)">重试</el-button>
 				<el-button v-if="topicCode" @click="goPortalHome">返回门户首页</el-button>
 				<el-button v-else @click="goLegacy">回旧版首页</el-button>
 			</template>
@@ -219,6 +219,7 @@ import { resolveWidgetRuntime } from './widgets/registry';
 import { widgetMoreHandlers } from './widgets/moreHandlers';
 import { reportPortalTelemetry } from '/@/utils/portalTelemetry';
 import { usePortalAdaptiveLayout } from './usePortalAdaptiveLayout';
+import { loadHomeData } from './homeRequestCache';
 
 const router = useRouter();
 const route = useRoute();
@@ -275,7 +276,7 @@ function portalFailureType(error: any): 'network' | 'timeout' | 'http' | 'unknow
 	return 'unknown';
 }
 
-async function load() {
+async function load(force = false) {
 	const sequence = ++loadSequence;
 	loading.value = true;
 	const startedAt = performance.now();
@@ -291,7 +292,7 @@ async function load() {
 	}
 	const pageCode = isDraftPreview ? `${code}__draft` : code;
 	try {
-		const res = await getPortalHome(code, isDraftPreview);
+		const res = await loadHomeData(`portal-home:${pageCode}`, () => getPortalHome(code, isDraftPreview), { force, ttlMs: 10000 });
 		if (sequence !== loadSequence) return;
 		const data = res?.data;
 		if (data?.rollout) fallbackEnabled.value = data.rollout.fallback_enabled !== false;

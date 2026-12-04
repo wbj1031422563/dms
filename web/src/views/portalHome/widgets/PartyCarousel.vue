@@ -139,6 +139,7 @@ import { PARTY_COMMITTEE_PUBLIC_DETAIL_NAME } from '/@/views/party_committee/rou
 import { getMediaURL } from '/@/utils/baseUrl';
 import { useCoverMarquee } from './useCoverMarquee';
 import type { PortalWidgetProps } from '/@/types/portalWidget';
+import { loadHomeData } from '../homeRequestCache';
 
 const props = defineProps<PortalWidgetProps>();
 
@@ -152,6 +153,7 @@ const rows = ref<any[]>([]);
 const loading = ref(false);
 const paused = ref(false);
 const hoverPreview = reactive<{ row: any; visible: boolean }>({ row: null, visible: false });
+let initialActivationSkipped = false;
 
 const interval = computed(() => Number(props.config?.interval) || 0);
 const marquee = useCoverMarquee({
@@ -171,10 +173,14 @@ const outerStyle = computed(() => {
 	return { aspectRatio: ratio };
 });
 
-async function load() {
+async function load(force = false) {
 	loading.value = true;
 	try {
-		const res: any = await partyCommitteeApi.partyCommitteePublicHome({ limit: PARTY_COMMITTEE_HOME_LIMIT });
+		const res: any = await loadHomeData(
+			'portal-home:party-carousel',
+			() => partyCommitteeApi.partyCommitteePublicHome({ limit: PARTY_COMMITTEE_HOME_LIMIT }),
+			{ force },
+		);
 		rows.value = Array.isArray(res?.data) ? res.data : [];
 	} catch {
 		rows.value = [];
@@ -212,12 +218,13 @@ onMounted(() => {
 	marquee.setupResizeObserver();
 });
 onActivated(() => {
-	load();
+	if (initialActivationSkipped) void load();
+	initialActivationSkipped = true;
 	marquee.setupResizeObserver();
 });
 onBeforeUnmount(() => marquee.cleanup());
 
-defineExpose({ reload: load });
+defineExpose({ reload: () => load(true) });
 </script>
 
 <style scoped lang="scss">

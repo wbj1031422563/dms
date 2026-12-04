@@ -14,7 +14,7 @@ type PersonalLayoutSource = {
 	unavailableWidgets: ComputedRef<{ widgetType: string }[]>;
 	page: Ref<{ code?: string; version?: string } | null>;
 	widgetsBySlot: (flag: string) => EditWidget[];
-	load: () => Promise<void>;
+	load: (force?: boolean) => Promise<void>;
 };
 
 /** Keep the personal layout local until all changes can be committed together. */
@@ -78,7 +78,7 @@ export function usePortalPersonalLayout({ slots, widgets, hiddenWidgets, unavail
 	async function reloadAfterConflict() {
 		if (!(await confirmDiscard())) return;
 		editMode.value = false;
-		await load();
+		await load(true);
 		if (page.value) enterEdit();
 	}
 
@@ -142,7 +142,7 @@ export function usePortalPersonalLayout({ slots, widgets, hiddenWidgets, unavail
 			});
 			ElMessage.success('布局已保存');
 			editMode.value = false;
-			await load();
+			await load(true);
 		} catch (error: any) {
 			if (error?.code === 409 || error?.response?.status === 409) versionConflict.value = true;
 			else ElMessage.error(error?.msg || error?.response?.data?.msg || '保存失败，请重试');
@@ -164,7 +164,7 @@ export function usePortalPersonalLayout({ slots, widgets, hiddenWidgets, unavail
 			await request({ url: '/api/portal/user-layout/', method: 'post', data: { reset: true }, notifyError: false });
 			ElMessage.success('已恢复默认布局');
 			editMode.value = false;
-			await load();
+			await load(true);
 		} catch (error: any) {
 			ElMessage.error(error?.msg || error?.response?.data?.msg || '恢复失败，请重试');
 		} finally {

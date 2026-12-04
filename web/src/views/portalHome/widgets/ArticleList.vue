@@ -45,6 +45,7 @@ import { BULLETIN_PUBLIC_DETAIL_NAME, BULLETIN_PUBLIC_PATH } from '/@/views/info
 import { DAILY_TIPS_CENTER_DETAIL_NAME, DAILY_TIPS_CENTER_PATH } from '/@/views/daily_tips/routes';
 import type { PortalWidgetProps } from '/@/types/portalWidget';
 import PortalWidgetScroll from './PortalWidgetScroll.vue';
+import { loadHomeData } from '../homeRequestCache';
 
 const props = defineProps<PortalWidgetProps>();
 const router = useRouter();
@@ -96,7 +97,7 @@ function rowDate(row: PortalArticleRow) {
 	return String(row.publish_at || row.publish_date || row.publish_start || row.create_datetime || '').slice(5, 10);
 }
 
-async function loadPage(reset: boolean) {
+async function loadPage(reset: boolean, force = false) {
 	if (!reset && (loading.value || !hasNext.value || reachedLimit.value || legacyLimited.value)) return;
 	const version = ++requestVersion;
 	const currentSource = source.value;
@@ -117,7 +118,11 @@ async function loadPage(reset: boolean) {
 	}
 	loading.value = true;
 	try {
-		const result = await getPortalArticles(currentSource, nextPage, pageSize.value, noticeTab.value);
+		const result = await loadHomeData(
+			`portal-home:articles:${currentSource}:${nextPage}:${pageSize.value}:${noticeTab.value}`,
+			() => getPortalArticles(currentSource, nextPage, pageSize.value, noticeTab.value),
+			{ force },
+		);
 		if (version !== requestVersion) return;
 		const seen = new Set(rows.value.map((row) => row.id).filter((id) => id != null));
 		const incoming = result.items.filter((row) => {
@@ -147,11 +152,11 @@ async function loadPage(reset: boolean) {
 		if (version === requestVersion) loading.value = false;
 	}
 }
-function reload() {
-	return loadPage(true);
+function reload(force = false) {
+	return loadPage(true, force);
 }
 function retry() {
-	return loadPage(!rows.value.length);
+	return loadPage(!rows.value.length, true);
 }
 function viewAll() {
 	const path = source.value === 'inform_bulletin' ? BULLETIN_PUBLIC_PATH : source.value === 'daily_tips' ? DAILY_TIPS_CENTER_PATH : NOTICE_INBOX_PATH;
@@ -176,7 +181,7 @@ onActivated(() => {
 onBeforeUnmount(() => {
 	requestVersion++;
 });
-defineExpose({ reload });
+defineExpose({ reload: () => reload(true) });
 </script>
 
 <style scoped>

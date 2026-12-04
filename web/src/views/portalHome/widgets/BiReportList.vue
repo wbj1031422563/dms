@@ -35,20 +35,22 @@ import { openBiReportEmbedInNewTab } from '/@/views/bi_report/routes';
 import { getMediaURL } from '/@/utils/baseUrl';
 import type { PortalWidgetProps } from '/@/types/portalWidget';
 import PortalWidgetScroll from './PortalWidgetScroll.vue';
+import { loadHomeData } from '../homeRequestCache';
 
 defineProps<PortalWidgetProps>();
 
 const loading = ref(false);
 const rows = ref<{ id: number; name: string; iframe_url: string; icon?: string; icon_image?: string }[]>([]);
+let initialActivationSkipped = false;
 
 /** 旧首页 Options API 注册的图标集；数据里的 row.icon 字符串在此映射，未知回退 DataAnalysis */
 const iconMap: Record<string, any> = { Collection, DataAnalysis, Grid, Histogram, Monitor, Platform, Postcard, TrendCharts };
 const iconOf = (name?: string) => iconMap[name || ''] || DataAnalysis;
 
-async function load() {
+async function load(force = false) {
 	loading.value = true;
 	try {
-		const res: any = await getBiReportAuthorizedList();
+		const res: any = await loadHomeData('portal-home:bi-report-list', () => getBiReportAuthorizedList(), { force });
 		const list = res?.data ?? [];
 		rows.value = Array.isArray(list) ? list : [];
 	} catch {
@@ -73,9 +75,12 @@ function iconImageSrc(url?: string) {
 }
 
 onMounted(load);
-onActivated(load);
+onActivated(() => {
+	if (initialActivationSkipped) void load();
+	initialActivationSkipped = true;
+});
 
-defineExpose({ reload: load });
+defineExpose({ reload: () => load(true) });
 </script>
 
 <style scoped lang="scss">

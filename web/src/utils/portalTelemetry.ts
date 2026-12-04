@@ -18,6 +18,11 @@ export type PortalTelemetryPayload = {
 	status?: 'success' | 'failure';
 };
 
+const recentEvents = new Map<string, number>();
+// 首页指标按一次页面会话采集，不能因为 Widget 重挂载就每 5 秒重复上报。
+// 手动重试仍保留较短的节流窗口，便于观察实际重试行为。
+const TELEMETRY_DEDUPE_MS = 60000;
+
 function boundedInteger(value: number, max: number) {
 	if (!Number.isFinite(value)) return 0;
 	return Math.max(0, Math.min(Math.round(value), max));
@@ -29,6 +34,12 @@ function boundedInteger(value: number, max: number) {
  */
 export function reportPortalTelemetry(payload: PortalTelemetryPayload) {
 	if (payload.page_code !== 'home' && payload.page_code !== 'home__draft') return;
+	const eventKey = [payload.event, payload.page_code, payload.widget_id ?? '', payload.widget_type ?? ''].join(':');
+	const now = Date.now();
+	const dedupeMs = payload.event === 'widget_retry' ? 1000 : TELEMETRY_DEDUPE_MS;
+	const previous = recentEvents.get(eventKey);
+	if (previous != null && now - previous < dedupeMs) return;
+	recentEvents.set(eventKey, now);
 	const data: Record<string, unknown> = {
 		event: payload.event,
 		page_code: payload.page_code,

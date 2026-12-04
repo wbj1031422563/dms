@@ -70,6 +70,17 @@ export function usePortalAdaptiveLayout({ slots, widgets, widgetsBySlot }: Adapt
 	function estimateHeight(widget: AdaptiveWidget) {
 		const measured = measuredHeights.value.get(String(widget.id));
 		if (measured) return measured;
+		return estimateWidgetHeight(widget);
+	}
+
+	/**
+	 * 只用于决定卡片落在哪一列的稳定估算值。
+	 *
+	 * 不能把 ResizeObserver 测得的真实高度用于重新分栏：卡片换列后宽度
+	 * 会变化，宽度变化又会改变高度，进而形成「换列 → 变高 → 再换列」的
+	 * 振荡，导致 Vue 反复卸载/挂载 Widget，并触发重复请求。
+	 */
+	function estimateWidgetHeight(widget: AdaptiveWidget) {
 		if (widget.placeholder) return 176;
 		const type = String(widget.type || '').toLowerCase();
 		if (type.includes('banner') || type.includes('promotion')) return 210;
@@ -119,7 +130,7 @@ export function usePortalAdaptiveLayout({ slots, widgets, widgetsBySlot }: Adapt
 			);
 			const target = columns[targetIndex];
 			target.items.push(widget);
-			target.estimatedHeight += estimateHeight(widget);
+			target.estimatedHeight += estimateWidgetHeight(widget);
 			columnIndexes.set(String(widget.id), index);
 		}
 		for (const { widget, index } of movable) {
@@ -128,7 +139,7 @@ export function usePortalAdaptiveLayout({ slots, widgets, widgetsBySlot }: Adapt
 			}, 0);
 			const target = columns[targetIndex];
 			target.items.push(widget);
-			target.estimatedHeight += estimateHeight(widget);
+			target.estimatedHeight += estimateWidgetHeight(widget);
 			columnIndexes.set(String(widget.id), index);
 		}
 		for (const column of columns) {

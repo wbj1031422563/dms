@@ -46,6 +46,7 @@ import { Download, Files } from '@element-plus/icons-vue';
 import { GetList as toolSoftwareGetList, DownloadToolAllBundle } from '/@/views/tool_software/api';
 import type { PortalWidgetProps } from '/@/types/portalWidget';
 import PortalWidgetScroll from './PortalWidgetScroll.vue';
+import { loadHomeData } from '../homeRequestCache';
 
 const props = defineProps<PortalWidgetProps>();
 
@@ -54,18 +55,19 @@ const TOOL_SOFTWARE_HOME_LIMIT = 20;
 
 const loading = ref(false);
 const rows = ref<any[]>([]);
+let initialActivationSkipped = false;
 
 const showVersion = computed(() => props.config?.showVersion !== false);
 const limit = computed(() => Number(props.config?.count) || TOOL_SOFTWARE_HOME_LIMIT);
 
-async function load() {
+async function load(force = false) {
 	loading.value = true;
 	try {
-		const res: any = await toolSoftwareGetList({
-			page: 1,
-			limit: limit.value,
-			status: 1,
-		} as Record<string, unknown>);
+		const res: any = await loadHomeData(
+			`portal-home:tool-download-list:${limit.value}`,
+			() => toolSoftwareGetList({ page: 1, limit: limit.value, status: 1 } as Record<string, unknown>),
+			{ force },
+		);
 		rows.value = Array.isArray(res?.data) ? res.data : [];
 	} catch {
 		rows.value = [];
@@ -142,9 +144,12 @@ async function onDownload(row: any) {
 }
 
 onMounted(load);
-onActivated(load);
+onActivated(() => {
+	if (initialActivationSkipped) void load();
+	initialActivationSkipped = true;
+});
 
-defineExpose({ reload: load });
+defineExpose({ reload: () => load(true) });
 </script>
 
 <style scoped lang="scss">
