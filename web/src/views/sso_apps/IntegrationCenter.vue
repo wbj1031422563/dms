@@ -6,6 +6,7 @@
         <p>以 SSO 应用登记册为主数据，跟踪系统从登记、验证到门户可用的接入阶段。</p>
       </div>
       <div class="sso-integration__actions">
+        <el-button type="primary" @click="wizardVisible = true">新系统接入向导</el-button>
         <el-button @click="emit('open-apps')">打开应用登记</el-button>
         <el-button :icon="Refresh" @click="reload">刷新接入状态</el-button>
       </div>
@@ -135,6 +136,8 @@
         <el-button type="primary" @click="copyOnboardingPack">复制契约 JSON</el-button>
       </template>
     </el-dialog>
+
+    <OnboardingWizard v-model="wizardVisible" @created="handleWizardCreated" />
   </div>
 </template>
 
@@ -143,6 +146,7 @@ import { computed, onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { GetIntegrationSummary, GetOnboardingPack, GetSsoConfigConsistency } from './api';
+import OnboardingWizard from './OnboardingWizard.vue';
 
 const emit = defineEmits<{
   (event: 'open-apps'): void;
@@ -154,6 +158,7 @@ const packVisible = ref(false);
 const onboardingPack = ref<any>(null);
 const selectedApp = ref<any>(null);
 const alignment = ref<any>({ status: 'not_configured', status_label: '未检查', apps: [] });
+const wizardVisible = ref(false);
 
 const overview = computed(() => summary.value.overview || {});
 const stages = computed(() => summary.value.stages || []);
@@ -230,6 +235,15 @@ async function openOnboardingPack(app: any) {
   } finally {
     loading.value = false;
   }
+}
+
+async function handleWizardCreated(id?: number) {
+  await reload();
+  if (!id) {
+    emit('open-apps');
+    return;
+  }
+  await openOnboardingPack({ id, name: '新系统' });
 }
 
 async function copyOnboardingPack() {
