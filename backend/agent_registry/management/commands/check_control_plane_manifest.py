@@ -130,6 +130,66 @@ def compare_manifest(expected: dict, actual: dict, *, strict: bool = False) -> d
     }
 
 
+def build_sync_plan(result: dict) -> dict:
+    """Turn validation findings into a reviewable, non-writing plan."""
+
+    operations = []
+    for item in result.get("issues", []):
+        issue_type = item.get("type")
+        if issue_type == "missing_table":
+            operations.append(
+                {
+                    "operation": "migrate_or_repair",
+                    "resource": "database_table",
+                    "identity": str(item.get("value") or ""),
+                    "reason": "目标环境缺少控制面表，先执行迁移并复核版本",
+                }
+            )
+        elif issue_type == "missing":
+            operations.append(
+                {
+                    "operation": "register_or_restore",
+                    "resource": item.get("collection"),
+                    "identity": item.get("item"),
+                    "reason": "目标环境缺少清单中的控制面记录",
+                }
+            )
+        elif issue_type == "drift":
+            operations.append(
+                {
+                    "operation": "review_update",
+                    "resource": item.get("collection"),
+                    "identity": item.get("item"),
+                    "changes": item.get("fields") or [],
+                    "reason": "安全清单与目标环境配置不一致",
+                }
+            )
+        elif issue_type == "extra":
+            operations.append(
+                {
+                    "operation": "review_extra",
+                    "resource": item.get("collection"),
+                    "identity": item.get("item"),
+                    "reason": "目标环境存在清单之外的控制面记录，不自动删除",
+                }
+            )
+    return {
+        "schema_version": "1.0",
+        "mode": "dry_run",
+        "write_enabled": False,
+        "requires_admin_confirmation": True,
+        "credentials_source": "target_environment_only",
+        "source_manifest_generated_at": result.get("expected_generated_at", ""),
+        "operations": operations,
+        "next_steps": [
+            "先执行数据库迁移并确认版本",
+            "为目标环境重新注入 MCP、RAGFlow 和数据库密钥",
+            "由管理员复核后，再使用登记命令或管理页面完成变更",
+            "变更后重新导出清单并执行校验",
+        ],
+    }
+
+
 class Command(BaseCommand):
     help = "只读校验脱敏控制面清单与当前 Agent/MCP 数据库状态"
 
@@ -145,6 +205,17 @@ class Command(BaseCommand):
             action="store_true",
             help="发现缺失、配置漂移或表缺失时以非零状态退出，适合部署流水线",
         )
+        parser.add_argument(
+            "--format",
+            choices=("text", "json"),
+            default="text",
+            help="输出格式，json 便于 CI 或后续同步工具消费",
+        )
+        parser.add_argument(
+            "--plan-output",
+            default="",
+            help="额外写出脱敏、非写入的同步计划 JSON 文件",
+        )
 
     def handle(self, *args, **options):
         path = Path(str(options["manifest"])).expanduser()
@@ -159,6 +230,18 @@ class Command(BaseCommand):
 
         actual = build_manifest()
         result = compare_manifest(expected, actual, strict=bool(options.get("strict")))
+        plan = build_sync_plan(result)
+        plan_output = str(options.get("plan_output") or "").strip()
+        if plan_output:
+            plan_path = Path(plan_output).expanduser()
+            plan_path.parent.mkdir(parents=True, exist_ok=True)
+            plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        if options.get("format") == "json":
+            result["sync_plan"] = plan
+            self.stdout.write(json.dumps(result, ensure_ascii=False, indent=2))
+            if not result["ok"] and options.get("fail_on_drift"):
+                raise CommandError("控制面校验未通过（已启用 --fail-on-drift）")
+            return
         self.stdout.write(f"校验清单：{path}")
         self.stdout.write(f"基线生成时间：{result['expected_generated_at'] or '未记录'}")
         for issue in result["issues"]:

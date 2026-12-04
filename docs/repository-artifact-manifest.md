@@ -42,4 +42,4 @@
 4. 在智能能力中心重新探测 MCP，确认工具状态和授权。
 5. 用测试账号验证只读查询、流程预览、确认写入和审计回执。
 6. 如需记录当前环境控制面状态，执行 `python manage.py export_control_plane_manifest --output <脱敏清单路径>`；该文件只用于核对，不可替代数据库迁移或备份恢复。
-7. 部署到另一设备后，执行 `python manage.py check_control_plane_manifest --manifest <脱敏清单路径> --fail-on-drift`，通过后再启动 Agent/MCP Gateway。
+7. 部署到另一设备后，执行 `python manage.py check_control_plane_manifest --manifest <脱敏清单路径> --fail-on-drift`，通过后再启动 Agent/MCP Gateway；如需给自动化流水线消费，可增加 `--format json --plan-output <计划路径>`。

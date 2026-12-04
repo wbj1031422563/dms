@@ -33,6 +33,8 @@ python manage.py configure_ragflow_mcp --help
 python manage.py export_control_plane_manifest --output ../docs/database/dms-control-plane-inventory-$(Get-Date -Format yyyyMMdd).json
 # 换设备或部署前校验控制面；发现缺失/漂移时返回非零状态
 python manage.py check_control_plane_manifest --manifest ../docs/database/dms-control-plane-inventory-$(Get-Date -Format yyyyMMdd).json --fail-on-drift
+# 生成机器可读的只读同步计划；不会自动修改数据库
+python manage.py check_control_plane_manifest --manifest ../docs/database/dms-control-plane-inventory-$(Get-Date -Format yyyyMMdd).json --format json --plan-output ../docs/database/control-plane-sync-plan.json
 ```
 
 之后在“智能能力中心”执行 MCP 探测、启用工具并配置授权。RAGFlow API Key、MCP Token、数据库密码和 MinIO 密钥只通过部署环境注入。导出命令不会包含这些秘密，也不会包含用户、会话、日志或业务数据。
