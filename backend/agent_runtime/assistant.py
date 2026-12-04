@@ -52,6 +52,7 @@ from .route_registry import (
     build_assistant_route_catalog,
     find_readonly_mcp_route,
     find_readonly_subsystem_api_route,
+    suggest_navigation_routes,
     validate_assistant_route_request,
 )
 from sso_apps.capability_executor import SubsystemApiError, call_readonly_capability
@@ -2383,6 +2384,23 @@ def _execute_intent(
     if intent == "navigation":
         target = plan["parameters"].get("target") or {}
         if not target.get("path"):
+            suggestions = suggest_navigation_routes(user, message, limit=5)
+            if suggestions:
+                labels = "、".join(str(item.get("title") or "") for item in suggestions)
+                cards = [
+                    {
+                        "kind": "navigation_suggestion",
+                        "id": item.get("code") or item.get("route_code"),
+                        "title": item.get("title"),
+                        "description": item.get("description"),
+                        "route_code": item.get("route_code"),
+                        "source": item.get("source"),
+                        "target": item.get("target"),
+                        "match_score": item.get("match_score"),
+                    }
+                    for item in suggestions
+                ]
+                return intent, f"我没有精确匹配到目标页面。根据当前账号可见菜单，猜你可能想打开：{labels}。请点击候选入口确认。", cards, None
             catalog = build_assistant_route_catalog(user, limit=500)
             suggestions = [
                 str(item.get("title") or "").strip()

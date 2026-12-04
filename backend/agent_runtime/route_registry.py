@@ -31,6 +31,27 @@ from sso_apps.visibility import visible_sso_apps
 
 _HIDDEN_SCHEMA_KEYS = {"default", "example", "examples", "const"}
 
+_NAVIGATION_QUERY_STOPWORDS = (
+    "请帮我",
+    "帮我",
+    "带我去",
+    "去看看",
+    "跳转到",
+    "导航到",
+    "切换到",
+    "返回",
+    "回到",
+    "切回",
+    "打开",
+    "进入",
+    "前往",
+    "页面",
+    "菜单",
+    "功能",
+    "入口",
+    "一下",
+)
+
 
 # This is intentionally kept as a small, reviewable dictionary instead of
 # putting more keyword branches in the assistant.  It gives the planner and
@@ -221,6 +242,89 @@ def _route_query_matches(route: dict[str, Any], query: str) -> bool:
     )
     haystack = f"{haystack} {' '.join(str(item) for item in route.get('aliases') or [])}".casefold()
     return needle in haystack
+
+
+def _compact_navigation_query(value: Any) -> str:
+    """Normalize a navigation phrase without changing the route target."""
+    text = str(value or "").casefold().strip()
+    for phrase in sorted(_NAVIGATION_QUERY_STOPWORDS, key=len, reverse=True):
+        text = text.replace(phrase.casefold(), " ")
+    return re.sub(r"[\s\-_/\\，。！？?：:、,;；（）()【】\[\]]+", "", text)
+
+
+def _navigation_similarity(query: str, candidate: str) -> float:
+    """Return a conservative character-overlap score for typo-tolerant hints."""
+    if not query or not candidate:
+        return 0.0
+    if query == candidate:
+        return 1.0
+    if query in candidate or candidate in query:
+        return 0.92
+    query_chars = set(query)
+    candidate_chars = set(candidate)
+    overlap = len(query_chars & candidate_chars)
+    if not overlap:
+        return 0.0
+    recall = overlap / max(len(query_chars), 1)
+    precision = overlap / max(len(candidate_chars), 1)
+    score = 0.7 * recall + 0.3 * precision
+    if len(query) > 1 and len(candidate) > 1:
+        query_pairs = {query[index : index + 2] for index in range(len(query) - 1)}
+        candidate_pairs = {candidate[index : index + 2] for index in range(len(candidate) - 1)}
+        pair_recall = len(query_pairs & candidate_pairs) / max(len(query_pairs), 1)
+        score = max(score, 0.85 * pair_recall)
+    return min(score, 1.0)
+
+
+def suggest_navigation_routes(user, message: str, *, limit: int = 5) -> list[dict[str, Any]]:
+    """Suggest authorized internal pages without granting navigation authority.
+
+    Suggestions are deliberately separate from exact resolution. They are
+    hints for the UI only; the target is still revalidated by the normal
+    navigation path after the user clicks it.
+    """
+    query = _compact_navigation_query(message)
+    if len(query) < 2:
+        return []
+    try:
+        routes = build_assistant_route_catalog(user, limit=500).get("routes", [])
+    except (AttributeError, OperationalError, ProgrammingError, TypeError, ValueError):
+        return []
+    candidates: list[tuple[float, dict[str, Any]]] = []
+    seen_paths: set[str] = set()
+    for route in routes:
+        if not isinstance(route, dict) or route.get("intent") != "navigation":
+            continue
+        target = route.get("target") if isinstance(route.get("target"), dict) else {}
+        path = str(target.get("path") or route.get("route_code") or "").strip()
+        if not path or path in seen_paths or target.get("authorized") is False:
+            continue
+        aliases = [route.get("title"), target.get("title"), *(route.get("aliases") or [])]
+        scores = []
+        for alias in aliases:
+            compact_alias = _compact_navigation_query(alias)
+            if len(compact_alias) >= 2:
+                scores.append(_navigation_similarity(query, compact_alias))
+        score = max(scores or [0.0])
+        if score < 0.45:
+            continue
+        seen_paths.add(path)
+        candidates.append(
+            (
+                score,
+                {
+                    "code": str(route.get("code") or ""),
+                    "title": str(route.get("title") or target.get("title") or "目标页面"),
+                    "description": str(route.get("description") or "已授权门户页面"),
+                    "route_code": str(route.get("route_code") or path),
+                    "source": str(route.get("source") or "portal_menu"),
+                    "target": {**target, "path": path, "authorized": True},
+                    "match_score": round(score, 3),
+                },
+            )
+        )
+    candidates.sort(key=lambda item: (-item[0], len(str(item[1].get("title") or "")), str(item[1].get("title") or "")))
+    return [item for _score, item in candidates[: max(1, min(int(limit or 5), 8))]]
 
 
 def _mcp_route_code(tool: McpTool) -> str:

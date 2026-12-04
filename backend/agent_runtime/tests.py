@@ -18,7 +18,7 @@ from .models import AgentEvent, AgentRunStatus
 from .assistant import _classify, plan_assistant_request
 from .action_executor import ActionExecutionError, execute_process_action
 from .planner import _planner_context
-from .route_registry import build_assistant_route_catalog, find_readonly_mcp_route
+from .route_registry import build_assistant_route_catalog, find_readonly_mcp_route, suggest_navigation_routes
 from .services import (
     RunTransitionError,
     append_event,
@@ -955,6 +955,23 @@ class AgentRuntimeApiTests(TestCase):
         result = response.data["data"]["result"]
         self.assertEqual(result["intent"], "navigation")
         self.assertIn("没有找到可以打开的内部页面", result["answer"])
+
+    def test_unknown_navigation_returns_authorized_fuzzy_suggestions(self):
+        role = Role.objects.create(name="平台协同角色", key="platform-collaboration-role")
+        self.user.role.add(role)
+        menu = Menu.objects.create(name="平台协同管理", web_path="/platform_collaboration", component="/platform/index")
+        RoleMenuPermission.objects.create(role=role, menu=menu)
+        suggestions = suggest_navigation_routes(self.user, "打开平台协作")
+        self.assertEqual(suggestions[0]["target"]["path"], "/platform_collaboration")
+        self.assertTrue(suggestions[0]["target"]["authorized"])
+
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post("/api/agent-runtime/assistant/", {"message": "打开平台协作"}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result["intent"], "navigation")
+        self.assertEqual(result["cards"][0]["kind"], "navigation_suggestion")
+        self.assertEqual(result["cards"][0]["target"]["path"], "/platform_collaboration")
 
     def test_answer_phrase_is_not_misclassified_as_navigation(self):
         self.assertNotEqual(_classify("回答我的问题", user=self.user), "navigation")
