@@ -49,6 +49,30 @@ def is_assisted_execution() -> bool:
     return get_execution_mode() in {"assisted", "experimental", "autonomous"}
 
 
+def action_policy_allows_auto_execute(authorization: dict[str, Any] | None) -> bool:
+    """Apply an action-level veto or mode allow-list before auto-execution.
+
+    The environment mode is a ceiling, not a grant.  A published action can
+    explicitly keep confirmation required with ``authorization_policy``:
+
+    ``{"allow_auto_execute": false}``
+    ``{"allowed_execution_modes": ["assisted"]}``
+
+    Existing actions without these optional keys retain the legacy mode-based
+    behavior, while new high-impact actions can opt out without changing the
+    whole deployment.
+    """
+    policy = authorization.get("authorization_policy") if isinstance(authorization, dict) else {}
+    if not isinstance(policy, dict):
+        return True
+    if policy.get("requires_explicit_confirmation") is True or policy.get("allow_auto_execute") is False:
+        return False
+    allowed_modes = policy.get("allowed_execution_modes")
+    if isinstance(allowed_modes, (list, tuple, set)) and allowed_modes:
+        return get_execution_mode() in {str(item).strip().lower() for item in allowed_modes if str(item).strip()}
+    return True
+
+
 def can_auto_execute_authorized_action(authorization: dict[str, Any] | None) -> bool:
     """Decide whether the planner may skip an extra confirmation.
 
@@ -57,6 +81,8 @@ def can_auto_execute_authorized_action(authorization: dict[str, Any] | None) -> 
     """
     authorization = authorization if isinstance(authorization, dict) else {}
     if not authorization.get("allowed"):
+        return False
+    if not action_policy_allows_auto_execute(authorization):
         return False
     if authorization.get("risk_level") == "readonly":
         return True
@@ -345,7 +371,8 @@ def execute_process_action(
     expected_phrase = str(policy.get("phrase") or "").strip()
     supplied_phrase = str(confirmation_phrase or "").strip()
     phrase_confirmed = bool(expected_phrase and supplied_phrase == expected_phrase)
-    if action.risk_level != "readonly" and not (phrase_confirmed or confirmed or is_experimental_execution()):
+    autonomous_allowed = is_experimental_execution() and action_policy_allows_auto_execute(authorization)
+    if action.risk_level != "readonly" and not (phrase_confirmed or confirmed or autonomous_allowed):
         message = f"请明确输入“{expected_phrase}”后再执行此动作。" if expected_phrase else "该动作需要明确确认后才能执行。"
         raise ActionExecutionError("ACTION_CONFIRMATION_REQUIRED", message, action=descriptor)
 

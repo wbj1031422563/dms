@@ -15,6 +15,7 @@ from dvadmin.system.models import Dept, Menu, Role, RoleMenuPermission, Users
 
 from .models import AgentEvent, AgentRunStatus
 from .assistant import _classify, plan_assistant_request
+from .action_executor import ActionExecutionError, execute_process_action
 from .planner import _planner_context
 from .route_registry import build_assistant_route_catalog, find_readonly_mcp_route
 from .services import (
@@ -1312,6 +1313,63 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(plan["policy"]["decision"], "allow")
         self.assertFalse(plan["policy"]["requires_confirmation"])
         self.assertIn("辅助执行", plan["policy"]["reason"])
+
+    @override_settings(AGENT_PLANNER_ENABLED=True, AGENT_PLANNER_MODE="hybrid", AGENT_EXECUTION_MODE="assisted")
+    @patch("agent_runtime.assistant.select_intent")
+    def test_action_policy_can_keep_confirmation_in_assisted_mode(self, select_intent):
+        action = ProcessAction.objects.create(
+            action_code="vehicle.request.confirmed",
+            name="创建必须确认的用车申请",
+            scene="vehicle",
+            system_code="vehicle",
+            action_kind="start",
+            status="published",
+            risk_level="confirm",
+            allow_agent=True,
+            authorization_policy={"allow_auto_execute": False},
+            input_schema={"type": "object", "required": ["vehicle_id"], "properties": {"vehicle_id": {"type": "integer"}}},
+        )
+        ProcessActionGrant.objects.create(action=action, subject_type="all", subject_key="*", effect="allow")
+        select_intent.return_value = (
+            "process_action_execute",
+            {
+                "status": "ok",
+                "intent": "process_action_execute",
+                "confidence": 0.92,
+                "tool_code": "dms_process_action_execute",
+                "tool_arguments": {"vehicle_id": 42},
+                "action_code": action.action_code,
+                "intent_source": "model_authorized_action",
+            },
+        )
+
+        plan = plan_assistant_request("帮我创建用车申请", {}, user=self.user)
+
+        self.assertEqual(plan["policy"]["decision"], "preview_only")
+        self.assertTrue(plan["policy"]["requires_confirmation"])
+        self.assertIn("确认", plan["policy"]["reason"])
+
+    @override_settings(AGENT_EXECUTION_MODE="experimental")
+    def test_action_policy_blocks_experimental_confirmation_bypass(self):
+        action = ProcessAction.objects.create(
+            action_code="vehicle.request.no_bypass",
+            name="实验模式仍需确认的用车申请",
+            scene="vehicle",
+            system_code="vehicle",
+            action_kind="start",
+            status="published",
+            risk_level="confirm",
+            allow_agent=True,
+            executor_ref="agent_runtime.assistant.flow_start",
+            authorization_policy={"requires_explicit_confirmation": True},
+            input_schema={"type": "object", "required": ["vehicle_id"], "properties": {"vehicle_id": {"type": "integer"}}},
+        )
+        ProcessActionGrant.objects.create(action=action, subject_type="all", subject_key="*", effect="allow")
+
+        with self.assertRaises(ActionExecutionError) as context:
+            execute_process_action(self.user, action.action_code, {"vehicle_id": 42})
+
+        self.assertEqual(context.exception.code, "ACTION_CONFIRMATION_REQUIRED")
 
     def test_portal_assistant_reads_real_office_supply_catalog_rows(self):
         self.client.force_authenticate(user=self.user)
