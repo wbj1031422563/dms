@@ -12,7 +12,7 @@
     </div>
 
     <el-alert
-      title="当前阶段只做能力登记和目录治理，不会直接调用子系统 API。后续执行器仍需接入权限校验、用户确认、幂等键、超时回收和审计。"
+      title="已审核并启用的 GET 只读能力可由助手按权限调用；调用会记录脱敏审计和超时状态。POST/PUT/PATCH/DELETE 仍需后续绑定受控流程动作。"
       type="info"
       :closable="false"
       show-icon
@@ -81,6 +81,28 @@
       </el-table-column>
     </el-table>
 
+    <div class="capability-center__audit-toolbar">
+      <div>
+        <h4>调用审计</h4>
+        <p>仅展示最近的脱敏调用摘要，不包含目标系统响应正文或服务端凭证。</p>
+      </div>
+      <el-button :icon="Refresh" :loading="invocationsLoading" @click="loadInvocations">刷新记录</el-button>
+    </div>
+    <el-table v-loading="invocationsLoading" :data="invocations" row-key="invocation_id" border stripe class="capability-center__table capability-center__audit-table" empty-text="暂无调用记录">
+      <el-table-column label="时间" width="170">
+        <template #default="{ row }">{{ formatDateTime(row.started_at || row.create_datetime) }}</template>
+      </el-table-column>
+      <el-table-column label="能力" min-width="230">
+        <template #default="{ row }"><div>{{ row.capability_name || '-' }}</div><code>{{ row.capability_code || '-' }}</code></template>
+      </el-table-column>
+      <el-table-column label="系统/调用人" min-width="170">
+        <template #default="{ row }"><div>{{ row.app_name || '-' }}</div><small>{{ row.actor_name || '系统调用' }}</small></template>
+      </el-table-column>
+      <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag :type="invocationStatusType(row.status)" size="small">{{ invocationStatusLabel(row.status) }}</el-tag></template></el-table-column>
+      <el-table-column label="HTTP/耗时" width="120"><template #default="{ row }">{{ row.result?.status_code || '-' }} / {{ row.duration_ms ?? '-' }} ms</template></el-table-column>
+      <el-table-column label="结果摘要" min-width="220"><template #default="{ row }"><span class="capability-center__audit-result">{{ row.error_message || JSON.stringify(row.result || {}) }}</span></template></el-table-column>
+    </el-table>
+
     <el-dialog v-model="dialogVisible" :title="editingId ? '编辑 API 能力' : '新增 API 能力'" width="760px" class="capability-center__dialog">
       <el-form label-width="120px" class="capability-center__form">
         <el-alert v-if="editingId" title="修改能力定义会自动退回草稿并停用，需重新提交审核。" type="warning" :closable="false" class="capability-center__form-alert" />
@@ -136,6 +158,7 @@ import {
   UpdateCapability,
   RejectCapability,
   SubmitCapabilityReview,
+  GetCapabilityInvocations,
 } from './api';
 import { GetList } from './api';
 
@@ -143,6 +166,8 @@ const loading = ref(false);
 const saving = ref(false);
 const apps = ref<any[]>([]);
 const capabilities = ref<any[]>([]);
+const invocations = ref<any[]>([]);
+const invocationsLoading = ref(false);
 const dialogVisible = ref(false);
 const editingId = ref<number | null>(null);
 const filters = reactive({ app: '' as number | '', review_status: '', search: '' });
@@ -254,15 +279,39 @@ async function loadCapabilities() {
   capabilities.value = Array.isArray(data) ? data : data?.results || [];
 }
 
+async function loadInvocations() {
+  invocationsLoading.value = true;
+  try {
+    const response: any = await GetCapabilityInvocations({ limit: 100 });
+    invocations.value = response?.data?.items || [];
+  } finally {
+    invocationsLoading.value = false;
+  }
+}
+
 async function loadAll() {
   loading.value = true;
   try {
-    await Promise.all([loadApps(), loadCapabilities()]);
+    await Promise.all([loadApps(), loadCapabilities(), loadInvocations()]);
   } catch (error: any) {
     ElMessage.error(error?.msg || '能力目录加载失败');
   } finally {
     loading.value = false;
   }
+}
+
+function formatDateTime(value: string) {
+  if (!value) return '-';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false });
+}
+
+function invocationStatusLabel(value: string) {
+  return ({ running: '执行中', completed: '已完成', failed: '已失败', timeout: '已超时' } as Record<string, string>)[value] || value || '未知';
+}
+
+function invocationStatusType(value: string) {
+  return ({ running: 'warning', completed: 'success', failed: 'danger', timeout: 'danger' } as Record<string, any>)[value] || 'info';
 }
 
 async function save() {
@@ -368,6 +417,11 @@ onMounted(loadAll);
 .capability-center__table code { color: var(--el-color-primary); font-family: Consolas, monospace; font-size: 12px; word-break: break-all; }
 .capability-center__name { font-weight: 600; }
 .capability-center__enabled { margin-left: 4px; }
+.capability-center__audit-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 24px 0 12px; }
+.capability-center__audit-toolbar h4 { margin: 0 0 4px; color: var(--el-text-color-primary); font-size: 16px; }
+.capability-center__audit-toolbar p { margin: 0; color: var(--el-text-color-secondary); font-size: 12px; }
+.capability-center__audit-result { display: block; overflow: hidden; color: var(--el-text-color-secondary); font-family: Consolas, monospace; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.capability-center__audit-table { margin-bottom: 8px; }
 .capability-center__form-alert { margin-bottom: 16px; }
 .capability-center__form :deep(.el-select), .capability-center__form :deep(.el-input-number) { width: 100%; }
 :deep(.capability-center__dialog .el-dialog__body) { max-height: calc(100vh - 180px); overflow: auto; }

@@ -6,7 +6,7 @@ from rest_framework import serializers
 from application import dispatch
 from dvadmin.utils.minio_storage import minio_build_url
 from dvadmin.utils.serializers import CustomModelSerializer
-from sso_apps.models import SsoAppCapability, SsoAppLink, SsoVerificationRecord
+from sso_apps.models import SsoAppCapability, SsoAppCapabilityInvocation, SsoAppLink, SsoVerificationRecord
 
 
 SYSTEM_CODE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.:-]{0,63}$")
@@ -324,6 +324,44 @@ class SsoAppCapabilityCreateUpdateSerializer(CustomModelSerializer):
             "create_datetime",
             "update_datetime",
         )
+
+
+class SsoAppCapabilityInvocationSerializer(serializers.ModelSerializer):
+    capability_code = serializers.SerializerMethodField()
+    capability_name = serializers.SerializerMethodField()
+    app_name = serializers.SerializerMethodField()
+    system_code = serializers.SerializerMethodField()
+    actor_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SsoAppCapabilityInvocation
+        fields = (
+            "id", "invocation_id", "capability_code", "capability_name", "app_name", "system_code",
+            "actor_name", "source", "run_id", "request_id", "status", "arguments", "result",
+            "error_code", "error_message", "started_at", "completed_at", "duration_ms", "create_datetime",
+        )
+        read_only_fields = fields
+
+    def get_capability_code(self, obj):
+        return obj.capability.code if obj.capability_id and obj.capability else "—"
+
+    def get_capability_name(self, obj):
+        return obj.capability.name if obj.capability_id and obj.capability else "已删除能力"
+
+    def get_app_name(self, obj):
+        if obj.capability_id and obj.capability and obj.capability.app_id and obj.capability.app:
+            return obj.capability.app.name
+        return "已删除系统"
+
+    def get_system_code(self, obj):
+        if obj.capability_id and obj.capability and obj.capability.app_id and obj.capability.app:
+            return obj.capability.app.system_code
+        return ""
+
+    def get_actor_name(self, obj):
+        if not obj.actor_id or not obj.actor:
+            return "系统或已删除用户"
+        return str(getattr(obj.actor, "name", "") or getattr(obj.actor, "username", "") or obj.actor_id)
 
 
 class SsoVerificationRecordSerializer(CustomModelSerializer):

@@ -28,14 +28,16 @@ def execute_assistant_run(self, run_id: str, owner_id: int, message: str):
 
 @app.task(name="agent_runtime.cleanup_runtime_state")
 def cleanup_runtime_state():
-    """Reclaim expired streams and close abandoned MCP audit rows."""
+    """Reclaim expired streams and close abandoned external capability audit rows."""
     from django.utils import timezone
 
     from agent_registry.mcp_client import cleanup_stale_mcp_invocations
+    from sso_apps.capability_executor import cleanup_stale_subsystem_api_invocations
     from .services import reclaim_expired_runs
 
     now = timezone.now()
     return {
         "reclaimed_runs": reclaim_expired_runs(now=now),
         "cleaned_mcp_invocations": cleanup_stale_mcp_invocations(now=now),
+        "cleaned_subsystem_api_invocations": cleanup_stale_subsystem_api_invocations(now=now),
     }

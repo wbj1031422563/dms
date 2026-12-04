@@ -2450,9 +2450,21 @@ def _execute_intent(
         route, capability = resolved
         arguments = plan.get("parameters", {}).get("api_arguments") or {}
         try:
-            result = call_readonly_capability(user, capability.code, arguments)
+            result = call_readonly_capability(
+                user,
+                capability.code,
+                arguments,
+                run_id=str(run.run_id) if run else "",
+                request_id=str(execution_meta.get("command_id") or ""),
+                source="agent_runtime",
+            )
         except SubsystemApiError as exc:
-            execution_meta["subsystem_api"] = {"route_code": route_code, "status": "failed", "error_code": exc.code}
+            execution_meta["subsystem_api"] = {
+                "route_code": route_code,
+                "status": "failed",
+                "error_code": exc.code,
+                "invocation_id": getattr(exc, "invocation_id", ""),
+            }
             return intent, f"子系统 API“{route.get('title') or capability.name}”调用失败：{exc.message}", [], None
         except Exception:
             execution_meta["subsystem_api"] = {"route_code": route_code, "status": "failed", "error_code": "SUBSYSTEM_API_FAILED"}
@@ -2465,6 +2477,7 @@ def _execute_intent(
         execution_meta["subsystem_api"] = {
             "route_code": route_code,
             "capability_code": capability.code,
+            "invocation_id": result.get("invocation_id") if isinstance(result, dict) else "",
             "status": "completed",
             "status_code": result.get("status_code") if isinstance(result, dict) else None,
         }
@@ -2476,6 +2489,7 @@ def _execute_intent(
             "system_code": capability.app.system_code,
             "route_code": route_code,
             "capability_code": capability.code,
+            "invocation_id": result.get("invocation_id") if isinstance(result, dict) else "",
             "content": content_text[:6000],
             "data": content,
             "arguments": arguments,

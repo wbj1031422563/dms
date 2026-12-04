@@ -1,7 +1,7 @@
 from datetime import timedelta
 import json
 from io import StringIO
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from django.core.management import call_command
 from django.test import TestCase, override_settings
@@ -1296,7 +1296,14 @@ class AgentRuntimeApiTests(TestCase):
         result = response.data["data"]["result"]
         self.assertEqual(result.get("intent"), "subsystem_api_query", response.data)
         self.assertEqual(result["cards"][0]["data"]["items"][0]["quantity"], 10)
-        call_api.assert_called_once_with(self.user, capability.code, {"keyword": "桌面台笔"})
+        call_api.assert_called_once_with(
+            self.user,
+            capability.code,
+            {"keyword": "桌面台笔"},
+            run_id=ANY,
+            request_id=ANY,
+            source="agent_runtime",
+        )
 
     @override_settings(AGENT_PLANNER_ENABLED=False)
     @patch("agent_runtime.assistant.call_registered_mcp_tool")

@@ -1,22 +1,24 @@
+from datetime import timedelta
 from unittest.mock import Mock, patch
 
 import requests
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from dvadmin.system.models import AuthAuditLog
 from portal.models import PortalPage
 
 from .management_summary import build_sso_management_summary
-from .models import SsoAppCapability, SsoAppLink, SsoVerificationRecord
+from .models import SsoAppCapability, SsoAppCapabilityInvocation, SsoAppLink, SsoVerificationRecord
 from .runtime_status import build_sso_runtime_status
 from .serializers import SsoAppCapabilityCreateUpdateSerializer, SsoAppLinkCreateUpdateSerializer
 from .health import normalize_health_url, probe_api_url, probe_health_url
 from .integration_summary import build_sso_integration_summary
 from .adapter_contract import build_data_adapter_contract
 from .target_alignment import build_internal_sso_alignment
-from .capability_executor import SubsystemApiError, call_readonly_capability
+from .capability_executor import SubsystemApiError, call_readonly_capability, cleanup_stale_subsystem_api_invocations
 from agent_runtime.route_registry import build_assistant_route_catalog, find_readonly_subsystem_api_route, validate_assistant_route_request
 
 
@@ -836,6 +838,15 @@ class SsoCapabilityRegistryTests(TestCase):
         self.assertEqual(call.kwargs["params"], {"keyword": "桌面台笔"})
         self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer server-only-token")
         self.assertFalse(call.kwargs["allow_redirects"])
+        invocation = SsoAppCapabilityInvocation.objects.get(invocation_id=result["invocation_id"])
+        self.assertEqual(invocation.status, "completed")
+        self.assertEqual(invocation.result["items_count"], 1)
+        self.assertNotIn("must-not-leak", str(invocation.result))
+
+        history = self.client.get("/api/sso_capabilities/invocations/?status=completed")
+        self.assertEqual(history.status_code, 200)
+        self.assertEqual(history.data["data"]["count"], 1)
+        self.assertEqual(history.data["data"]["items"][0]["capability_code"], capability.code)
 
     @override_settings(SUBSYSTEM_API_ALLOWED_HOSTS=("other.example",))
     def test_readonly_capability_rejects_host_outside_server_allowlist(self):
@@ -855,6 +866,8 @@ class SsoCapabilityRegistryTests(TestCase):
             call_readonly_capability(self.user, "material.inventory.search", {})
 
         self.assertEqual(captured.exception.code, "SUBSYSTEM_API_HOST_DENIED")
+        invocation = SsoAppCapabilityInvocation.objects.get(capability__code="material.inventory.search")
+        self.assertEqual(invocation.status, "failed")
 
     @override_settings(SUBSYSTEM_API_ALLOWED_HOSTS=("material.example",))
     def test_readonly_capability_rejects_unregistered_query_parameters(self):
@@ -875,6 +888,30 @@ class SsoCapabilityRegistryTests(TestCase):
             call_readonly_capability(self.user, "material.inventory.search", {"keyword": "桌面台笔", "page": 1})
 
         self.assertEqual(captured.exception.code, "SUBSYSTEM_API_INPUT_INVALID")
+
+    def test_stale_subsystem_api_invocation_is_reclaimed(self):
+        capability = SsoAppCapability.objects.create(
+            app=self.app,
+            code="material.inventory.search",
+            name="查询耗材库存",
+            path="/api/materials/inventory",
+            review_status="approved",
+            is_enabled=True,
+        )
+        invocation = SsoAppCapabilityInvocation.objects.create(
+            capability=capability,
+            actor=self.user,
+            creator=self.user,
+            status="running",
+            started_at=timezone.now() - timedelta(minutes=30),
+        )
+
+        cleaned = cleanup_stale_subsystem_api_invocations(stale_seconds=60)
+
+        invocation.refresh_from_db()
+        self.assertEqual(cleaned, 1)
+        self.assertEqual(invocation.status, "timeout")
+        self.assertEqual(invocation.error_code, "SUBSYSTEM_API_AUDIT_STALE")
 
     def test_approved_capability_is_discoverable_as_a_user_scoped_assistant_route(self):
         self.app.api_status = "available"

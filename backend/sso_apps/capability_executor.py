@@ -7,15 +7,21 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 import json
+import logging
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import requests
 from django.conf import settings
+from django.utils import timezone
 
-from sso_apps.models import SsoAppCapability
+from sso_apps.models import SsoAppCapability, SsoAppCapabilityInvocation
 from sso_apps.visibility import visible_sso_apps
+
+
+logger = logging.getLogger(__name__)
 
 
 class SubsystemApiError(RuntimeError):
@@ -93,6 +99,90 @@ def _validate_payload(schema: Any, payload: dict[str, Any]) -> None:
             raise SubsystemApiError("SUBSYSTEM_API_INPUT_INVALID", f"参数 {key} 不在允许范围内")
 
 
+def _begin_invocation_audit(capability, arguments: dict[str, Any], user, *, source: str, run_id: str, request_id: str):
+    try:
+        return SsoAppCapabilityInvocation.objects.create(
+            capability=capability,
+            actor=user if getattr(user, "is_authenticated", False) else None,
+            creator=user if getattr(user, "is_authenticated", False) else None,
+            source=source if source in {item[0] for item in SsoAppCapabilityInvocation.SOURCE_CHOICES} else "agent_runtime",
+            run_id=str(run_id or "")[:64],
+            request_id=str(request_id or "")[:96],
+            status="running",
+            arguments=_safe_output(arguments or {}),
+            started_at=timezone.now(),
+        )
+    except Exception:
+        logger.exception("subsystem API audit start failed for capability=%s", getattr(capability, "code", ""))
+        return None
+
+
+def _finish_invocation_audit(invocation, *, status: str, result: Any = None, error_code: str = "", error_message: str = "") -> None:
+    if invocation is None:
+        return
+    completed_at = timezone.now()
+    started_at = invocation.started_at or completed_at
+    invocation.status = status
+    invocation.result = result if isinstance(result, dict) else {"value": str(result or "")[:512]}
+    invocation.error_code = str(error_code or "")[:64]
+    invocation.error_message = str(error_message or "")[:512]
+    invocation.completed_at = completed_at
+    invocation.duration_ms = max(0, int((completed_at - started_at).total_seconds() * 1000))
+    try:
+        invocation.save(update_fields=("status", "result", "error_code", "error_message", "completed_at", "duration_ms", "update_datetime"))
+    except Exception:
+        logger.exception("subsystem API audit completion failed for invocation=%s", getattr(invocation, "pk", None))
+
+
+def _audit_result(result: dict[str, Any]) -> dict[str, Any]:
+    data = result.get("data") if isinstance(result, dict) else None
+    summary = {
+        "status_code": result.get("status_code") if isinstance(result, dict) else None,
+        "data_type": type(data).__name__,
+    }
+    if isinstance(data, dict):
+        summary["top_level_keys"] = [str(key)[:80] for key in list(data.keys())[:50]]
+        if isinstance(data.get("items"), list):
+            summary["items_count"] = len(data["items"])
+    elif isinstance(data, list):
+        summary["items_count"] = len(data)
+    return summary
+
+
+def stale_subsystem_api_invocations(*, stale_seconds: int | None = None, now=None):
+    seconds = stale_seconds if stale_seconds is not None else getattr(settings, "MCP_INVOCATION_STALE_SECONDS", 900)
+    try:
+        seconds = max(int(seconds), 1)
+    except (TypeError, ValueError):
+        seconds = 900
+    now = now or timezone.now()
+    return SsoAppCapabilityInvocation.objects.filter(
+        status="running",
+        started_at__isnull=False,
+        started_at__lt=now - timedelta(seconds=seconds),
+    ).order_by("id")
+
+
+def cleanup_stale_subsystem_api_invocations(*, stale_seconds: int | None = None, now=None) -> int:
+    """Close audit rows left running after a worker or process disappears."""
+    now = now or timezone.now()
+    stale = list(stale_subsystem_api_invocations(stale_seconds=stale_seconds, now=now))
+    for invocation in stale:
+        invocation.status = "timeout"
+        invocation.error_code = "SUBSYSTEM_API_AUDIT_STALE"
+        invocation.error_message = "调用进程未回传完成状态，已由回收任务标记为超时。"
+        invocation.result = {"_cleanup": "stale_invocation"}
+        invocation.completed_at = now
+        invocation.duration_ms = max(0, int((now - (invocation.started_at or now)).total_seconds() * 1000))
+        invocation.update_datetime = now
+    if stale:
+        SsoAppCapabilityInvocation.objects.bulk_update(
+            stale,
+            fields=("status", "error_code", "error_message", "result", "completed_at", "duration_ms", "update_datetime"),
+        )
+    return len(stale)
+
+
 def _resolve_capability(user, capability_code: str) -> SsoAppCapability:
     queryset = SsoAppCapability.objects.select_related("app").filter(
         code=str(capability_code or "").strip(),
@@ -111,7 +201,7 @@ def _resolve_capability(user, capability_code: str) -> SsoAppCapability:
     return capability
 
 
-def call_readonly_capability(user, capability_code: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+def _perform_readonly_capability(user, capability_code: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
     capability = _resolve_capability(user, capability_code)
     if str(capability.app.api_status or "unknown") == "unavailable":
         raise SubsystemApiError("SUBSYSTEM_API_UNAVAILABLE", "所属系统最近一次 API 检查不可用")
@@ -191,3 +281,44 @@ def call_readonly_capability(user, capability_code: str, payload: dict[str, Any]
         "status_code": response.status_code,
         "data": data,
     }
+
+
+def call_readonly_capability(
+    user,
+    capability_code: str,
+    payload: dict[str, Any] | None = None,
+    *,
+    run_id: str = "",
+    request_id: str = "",
+    source: str = "agent_runtime",
+) -> dict[str, Any]:
+    """Execute one approved GET capability and persist its lifecycle audit."""
+    capability = _resolve_capability(user, capability_code)
+    arguments = payload if isinstance(payload, dict) else {}
+    invocation = _begin_invocation_audit(
+        capability,
+        arguments,
+        user,
+        source=source,
+        run_id=run_id,
+        request_id=request_id,
+    )
+    try:
+        result = _perform_readonly_capability(user, capability_code, arguments)
+    except SubsystemApiError as exc:
+        status = "timeout" if exc.code == "SUBSYSTEM_API_TIMEOUT" else "failed"
+        _finish_invocation_audit(invocation, status=status, error_code=exc.code, error_message=exc.message)
+        if invocation is not None:
+            exc.invocation_id = str(invocation.invocation_id)
+        raise
+    except Exception:
+        _finish_invocation_audit(
+            invocation,
+            status="failed",
+            error_code="SUBSYSTEM_API_FAILED",
+            error_message="子系统 API 调用失败",
+        )
+        raise
+    result["invocation_id"] = str(invocation.invocation_id) if invocation is not None else ""
+    _finish_invocation_audit(invocation, status="completed", result=_audit_result(result))
+    return result

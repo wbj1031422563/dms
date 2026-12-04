@@ -181,3 +181,8 @@ export function DisableCapability(id: number) {
 export function GetCapabilityCatalog(query: Record<string, any> = {}) {
   return request({ url: `${CAPABILITY_BASE}/catalog/`, method: 'get', params: query });
 }
+
+/** 获取子系统 API 的脱敏调用审计记录。 */
+export function GetCapabilityInvocations(query: Record<string, any> = {}) {
+  return request({ url: `${CAPABILITY_BASE}/invocations/`, method: 'get', params: query });
+}

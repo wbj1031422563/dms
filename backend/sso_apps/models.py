@@ -1,3 +1,6 @@
+import uuid
+
+from django.conf import settings
 from django.db import models
 from dvadmin.utils.soft_delete_model import SoftDeleteCoreModel
 from dvadmin.utils.models import CoreModel, table_prefix
@@ -350,6 +353,65 @@ class SsoAppCapability(SoftDeleteCoreModel):
         verbose_name = "子系统 API 能力"
         verbose_name_plural = verbose_name
         ordering = ("sort", "id")
+
+
+class SsoAppCapabilityInvocation(CoreModel):
+    """Durable, redacted lifecycle record for a subsystem API invocation."""
+
+    STATUS_CHOICES = (
+        ("running", "执行中"),
+        ("completed", "已完成"),
+        ("failed", "已失败"),
+        ("timeout", "已超时"),
+    )
+    SOURCE_CHOICES = (
+        ("agent_runtime", "Agent Runtime"),
+        ("admin_probe", "管理员验证"),
+        ("process_action", "流程动作"),
+    )
+
+    invocation_id = models.UUIDField(
+        default=uuid.uuid4,
+        unique=True,
+        editable=False,
+        db_index=True,
+        verbose_name="调用标识",
+    )
+    capability = models.ForeignKey(
+        SsoAppCapability,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        db_constraint=False,
+        related_name="invocations",
+        verbose_name="API 能力",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        db_constraint=False,
+        related_name="sso_capability_invocations",
+        verbose_name="调用人",
+    )
+    source = models.CharField(max_length=32, choices=SOURCE_CHOICES, default="agent_runtime", db_index=True, verbose_name="调用来源")
+    run_id = models.CharField(max_length=64, blank=True, default="", db_index=True, verbose_name="Agent 运行标识")
+    request_id = models.CharField(max_length=96, blank=True, default="", db_index=True, verbose_name="请求标识")
+    status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="running", db_index=True, verbose_name="状态")
+    arguments = models.JSONField(default=dict, blank=True, verbose_name="脱敏输入摘要")
+    result = models.JSONField(default=dict, blank=True, verbose_name="脱敏结果摘要")
+    error_code = models.CharField(max_length=64, blank=True, default="", verbose_name="错误编码")
+    error_message = models.CharField(max_length=512, blank=True, default="", verbose_name="错误说明")
+    started_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name="开始时间")
+    completed_at = models.DateTimeField(null=True, blank=True, verbose_name="完成时间")
+    duration_ms = models.PositiveIntegerField(null=True, blank=True, verbose_name="耗时毫秒")
+
+    class Meta:
+        db_table = table_prefix + "sso_app_capability_invocation"
+        verbose_name = "子系统 API 调用审计"
+        verbose_name_plural = verbose_name
+        ordering = ("-create_datetime", "-id")
 
 
 class SsoVerificationRecord(CoreModel):

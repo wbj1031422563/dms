@@ -4,12 +4,13 @@ from rest_framework.permissions import IsAuthenticated
 
 from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 from dvadmin.utils.soft_delete_viewset import SoftDeleteViewSet
-from agent_registry.permissions import is_agent_registry_admin
+from agent_registry.permissions import AgentRegistryAdminPermission, is_agent_registry_admin
 from sso_apps.capability_catalog import build_capability_catalog, build_capability_catalog_summary
-from sso_apps.models import SsoAppCapability
+from sso_apps.models import SsoAppCapability, SsoAppCapabilityInvocation
 from sso_apps.serializers import (
     SsoAppCapabilityCreateUpdateSerializer,
     SsoAppCapabilitySerializer,
+    SsoAppCapabilityInvocationSerializer,
 )
 from sso_apps.visibility import visible_sso_apps
 
@@ -156,6 +157,30 @@ class SsoAppCapabilityViewSet(SoftDeleteViewSet):
             "summary": build_capability_catalog_summary(queryset=queryset),
             "items": build_capability_catalog(queryset=queryset),
             "execution_enabled": False,
-            "note": "当前接口只提供能力目录；实际调用仍需经过统一执行器、权限、确认、幂等和审计策略。",
+            "note": "当前接口只提供能力目录，不直接执行目标 API；已审核启用的 GET 只读能力会由助手统一执行器按用户范围、主机白名单、超时和审计策略调用。写入型能力仍需绑定受控流程动作。",
         })
+
+    @action(detail=False, methods=["get"], url_path="invocations", permission_classes=[IsAuthenticated, AgentRegistryAdminPermission])
+    def invocations(self, request):
+        """Read redacted subsystem API invocation history for governance."""
+        try:
+            limit = min(max(int(request.query_params.get("limit", 100)), 1), 200)
+        except (TypeError, ValueError):
+            limit = 100
+        queryset = SsoAppCapabilityInvocation.objects.select_related(
+            "capability", "capability__app", "actor"
+        ).order_by("-id")
+        status = str(request.query_params.get("status") or "").strip()
+        capability_code = str(request.query_params.get("capability_code") or "").strip()
+        if status:
+            queryset = queryset.filter(status=status)
+        if capability_code:
+            queryset = queryset.filter(capability__code=capability_code)
+        items = list(queryset[:limit])
+        return DetailResponse(data={
+            "items": SsoAppCapabilityInvocationSerializer(items, many=True).data,
+            "count": len(items),
+            "limit": limit,
+            "filters": {"status": status, "capability_code": capability_code},
+        }, msg="子系统 API 调用审计已读取")
 
