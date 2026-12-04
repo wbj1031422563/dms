@@ -1246,6 +1246,39 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result["cards"][0]["content"], "状态正常")
         call_tool.assert_called_once()
 
+    @override_settings(AGENT_PLANNER_ENABLED=False)
+    @patch("agent_runtime.assistant.call_registered_mcp_tool")
+    def test_page_structure_request_uses_discovered_playwright_mcp(self, call_tool):
+        server = McpServer.objects.create(
+            server_code="page.playwright",
+            name="Playwright 页面识别 MCP",
+            status="active",
+            health_status="healthy",
+        )
+        McpTool.objects.create(
+            server=server,
+            tool_code="browser_snapshot",
+            name="页面结构快照",
+            risk_level="readonly",
+            allow_agent=True,
+            status="enabled",
+            input_schema={"type": "object", "properties": {}},
+        )
+        call_tool.return_value = {"content": [{"type": "text", "text": "页面包含图库入口和工作台模块"}]}
+
+        planned = plan_assistant_request("查看当前页面结构", {}, user=self.user)
+
+        self.assertEqual(planned["intent"], "mcp_readonly_query", planned)
+        self.assertEqual(planned["parameters"]["route_code"], "mcp.readonly.page.playwright.browser_snapshot")
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post("/api/agent-runtime/assistant/", {"message": "查看当前页面结构"}, format="json")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result.get("intent"), "mcp_readonly_query", response.data)
+        self.assertEqual(result["cards"][0]["content"], "页面包含图库入口和工作台模块")
+        call_tool.assert_called_once()
+
     @override_settings(AGENT_PLANNER_ENABLED=True, AGENT_PLANNER_MODE="hybrid", AGENT_EXECUTION_MODE="strict")
     @patch("agent_runtime.assistant.select_intent")
     def test_model_action_arguments_are_carried_into_the_verified_plan(self, select_intent):

@@ -67,7 +67,7 @@ GUARDED_INTENTS = frozenset(
         "process_action_execute",
     }
 )
-NON_OVERRIDE_INTENTS = frozenset({"assistant_identity", "compound_readonly", "knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "knowledge_document_preview", "knowledge_chat_query", "gallery_search", "navigation"})
+NON_OVERRIDE_INTENTS = frozenset({"assistant_identity", "compound_readonly", "knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "knowledge_document_preview", "knowledge_chat_query", "gallery_search", "navigation", "mcp_readonly_query"})
 PLANNER_MODES = frozenset({"off", "shadow", "hybrid", "llm"})
 
 PLANNER_TOOL = {
@@ -323,6 +323,7 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
         "用户明确要求预览、查看或展开选定文档的内容、解析片段、原文位置时选择 knowledge_document_preview，工具使用 ragflow_list_document_chunks；"
         "用户已选择 RAGFlow 对话助手并提出知识问题时选择 knowledge_chat_query，工具使用 ragflow_chat_completion；该工具不保存聊天历史，只返回回答和引用。"
         "用户要找图库中的相册、图片或照片，或要打开带有具体名称的图库相册时选择 gallery_search，工具使用 DMS 只读图库搜索；结果卡片可跳转到已授权的图库内部页面。"
+        "用户要求查看当前页面结构、页面元素、可访问性快照、控制台错误、网络请求或页面截图时，若 available_routes 中有匹配的 mcp.readonly.* 路由，选择 mcp_readonly_query 并原样填写对应 route code。"
     )
     planner_context = _planner_context(context)
     user_payload = {"message": message[:2000], "session": planner_context}

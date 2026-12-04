@@ -374,6 +374,66 @@ def _looks_like_compound_readonly(message: str) -> bool:
     return has_task and has_supply and not has_write
 
 
+PAGE_MCP_ROUTE_RULES = (
+    # Keep the first choice on the structured Playwright snapshot. DevTools
+    # and the accessibility-specific tools are fallbacks when that server is
+    # unavailable or its policy has been changed by an administrator.
+    (
+        ("页面结构", "页面元素", "页面快照", "可访问性", "页面内容结构", "页面有哪些按钮", "页面有哪些字段"),
+        ("browser_snapshot", "take_snapshot", "get_accessibility_snapshot"),
+    ),
+    (
+        ("控制台错误", "控制台报错", "浏览器报错", "页面报错", "console 错误", "console 报错"),
+        ("browser_console_messages", "list_console_messages"),
+    ),
+    (
+        ("网络请求", "接口请求", "请求记录", "network 请求", "网络错误"),
+        ("browser_network_requests", "list_network_requests"),
+    ),
+    (
+        ("页面截图", "当前页面截图", "截取当前页面", "截图当前页面", "页面预览"),
+        ("browser_take_screenshot", "take_screenshot"),
+    ),
+)
+
+
+def _page_mcp_route(message: str, user=None) -> dict[str, Any] | None:
+    """Resolve common page-diagnostic language to a discovered read-only MCP route.
+
+    This deterministic bridge is intentionally small. The model can still
+    choose any route exposed in ``available_routes``, while common page
+    requests remain reliable when a local model returns ``help`` or an
+    unrelated intent instead of the structured tool proposal.
+    """
+    if user is None:
+        return None
+    text = _page_assistant_user_message(message).casefold()
+    matched_tools: tuple[str, ...] | None = None
+    for phrases, tool_codes in PAGE_MCP_ROUTE_RULES:
+        if any(phrase.casefold() in text for phrase in phrases):
+            matched_tools = tool_codes
+            break
+    if not matched_tools:
+        return None
+    try:
+        routes = build_assistant_route_catalog(user, limit=500).get("routes", [])
+    except (AttributeError, OperationalError, ProgrammingError, TypeError, ValueError):
+        return None
+    candidates = [
+        item
+        for item in routes
+        if isinstance(item, dict)
+        and item.get("executor_type") == "mcp_tool"
+        and item.get("model_discoverable") is True
+        and str(item.get("source") or "").startswith("mcp:page.")
+    ]
+    for tool_code in matched_tools:
+        route = next((item for item in candidates if item.get("tool_code") == tool_code), None)
+        if route:
+            return {"route_code": str(route.get("code") or ""), "tool_arguments": {}}
+    return None
+
+
 def _contextual_read_intent(message: str, context: dict[str, Any] | None = None) -> str | None:
     """Keep short read-only follow-ups attached to the previous query."""
     text = str(message or "").strip().lower()
@@ -614,6 +674,8 @@ def _classify(message: str, context: dict[str, Any] | None = None, user=None) ->
     # in the gallery-content search branch.
     if _looks_like_gallery_request(message):
         return "gallery_search"
+    if _page_mcp_route(message, user=user):
+        return "mcp_readonly_query"
     if navigation_target:
         return "navigation"
     if _looks_like_navigation_request(message) and not _looks_like_gallery_request(message):
@@ -971,6 +1033,13 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         route_catalog = build_assistant_route_catalog(user, limit=120)
         planning_context["available_routes"] = route_catalog.get("routes", [])
     intent, planner = select_intent(message, planning_context, rule_intent)
+    page_mcp_route = _page_mcp_route(message, user=user)
+    if intent == "mcp_readonly_query" and page_mcp_route:
+        # Common page diagnostics must not depend on a small local model
+        # returning the exact tool code. The route still goes through the
+        # normal catalog and policy validation below.
+        planner["tool_code"] = page_mcp_route["route_code"]
+        planner["tool_arguments"] = page_mcp_route["tool_arguments"]
     proposed_action_code = str(planner.get("action_code") or "").strip()
     if user is not None and planner.get("status") == "ok" and planner.get("intent") == "process_action_execute" and proposed_action_code:
         proposed_authorization = authorize_process_action(user, proposed_action_code)
