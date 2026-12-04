@@ -68,7 +68,7 @@
 					class="portal-engine__column"
 					:style="getColumnStyle(column)"
 				>
-					<div v-for="w in column.items" :key="w.id" class="portal-engine__card-shell" :ref="(el) => setCardElement(w.id, el)">
+					<div v-for="w in column.items" :key="w.id" class="portal-engine__card-shell">
 						<PortalCard
 							:title="w.title"
 							:chrome="w.chrome"
@@ -252,7 +252,7 @@ function setWidgetHost(id: string | number, value: unknown) {
 const slots = computed(() => page.value?.layoutConfig?.slots || []);
 const unavailableWidgets = computed(() => degraded.value.userWidgets || []);
 const {
-	displayCanvas, displayColumns, getColumnStyle, layoutStyle, layoutClass, setCardElement,
+	displayCanvas, displayColumns, getColumnStyle, layoutStyle, layoutClass,
 } = usePortalAdaptiveLayout({ slots, widgets, widgetsBySlot });
 const {
 	saving, editMode, editCols, hiddenEdit, versionConflict, dirty, marketVisible, marketKeyword, marketLoading, marketFailed,
