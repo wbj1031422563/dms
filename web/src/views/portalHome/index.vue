@@ -61,7 +61,7 @@
 			/>
 
 			<!-- 浏览态：静态渲染 -->
-			<div v-if="!editMode" ref="displayCanvas" class="portal-engine__columns" :class="layoutClass" :style="layoutStyle">
+			<div v-if="!editMode" class="portal-engine__columns" :class="layoutClass" :style="layoutStyle">
 				<div
 					v-for="column in displayColumns"
 					:key="column.flag"
@@ -252,7 +252,7 @@ function setWidgetHost(id: string | number, value: unknown) {
 const slots = computed(() => page.value?.layoutConfig?.slots || []);
 const unavailableWidgets = computed(() => degraded.value.userWidgets || []);
 const {
-	displayCanvas, displayColumns, getColumnStyle, layoutStyle, layoutClass,
+	displayColumns, getColumnStyle, layoutStyle, layoutClass,
 } = usePortalAdaptiveLayout({ slots, widgets, widgetsBySlot });
 const {
 	saving, editMode, editCols, hiddenEdit, versionConflict, dirty, marketVisible, marketKeyword, marketLoading, marketFailed,
