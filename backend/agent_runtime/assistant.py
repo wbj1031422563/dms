@@ -51,8 +51,10 @@ from .route_registry import (
     BUILTIN_NAVIGATION_TARGETS,
     build_assistant_route_catalog,
     find_readonly_mcp_route,
+    find_readonly_subsystem_api_route,
     validate_assistant_route_request,
 )
+from sso_apps.capability_executor import SubsystemApiError, call_readonly_capability
 from .services import RunTransitionError, append_event, transition_run
 from .tool_registry import validate_tool_request
 
@@ -83,6 +85,7 @@ READ_ONLY_INTENTS = {
     "knowledge_chat_query",
     "gallery_search",
     "page_context_query",
+    "subsystem_api_query",
 }
 NAVIGATION_VERBS = (
     "打开",
@@ -433,6 +436,47 @@ def _page_mcp_route(message: str, user=None) -> dict[str, Any] | None:
         if route:
             return {"route_code": str(route.get("code") or ""), "tool_arguments": {}}
     return None
+
+
+def _subsystem_api_route_request(message: str, user=None) -> dict[str, Any] | None:
+    """Match a natural-language read request to a registered subsystem API."""
+    if user is None:
+        return None
+    text = _page_assistant_user_message(message).casefold()
+    if not any(keyword in text for keyword in ("查询", "查看", "搜索", "检索", "查一下", "有多少", "哪些", "找")):
+        return None
+    try:
+        routes = build_assistant_route_catalog(user, limit=500).get("routes", [])
+    except (AttributeError, OperationalError, ProgrammingError, TypeError, ValueError):
+        return None
+    candidates = []
+    for route in routes:
+        if not isinstance(route, dict) or route.get("executor_type") != "subsystem_api" or route.get("model_discoverable") is False:
+            continue
+        aliases = [str(item).strip().casefold() for item in route.get("aliases") or [] if str(item).strip()]
+        matched = [alias for alias in aliases if len(alias) >= 2 and alias in text]
+        if matched:
+            candidates.append((max(map(len, matched)), route))
+    if not candidates:
+        return None
+    _, route = max(candidates, key=lambda item: item[0])
+    schema = route.get("input_schema") if isinstance(route.get("input_schema"), dict) else {}
+    properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {
+        key: value for key, value in schema.items() if isinstance(value, dict)
+    }
+    query = text
+    for phrase in ("请帮我", "帮我", "麻烦", "查询", "查看", "搜索", "检索", "查一下", "找一下", "告诉我", "有多少", "哪些", "当前", "中的", "里面的", "里面", "库存中"):
+        query = query.replace(phrase, " ")
+    for alias in route.get("aliases") or []:
+        if str(alias).strip():
+            query = query.replace(str(alias).casefold(), " ")
+    query = re.sub(r"[，。！？?：:、,;；\s]+", " ", query).strip()[:240]
+    arguments: dict[str, Any] = {}
+    for key in ("keyword", "query", "search", "name", "text"):
+        if key in properties and query:
+            arguments[key] = query
+            break
+    return {"route_code": str(route.get("code") or ""), "tool_arguments": arguments}
 
 
 PAGE_CONTROL_EXPLICIT_VERBS = ("点击", "点一下", "按一下", "按下", "选择", "勾选", "展开", "收起", "关闭")
@@ -883,6 +927,8 @@ def _classify(message: str, context: dict[str, Any] | None = None, user=None) ->
         return "office_supply_catalog"
     if any(keyword in text for keyword in ("我的耗材申请", "耗材申请记录", "领用记录", "申请单号")):
         return "office_supply_requisitions"
+    if _subsystem_api_route_request(message, user=user):
+        return "subsystem_api_query"
     if (
         any(keyword in text for keyword in ("查看", "查询", "了解", "属于", "是"))
         and any(keyword in text for keyword in ("我的部门", "我属于哪个部门", "所在部门", "组织归属", "所属部门"))
@@ -1205,6 +1251,10 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         # normal catalog and policy validation below.
         planner["tool_code"] = page_mcp_route["route_code"]
         planner["tool_arguments"] = page_mcp_route["tool_arguments"]
+    subsystem_api_route = _subsystem_api_route_request(message, user=user)
+    if intent == "subsystem_api_query" and subsystem_api_route:
+        planner["route_code"] = subsystem_api_route["route_code"]
+        planner["tool_arguments"] = subsystem_api_route["tool_arguments"]
     proposed_action_code = str(planner.get("action_code") or "").strip()
     if user is not None and planner.get("status") == "ok" and planner.get("intent") == "process_action_execute" and proposed_action_code:
         proposed_authorization = authorize_process_action(user, proposed_action_code)
@@ -1229,6 +1279,20 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
             "decision": "allow" if route_validation.get("accepted") else "deny",
             "requires_confirmation": False,
             "reason": route_validation.get("reason") or "动态助手路由未通过本地策略校验",
+        }
+    elif intent == "subsystem_api_query":
+        route_code = str(planner.get("route_code") or planner.get("tool_code") or "").strip()
+        route_validation = validate_assistant_route_request(user, route_code, policy={"decision": "allow"}) if user is not None else {"accepted": False, "reason": "当前用户未建立助手路由上下文。"}
+        parameters.update({
+            "route_code": route_code,
+            "route": route_validation.get("route") or {},
+            "api_arguments": planner.get("tool_arguments") if isinstance(planner.get("tool_arguments"), dict) else {},
+        })
+        policy = {
+            "risk_level": "readonly",
+            "decision": "allow" if route_validation.get("accepted") else "deny",
+            "requires_confirmation": False,
+            "reason": route_validation.get("reason") or "子系统 API 路由未通过本地策略校验",
         }
     elif intent == "page_control":
         control = page_control or {}
@@ -1458,6 +1522,15 @@ def plan_assistant_request(message: str, context: dict[str, Any] | None = None, 
         steps.append({"id": "source-registry", "tool": "dms_source_registry_list", "input": {}})
     elif intent == "capability":
         steps.append({"id": "capability-scope", "tool": "dms_source_registry_list", "input": {}})
+    elif intent == "subsystem_api_query":
+        steps.append({
+            "id": "subsystem-api-query",
+            "tool": "dms_subsystem_api_readonly",
+            "input": {
+                "route_code": parameters.get("route_code", ""),
+                "arguments": parameters.get("api_arguments", {}),
+            },
+        })
     elif intent == "capability_probe":
         steps.append({"id": "capability-probe", "tool": "dms_capability_probe", "input": {"mode": "dry_run"}})
     elif intent == "navigation":
@@ -2368,6 +2441,47 @@ def _execute_intent(
             "arguments": arguments,
         }
         return intent, f"已通过已登记的只读 MCP 路由“{route.get('title') or tool.name}”完成查询，结果已整理在下方。", [card], None
+
+    if intent == "subsystem_api_query":
+        route_code = str(plan.get("parameters", {}).get("route_code") or "")
+        resolved = find_readonly_subsystem_api_route(user, route_code)
+        if resolved is None or plan.get("policy", {}).get("decision") != "allow":
+            return intent, "当前子系统 API 路由未通过用户权限或只读策略校验，本次没有调用目标系统。", [], None
+        route, capability = resolved
+        arguments = plan.get("parameters", {}).get("api_arguments") or {}
+        try:
+            result = call_readonly_capability(user, capability.code, arguments)
+        except SubsystemApiError as exc:
+            execution_meta["subsystem_api"] = {"route_code": route_code, "status": "failed", "error_code": exc.code}
+            return intent, f"子系统 API“{route.get('title') or capability.name}”调用失败：{exc.message}", [], None
+        except Exception:
+            execution_meta["subsystem_api"] = {"route_code": route_code, "status": "failed", "error_code": "SUBSYSTEM_API_FAILED"}
+            return intent, f"子系统 API“{route.get('title') or capability.name}”调用失败，请检查服务端白名单和 API 状态。", [], None
+        content = result.get("data") if isinstance(result, dict) else result
+        try:
+            content_text = json.dumps(content, ensure_ascii=False, indent=2)
+        except (TypeError, ValueError):
+            content_text = str(content or "")
+        execution_meta["subsystem_api"] = {
+            "route_code": route_code,
+            "capability_code": capability.code,
+            "status": "completed",
+            "status_code": result.get("status_code") if isinstance(result, dict) else None,
+        }
+        card = {
+            "kind": "subsystem_api_result",
+            "id": route_code,
+            "title": route.get("title") or capability.name,
+            "source": capability.app.name,
+            "system_code": capability.app.system_code,
+            "route_code": route_code,
+            "capability_code": capability.code,
+            "content": content_text[:6000],
+            "data": content,
+            "arguments": arguments,
+            "readonly": True,
+        }
+        return intent, f"已通过已登记的只读 API“{route.get('title') or capability.name}”完成查询，结果已整理在下方。", [card], None
 
     if intent == "gallery_search":
         query = plan["parameters"].get("query") or _gallery_query(message)

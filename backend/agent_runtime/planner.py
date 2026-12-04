@@ -43,6 +43,7 @@ PLANNER_INTENTS = (
     "knowledge_chat_query",
     "gallery_search",
     "mcp_readonly_query",
+    "subsystem_api_query",
     "page_control",
     "page_context_query",
     "flow_start",
@@ -69,7 +70,7 @@ GUARDED_INTENTS = frozenset(
         "process_action_execute",
     }
 )
-NON_OVERRIDE_INTENTS = frozenset({"assistant_identity", "compound_readonly", "knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "knowledge_document_preview", "knowledge_chat_query", "gallery_search", "navigation", "mcp_readonly_query", "page_control", "page_context_query"})
+NON_OVERRIDE_INTENTS = frozenset({"assistant_identity", "compound_readonly", "knowledge_query", "knowledge_datasets", "knowledge_chats", "knowledge_documents", "knowledge_document_preview", "knowledge_chat_query", "gallery_search", "navigation", "mcp_readonly_query", "subsystem_api_query", "page_control", "page_context_query"})
 PLANNER_MODES = frozenset({"off", "shadow", "hybrid", "llm"})
 
 PLANNER_TOOL = {
@@ -106,7 +107,7 @@ def _planner_tool(context: dict[str, Any] | None = None) -> dict[str, Any]:
     for route in (context or {}).get("available_routes", []):
         if not isinstance(route, dict):
             continue
-        if route.get("model_discoverable") and route.get("executor_type") == "mcp_tool" and route.get("risk_level") == "readonly":
+        if route.get("model_discoverable") and route.get("executor_type") in {"mcp_tool", "subsystem_api"} and route.get("risk_level") == "readonly":
             code = str(route.get("code") or "")
             if code and code not in codes:
                 codes.append(code)
@@ -339,6 +340,7 @@ def plan_portal_intent(message: str, context: dict[str, Any] | None = None) -> d
         "用户明确要求预览、查看或展开选定文档的内容、解析片段、原文位置时选择 knowledge_document_preview，工具使用 ragflow_list_document_chunks；"
         "用户已选择 RAGFlow 对话助手并提出知识问题时选择 knowledge_chat_query，工具使用 ragflow_chat_completion；该工具不保存聊天历史，只返回回答和引用。"
         "用户要找图库中的相册、图片或照片，或要打开带有具体名称的图库相册时选择 gallery_search，工具使用 DMS 只读图库搜索；结果卡片可跳转到已授权的图库内部页面。"
+        "如果 available_routes 中存在与用户请求匹配的 subsystem.api.* 路由，可选择 subsystem_api_query；route_code 必须原样填写已登记路由，不能拼接 URL 或自行发明能力。该路由只允许已审核的 GET 只读 API。"
         "用户要求查看当前页面结构、页面元素、可访问性快照、控制台错误、网络请求或页面截图时，若 available_routes 中有匹配的 mcp.readonly.* 路由，选择 mcp_readonly_query 并原样填写对应 route code。"
         "用户明确要求点击、按下、选择、展开、收起或操作当前页面已观察到的按钮时选择 page_control；只能从 session.page_context.interactive 选择控件，并把控件 key/name/index 放入 arguments，不得生成 CSS、XPath、JavaScript 或未观察到的控件。"
         "用户询问当前页面、当前表格、列表或可见内容中的记录、数量、状态时选择 page_context_query；只能依据 session.page_context.text 和 tables 回答，不得把页面摘要当作数据库全量数据。"

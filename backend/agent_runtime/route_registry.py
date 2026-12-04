@@ -6,8 +6,9 @@ does not grant execution authority.  It creates one safe catalog that the
 planner, capability probe and governance UI can consume.
 
 New functionality should normally be registered as a ProcessAction, a
-published menu, or an enabled read-only MCP tool.  The runtime can then
-discover it without adding another keyword branch to the assistant.
+published menu, an enabled read-only MCP tool, or an approved read-only
+subsystem API capability.  The runtime can then discover it without adding
+another keyword branch to the assistant.
 """
 
 from __future__ import annotations
@@ -22,7 +23,10 @@ from django.db.utils import OperationalError, ProgrammingError
 
 from agent_registry.action_services import build_agent_action_catalog
 from agent_registry.models import McpTool
+from agent_registry.permissions import is_agent_registry_admin
 from dvadmin.system.menu_visibility import authorized_web_menus
+from sso_apps.models import SsoAppCapability
+from sso_apps.visibility import visible_sso_apps
 
 
 _HIDDEN_SCHEMA_KEYS = {"default", "example", "examples", "const"}
@@ -223,6 +227,55 @@ def _mcp_route_code(tool: McpTool) -> str:
     return f"mcp.readonly.{tool.server.server_code}.{tool.tool_code}"
 
 
+def _subsystem_api_route_code(capability: SsoAppCapability) -> str:
+    return f"subsystem.api.{capability.code}"
+
+
+def _dynamic_subsystem_api_routes(user) -> list[dict[str, Any]]:
+    """Project approved read-only subsystem APIs into the assistant route catalog."""
+    queryset = (
+        SsoAppCapability.objects.select_related("app")
+        .filter(
+            operation="read",
+            method="GET",
+            review_status="approved",
+            is_enabled=True,
+            app__is_enabled=True,
+            app__is_deleted=False,
+        )
+        .order_by("app__sort", "sort", "id")
+    )
+    if not is_agent_registry_admin(user):
+        queryset = queryset.filter(app_id__in=visible_sso_apps(user).values("id"))
+    routes = []
+    for capability in queryset:
+        code = _subsystem_api_route_code(capability)
+        app_name = str(capability.app.name or capability.app.system_code or "子系统")
+        api_status = str(capability.app.api_status or "unknown")
+        route_health = "unavailable" if api_status == "unavailable" else "ready" if api_status == "available" else "unknown"
+        routes.append(
+            AssistantRouteSpec(
+                code=code,
+                intent="subsystem_api_query",
+                title=capability.name,
+                description=capability.description or f"查询 {app_name} 已审核的只读 API 能力。",
+                risk_level="readonly",
+                executor_type="subsystem_api",
+                route_code=code,
+                source=f"subsystem:{capability.app.system_code or capability.app.id}",
+                aliases=(capability.name, capability.code, app_name, capability.app.system_code),
+                input_schema=_safe_schema(capability.input_schema if isinstance(capability.input_schema, dict) else {}),
+                output_schema=_safe_schema(capability.output_schema if isinstance(capability.output_schema, dict) else {}),
+                target={"capability_id": capability.id, "capability_code": capability.code},
+                model_discoverable=route_health != "unavailable",
+                enabled=True,
+                health_status=route_health,
+                health_reason=("业务 API 已登记为可访问" if route_health == "ready" else "业务 API 尚未完成可达性检查" if route_health == "unknown" else "业务 API 最近检查不可用"),
+            ).as_dict()
+        )
+    return routes
+
+
 def _dynamic_mcp_routes() -> list[dict[str, Any]]:
     routes: list[dict[str, Any]] = []
     queryset = (
@@ -367,16 +420,19 @@ def build_assistant_route_catalog(user, query: str = "", *, limit: int = 200) ->
     query = str(query or "").strip()[:160]
     limit = max(1, min(int(limit or 200), 500))
     routes = [item.as_dict() for item in BUILTIN_ROUTE_SPECS]
-    dynamic_counts = {"builtin": len(routes), "process_action": 0, "mcp": 0, "portal_menu": 0}
+    dynamic_counts = {"builtin": len(routes), "process_action": 0, "mcp": 0, "subsystem_api": 0, "portal_menu": 0}
     try:
         action_routes = _dynamic_action_routes(user) if user is not None else []
         mcp_routes = _dynamic_mcp_routes()
+        subsystem_api_routes = _dynamic_subsystem_api_routes(user) if user is not None else []
         menu_routes = _dynamic_menu_routes(user)
         dynamic_counts["process_action"] = len(action_routes)
         dynamic_counts["mcp"] = len(mcp_routes)
+        dynamic_counts["subsystem_api"] = len(subsystem_api_routes)
         dynamic_counts["portal_menu"] = len(menu_routes)
         routes.extend(action_routes)
         routes.extend(mcp_routes)
+        routes.extend(subsystem_api_routes)
         # Built-ins are preferred when a menu has the same path.  The menu
         # route is still retained when its path is not represented by a
         # built-in alias, so new pages become assistant-discoverable by default.
@@ -446,6 +502,35 @@ def find_readonly_mcp_route(user, route_code: str) -> tuple[dict[str, Any], McpT
     return None
 
 
+def find_readonly_subsystem_api_route(user, route_code: str):
+    """Resolve a user-scoped approved subsystem API route."""
+    expected = str(route_code or "").strip()
+    if not expected.startswith("subsystem.api."):
+        return None
+    for route in build_assistant_route_catalog(user, limit=500).get("routes", []):
+        if route.get("code") != expected or route.get("executor_type") != "subsystem_api":
+            continue
+        if route.get("model_discoverable") is False:
+            return None
+        capability_code = str((route.get("target") or {}).get("capability_code") or "").strip()
+        if not capability_code:
+            return None
+        capability = SsoAppCapability.objects.select_related("app").filter(
+            code=capability_code,
+            operation="read",
+            method="GET",
+            review_status="approved",
+            is_enabled=True,
+            app__is_enabled=True,
+            app__is_deleted=False,
+        ).first()
+        if capability is not None:
+            if not is_agent_registry_admin(user) and not visible_sso_apps(user).filter(id=capability.app_id).exists():
+                return None
+            return route, capability
+    return None
+
+
 def validate_assistant_route_request(user, route_code: str, *, policy: dict[str, Any] | None = None) -> dict[str, Any]:
     route = next(
         (item for item in build_assistant_route_catalog(user, limit=500).get("routes", []) if item.get("code") == str(route_code or "")),
@@ -455,7 +540,9 @@ def validate_assistant_route_request(user, route_code: str, *, policy: dict[str,
         return {"accepted": False, "reason": "助手路由不在当前用户的能力目录中。"}
     if route.get("model_discoverable") is False:
         return {"accepted": False, "reason": route.get("health_reason") or "助手路由当前不可用。", "route": route}
-    if route.get("executor_type") == "mcp_tool" and route.get("risk_level") == "readonly":
+    if route.get("executor_type") in {"mcp_tool", "subsystem_api"} and route.get("risk_level") == "readonly":
+        if route.get("executor_type") == "subsystem_api":
+            return {"accepted": True, "reason": "已审核且启用的子系统只读 API 路由允许 Agent 查询。", "route": route}
         return {"accepted": True, "reason": "只读 MCP 路由已登记并允许 Agent 调用。", "route": route}
     if route.get("risk_level") != "readonly" and (policy or {}).get("decision") != "allow":
         return {"accepted": False, "reason": "该助手路由需要流程动作授权或明确确认。", "route": route}

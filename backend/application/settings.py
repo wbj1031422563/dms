@@ -89,6 +89,18 @@ AGENT_ACTION_REST_ALLOWED_HOSTS = tuple(
     for item in str(os.getenv("DMS_AGENT_ACTION_REST_ALLOWED_HOSTS", ",".join(locals().get("AGENT_ACTION_REST_ALLOWED_HOSTS", ())))).split(",")
     if item.strip()
 )
+SUBSYSTEM_API_TIMEOUT_SECONDS = float(os.getenv("DMS_SUBSYSTEM_API_TIMEOUT_SECONDS", locals().get("SUBSYSTEM_API_TIMEOUT_SECONDS", 15)))
+SUBSYSTEM_API_ALLOWED_HOSTS = tuple(
+    item.strip().lower()
+    for item in str(os.getenv("DMS_SUBSYSTEM_API_ALLOWED_HOSTS", ",".join(locals().get("SUBSYSTEM_API_ALLOWED_HOSTS", ())))).split(",")
+    if item.strip()
+)
+_subsystem_api_https_value = os.getenv("DMS_SUBSYSTEM_API_REQUIRE_HTTPS", locals().get("SUBSYSTEM_API_REQUIRE_HTTPS", False))
+SUBSYSTEM_API_REQUIRE_HTTPS = str(_subsystem_api_https_value).strip().lower() in {"1", "true", "yes", "on"}
+try:
+    SUBSYSTEM_API_TOKENS = json.loads(os.getenv("DMS_SUBSYSTEM_API_TOKENS", "{}"))
+except json.JSONDecodeError:
+    SUBSYSTEM_API_TOKENS = locals().get("SUBSYSTEM_API_TOKENS", {})
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/3.2/howto/deployment/checklist/

@@ -76,6 +76,13 @@
 										<pre>{{ card.content || 'MCP 已返回，但没有可展示的页面内容。请确认页面 MCP 已打开目标页面。' }}</pre>
 									</article>
 								</div>
+								<div v-if="subsystemApiCards(message.cards).length" class="assistant-mcp-results assistant-subsystem-results">
+									<div class="assistant-mcp-results__header"><strong>子系统 API 结果</strong><small>已审核 · GET · 只读</small></div>
+									<article v-for="card in subsystemApiCards(message.cards)" :key="'subsystem-' + (card.id || card.route_code || card.capability_code)" class="assistant-mcp-result">
+										<div class="assistant-mcp-result__title"><div><strong>{{ cardTitle(card) }}</strong><small class="assistant-subsystem-result__meta">{{ card.source || '子系统' }} · {{ card.capability_code || '未标识能力' }}</small></div><el-tag size="small" type="success">只读</el-tag></div>
+										<pre>{{ prettyJson(card.data || card.content || {}) }}</pre>
+									</article>
+								</div>
 								<div v-if="executionCards(message.cards).length" class="assistant-execution-receipts">
 									<div class="assistant-execution-receipts__header"><strong>流程执行回执</strong><small>已记录，可按执行编号追溯</small></div>
 									<article v-for="card in executionCards(message.cards)" :key="`execution-${card.id || card.action_code}`" class="assistant-execution-receipt">
@@ -315,7 +322,7 @@ const activityLabel = computed(() => {
 
 function sleep(milliseconds: number) { return new Promise((resolve) => window.setTimeout(resolve, milliseconds)); }
 function formatTime(value: Date) { return value.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }); }
-function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', page_control: '点', page_data: '数', process_action: '流', process_action_execution: '✓', mcp_result: '页', knowledge_source: '知', knowledge_dataset: '库', knowledge_chat: '聊', knowledge_document: '文', gallery_album: '册', gallery_image: '图' } as Record<string, string>)[kind] || '•'; }
+function cardIcon(kind: string) { return ({ task: '待', app: '系', bulletin: '告', source: '能', draft: '草', supply: '库', requisition: '单', navigation: '↗', page_control: '点', page_data: '数', process_action: '流', process_action_execution: '✓', mcp_result: '页', subsystem_api_result: 'API', knowledge_source: '知', knowledge_dataset: '库', knowledge_chat: '聊', knowledge_document: '文', gallery_album: '册', gallery_image: '图' } as Record<string, string>)[kind] || '•'; }
 function probeStatusType(status: string) { return ({ available: 'success', guarded: 'warning', planned: 'info', blocked: 'danger' } as Record<string, any>)[status] || 'info'; }
 function toolStatusLabel(status?: string) { return ({ completed: '已完成', denied: '已拒绝', failed: '失败', started: '进行中' } as Record<string, string>)[status || ''] || '已处理'; }
 function toolStatusType(status?: string) { return ({ completed: 'success', denied: 'warning', failed: 'danger', started: 'info' } as Record<string, any>)[status || ''] || 'info'; }
@@ -323,6 +330,7 @@ function cardTitle(card: AssistantCard) { return card.title || card.name || card
 function knowledgeCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'knowledge_source'); }
 function executionCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'process_action_execution'); }
 function mcpCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'mcp_result'); }
+function subsystemApiCards(cards?: AssistantCard[]) { return (cards || []).filter((card) => card.kind === 'subsystem_api_result'); }
 function prettyJson(value: unknown) { const text = JSON.stringify(value || {}, null, 2); return text.length > 4000 ? `${text.slice(0, 3997)}...` : text; }
 function formatCitationPosition(position: unknown) { return Array.isArray(position) ? position.join(', ') : String(position || '未返回'); }
 function openKnowledgeSource(card: AssistantCard, fallbackRank?: number) {
@@ -356,6 +364,7 @@ function cardSubtitle(card: AssistantCard) {
 	if (card.kind === 'process_action') return `${card.action_kind || '流程动作'} · ${card.risk_level || '需授权'} · ${card.executor_type || '受控执行'}`;
 	if (card.kind === 'process_action_execution') return `${card.status === 'completed' ? '已完成' : card.status || '已记录'} · ${card.executor_type || '受控执行'}`;
 	if (card.kind === 'mcp_result') return `${card.source || '页面 MCP'} · 只读诊断结果`;
+	if (card.kind === 'subsystem_api_result') return [card.source || '子系统', 'GET 只读结果'].join(' · ');
 	if (card.kind === 'knowledge_dataset') {
 		const documentCount = card.metadata?.document_count ?? card.metadata?.doc_count;
 		return `${card.catalog_type || '知识库'} · ${documentCount !== undefined ? `${documentCount} 个文档 · ` : ''}${card.description || '点击后限定范围检索'}`;
@@ -641,6 +650,7 @@ onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(hea
 .assistant-mcp-results { display: grid; gap: 8px; margin-top: 10px; padding: 12px 13px; border: 1px solid #d9e4f5; border-radius: 12px; background: #f8fbff; }
 .assistant-mcp-results__header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }.assistant-mcp-results__header strong { color: var(--el-text-color-primary); font-size: 12px; }.assistant-mcp-results__header small { color: var(--el-text-color-secondary); font-size: 10px; }
 .assistant-mcp-result { border-top: 1px solid #e3ebf7; }.assistant-mcp-result__title { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; color: var(--el-text-color-primary); font-size: 11px; }.assistant-mcp-result pre { max-height: 360px; margin: 7px 0 0; padding: 10px; overflow: auto; border-radius: 8px; background: #fff; color: var(--el-text-color-regular); font: 11px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.assistant-subsystem-results { border-color: #dcefe6; background: #f7fcf9; }.assistant-subsystem-result__meta { display: block; margin-top: 3px; color: var(--el-text-color-secondary); font-size: 10px; font-weight: 400; }
 .assistant-action-plan { margin-top: 10px; padding: 13px 14px; border: 1px solid #f0d8a8; border-radius: 12px; background: #fffaf0; color: var(--el-text-color-primary); }
 .assistant-action-plan__header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .assistant-action-plan__title { margin-top: 9px; font-size: 13px; font-weight: 700; }

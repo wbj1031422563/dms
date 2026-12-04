@@ -4,7 +4,7 @@ import { Session } from '/@/utils/storage';
 import type { AgentRun, AgentRunEvent } from '/@/api/agentRuntime';
 
 export interface AssistantCard {
-	kind: 'task' | 'app' | 'bulletin' | 'source' | 'draft' | 'probe' | 'supply' | 'requisition' | 'navigation' | 'page_control' | 'page_data' | 'process_action' | 'process_action_execution' | 'mcp_result' | 'knowledge_source' | 'knowledge_dataset' | 'knowledge_chat' | 'knowledge_document' | 'gallery_album' | 'gallery_image';
+	kind: 'task' | 'app' | 'bulletin' | 'source' | 'draft' | 'probe' | 'supply' | 'requisition' | 'navigation' | 'page_control' | 'page_data' | 'process_action' | 'process_action_execution' | 'mcp_result' | 'subsystem_api_result' | 'knowledge_source' | 'knowledge_dataset' | 'knowledge_chat' | 'knowledge_document' | 'gallery_album' | 'gallery_image';
 	[key: string]: any;
 }
 

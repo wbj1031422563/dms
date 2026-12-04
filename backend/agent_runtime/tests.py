@@ -12,6 +12,7 @@ from business_flow.modules.office_supplies.models import OfficeSupply, OfficeSup
 from agent_registry.models import McpServer, McpTool, ProcessAction, ProcessActionGrant
 from dvadmin.gallery.models import GalleryAlbum, GalleryImage
 from dvadmin.system.models import Dept, Menu, Role, RoleMenuPermission, Users
+from sso_apps.models import SsoAppCapability, SsoAppLink
 
 from .models import AgentEvent, AgentRunStatus
 from .assistant import _classify, plan_assistant_request
@@ -1245,6 +1246,57 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(result.get("intent"), "mcp_readonly_query", response.data)
         self.assertEqual(result["cards"][0]["content"], "状态正常")
         call_tool.assert_called_once()
+
+    @patch("agent_runtime.assistant.call_readonly_capability")
+    @patch("agent_runtime.assistant.select_intent")
+    def test_assistant_executes_a_discovered_readonly_subsystem_api_route(self, select_intent, call_api):
+        app = SsoAppLink.objects.create(
+            name="物资系统",
+            system_code="material-system",
+            url="https://material.example/",
+            api_base_url="https://material.example/api",
+            api_status="available",
+        )
+        capability = SsoAppCapability.objects.create(
+            app=app,
+            code="material.inventory.search",
+            name="库存查询",
+            description="按名称查询耗材库存",
+            path="/api/materials/inventory",
+            input_schema={"keyword": {"type": "string"}},
+            review_status="approved",
+            is_enabled=True,
+        )
+        route_code = f"subsystem.api.{capability.code}"
+        select_intent.return_value = (
+            "subsystem_api_query",
+            {
+                "status": "ok",
+                "intent": "subsystem_api_query",
+                "confidence": 0.96,
+                "route_code": route_code,
+                "tool_arguments": {"keyword": "桌面台笔"},
+                "intent_source": "model",
+            },
+        )
+        call_api.return_value = {
+            "capability_code": capability.code,
+            "system_code": app.system_code,
+            "status_code": 200,
+            "data": {"items": [{"name": "桌面台笔", "quantity": 10}]},
+        }
+        planned = plan_assistant_request("查询物资系统中的桌面台笔", {}, user=self.user)
+        self.assertEqual(planned["intent"], "subsystem_api_query", planned)
+        self.assertEqual(planned["parameters"]["route_code"], route_code)
+
+        self.client.force_authenticate(user=self.user)
+        response = self.client.post("/api/agent-runtime/assistant/", {"message": "查询物资系统中的桌面台笔"}, format="json")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        result = response.data["data"]["result"]
+        self.assertEqual(result.get("intent"), "subsystem_api_query", response.data)
+        self.assertEqual(result["cards"][0]["data"]["items"][0]["quantity"], 10)
+        call_api.assert_called_once_with(self.user, capability.code, {"keyword": "桌面台笔"})
 
     @override_settings(AGENT_PLANNER_ENABLED=False)
     @patch("agent_runtime.assistant.call_registered_mcp_tool")

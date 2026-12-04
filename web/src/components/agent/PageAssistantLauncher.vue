@@ -41,6 +41,11 @@
 										<pre>{{ card.content || '当前页面没有可展示的结构化内容。' }}</pre>
 										<small>只读取当前页面可见内容，不代表后台全量数据</small>
 									</article>
+									<article v-for="card in subsystemApiCards(message.cards)" :key="'subsystem-' + (card.id || card.route_code || card.capability_code)" class="page-assistant__data-card page-assistant__subsystem-card">
+										<strong>{{ card.title || '子系统 API 结果' }}</strong>
+										<pre>{{ prettyJson(card.data || card.content || {}) }}</pre>
+										<small>{{ card.source || '子系统' }} · {{ card.capability_code || '已审核 GET 只读能力' }}</small>
+									</article>
 								</div>
 							<div v-if="message.actions?.length" class="page-assistant__result-actions">
 								<button v-for="action in message.actions" :key="action.key" type="button" @click="openAction(action)">{{ action.title }} <el-icon><ArrowRight /></el-icon></button>
@@ -220,6 +225,15 @@ function pageControlCards(cards?: AssistantCard[]) {
 
 function pageDataCards(cards?: AssistantCard[]) {
 	return (cards || []).filter((card) => card.kind === 'page_data');
+}
+
+function subsystemApiCards(cards?: AssistantCard[]) {
+	return (cards || []).filter((card) => card.kind === 'subsystem_api_result');
+}
+
+function prettyJson(value: unknown) {
+	const text = JSON.stringify(value || {}, null, 2);
+	return text.length > 5000 ? `${text.slice(0, 4997)}...` : text;
 }
 
 function executePageControl(card: AssistantCard) {
@@ -503,6 +517,7 @@ onBeforeUnmount(() => {
 .page-assistant__data-card strong, .page-assistant__data-card small { display: block; padding: 8px 10px 0; }
 .page-assistant__data-card pre { max-height: 180px; margin: 0; padding: 7px 10px; overflow: auto; color: var(--el-text-color-primary); font-size: 11px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
 .page-assistant__data-card small { padding: 0 10px 8px; color: var(--el-text-color-secondary); }
+.page-assistant__subsystem-card { border-color: var(--el-color-success-light-5); background: var(--el-color-success-light-9); }
 .page-assistant__suggestions { display: flex; gap: 6px; padding: 10px 14px 4px; overflow-x: auto; }
 .page-assistant__suggestions button { flex: 0 0 auto; padding: 5px 9px; border: 1px solid var(--el-border-color); border-radius: 999px; background: var(--el-bg-color); color: var(--el-text-color-secondary); cursor: pointer; font-size: 11px; white-space: nowrap; }
 .page-assistant__suggestions button:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); }

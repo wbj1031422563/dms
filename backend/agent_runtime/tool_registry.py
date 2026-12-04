@@ -32,6 +32,7 @@ RUNTIME_TOOL_SPECS = (
     RuntimeToolSpec("ragflow_list_document_chunks", "knowledge_document_preview", "readonly", "mcp_tool", description="只读预览选定 RAGFlow 文档的解析片段和引用位置"),
     RuntimeToolSpec("ragflow_chat_completion", "knowledge_chat_query", "readonly", "mcp_tool", description="通过选定的 RAGFlow 对话助手执行无历史写入的知识问答"),
     RuntimeToolSpec("dms_gallery_search", "gallery_search", "readonly", "domain_service", description="在当前可见的公开图库中搜索相册和图片，并提供安全的图库跳转入口"),
+    RuntimeToolSpec("dms_subsystem_api_readonly", "subsystem_api_query", "readonly", "subsystem_api", description="调用已审核、已启用的子系统 GET 只读 API"),
     RuntimeToolSpec("dms_process_action_catalog", "action_catalog", "readonly", "domain_service", description="查询当前用户已获授权的 Agent 流程动作"),
     RuntimeToolSpec("dms_process_action_execute", "process_action_execute", "confirm", "process_action", description="执行一个已经授权、经过参数校验和确认的流程动作"),
     RuntimeToolSpec(

@@ -142,10 +142,21 @@ DMS 仓库中只保存低敏的接入清单、模板和 `.env.example`，不要�
 4. 输入/输出定义中不能保存密码、Token、Cookie、Authorization 或 API Key；
 5. 新建或修改后的能力默认为草稿，必须“提交审核 → 管理员通过 → 管理员启用”；
 6. 只有“已审核且启用”的能力会出现在 `GET /api/sso_capabilities/catalog/`；
-7. 当前目录接口只提供元数据，不执行目标 API。后续统一执行器仍需解析服务端 API 地址、校验用户和业务权限、处理确认/幂等/超时/审计，并记录流式请求状态。
+7. 满足 `read + GET + 已审核 + 已启用 + 所属系统启用` 的能力，会自动投影为助手只读路由 `subsystem.api.<能力编码>`；助手只接受登记的路由，不接受模型生成的 URL、方法或请求头；
+8. 运行时还会校验服务端主机白名单、HTTPS 策略、用户可见范围、输入字段和响应脱敏。目标系统的 Bearer Token 只能通过服务端环境变量 `DMS_SUBSYSTEM_API_TOKENS` 注入，不能填写在能力登记表或返回给前端；
+9. `DMS_SUBSYSTEM_API_ALLOWED_HOSTS`、`DMS_SUBSYSTEM_API_REQUIRE_HTTPS` 和 `DMS_SUBSYSTEM_API_TIMEOUT_SECONDS` 控制统一调用边界。调用失败会返回安全摘要，并记录在本次 Agent Run 的执行元数据中；当前阶段不执行 POST/PUT/PATCH/DELETE，不自动提交业务动作。
+
+部署环境示例（值按实际子系统替换，Token 不要提交到 Git）：
+
+```env
+DMS_SUBSYSTEM_API_ALLOWED_HOSTS=material.example,oa.example
+DMS_SUBSYSTEM_API_REQUIRE_HTTPS=true
+DMS_SUBSYSTEM_API_TIMEOUT_SECONDS=15
+DMS_SUBSYSTEM_API_TOKENS={"material-system":"server-only-token"}
+```
 
 子系统接入建议按以下顺序：
 
 ```text
-先登记入口和 api_base_url → 先登记只读查询能力 → 完成真实权限校验 → 验证 Agent/MCP 只读调用 → 再登记需确认的业务动作
+先登记入口和 api_base_url → 先登记只读查询能力 → 完成真实权限校验 → 配置服务端主机白名单和凭证 → 验证 Agent 只读调用 → 再登记需确认的业务动作
 ```

@@ -77,6 +77,15 @@ AGENT_RUNTIME_CLEANUP_INTERVAL_SECONDS = float(os.environ.get("DMS_AGENT_RUNTIME
 # ProcessAction REST 出站目标必须显式加入白名单，模型不能动态拼接目标地址。
 AGENT_ACTION_REST_ALLOWED_HOSTS = tuple(item.strip().lower() for item in os.environ.get("DMS_AGENT_ACTION_REST_ALLOWED_HOSTS", "").split(",") if item.strip())
 
+# 已审核子系统只读 API 的服务端出站边界；凭证只通过部署环境注入。
+SUBSYSTEM_API_TIMEOUT_SECONDS = float(os.environ.get("DMS_SUBSYSTEM_API_TIMEOUT_SECONDS", "15"))
+SUBSYSTEM_API_ALLOWED_HOSTS = tuple(item.strip().lower() for item in os.environ.get("DMS_SUBSYSTEM_API_ALLOWED_HOSTS", "").split(",") if item.strip())
+SUBSYSTEM_API_REQUIRE_HTTPS = os.environ.get("DMS_SUBSYSTEM_API_REQUIRE_HTTPS", "false").lower() in {"1", "true", "yes", "on"}
+try:
+    SUBSYSTEM_API_TOKENS = json.loads(os.environ.get("DMS_SUBSYSTEM_API_TOKENS", "{}"))
+except json.JSONDecodeError:
+    SUBSYSTEM_API_TOKENS = {}
+
 # Streamable HTTP MCP client. Secrets are injected by deployment environment only.
 MCP_CLIENT_TIMEOUT_SECONDS = float(os.environ.get("DMS_MCP_CLIENT_TIMEOUT_SECONDS", "20"))
 MCP_INVOCATION_STALE_SECONDS = int(os.environ.get("DMS_MCP_INVOCATION_STALE_SECONDS", "900"))

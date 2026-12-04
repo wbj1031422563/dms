@@ -16,6 +16,8 @@ from .health import normalize_health_url, probe_api_url, probe_health_url
 from .integration_summary import build_sso_integration_summary
 from .adapter_contract import build_data_adapter_contract
 from .target_alignment import build_internal_sso_alignment
+from .capability_executor import SubsystemApiError, call_readonly_capability
+from agent_runtime.route_registry import build_assistant_route_catalog, find_readonly_subsystem_api_route, validate_assistant_route_request
 
 
 class SsoAppRegistrySerializerTests(TestCase):
@@ -794,3 +796,106 @@ class SsoCapabilityRegistryTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(capability.review_status, "draft")
         self.assertFalse(capability.is_enabled)
+
+    @override_settings(
+        SUBSYSTEM_API_ALLOWED_HOSTS=("material.example",),
+        SUBSYSTEM_API_TOKENS={"material-system": "server-only-token"},
+        SUBSYSTEM_API_REQUIRE_HTTPS=True,
+        SUBSYSTEM_API_TIMEOUT_SECONDS=15,
+    )
+    @patch("sso_apps.capability_executor.requests.get")
+    def test_approved_readonly_capability_is_executable_and_redacts_response(self, request_get):
+        self.app.api_base_url = "https://material.example/api"
+        self.app.api_status = "available"
+        self.app.save(update_fields=["api_base_url", "api_status", "update_datetime"])
+        capability = SsoAppCapability.objects.create(
+            app=self.app,
+            code="material.inventory.search",
+            name="查询耗材库存",
+            path="/api/materials/inventory",
+            input_schema={"keyword": {"type": "string"}},
+            output_schema={"items": {"type": "array"}},
+            review_status="approved",
+            is_enabled=True,
+        )
+        response = Mock(status_code=200, content=b"{}", text="")
+        response.json.return_value = {
+            "items": [{"name": "桌面台笔", "quantity": 10}],
+            "access_token": "must-not-leak",
+        }
+        request_get.return_value = response
+
+        result = call_readonly_capability(self.user, capability.code, {"keyword": "桌面台笔"})
+
+        self.assertEqual(result["status_code"], 200)
+        self.assertEqual(result["data"]["items"][0]["quantity"], 10)
+        self.assertEqual(result["data"]["access_token"], "[redacted]")
+        request_get.assert_called_once()
+        call = request_get.call_args
+        self.assertEqual(call.args[0], "https://material.example/api/materials/inventory")
+        self.assertEqual(call.kwargs["params"], {"keyword": "桌面台笔"})
+        self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer server-only-token")
+        self.assertFalse(call.kwargs["allow_redirects"])
+
+    @override_settings(SUBSYSTEM_API_ALLOWED_HOSTS=("other.example",))
+    def test_readonly_capability_rejects_host_outside_server_allowlist(self):
+        self.app.api_base_url = "https://material.example"
+        self.app.api_status = "available"
+        self.app.save(update_fields=["api_base_url", "api_status", "update_datetime"])
+        SsoAppCapability.objects.create(
+            app=self.app,
+            code="material.inventory.search",
+            name="查询耗材库存",
+            path="/api/materials/inventory",
+            review_status="approved",
+            is_enabled=True,
+        )
+
+        with self.assertRaises(SubsystemApiError) as captured:
+            call_readonly_capability(self.user, "material.inventory.search", {})
+
+        self.assertEqual(captured.exception.code, "SUBSYSTEM_API_HOST_DENIED")
+
+    @override_settings(SUBSYSTEM_API_ALLOWED_HOSTS=("material.example",))
+    def test_readonly_capability_rejects_unregistered_query_parameters(self):
+        self.app.api_base_url = "https://material.example"
+        self.app.api_status = "available"
+        self.app.save(update_fields=["api_base_url", "api_status", "update_datetime"])
+        SsoAppCapability.objects.create(
+            app=self.app,
+            code="material.inventory.search",
+            name="查询耗材库存",
+            path="/api/materials/inventory",
+            input_schema={"keyword": {"type": "string"}},
+            review_status="approved",
+            is_enabled=True,
+        )
+
+        with self.assertRaises(SubsystemApiError) as captured:
+            call_readonly_capability(self.user, "material.inventory.search", {"keyword": "桌面台笔", "page": 1})
+
+        self.assertEqual(captured.exception.code, "SUBSYSTEM_API_INPUT_INVALID")
+
+    def test_approved_capability_is_discoverable_as_a_user_scoped_assistant_route(self):
+        self.app.api_status = "available"
+        self.app.save(update_fields=["api_status", "update_datetime"])
+        capability = SsoAppCapability.objects.create(
+            app=self.app,
+            code="material.inventory.search",
+            name="查询耗材库存",
+            description="按名称查询耗材库存",
+            path="/api/materials/inventory",
+            input_schema={"keyword": {"type": "string"}},
+            review_status="approved",
+            is_enabled=True,
+        )
+
+        catalog = build_assistant_route_catalog(self.user, limit=500)
+        route = next(item for item in catalog["routes"] if item.get("code") == f"subsystem.api.{capability.code}")
+        validation = validate_assistant_route_request(self.user, route["code"], policy={"decision": "allow"})
+
+        self.assertEqual(catalog["summary"]["subsystem_api"], 1)
+        self.assertEqual(route["intent"], "subsystem_api_query")
+        self.assertEqual(route["executor_type"], "subsystem_api")
+        self.assertTrue(validation["accepted"])
+        self.assertEqual(find_readonly_subsystem_api_route(self.user, route["code"])[1].id, capability.id)
