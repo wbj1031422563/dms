@@ -52,6 +52,12 @@
 										<small>{{ card.description || '已登记流程动作' }} · {{ card.risk_level || '需确认' }}</small>
 										<el-button size="small" type="warning" plain @click="usePrompt(card.prompt || `生成“${card.title || card.action_code}”的安全执行计划（动作编码：${card.action_code}）`)">生成安全计划</el-button>
 									</article>
+									<article v-if="message.actionPlan?.steps?.length" class="page-assistant__data-card page-assistant__action-plan-card">
+										<div class="page-assistant__action-plan-head"><strong>{{ message.actionPlan.title }}</strong><span>{{ message.actionPlan.requires_confirmation ? '需确认' : '只读' }}</span></div>
+										<ol><li v-for="step in message.actionPlan.steps.slice(0, 5)" :key="step.id">{{ step.label }}</li></ol>
+										<small>{{ actionPlanFieldHint(message.actionPlan) }}</small>
+										<el-button size="small" type="primary" plain @click="openFullAssistantForAction(message.actionPlan)">进入完整助手继续</el-button>
+									</article>
 									<article v-for="card in subsystemApiCards(message.cards)" :key="'subsystem-' + (card.id || card.route_code || card.capability_code)" class="page-assistant__data-card page-assistant__subsystem-card">
 										<strong>{{ card.title || '子系统 API 结果' }}</strong>
 										<pre>{{ prettyJson(card.data || card.content || {}) }}</pre>
@@ -91,13 +97,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ArrowRight, Close, FullScreen, Promotion, VideoPause } from '@element-plus/icons-vue';
-import { sendAssistantMessage, getAssistantRun, heartbeatAgentRun, cancelAgentRun, streamAgentRunEvents, type AssistantCard, type AssistantPageContext } from '/@/api/agentAssistant';
+import { sendAssistantMessage, getAssistantRun, heartbeatAgentRun, cancelAgentRun, streamAgentRunEvents, type AssistantActionPlan, type AssistantCard, type AssistantPageContext } from '/@/api/agentAssistant';
 import type { AgentRunEvent, AgentRunStatus } from '/@/api/agentRuntime';
 import { ensureDynamicRoutes } from '/@/router';
 
 type MiniStatus = AgentRunStatus | 'idle';
 type MiniAction = { key: string; title: string; path: string; query?: Record<string, unknown> };
-type MiniMessage = { id: string; role: 'assistant' | 'user'; content: string; actions?: MiniAction[]; cards?: AssistantCard[] };
+type MiniMessage = { id: string; role: 'assistant' | 'user'; content: string; actions?: MiniAction[]; cards?: AssistantCard[]; actionPlan?: AssistantActionPlan };
 type DockSide = 'none' | 'left' | 'right';
 type AssistantPosition = { left: number; top: number };
 
@@ -244,6 +250,13 @@ function processActionCards(cards?: AssistantCard[]) {
 	return (cards || []).filter((card) => card.kind === 'process_action');
 }
 
+function actionPlanFieldHint(plan?: AssistantActionPlan | null) {
+	if (!plan) return '';
+	const properties = plan.input_schema?.properties;
+	const count = properties && typeof properties === 'object' ? Object.keys(properties).length : 0;
+	return count ? `已识别 ${count} 个参数，请进入完整助手填写并继续预览。` : '当前动作无需额外参数，可在完整助手中继续确认。';
+}
+
 function subsystemApiCards(cards?: AssistantCard[]) {
 	return (cards || []).filter((card) => card.kind === 'subsystem_api_result');
 }
@@ -330,6 +343,7 @@ async function send() {
 			if (!current.content) current.content = finalRun.result?.answer || '运行已结束，但没有返回可展示内容。';
 			const cards = finalRun.result?.cards || [];
 			current.cards = cards;
+			current.actionPlan = finalRun.result?.action_plan;
 			current.actions = extractActions(cards);
 			const pageControlCard = cards.find((card: AssistantCard) => card.kind === 'page_control');
 			if (pageControlCard?.status === 'ready') {
@@ -458,6 +472,12 @@ function openFullAssistant() {
 	void router.push({ path: '/agent-assistant', query: { from: route.path, page: pageTitle.value } });
 }
 
+function openFullAssistantForAction(plan?: AssistantActionPlan | null) {
+	if (!plan) return;
+	panelOpen.value = false;
+	void router.push({ path: '/agent-assistant', query: { from: route.path, page: pageTitle.value, action_code: plan.action_code, action_title: plan.title } });
+}
+
 watch(() => route.path, () => {
 	if (route.path === '/agent-assistant' || route.path === '/login') panelOpen.value = false;
 });
@@ -540,6 +560,11 @@ onBeforeUnmount(() => {
 .page-assistant__capability-list button { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; padding: 5px 7px; border: 0; border-radius: 6px; background: rgb(255 255 255 / 65%); color: var(--el-color-primary); cursor: pointer; line-height: 1.35; text-align: left; }
 .page-assistant__capability-list button:hover { background: rgb(255 255 255 / 95%); }
 .page-assistant__action-card { border-color: var(--el-color-warning-light-5); background: var(--el-color-warning-light-9); }
+.page-assistant__action-plan-card { border-color: var(--el-color-warning-light-5); background: #fffaf0; }
+.page-assistant__action-plan-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px 0; }
+.page-assistant__action-plan-head span { color: var(--el-color-warning); font-size: 10px; }
+.page-assistant__action-plan-card ol { display: grid; gap: 4px; margin: 7px 10px; padding-left: 18px; color: var(--el-text-color-regular); font-size: 10px; line-height: 1.4; }
+.page-assistant__action-plan-card .el-button { margin: 0 10px 9px; }
 .page-assistant__suggestions { display: flex; gap: 6px; padding: 10px 14px 4px; overflow-x: auto; }
 .page-assistant__suggestions button { flex: 0 0 auto; padding: 5px 9px; border: 1px solid var(--el-border-color); border-radius: 999px; background: var(--el-bg-color); color: var(--el-text-color-secondary); cursor: pointer; font-size: 11px; white-space: nowrap; }
 .page-assistant__suggestions button:hover { border-color: var(--el-color-primary-light-5); color: var(--el-color-primary); }

@@ -289,10 +289,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { ArrowLeft, ArrowRight, ChatDotRound, Connection, CopyDocument, Promotion, Refresh, VideoPause } from '@element-plus/icons-vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { AgentRunStalledError, cancelAgentRun, getAssistantRun, heartbeatAgentRun, sendAssistantMessage, streamAgentRunEvents, type AssistantActionPlan, type AssistantCapabilityProbe, type AssistantCard, type AssistantDraftPreview } from '/@/api/agentAssistant';
 import type { AgentRunEvent, AgentRunStatus } from '/@/api/agentRuntime';
 import type { PortalAppLink } from '/@/types/portalWidget';
@@ -301,6 +301,7 @@ import { launchPortalApp } from '/@/views/portalHome/widgets/appLaunch';
 
 type ChatMessage = { id: string; role: 'assistant' | 'user'; content: string; createdAt: Date; cards?: AssistantCard[]; actionPlan?: AssistantActionPlan; draftPreview?: AssistantDraftPreview; capabilityProbe?: AssistantCapabilityProbe; toolCalls?: Array<{ call_id?: string; tool: string; status?: string; duration_ms?: number; upstream_status?: string }>; loading?: boolean };
 
+const route = useRoute();
 const router = useRouter();
 const draft = ref('');
 const sessionId = ref('');
@@ -694,6 +695,13 @@ function clearKnowledgeScope() {
 	knowledgeScope.value = null;
 	ElMessage.info('已清除知识库、文档和对话助手范围，后续检索将使用默认范围');
 }
+
+onMounted(() => {
+	const actionCode = String(route.query.action_code || '').trim();
+	if (!actionCode) return;
+	const actionTitle = String(route.query.action_title || actionCode).trim();
+	draft.value = `生成“${actionTitle}”的安全执行计划（动作编码：${actionCode}）`;
+});
 
 onBeforeUnmount(() => { abortController.value?.abort(); window.clearInterval(heartbeatTimer); });
 </script>
