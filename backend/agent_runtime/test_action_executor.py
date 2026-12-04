@@ -96,25 +96,29 @@ class ProcessActionExecutorTests(TestCase):
 
         class Response:
             status_code = 200
-            content = json.dumps({"ticket": "T-1"}).encode("utf-8")
+            content = json.dumps({"ticket": "T-1", "access_token": "must-not-leak"}).encode("utf-8")
             text = content.decode("utf-8")
 
             @staticmethod
             def json():
-                return {"ticket": "T-1"}
+                return {"ticket": "T-1", "access_token": "must-not-leak"}
 
         request.return_value = Response()
         result = execute_process_action(
             self.user,
             action.action_code,
-            {"subject": "测试"},
+            {"subject": "测试", "password": "input-secret"},
             confirmation_phrase="确认执行演示动作",
             idempotency_key="rest-1",
         )
-        self.assertEqual(result["execution"]["output"], {"ticket": "T-1"})
+        self.assertEqual(result["execution"]["output"], {"ticket": "T-1", "access_token": "[redacted]"})
+        execution = AgentActionExecution.objects.get(action_code=action.action_code, idempotency_key="rest-1")
+        self.assertEqual(execution.input_payload["password"], "[redacted]")
         self.assertEqual(request.call_args.args[0], "POST")
         self.assertEqual(request.call_args.args[1], "https://api.example.test/submit")
-        self.assertEqual(request.call_args.kwargs["json"], {"subject": "测试"})
+        self.assertEqual(request.call_args.kwargs["json"], {"subject": "测试", "password": "input-secret"})
+        self.assertFalse(request.call_args.kwargs["allow_redirects"])
+        self.assertEqual(request.call_args.kwargs["timeout"], 20)
 
     @override_settings(
         AGENT_ACTION_REST_ROUTES={"tests.rest_action_unconfigured": {"method": "POST", "url": "https://api.example.test/submit"}},

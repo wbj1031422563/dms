@@ -173,13 +173,39 @@ def _action_descriptor(action, authorization: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _bounded_redacted_value(value: Any, *, depth: int = 0) -> Any:
+    """Keep action audit/assistant payloads bounded and redact common secrets."""
+    if depth > 5:
+        return "[value depth truncated]"
+    sensitive = {"password", "secret", "token", "authorization", "cookie", "api_key", "apikey"}
+    if isinstance(value, dict):
+        result = {}
+        for key, item in list(value.items())[:100]:
+            normalized = str(key).strip().lower().replace("-", "_")
+            if normalized in sensitive or any(word in normalized for word in ("password", "secret", "token", "authorization", "cookie")):
+                result[str(key)] = "[redacted]"
+            else:
+                result[str(key)] = _bounded_redacted_value(item, depth=depth + 1)
+        if len(value) > 100:
+            result["_truncated"] = True
+        return result
+    if isinstance(value, list):
+        result = [_bounded_redacted_value(item, depth=depth + 1) for item in value[:100]]
+        if len(value) > 100:
+            result.append("[collection truncated]")
+        return result
+    if isinstance(value, str):
+        return value[:6000]
+    return value
+
+
 def _safe_output(value: Any) -> dict[str, Any]:
     if isinstance(value, dict):
-        output = value
+        output = _bounded_redacted_value(value)
     elif isinstance(value, list):
-        output = {"items": value}
+        output = {"items": _bounded_redacted_value(value)}
     else:
-        output = {"value": value}
+        output = {"value": _bounded_redacted_value(value)}
     try:
         json.dumps(output, ensure_ascii=False)
     except (TypeError, ValueError) as exc:
@@ -254,13 +280,19 @@ def _rest_route(action, payload: dict[str, Any], user, execution_id: str) -> Any
     if isinstance(configured_headers, dict):
         headers.update({str(key): str(value) for key, value in configured_headers.items()})
     try:
+        configured_timeout = max(float(getattr(settings, "AGENT_ACTION_REST_TIMEOUT_SECONDS", 20)), 1)
+        route_timeout = max(float(route.get("timeout_seconds") or configured_timeout), 1)
+    except (TypeError, ValueError) as exc:
+        raise ActionExecutionError("ACTION_ROUTE_INVALID", "REST 动作超时配置不是有效数字。") from exc
+    try:
         response = requests.request(
             method,
             route_url,
             params=payload if method == "GET" else None,
             json=payload if method != "GET" else None,
             headers=headers,
-            timeout=float(route.get("timeout_seconds") or getattr(settings, "AGENT_ACTION_REST_TIMEOUT_SECONDS", 20)),
+            allow_redirects=False,
+            timeout=min(route_timeout, configured_timeout),
         )
     except requests.RequestException as exc:
         raise ActionExecutionError("ACTION_ROUTE_UNAVAILABLE", "REST 动作目标暂时不可用。") from exc
@@ -356,12 +388,13 @@ def execute_process_action(
     if not authorization.get("allowed"):
         raise ActionExecutionError("ACTION_NOT_AUTHORIZED", authorization.get("reason") or "当前用户未获得动作授权。", action=descriptor)
     payload = input_payload if isinstance(input_payload, dict) else {}
+    safe_payload = _safe_output(payload)
     validate_action_payload(action.input_schema or {}, payload)
     if dry_run:
         return {
             "status": "preview",
             "action": descriptor,
-            "input": payload,
+            "input": safe_payload,
             "requires_confirmation": action.risk_level != "readonly",
             "confirmation_policy": action.confirmation_policy or {},
             "dry_run": True,
@@ -401,7 +434,7 @@ def execute_process_action(
             risk_level=action.risk_level,
             status=AgentActionExecutionStatus.RUNNING,
             idempotency_key=key,
-            input_payload=payload,
+            input_payload=safe_payload,
             started_at=now,
         )
     _emit_action_event(run, "action.execution.started", {"execution_id": str(execution.execution_id), "action_code": action.action_code, "executor_type": action.executor_type})
