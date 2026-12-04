@@ -1,0 +1,863 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-04T22:52:40.893361",
+  "source": "Django database, read-only and redacted",
+  "purpose": "DMS control-plane inventory for deployment review; not an import dump",
+  "mcp_servers": [
+    {
+      "server_code": "dms.portal.readonly",
+      "name": "DMS 门户只读 MCP",
+      "transport": "streamable_http",
+      "auth_mode": "iam",
+      "status": "testing",
+      "health_status": "unknown"
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "name": "离线文档只读 MCP",
+      "transport": "streamable_http",
+      "auth_mode": "api_key",
+      "status": "active",
+      "health_status": "healthy"
+    },
+    {
+      "server_code": "page.browser_use",
+      "name": "Browser Use 页面兜底 MCP",
+      "transport": "streamable_http",
+      "auth_mode": "api_key",
+      "status": "active",
+      "health_status": "healthy"
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "name": "Chrome DevTools 页面诊断 MCP",
+      "transport": "streamable_http",
+      "auth_mode": "api_key",
+      "status": "active",
+      "health_status": "healthy"
+    },
+    {
+      "server_code": "page.playwright",
+      "name": "Playwright 页面识别 MCP",
+      "transport": "streamable_http",
+      "auth_mode": "api_key",
+      "status": "active",
+      "health_status": "healthy"
+    },
+    {
+      "server_code": "ragflow.knowledge.readonly",
+      "name": "RAGFlow 知识只读 MCP",
+      "transport": "streamable_http",
+      "auth_mode": "token",
+      "status": "active",
+      "health_status": "healthy"
+    }
+  ],
+  "mcp_tools": [
+    {
+      "server_code": "dms.portal.readonly",
+      "tool_code": "dms_capability_probe",
+      "name": "Agent 能力探测",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "dms.portal.readonly",
+      "tool_code": "dms_office_supply_catalog_lookup",
+      "name": "耗材目录查询",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "dms.portal.readonly",
+      "tool_code": "dms_office_supply_requisition_list",
+      "name": "耗材申请查询",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "dms.portal.readonly",
+      "tool_code": "dms_portal_search",
+      "name": "门户内容查询",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "dms.portal.readonly",
+      "tool_code": "dms_source_registry_list",
+      "name": "统一能力目录查询",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "dms.portal.readonly",
+      "tool_code": "dms_task_center_list",
+      "name": "任务中心查询",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "append_file",
+      "name": "Append File",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "copy_file",
+      "name": "Copy File",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "create_directory",
+      "name": "Create Directory",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "directory_tree",
+      "name": "Directory Tree",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "edit_file",
+      "name": "Edit File",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "get_file_info",
+      "name": "Get File Info",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "list_allowed_directories",
+      "name": "List Allowed Directories",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "list_directory",
+      "name": "List Directory",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "list_directory_with_sizes",
+      "name": "List Directory with Sizes",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "move_file",
+      "name": "Move File",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "read_file",
+      "name": "Read File (Deprecated)",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "read_media_file",
+      "name": "Read Media File",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "read_multiple_files",
+      "name": "Read Multiple Files",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "read_text_file",
+      "name": "Read Text File",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "search_files",
+      "name": "Search Files",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "offline.filesystem.readonly",
+      "tool_code": "write_file",
+      "name": "Write File",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.browser_use",
+      "tool_code": "browser_exec",
+      "name": "browser_exec",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.browser_use",
+      "tool_code": "browser_screenshot",
+      "name": "browser_screenshot",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "click",
+      "name": "click",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "close_page",
+      "name": "close_page",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "drag",
+      "name": "drag",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "emulate",
+      "name": "emulate",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "fill",
+      "name": "fill",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "fill_form",
+      "name": "fill_form",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "get_console_message",
+      "name": "get_console_message",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "get_css_styles",
+      "name": "get_css_styles",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "get_network_request",
+      "name": "get_network_request",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "handle_dialog",
+      "name": "handle_dialog",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "hover",
+      "name": "hover",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "lighthouse_audit",
+      "name": "lighthouse_audit",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "list_console_messages",
+      "name": "list_console_messages",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "list_network_requests",
+      "name": "list_network_requests",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "list_pages",
+      "name": "list_pages",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "navigate_page",
+      "name": "navigate_page",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "new_page",
+      "name": "new_page",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "performance_analyze_insight",
+      "name": "performance_analyze_insight",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "performance_start_trace",
+      "name": "performance_start_trace",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "performance_stop_trace",
+      "name": "performance_stop_trace",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "press_key",
+      "name": "press_key",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "resize_page",
+      "name": "resize_page",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "screencast_start",
+      "name": "screencast_start",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "screencast_stop",
+      "name": "screencast_stop",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "select_page",
+      "name": "select_page",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "take_heapsnapshot",
+      "name": "take_heapsnapshot",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "take_screenshot",
+      "name": "take_screenshot",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "take_snapshot",
+      "name": "take_snapshot",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "type_text",
+      "name": "type_text",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "upload_file",
+      "name": "upload_file",
+      "risk_level": "confirm",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.chrome_devtools",
+      "tool_code": "wait_for",
+      "name": "wait_for",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_click",
+      "name": "browser_click",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_close",
+      "name": "browser_close",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_console_messages",
+      "name": "browser_console_messages",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_drag",
+      "name": "browser_drag",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_drop",
+      "name": "browser_drop",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_emulate_media",
+      "name": "browser_emulate_media",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_evaluate",
+      "name": "browser_evaluate",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_file_upload",
+      "name": "browser_file_upload",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_fill_form",
+      "name": "browser_fill_form",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_find",
+      "name": "browser_find",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_handle_dialog",
+      "name": "browser_handle_dialog",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_hover",
+      "name": "browser_hover",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_navigate",
+      "name": "browser_navigate",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_navigate_back",
+      "name": "browser_navigate_back",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_network_request",
+      "name": "browser_network_request",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_network_requests",
+      "name": "browser_network_requests",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_press_key",
+      "name": "browser_press_key",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_resize",
+      "name": "browser_resize",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_run_code_unsafe",
+      "name": "browser_run_code_unsafe",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_select_option",
+      "name": "browser_select_option",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_snapshot",
+      "name": "browser_snapshot",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_tabs",
+      "name": "browser_tabs",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_take_screenshot",
+      "name": "browser_take_screenshot",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_type",
+      "name": "browser_type",
+      "risk_level": "write",
+      "status": "enabled",
+      "allow_agent": false
+    },
+    {
+      "server_code": "page.playwright",
+      "tool_code": "browser_wait_for",
+      "name": "browser_wait_for",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "ragflow.knowledge.readonly",
+      "tool_code": "ragflow_chat_completion",
+      "name": "RAGFlow 对话助手问答",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "ragflow.knowledge.readonly",
+      "tool_code": "ragflow_list_chats",
+      "name": "ragflow_list_chats",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "ragflow.knowledge.readonly",
+      "tool_code": "ragflow_list_datasets",
+      "name": "ragflow_list_datasets",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "ragflow.knowledge.readonly",
+      "tool_code": "ragflow_list_document_chunks",
+      "name": "RAGFlow 文档片段预览",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "ragflow.knowledge.readonly",
+      "tool_code": "ragflow_list_documents",
+      "name": "RAGFlow 文档目录",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    },
+    {
+      "server_code": "ragflow.knowledge.readonly",
+      "tool_code": "ragflow_retrieval",
+      "name": "ragflow_retrieval",
+      "risk_level": "readonly",
+      "status": "enabled",
+      "allow_agent": true
+    }
+  ],
+  "agents": [
+    {
+      "code": "dms.portal.assistant",
+      "name": "DMS 门户助手",
+      "scene": "portal.assistant",
+      "status": "published",
+      "route_code": "portal.assistant.v1",
+      "route_version": "1",
+      "provider": "internal-dms-policy-runtime",
+      "stream_protocol": "internal",
+      "default_timeout_seconds": 120,
+      "is_enabled": true
+    }
+  ],
+  "process_actions": [
+    {
+      "action_code": "office_supply.requisition.draft.create",
+      "name": "耗材领用申请创建草稿",
+      "scene": "office_supply",
+      "system_code": "office_supply",
+      "flow_code": "office_supply.requisition",
+      "action_kind": "draft",
+      "status": "published",
+      "risk_level": "confirm",
+      "executor_type": "domain_service",
+      "route_code": "office_supply.requisition.draft.create",
+      "route_version": "1",
+      "allow_agent": true,
+      "idempotent": false,
+      "is_enabled": true
+    },
+    {
+      "action_code": "office_supply.requisition.start",
+      "name": "耗材领用申请发起",
+      "scene": "office_supply",
+      "system_code": "office_supply",
+      "flow_code": "office_supply.requisition",
+      "action_kind": "start",
+      "status": "published",
+      "risk_level": "confirm",
+      "executor_type": "domain_service",
+      "route_code": "office_supply.requisition.start",
+      "route_version": "1",
+      "allow_agent": true,
+      "idempotent": true,
+      "is_enabled": true
+    },
+    {
+      "action_code": "office_supply.requisition.submit",
+      "name": "耗材领用申请提交",
+      "scene": "office_supply",
+      "system_code": "office_supply",
+      "flow_code": "office_supply.requisition",
+      "action_kind": "submit",
+      "status": "published",
+      "risk_level": "write",
+      "executor_type": "domain_service",
+      "route_code": "office_supply.requisition.submit",
+      "route_version": "1",
+      "allow_agent": true,
+      "idempotent": false,
+      "is_enabled": true
+    }
+  ],
+  "authorization_summary": [
+    {
+      "action_code": "office_supply.requisition.draft.create",
+      "grant_count": 1,
+      "by_subject_type": {
+        "all": 1
+      },
+      "by_effect": {
+        "allow": 1
+      }
+    },
+    {
+      "action_code": "office_supply.requisition.start",
+      "grant_count": 1,
+      "by_subject_type": {
+        "all": 1
+      },
+      "by_effect": {
+        "allow": 1
+      }
+    },
+    {
+      "action_code": "office_supply.requisition.submit",
+      "grant_count": 1,
+      "by_subject_type": {
+        "all": 1
+      },
+      "by_effect": {
+        "allow": 1
+      }
+    }
+  ],
+  "counts": {
+    "agent_definition": 1,
+    "mcp_server": 6,
+    "mcp_tool": 86,
+    "mcp_invocation": 17,
+    "process_action": 3,
+    "process_action_grant": 3,
+    "agent_runtime_session": 119,
+    "agent_runtime_run": 236,
+    "agent_runtime_event": 2576,
+    "agent_action_execution": 3
+  },
+  "missing_tables": [],
+  "redaction": [
+    "credentials, API keys, bearer tokens and passwords",
+    "MCP endpoint URLs and private host information",
+    "users, owners, roles, departments and grant subject identifiers",
+    "Agent session messages, runtime results and MCP request/response payloads",
+    "input/output schemas, executor references and confirmation phrases",
+    "uploaded files, logs and business records"
+  ]
+}

@@ -13,8 +13,9 @@
 | 启动编排 | `docker-compose*.yml`、`docker_env/`、`mcp_gateway/Dockerfile` | 默认服务、AI overlay、MinIO 和离线部署配置 |
 | 数据库结构 | `backend/**/migrations/`、`backend/**/sql/` | 通过迁移和补充脚本复现结构 |
 | MCP 注册命令 | `backend/agent_registry/management/commands/` | 新设备登记外部 MCP、RAGFlow 和页面 MCP |
+| 控制面导出命令 | `backend/agent_registry/management/commands/export_control_plane_manifest.py` | 只读生成脱敏的 Agent/MCP/流程动作清单 |
 | 部署与切换文档 | `docs/agent-runtime/`、`docs/database/`、`docs/CentOS7离线Docker部署指南.md` | 环境变量、令牌、离线包和恢复顺序 |
-| 脱敏运行记录 | `docs/database/dms-control-plane-inventory-20261203.json` | 仅记录控制面摘要和数量，不含业务正文 |
+| 脱敏运行记录 | `docs/database/dms-control-plane-inventory-*.json` | 仅记录控制面摘要和数量，不含业务正文 |
 
 ## 不应同步到公共或普通代码仓库
 
@@ -39,3 +40,4 @@
 3. 执行迁移和菜单/能力初始化命令。
 4. 在智能能力中心重新探测 MCP，确认工具状态和授权。
 5. 用测试账号验证只读查询、流程预览、确认写入和审计回执。
+6. 如需记录当前环境控制面状态，执行 `python manage.py export_control_plane_manifest --output <脱敏清单路径>`；该文件只用于核对，不可替代数据库迁移或备份恢复。
