@@ -89,6 +89,7 @@ except json.JSONDecodeError:
 # Streamable HTTP MCP client. Secrets are injected by deployment environment only.
 MCP_CLIENT_TIMEOUT_SECONDS = float(os.environ.get("DMS_MCP_CLIENT_TIMEOUT_SECONDS", "20"))
 MCP_INVOCATION_STALE_SECONDS = int(os.environ.get("DMS_MCP_INVOCATION_STALE_SECONDS", "900"))
+AGENT_RUNTIME_STALE_SECONDS = int(os.environ.get("DMS_AGENT_RUNTIME_STALE_SECONDS", str(MCP_INVOCATION_STALE_SECONDS)))
 MCP_CLIENT_REQUIRE_HTTPS = os.environ.get("DMS_MCP_CLIENT_REQUIRE_HTTPS", "false").lower() in {"1", "true", "yes", "on"}
 MCP_CLIENT_ALLOWED_HOSTS = tuple(item.strip().lower() for item in os.environ.get("DMS_MCP_CLIENT_ALLOWED_HOSTS", "").split(",") if item.strip())
 MCP_CLIENT_ORIGIN = os.environ.get("DMS_MCP_CLIENT_ORIGIN", "")

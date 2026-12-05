@@ -27,6 +27,8 @@ from .services import (
     create_run,
     heartbeat_run,
     reclaim_expired_runs,
+    run_is_stale,
+    runtime_stale_seconds,
     serialize_event,
     start_run,
     transition_run,
@@ -108,6 +110,20 @@ class AgentRuntimeServiceTests(TestCase):
         run.refresh_from_db()
         self.assertEqual(run.status, AgentRunStatus.INTERRUPTED)
         self.assertEqual(run.termination_reason, "timeout")
+
+    def test_run_stale_detection_uses_lease_or_heartbeat(self):
+        now = timezone.now()
+        run = create_run(owner=self.user, scene="portal.search")
+        self.assertFalse(run_is_stale(run, now=now, stale_seconds=60))
+
+        run.last_heartbeat_at = now - timedelta(seconds=61)
+        run.save(update_fields=["last_heartbeat_at", "update_datetime"])
+        self.assertTrue(run_is_stale(run, now=now, stale_seconds=60))
+
+        run.last_heartbeat_at = now
+        run.lease_expires_at = now - timedelta(seconds=1)
+        run.save(update_fields=["last_heartbeat_at", "lease_expires_at", "update_datetime"])
+        self.assertTrue(run_is_stale(run, now=now, stale_seconds=60))
 
     def test_cleanup_agent_runtime_command_reclaims_expired_runs(self):
         run = create_run(owner=self.user, scene="portal.search", deadline_seconds=1)
@@ -198,6 +214,12 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual(monitor.data["data"]["items"][0]["owner"]["username"], self.user.username)
         self.assertEqual(monitor.data["data"]["summary"]["active"], 1)
         self.assertEqual(monitor.data["data"]["summary"]["overdue"], 0)
+
+        run.last_heartbeat_at = timezone.now() - timedelta(seconds=runtime_stale_seconds() + 1)
+        run.save(update_fields=["last_heartbeat_at", "update_datetime"])
+        stale_monitor = self.client.get("/api/agent-runtime/runs/monitor/", {"status": "queued", "scene": "portal.assistant"})
+        self.assertEqual(stale_monitor.data["data"]["summary"]["stale"], 1)
+        self.assertTrue(stale_monitor.data["data"]["items"][0]["is_stale"])
 
         cancelled = self.client.post(
             f"/api/agent-runtime/runs/{run.run_id}/admin-cancel/",

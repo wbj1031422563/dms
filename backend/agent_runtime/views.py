@@ -28,6 +28,8 @@ from .services import (
     heartbeat_run,
     serialize_event,
     serialize_run,
+    run_is_stale,
+    runtime_stale_seconds,
     start_run,
     transition_run,
 )
@@ -231,6 +233,7 @@ class AgentRunMonitorView(APIView):
             deadline_at__isnull=False,
             deadline_at__lte=now,
         ).count()
+        stale_count = sum(1 for run in queryset.filter(status__in=(AgentRunStatus.QUEUED, AgentRunStatus.RUNNING)) if run_is_stale(run, now=now))
         items = []
         for run in queryset[: values["limit"]]:
             item = serialize_run(run)
@@ -244,6 +247,7 @@ class AgentRunMonitorView(APIView):
                 and run.deadline_at
                 and run.deadline_at <= now
             )
+            item["is_stale"] = run_is_stale(run, now=now)
             items.append(item)
         return DetailResponse(
             data={
@@ -254,6 +258,8 @@ class AgentRunMonitorView(APIView):
                     "active": active_count,
                     "failed": status_counts.get(AgentRunStatus.FAILED, 0),
                     "overdue": overdue_count,
+                    "stale": stale_count,
+                    "stale_seconds": runtime_stale_seconds(),
                     "by_status": status_counts,
                 },
                 "query": {"status": values["status"], "scene": values["scene"], "trace_id": values["trace_id"], "limit": values["limit"]},
@@ -552,24 +558,28 @@ class AgentRuntimeDiagnosticsView(APIView):
 
         try:
             now = timezone.now()
-            active_runs = AgentRun.objects.filter(status__in=(AgentRunStatus.QUEUED, AgentRunStatus.RUNNING)).count()
+            active_queryset = AgentRun.objects.filter(status__in=(AgentRunStatus.QUEUED, AgentRunStatus.RUNNING))
+            active_runs = active_queryset.count()
             failed_runs = AgentRun.objects.filter(status=AgentRunStatus.FAILED).count()
             overdue_runs = AgentRun.objects.filter(
                 status__in=(AgentRunStatus.QUEUED, AgentRunStatus.RUNNING),
                 deadline_at__isnull=False,
                 deadline_at__lte=now,
             ).count()
-            run_status = "warning" if overdue_runs else "healthy"
+            stale_runs = sum(1 for run in active_queryset.only("status", "last_heartbeat_at", "lease_expires_at") if run_is_stale(run, now=now))
+            run_status = "warning" if overdue_runs or stale_runs else "healthy"
             run_detail = "有运行中的 Agent 任务。" if active_runs else "当前没有悬挂中的 Agent 任务。"
             if overdue_runs:
                 run_detail = f"有 {overdue_runs} 个运行已超过截止时间，等待回收或人工处理。"
+            elif stale_runs:
+                run_detail = f"有 {stale_runs} 个运行超过心跳/租约阈值，建议执行回收任务或人工检查。"
             checks.append(
                 _diagnostic_check(
                     "runtime",
                     "Agent Runtime",
                     run_status,
                     run_detail,
-                    {"active_runs": active_runs, "failed_runs": failed_runs, "overdue_runs": overdue_runs},
+                    {"active_runs": active_runs, "failed_runs": failed_runs, "overdue_runs": overdue_runs, "stale_runs": stale_runs, "stale_seconds": runtime_stale_seconds()},
                 )
             )
         except Exception:

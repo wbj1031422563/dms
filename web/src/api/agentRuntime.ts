@@ -22,6 +22,7 @@ export interface AgentRun {
 	result: Record<string, unknown>;
 	owner?: { id: number; name: string; username?: string };
 	is_overdue?: boolean;
+	is_stale?: boolean;
 }
 
 export interface AgentRunEvent {
@@ -176,7 +177,7 @@ export function getAgentRun(runId: string) {
 
 export function getAgentRunMonitor(params: { status?: string; scene?: string; trace_id?: string; limit?: number; notifyError?: boolean } = {}) {
 	const { notifyError = true, ...query } = params;
-	return request<{ data: { total: number; items: AgentRun[]; summary: { total: number; active: number; failed: number; overdue: number; by_status: Record<string, number> }; query: { status: string; scene: string; trace_id: string; limit: number } } }>({
+	return request<{ data: { total: number; items: AgentRun[]; summary: { total: number; active: number; failed: number; overdue: number; stale: number; stale_seconds: number; by_status: Record<string, number> }; query: { status: string; scene: string; trace_id: string; limit: number } } }>({
 		url: '/api/agent-runtime/runs/monitor/',
 		method: 'get',
 		params: query,

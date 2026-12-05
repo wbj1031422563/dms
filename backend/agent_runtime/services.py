@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 import uuid
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Max, Q
 from django.utils import timezone
@@ -15,6 +16,36 @@ TERMINAL_STATUSES = {
     AgentRunStatus.INTERRUPTED,
     AgentRunStatus.FAILED,
 }
+
+
+def runtime_stale_seconds() -> int:
+    """Return the shared heartbeat age threshold used by runtime monitoring.
+
+    The MCP audit timeout is the existing deployment-level default.  Keeping
+    the fallback here means older environments get the same behavior without
+    requiring a new setting, while deployments can opt into a dedicated
+    ``DMS_AGENT_RUNTIME_STALE_SECONDS`` value later.
+    """
+    value = getattr(settings, "AGENT_RUNTIME_STALE_SECONDS", None)
+    if value is None:
+        value = getattr(settings, "MCP_INVOCATION_STALE_SECONDS", 900)
+    try:
+        return max(int(value), 1)
+    except (TypeError, ValueError):
+        return 900
+
+
+def run_is_stale(run: AgentRun, *, now=None, stale_seconds: int | None = None) -> bool:
+    """Whether an active run has lost its lease or heartbeat."""
+    if run.status not in (AgentRunStatus.QUEUED, AgentRunStatus.RUNNING):
+        return False
+    now = now or _now()
+    if run.lease_expires_at and run.lease_expires_at <= now:
+        return True
+    heartbeat = run.last_heartbeat_at
+    if heartbeat and heartbeat <= now - timedelta(seconds=stale_seconds or runtime_stale_seconds()):
+        return True
+    return False
 ALLOWED_TRANSITIONS = {
     AgentRunStatus.QUEUED: {AgentRunStatus.RUNNING, AgentRunStatus.INTERRUPTED, AgentRunStatus.FAILED},
     AgentRunStatus.RUNNING: {AgentRunStatus.COMPLETED, AgentRunStatus.INTERRUPTED, AgentRunStatus.FAILED},
@@ -226,6 +257,7 @@ def reclaim_expired_runs(*, now=None) -> int:
 
 
 def serialize_run(run: AgentRun) -> dict:
+    now = _now()
     return {
         "run_id": str(run.run_id),
         "session_id": str(run.session.session_id) if run.session else None,
@@ -244,6 +276,7 @@ def serialize_run(run: AgentRun) -> dict:
         "termination_reason": run.termination_reason,
         "error_code": run.error_code,
         "result": run.result or {},
+        "is_stale": run_is_stale(run, now=now),
     }
 
 

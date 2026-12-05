@@ -164,6 +164,7 @@
 							<div><span>排队 / 运行</span><strong class="is-warning">{{ runSummary.active }}</strong></div>
 							<div><span>失败</span><strong class="is-danger">{{ runSummary.failed }}</strong></div>
 							<div><span>已超时</span><strong class="is-danger">{{ runSummary.overdue }}</strong></div>
+							<div><span>待回收</span><strong :class="{ 'is-danger': runSummary.stale }">{{ runSummary.stale }}</strong><small>心跳/租约失效</small></div>
 						</div>
 						<div class="agent-center__run-filters">
 							<el-select v-model="runStatusFilter" clearable placeholder="全部状态" @change="loadRuns"><el-option label="排队中" value="queued" /><el-option label="运行中" value="running" /><el-option label="已完成" value="completed" /><el-option label="已中断" value="interrupted" /><el-option label="已失败" value="failed" /></el-select>
@@ -173,7 +174,7 @@
 						</div>
 						<el-empty v-if="!runs.length" description="暂无匹配的 Agent Runtime 运行" :image-size="72" />
 						<el-table v-else :data="runs" border class="agent-center__executions" size="small" @row-click="openRunDetail">
-							<el-table-column label="状态" width="110"><template #default="{ row }"><el-tag size="small" :type="executionStatusType(row.status)">{{ executionStatusLabel(row.status) }}{{ row.is_overdue ? ' · 超时' : '' }}</el-tag></template></el-table-column>
+							<el-table-column label="状态" width="130"><template #default="{ row }"><el-tag size="small" :type="executionStatusType(row.status)">{{ executionStatusLabel(row.status) }}{{ row.is_overdue ? ' · 超时' : row.is_stale ? ' · 待回收' : '' }}</el-tag></template></el-table-column>
 							<el-table-column label="运行" min-width="250"><template #default="{ row }"><strong>{{ row.title || row.scene }}</strong><small>{{ row.run_id }}</small></template></el-table-column>
 							<el-table-column label="所属用户" width="150"><template #default="{ row }">{{ row.owner?.name || '—' }}<small>{{ row.owner?.username || '' }}</small></template></el-table-column>
 							<el-table-column label="路由 / 场景" min-width="220"><template #default="{ row }"><code>{{ row.route?.code || '—' }}</code><small>{{ row.scene }}</small></template></el-table-column>
@@ -679,7 +680,7 @@ const runsLoading = ref(false);
 const runStatusFilter = ref('');
 const runSceneFilter = ref('');
 const runTraceFilter = ref('');
-const runSummary = reactive({ total: 0, active: 0, failed: 0, overdue: 0, by_status: {} as Record<string, number> });
+const runSummary = reactive({ total: 0, active: 0, failed: 0, overdue: 0, stale: 0, stale_seconds: 0, by_status: {} as Record<string, number> });
 const runDetail = ref<AgentRun | null>(null);
 const runEvents = ref<AgentRunEvent[]>([]);
 const runEventsLoading = ref(false);
@@ -969,12 +970,12 @@ async function loadRuns() {
 	try {
 		const response = await getAgentRunMonitor({ status: runStatusFilter.value || undefined, scene: runSceneFilter.value.trim() || undefined, trace_id: runTraceFilter.value.trim() || undefined, limit: 100, notifyError: false });
 		runs.value = response.data?.items || [];
-		Object.assign(runSummary, response.data?.summary || { total: 0, active: 0, failed: 0, overdue: 0, by_status: {} });
+		Object.assign(runSummary, response.data?.summary || { total: 0, active: 0, failed: 0, overdue: 0, stale: 0, stale_seconds: 0, by_status: {} });
 		lastRunRefreshAt.value = new Date().toISOString();
 		clearOptionalEndpointWarning('runs');
 	} catch (error: any) {
 		runs.value = [];
-		Object.assign(runSummary, { total: 0, active: 0, failed: 0, overdue: 0, by_status: {} });
+		Object.assign(runSummary, { total: 0, active: 0, failed: 0, overdue: 0, stale: 0, stale_seconds: 0, by_status: {} });
 		setOptionalEndpointWarning('runs', 'Agent 运行监控', error);
 	} finally { runsLoading.value = false; }
 }

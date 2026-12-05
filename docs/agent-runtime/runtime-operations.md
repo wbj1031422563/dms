@@ -13,6 +13,8 @@ python manage.py cleanup_agent_runtime --stale-seconds 900
 - `AgentRun` 处于 queued/running，但已经超过 `deadline_at` 或 `lease_expires_at` 的运行，转为 `interrupted`，原因记录为 `timeout`；
 - `McpInvocation` 处于 running 且超过 `DMS_MCP_INVOCATION_STALE_SECONDS` 的调用审计，转为 `timeout`，错误码为 `MCP_AUDIT_STALE`。
 
+运行监控还会按 `DMS_AGENT_RUNTIME_STALE_SECONDS`（默认沿用 `DMS_MCP_INVOCATION_STALE_SECONDS`）判断最近心跳是否失效。心跳失效或租约已过期的活动运行会标记为“待回收”，但只读监控不会直接修改数据库；实际回收仍由统一任务执行。
+
 默认只读检查可以直接作为计划任务运行。生产环境建议先观察 `--dry-run` 输出，再按分钟或更长周期调度正式回收。回收不会删除运行、事件或审计记录，只会补全终态和回收时间。
 
 ## 调度建议
@@ -66,7 +68,7 @@ GET  /api/agent-runtime/runs/monitor/?status=running&scene=portal.assistant
 POST /api/agent-runtime/runs/{run_id}/admin-cancel/
 ```
 
-监控接口只允许智能能力管理员查看全量运行，返回运行人、路由、截止时间、是否超时和错误码；普通用户不会因为该接口获得其他用户的运行详情。管理员中断会复用 `AgentRun` 状态迁移，并写入 `run.interrupted` 事件，清理任务仍由统一回收命令兜底。
+监控接口只允许智能能力管理员查看全量运行，返回运行人、路由、截止时间、是否超时、是否待回收和错误码；普通用户不会因为该接口获得其他用户的运行详情。管理员中断会复用 `AgentRun` 状态迁移，并写入 `run.interrupted` 事件，清理任务仍由统一回收命令兜底。
 
 ## 上游流式协议归一化
 
@@ -88,4 +90,5 @@ MCP 调用默认对只读工具允许 1 次瞬时故障重试，采用 250ms 起
 - MCP 调用的 `status`、`error_code`、`duration_ms`；
 - `MCP_AUDIT_STALE` 数量和连续增长情况；
 - `deadline_at` 与 `lease_expires_at` 过期数量；
+- Agent Runtime 心跳失效/待回收数量，以及 `DMS_AGENT_RUNTIME_STALE_SECONDS` 配置；
 - 同一 `request_id`、`run_id` 的事件是否能按 `seq` 连续读取。
