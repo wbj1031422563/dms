@@ -15,7 +15,7 @@ from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 from agent_runtime.models import AgentRun
 from sso_apps.capability_catalog import build_capability_catalog_summary
 
-from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant
+from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant, ProcessActionGrantAudit
 from sso_apps.models import SsoAppCapabilityInvocation
 from .mcp_client import McpClientError, call_registered_mcp_tool, mcp_circuit_status, probe_mcp_server
 from .management.commands.check_control_plane_manifest import build_sync_plan, compare_manifest
@@ -27,6 +27,7 @@ from .serializers import (
     McpInvocationSerializer,
     McpToolSerializer,
     ProcessActionGrantSerializer,
+    ProcessActionGrantAuditSerializer,
     ProcessActionSerializer,
 )
 
@@ -43,6 +44,40 @@ def _action_serializer(action):
     data = ProcessActionSerializer(action).data
     data["grants"] = ProcessActionGrantSerializer(action.grants.all(), many=True).data
     return data
+
+
+def _grant_snapshot(grant):
+    return {
+        "action_code": grant.action.action_code if grant.action_id and grant.action else "",
+        "action_name": grant.action.name if grant.action_id and grant.action else "",
+        "subject_type": grant.subject_type,
+        "subject_key": grant.subject_key,
+        "effect": grant.effect,
+        "scope": grant.scope or {},
+        "status": grant.status,
+        "expires_at": grant.expires_at.isoformat() if grant.expires_at else None,
+        "description": grant.description or "",
+    }
+
+
+def _record_grant_audit(grant, actor, event, before=None):
+    snapshot = _grant_snapshot(grant)
+    before = before or {}
+    changes = {
+        field: {"before": before.get(field), "after": snapshot.get(field)}
+        for field in ("subject_type", "subject_key", "effect", "scope", "status", "expires_at", "description")
+        if field in before and before.get(field) != snapshot.get(field)
+    }
+    ProcessActionGrantAudit.objects.create(
+        action=grant.action if grant.action_id else None,
+        grant=grant,
+        creator=actor,
+        event=event,
+        status_before=str(before.get("status") or ""),
+        status_after=grant.status,
+        changes=changes,
+        snapshot=snapshot,
+    )
 
 
 def _remote_tool_policy(remote_tool):
@@ -517,6 +552,7 @@ class ProcessActionGrantCollectionView(APIView):
         if not serializer.is_valid():
             return ErrorResponse(msg=str(serializer.errors), code=4000, status=400)
         grant = serializer.save(action=action, creator=request.user)
+        _record_grant_audit(grant, request.user, "created")
         return DetailResponse(data=ProcessActionGrantSerializer(grant).data, msg="流程动作授权已保存")
 
 
@@ -525,13 +561,41 @@ class ProcessActionGrantDetailView(APIView):
 
     def patch(self, request, pk):
         grant = get_object_or_404(ProcessActionGrant, pk=pk)
+        before = _grant_snapshot(grant)
         serializer = ProcessActionGrantSerializer(grant, data=request.data, partial=True)
         if not serializer.is_valid():
             return ErrorResponse(msg=str(serializer.errors), code=4000, status=400)
-        return DetailResponse(data=ProcessActionGrantSerializer(serializer.save()).data, msg="流程动作授权已更新")
+        updated = serializer.save()
+        event = "enabled" if before.get("status") != updated.status and updated.status == "enabled" else "disabled" if before.get("status") != updated.status else "updated"
+        _record_grant_audit(updated, request.user, event, before)
+        return DetailResponse(data=ProcessActionGrantSerializer(updated).data, msg="流程动作授权已更新")
 
     def delete(self, request, pk):
         grant = get_object_or_404(ProcessActionGrant, pk=pk)
+        before = _grant_snapshot(grant)
         grant.status = "disabled"
         grant.save(update_fields=("status", "update_datetime"))
+        _record_grant_audit(grant, request.user, "disabled", before)
         return DetailResponse(data=ProcessActionGrantSerializer(grant).data, msg="流程动作授权已停用")
+
+
+class ProcessActionGrantAuditCollectionView(APIView):
+    permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
+
+    def get(self, request):
+        try:
+            limit = min(max(int(request.query_params.get("limit", 100)), 1), 200)
+        except (TypeError, ValueError):
+            limit = 100
+        queryset = ProcessActionGrantAudit.objects.select_related("action", "grant", "creator").order_by("-id")
+        grant_id = str(request.query_params.get("grant_id") or "").strip()
+        action_id = str(request.query_params.get("action_id") or "").strip()
+        event = str(request.query_params.get("event") or "").strip()
+        if grant_id.isdigit():
+            queryset = queryset.filter(grant_id=int(grant_id))
+        if action_id.isdigit():
+            queryset = queryset.filter(action_id=int(action_id))
+        if event:
+            queryset = queryset.filter(event=event)
+        items = list(queryset[:limit])
+        return DetailResponse(data={"items": ProcessActionGrantAuditSerializer(items, many=True).data, "count": len(items), "limit": limit})

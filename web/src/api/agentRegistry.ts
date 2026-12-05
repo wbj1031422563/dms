@@ -105,6 +105,22 @@ export interface ProcessActionGrant {
 	description?: string;
 }
 
+export interface ProcessActionGrantAudit {
+	id: number;
+	action_id?: number | null;
+	action_code?: string | null;
+	action_name?: string | null;
+	grant_id?: number | null;
+	event: 'created' | 'updated' | 'enabled' | 'disabled';
+	event_label: string;
+	status_before: string;
+	status_after: string;
+	changes: Record<string, unknown>;
+	snapshot: Record<string, unknown>;
+	actor_name: string;
+	create_datetime: string;
+}
+
 export interface ProcessAction {
 	id: number;
 	action_code: string;
@@ -274,6 +290,10 @@ export function disableProcessActionGrant(grantId: number) {
 /** 更新流程动作授权的状态、说明和有效期。 */
 export function updateProcessActionGrant(grantId: number, data: Record<string, unknown>) {
 	return request<{ data: ProcessActionGrant }>({ url: `/api/agent-registry/process-action-grants/${grantId}/`, method: 'patch', data });
+}
+
+export function getProcessActionGrantAudits(params: { grant_id?: number; action_id?: number; event?: string; limit?: number } = {}) {
+	return request<{ data: { items: ProcessActionGrantAudit[]; count: number; limit: number } }>({ url: '/api/agent-registry/process-action-grant-audits/', method: 'get', params });
 }
 
 /** 读取本地角色和部门，用于流程动作授权主体选择；不触发 IAM 同步。 */

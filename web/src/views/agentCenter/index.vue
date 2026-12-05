@@ -329,6 +329,7 @@
 										<el-checkbox :model-value="selectedGrantIds.includes(grant.id)" @click.stop @change="toggleGrantSelection(grant.id, $event)" />
 										<el-tag size="small" effect="plain" :type="grantTagType(grant)">{{ grant.effect === 'allow' ? '允许' : '禁止' }} · {{ grant.subject_label }} {{ grant.subject_key }} · {{ grantStatusLabel(grant) }}</el-tag>
 										<el-button link type="primary" size="small" @click.stop="openGrantEditDialog(action, grant)">编辑</el-button>
+						<el-button link type="info" size="small" @click.stop="openGrantAuditDialog(grant)">审计</el-button>
 										<el-button v-if="grant.status === 'enabled'" link type="danger" size="small" @click.stop="disableGrant(grant)">停用</el-button>
 									</div>
 									<span v-if="!action.grants?.length" class="agent-center__grant-empty">暂无授权</span>
@@ -438,6 +439,22 @@
 				<el-form-item label="说明"><el-input v-model="grantForm.description" type="textarea" :rows="2" /></el-form-item>
 			</el-form>
 			<template #footer><el-button @click="grantDialogVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="submitGrant">{{ grantForm.id ? '保存修改' : '保存授权' }}</el-button></template>
+		</el-dialog>
+
+		<el-dialog v-model="grantAuditDialogVisible" title="流程动作授权审计" width="760px" destroy-on-close>
+			<el-alert v-if="grantAuditGrant" type="info" :closable="false" show-icon>
+				{{ grantAuditGrant.subject_label }} {{ grantAuditGrant.subject_key }} · {{ grantAuditGrant.effect === 'allow' ? '允许' : '禁止' }}
+			</el-alert>
+			<el-skeleton v-if="grantAuditLoading" :rows="4" animated />
+			<el-empty v-else-if="!grantAudits.length" description="暂无授权变更记录" :image-size="64" />
+			<el-timeline v-else class="agent-center__grant-audit-timeline">
+				<el-timeline-item v-for="audit in grantAudits" :key="audit.id" :timestamp="formatTime(audit.create_datetime)" :type="grantAuditType(audit.event)" placement="top">
+					<div class="agent-center__grant-audit-head"><strong>{{ audit.event_label }}</strong><span>{{ audit.actor_name }}</span></div>
+					<div class="agent-center__grant-audit-status">{{ audit.status_before || '—' }} → {{ audit.status_after || '—' }}</div>
+					<pre v-if="Object.keys(audit.changes || {}).length">{{ prettyJson(audit.changes) }}</pre>
+				</el-timeline-item>
+			</el-timeline>
+			<template #footer><el-button @click="grantAuditDialogVisible = false">关闭</el-button></template>
 		</el-dialog>
 
 		<el-dialog v-model="toolPolicyDialogVisible" title="编辑 MCP 工具策略" width="520px" destroy-on-close>
@@ -561,7 +578,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, disableProcessActionGrant, getAgentRegistryCatalog, getControlPlaneStatus, getMcpInvocations, getProcessActionAuthorizationOptions, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, updateProcessActionGrant, type AgentDefinition, type ControlPlaneStatus, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type ProcessActionGrant, type SubsystemApiInvocation } from '/@/api/agentRegistry';
+import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, disableProcessActionGrant, getAgentRegistryCatalog, getControlPlaneStatus, getMcpInvocations, getProcessActionAuthorizationOptions, getProcessActionGrantAudits, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, updateProcessActionGrant, type AgentDefinition, type ControlPlaneStatus, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type ProcessActionGrant, type ProcessActionGrantAudit, type SubsystemApiInvocation } from '/@/api/agentRegistry';
 import { cancelAgentRunAsAdmin, executeAgentAction, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAssistantRouteCatalog, getAgentRuntimeDiagnostics, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AssistantRoute, type AgentRuntimeDiagnostics, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
@@ -628,6 +645,10 @@ const agentDialogVisible = ref(false);
 const serverDialogVisible = ref(false);
 const actionDialogVisible = ref(false);
 const grantDialogVisible = ref(false);
+const grantAuditDialogVisible = ref(false);
+const grantAuditLoading = ref(false);
+const grantAuditGrant = ref<ProcessActionGrant | null>(null);
+const grantAudits = ref<ProcessActionGrantAudit[]>([]);
 const toolPolicyDialogVisible = ref(false);
 const toolPolicySaving = ref(false);
 const toolInvokeDialogVisible = ref(false);
@@ -1027,12 +1048,28 @@ function handleGrantDeptChange(value: number | string | null) {
 function isGrantExpired(grant: ProcessActionGrant) { return Boolean(grant.expires_at && new Date(grant.expires_at).getTime() <= Date.now()); }
 function grantStatusLabel(grant: ProcessActionGrant) { if (grant.status === 'disabled') return '已停用'; return isGrantExpired(grant) ? '已过期' : '生效中'; }
 function grantTagType(grant: ProcessActionGrant) { if (grant.status === 'disabled' || isGrantExpired(grant)) return 'info'; return grant.effect === 'allow' ? 'success' : 'danger'; }
+function grantAuditType(event: ProcessActionGrantAudit['event']) { return event === 'created' || event === 'enabled' ? 'success' : event === 'disabled' ? 'warning' : 'primary'; }
 function formatGrantDateTime(value?: string | null) {
 	if (!value) return null;
 	const date = new Date(value);
 	if (Number.isNaN(date.getTime())) return null;
 	const pad = (part: number) => String(part).padStart(2, '0');
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+async function openGrantAuditDialog(grant: ProcessActionGrant) {
+	grantAuditGrant.value = grant;
+	grantAudits.value = [];
+	grantAuditDialogVisible.value = true;
+	grantAuditLoading.value = true;
+	try {
+		const response = await getProcessActionGrantAudits({ grant_id: grant.id, limit: 100 });
+		grantAudits.value = response.data?.items || [];
+	} catch (error: any) {
+		ElMessage.error(error?.msg || '授权审计记录加载失败');
+	} finally {
+		grantAuditLoading.value = false;
+	}
 }
 
 async function disableGrant(grant: ProcessActionGrant) {
@@ -1293,6 +1330,11 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__grant-row .el-checkbox { flex: 0 0 auto; margin-right: 0; }
 .agent-center__grant-row .el-tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-center__grant-empty { color: var(--el-text-color-placeholder); font-size: 12px; }
+.agent-center__grant-audit-timeline { max-height: 460px; margin-top: 18px; overflow-y: auto; }
+.agent-center__grant-audit-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.agent-center__grant-audit-head span, .agent-center__grant-audit-status { color: var(--el-text-color-secondary); font-size: 12px; }
+.agent-center__grant-audit-status { margin-top: 5px; }
+.agent-center__grant-audit-timeline pre { max-height: 180px; margin: 8px 0 0; padding: 8px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 6px; background: var(--el-fill-color-lighter); color: var(--el-text-color-secondary); font-family: Consolas, monospace; font-size: 11px; white-space: pre-wrap; word-break: break-word; }
 .agent-center__action-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__server-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__tools { display: grid; gap: 8px; }

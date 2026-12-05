@@ -25,7 +25,7 @@ from .mcp_client import (
     mcp_circuit_status,
     probe_mcp_server,
 )
-from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant
+from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant, ProcessActionGrantAudit
 
 
 class AgentRegistryApiTests(TestCase):
@@ -681,6 +681,14 @@ class AgentRegistryApiTests(TestCase):
         self.assertEqual(restore.data["data"]["status"], "enabled")
         self.assertEqual(restore.data["data"]["description"], "临时恢复")
         self.assertTrue(authorize_process_action(self.user, "vehicle.request.submit")["allowed"])
+
+        audits = self.client.get(
+            f"/api/agent-registry/process-action-grant-audits/?grant_id={grant.data['data']['id']}"
+        )
+        self.assertEqual(audits.status_code, 200, audits.data)
+        self.assertEqual(audits.data["data"]["count"], 3)
+        self.assertEqual([item["event"] for item in audits.data["data"]["items"]], ["enabled", "disabled", "created"])
+        self.assertEqual(ProcessActionGrantAudit.objects.filter(grant_id=grant.data["data"]["id"]).count(), 3)
 
         deny = self.client.post(
             f"/api/agent-registry/process-actions/{action_id}/grants/",

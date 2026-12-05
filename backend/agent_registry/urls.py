@@ -17,6 +17,7 @@ from .views import (
     ProcessActionDetailView,
     ProcessActionGrantCollectionView,
     ProcessActionGrantDetailView,
+    ProcessActionGrantAuditCollectionView,
 )
 
 
@@ -37,4 +38,5 @@ urlpatterns = [
     path("api/agent-registry/process-actions/<int:pk>/", ProcessActionDetailView.as_view(), name="agent-registry-process-action-detail"),
     path("api/agent-registry/process-actions/<int:action_id>/grants/", ProcessActionGrantCollectionView.as_view(), name="agent-registry-process-action-grants"),
     path("api/agent-registry/process-action-grants/<int:pk>/", ProcessActionGrantDetailView.as_view(), name="agent-registry-process-action-grant-detail"),
+    path("api/agent-registry/process-action-grant-audits/", ProcessActionGrantAuditCollectionView.as_view(), name="agent-registry-process-action-grant-audits"),
 ]

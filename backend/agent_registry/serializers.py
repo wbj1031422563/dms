@@ -2,7 +2,7 @@ import re
 
 from rest_framework import serializers
 
-from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant
+from .models import AgentDefinition, McpInvocation, McpServer, McpTool, ProcessAction, ProcessActionGrant, ProcessActionGrantAudit
 
 
 CODE_PATTERN = re.compile(r"^[a-z][a-z0-9._-]{2,63}$")
@@ -126,6 +126,31 @@ class ProcessActionGrantSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError("用户、角色和部门授权必须填写主体标识")
         return value
+
+
+class ProcessActionGrantAuditSerializer(serializers.ModelSerializer):
+    action_id = serializers.IntegerField(source="action.id", read_only=True)
+    action_code = serializers.CharField(source="action.action_code", read_only=True, allow_null=True)
+    action_name = serializers.CharField(source="action.name", read_only=True, allow_null=True)
+    grant_id = serializers.IntegerField(source="grant.id", read_only=True, allow_null=True)
+    actor_name = serializers.SerializerMethodField()
+    event_label = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProcessActionGrantAudit
+        fields = (
+            "id", "action_id", "action_code", "action_name", "grant_id", "event", "event_label",
+            "status_before", "status_after", "changes", "snapshot", "actor_name", "create_datetime",
+        )
+        read_only_fields = fields
+
+    def get_actor_name(self, obj):
+        if not obj.creator_id or not obj.creator:
+            return "系统"
+        return getattr(obj.creator, "name", None) or getattr(obj.creator, "username", None) or str(obj.creator_id)
+
+    def get_event_label(self, obj):
+        return dict(ProcessActionGrantAudit.EVENT_CHOICES).get(obj.event, obj.event)
 
 
 class ProcessActionSerializer(serializers.ModelSerializer):

@@ -293,3 +293,44 @@ class ProcessActionGrant(CoreModel):
                 name="process_action_grant_unique",
             ),
         ]
+
+
+class ProcessActionGrantAudit(CoreModel):
+    """Immutable history for every administrator change to a process grant."""
+
+    EVENT_CHOICES = (
+        ("created", "新增"),
+        ("updated", "编辑"),
+        ("enabled", "启用"),
+        ("disabled", "停用"),
+    )
+
+    action = models.ForeignKey(
+        ProcessAction,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        db_constraint=False,
+        related_name="grant_audits",
+        verbose_name="流程动作",
+    )
+    grant = models.ForeignKey(
+        ProcessActionGrant,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        db_constraint=False,
+        related_name="audits",
+        verbose_name="流程动作授权",
+    )
+    event = models.CharField(max_length=16, choices=EVENT_CHOICES, db_index=True, verbose_name="变更事件")
+    status_before = models.CharField(max_length=16, blank=True, default="", verbose_name="变更前状态")
+    status_after = models.CharField(max_length=16, blank=True, default="", verbose_name="变更后状态")
+    changes = models.JSONField(default=dict, blank=True, verbose_name="变更内容")
+    snapshot = models.JSONField(default=dict, blank=True, verbose_name="授权快照")
+
+    class Meta:
+        db_table = table_prefix + "process_action_grant_audit"
+        verbose_name = "流程动作授权审计"
+        verbose_name_plural = verbose_name
+        ordering = ("-create_datetime", "-id")
