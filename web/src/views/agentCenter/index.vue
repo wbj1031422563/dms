@@ -296,8 +296,23 @@
 							<el-button type="success" plain @click="openActionDialog">登记流程动作</el-button>
 						</div>
 						<el-empty v-if="!actions.length" description="还没有登记流程动作" :image-size="72" />
-						<div v-else class="agent-center__grid">
-							<article v-for="action in actions" :key="action.id" class="agent-center__item">
+						<div v-else class="agent-center__grant-management">
+							<div class="agent-center__grant-overview">
+								<div><span>生效中</span><strong>{{ grantOverview.enabled }}</strong></div>
+								<div><span>已过期</span><strong class="is-warning">{{ grantOverview.expired }}</strong></div>
+								<div><span>已停用</span><strong class="is-muted">{{ grantOverview.disabled }}</strong></div>
+								<div><span>无生效授权</span><strong class="is-danger">{{ grantOverview.ungrantedActions }}</strong></div>
+							</div>
+							<div class="agent-center__grant-filters">
+								<el-input v-model="actionGrantSearch" clearable placeholder="搜索动作名称、标识或子系统" />
+								<el-select v-model="actionGrantFilter" placeholder="授权状态">
+									<el-option label="全部动作" value="all" /><el-option label="有生效授权" value="enabled" /><el-option label="含已过期授权" value="expired" /><el-option label="含已停用授权" value="disabled" /><el-option label="无生效授权" value="ungranted" />
+								</el-select>
+								<span>显示 {{ filteredActions.length }} / {{ actions.length }} 个动作</span>
+							</div>
+							<el-empty v-if="!filteredActions.length" description="没有匹配的流程动作或授权状态" :image-size="64" />
+							<div v-else class="agent-center__grid">
+							<article v-for="action in filteredActions" :key="action.id" class="agent-center__item">
 								<div class="agent-center__item-head">
 									<div><h3>{{ action.name }}</h3><code>{{ action.action_code }}</code></div>
 									<el-tag :type="statusType(action.status)" size="small">{{ statusLabel(action.status) }}</el-tag>
@@ -315,6 +330,7 @@
 								</div>
 								<div class="agent-center__action-footer"><span>确认：{{ action.confirmation_policy?.phrase || '按策略确认' }}</span><div><el-button v-if="action.status === 'published' && action.is_enabled" link type="success" @click="openActionPreview(action)">动作预检</el-button><el-button link type="primary" @click="openGrantDialog(action)">添加授权</el-button></div></div>
 							</article>
+							</div>
 						</div>
 					</el-tab-pane>
 
@@ -537,7 +553,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, disableProcessActionGrant, getAgentRegistryCatalog, getControlPlaneStatus, getMcpInvocations, getProcessActionAuthorizationOptions, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, updateProcessActionGrant, type AgentDefinition, type ControlPlaneStatus, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type ProcessActionGrant, type SubsystemApiInvocation } from '/@/api/agentRegistry';
@@ -570,6 +586,8 @@ const routesLoading = ref(false);
 const servers = ref<McpServer[]>([]);
 const tools = ref<McpTool[]>([]);
 const actions = ref<ProcessAction[]>([]);
+const actionGrantSearch = ref('');
+const actionGrantFilter = ref('all');
 const executions = ref<AgentActionExecution[]>([]);
 const runs = ref<AgentRun[]>([]);
 const mcpInvocations = ref<McpInvocation[]>([]);
@@ -639,6 +657,30 @@ const summaryCards = [
 	{ key: 'published_actions', label: '已发布动作', hint: '可授权调用' },
 	{ key: 'running_runs', label: '运行中', hint: 'Agent Runtime 任务' },
 ] as const;
+
+function isGrantExpiredForFilter(grant: ProcessActionGrant) { return Boolean(grant.expires_at && new Date(grant.expires_at).getTime() <= Date.now()); }
+function isGrantEffectiveForFilter(grant: ProcessActionGrant) { return grant.status === 'enabled' && !isGrantExpiredForFilter(grant); }
+const grantOverview = computed(() => actions.value.reduce((result, action) => {
+	const grants = action.grants || [];
+	result.enabled += grants.filter(isGrantEffectiveForFilter).length;
+	result.expired += grants.filter((grant) => grant.status === 'enabled' && isGrantExpiredForFilter(grant)).length;
+	result.disabled += grants.filter((grant) => grant.status === 'disabled').length;
+	if (!grants.some(isGrantEffectiveForFilter)) result.ungrantedActions += 1;
+	return result;
+}, { enabled: 0, expired: 0, disabled: 0, ungrantedActions: 0 }));
+const filteredActions = computed(() => {
+	const query = actionGrantSearch.value.trim().toLowerCase();
+	return actions.value.filter((action) => {
+		const matchesQuery = !query || [action.name, action.action_code, action.system_code, action.flow_code].some((value) => String(value || '').toLowerCase().includes(query));
+		if (!matchesQuery) return false;
+		const grants = action.grants || [];
+		if (actionGrantFilter.value === 'enabled') return grants.some(isGrantEffectiveForFilter);
+		if (actionGrantFilter.value === 'expired') return grants.some((grant) => grant.status === 'enabled' && isGrantExpiredForFilter(grant));
+		if (actionGrantFilter.value === 'disabled') return grants.some((grant) => grant.status === 'disabled');
+		if (actionGrantFilter.value === 'ungranted') return !grants.some(isGrantEffectiveForFilter);
+		return true;
+	});
+});
 
 function statusLabel(status: string) { return ({ draft: '草稿', testing: '测试中', published: '已发布', active: '已启用', disabled: '已停用' } as Record<string, string>)[status] || status; }
 function statusType(status: string) { return status === 'published' || status === 'active' ? 'success' : status === 'disabled' ? 'info' : status === 'testing' ? 'warning' : ''; }
@@ -1173,6 +1215,18 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__tabbar h2 { margin: 0; color: var(--el-text-color-primary); font-size: 18px; }
 .agent-center__refresh-note { display: block; margin-top: 6px; color: var(--el-text-color-placeholder); font-size: 11px; }
 .agent-center__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.agent-center__grant-management { display: grid; gap: 14px; }
+.agent-center__grant-overview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.agent-center__grant-overview > div { padding: 11px 13px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }
+.agent-center__grant-overview span { display: block; color: var(--el-text-color-secondary); font-size: 12px; }
+.agent-center__grant-overview strong { display: block; margin-top: 5px; color: var(--el-color-success); font-size: 20px; }
+.agent-center__grant-overview strong.is-warning { color: var(--el-color-warning); }
+.agent-center__grant-overview strong.is-muted { color: var(--el-text-color-secondary); }
+.agent-center__grant-overview strong.is-danger { color: var(--el-color-danger); }
+.agent-center__grant-filters { display: flex; align-items: center; gap: 10px; }
+.agent-center__grant-filters .el-input { max-width: 330px; }
+.agent-center__grant-filters .el-select { width: 170px; }
+.agent-center__grant-filters > span { color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__item { min-width: 0; padding: 16px; border: 1px solid var(--el-border-color-lighter); border-radius: 12px; background: var(--el-fill-color-lighter); }
 .agent-center__item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .agent-center__item h3 { margin: 0 0 6px; color: var(--el-text-color-primary); font-size: 16px; }
@@ -1232,6 +1286,6 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__full { width: 100%; }
 @media (max-width: 1100px) { .agent-center__diagnostics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .agent-center__control-plane-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1000px) { .agent-center__summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions, .agent-center__diagnostics-actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid, .agent-center__run-summary, .agent-center__diagnostics-grid, .agent-center__control-plane-summary { grid-template-columns: 1fr; } .agent-center__control-plane-issue { grid-template-columns: auto 1fr; } .agent-center__control-plane-issue code, .agent-center__control-plane-issue span { grid-column: 1 / -1; } .agent-center__run-filters { align-items: stretch; flex-direction: column; } .agent-center__run-filters .el-select, .agent-center__run-filters .el-input { width: 100%; max-width: none; } }
+@media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions, .agent-center__diagnostics-actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid, .agent-center__run-summary, .agent-center__diagnostics-grid, .agent-center__control-plane-summary, .agent-center__grant-overview { grid-template-columns: 1fr; } .agent-center__control-plane-issue { grid-template-columns: auto 1fr; } .agent-center__control-plane-issue code, .agent-center__control-plane-issue span { grid-column: 1 / -1; } .agent-center__run-filters, .agent-center__grant-filters { align-items: stretch; flex-direction: column; } .agent-center__run-filters .el-select, .agent-center__run-filters .el-input, .agent-center__grant-filters .el-select, .agent-center__grant-filters .el-input { width: 100%; max-width: none; } .agent-center__grant-filters > span { align-self: flex-start; } }
 @media (max-width: 480px) { .agent-center__summary { grid-template-columns: 1fr 1fr; } .agent-center__summary-card:last-child { grid-column: 1 / -1; } .agent-center h1 { font-size: 25px; } .agent-center__tool-row { align-items: flex-start; flex-direction: column; } .agent-center__execution-detail-grid, .agent-center__invoke-grid { grid-template-columns: 1fr; } }
 </style>
