@@ -271,6 +271,11 @@ export function disableProcessActionGrant(grantId: number) {
 	return request<{ data: ProcessActionGrant }>({ url: `/api/agent-registry/process-action-grants/${grantId}/`, method: 'delete' });
 }
 
+/** 更新流程动作授权的状态、说明和有效期。 */
+export function updateProcessActionGrant(grantId: number, data: Record<string, unknown>) {
+	return request<{ data: ProcessActionGrant }>({ url: `/api/agent-registry/process-action-grants/${grantId}/`, method: 'patch', data });
+}
+
 /** 读取本地角色和部门，用于流程动作授权主体选择；不触发 IAM 同步。 */
 export function getProcessActionAuthorizationOptions() {
 	return Promise.all([

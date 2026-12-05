@@ -672,6 +672,16 @@ class AgentRegistryApiTests(TestCase):
         self.assertEqual(disable.data["data"]["status"], "disabled")
         self.assertFalse(authorize_process_action(self.user, "vehicle.request.submit")["allowed"])
 
+        restore = self.client.patch(
+            f"/api/agent-registry/process-action-grants/{grant.data['data']['id']}/",
+            {"status": "enabled", "expires_at": "2030-01-01 00:00:00", "description": "临时恢复"},
+            format="json",
+        )
+        self.assertEqual(restore.status_code, 200, restore.data)
+        self.assertEqual(restore.data["data"]["status"], "enabled")
+        self.assertEqual(restore.data["data"]["description"], "临时恢复")
+        self.assertTrue(authorize_process_action(self.user, "vehicle.request.submit")["allowed"])
+
         deny = self.client.post(
             f"/api/agent-registry/process-actions/{action_id}/grants/",
             {"subject_type": "user", "subject_key": str(self.user.id), "effect": "deny"},

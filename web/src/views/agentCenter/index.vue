@@ -307,7 +307,8 @@
 								<div class="agent-center__tool-tags"><el-tag size="small" :type="riskType(action.risk_level)">{{ riskLabel(action.risk_level) }}</el-tag><el-tag size="small" type="info">{{ executorLabel(action.executor_type) }}</el-tag><el-tag v-if="action.agent_name" size="small" type="success">Agent：{{ action.agent_name }}</el-tag><el-tag v-if="action.mcp_tool_name" size="small" type="warning">MCP：{{ action.mcp_tool_name }}</el-tag><el-tag v-else-if="action.allow_agent" size="small" type="success">Agent 可调用</el-tag></div>
 								<div class="agent-center__grant-tags">
 									<div v-for="grant in action.grants" :key="grant.id" class="agent-center__grant-row">
-										<el-tag size="small" effect="plain" :type="grant.status === 'enabled' ? (grant.effect === 'allow' ? 'success' : 'danger') : 'info'">{{ grant.effect === 'allow' ? '允许' : '禁止' }} · {{ grant.subject_label }} {{ grant.subject_key }} · {{ grantStatusLabel(grant.status) }}</el-tag>
+										<el-tag size="small" effect="plain" :type="grantTagType(grant)">{{ grant.effect === 'allow' ? '允许' : '禁止' }} · {{ grant.subject_label }} {{ grant.subject_key }} · {{ grantStatusLabel(grant) }}</el-tag>
+										<el-button link type="primary" size="small" @click.stop="openGrantEditDialog(action, grant)">编辑</el-button>
 										<el-button v-if="grant.status === 'enabled'" link type="danger" size="small" @click.stop="disableGrant(grant)">停用</el-button>
 									</div>
 									<span v-if="!action.grants?.length" class="agent-center__grant-empty">暂无授权</span>
@@ -398,22 +399,24 @@
 			<template #footer><el-button @click="actionDialogVisible = false">取消</el-button><el-button type="success" :loading="saving" @click="submitAction">保存动作</el-button></template>
 		</el-dialog>
 
-		<el-dialog v-model="grantDialogVisible" title="添加流程动作授权" width="480px" destroy-on-close>
+		<el-dialog v-model="grantDialogVisible" :title="grantForm.id ? '编辑流程动作授权' : '添加流程动作授权'" width="480px" destroy-on-close>
 			<el-form ref="grantFormRef" :model="grantForm" :rules="grantRules" label-width="100px">
 				<el-form-item label="流程动作"><el-input v-model="grantForm.action_name" disabled /></el-form-item>
-				<el-form-item label="授权主体"><el-select v-model="grantForm.subject_type" class="agent-center__full" @change="handleGrantSubjectTypeChange"><el-option label="所有登录用户" value="all" /><el-option label="用户" value="user" /><el-option label="角色" value="role" /><el-option label="部门" value="dept" /></el-select></el-form-item>
+				<el-form-item label="授权主体"><el-select v-model="grantForm.subject_type" class="agent-center__full" :disabled="Boolean(grantForm.id)" @change="handleGrantSubjectTypeChange"><el-option label="所有登录用户" value="all" /><el-option label="用户" value="user" /><el-option label="角色" value="role" /><el-option label="部门" value="dept" /></el-select></el-form-item>
 				<el-form-item v-if="grantForm.subject_type !== 'all'" label="主体标识" prop="subject_key">
-					<el-select v-if="grantForm.subject_type === 'role'" v-model="grantForm.subject_key" class="agent-center__full" filterable placeholder="选择本地角色">
+					<el-select v-if="grantForm.subject_type === 'role'" v-model="grantForm.subject_key" class="agent-center__full" filterable :disabled="Boolean(grantForm.id)" placeholder="选择本地角色">
 						<el-option v-for="role in localRoles" :key="role.key" :label="`${role.name} · ${role.key}`" :value="role.key" />
 					</el-select>
-					<el-tree-select v-else-if="grantForm.subject_type === 'dept'" v-model="grantForm.subject_key" class="agent-center__full" :data="localDepts" node-key="id" filterable check-strictly :props="{ label: 'name', value: 'id', children: 'children' }" placeholder="选择本地部门" @change="handleGrantDeptChange" />
-					<el-input v-else v-model="grantForm.subject_key" placeholder="填写用户 ID" />
+					<el-tree-select v-else-if="grantForm.subject_type === 'dept'" v-model="grantForm.subject_key" class="agent-center__full" :data="localDepts" node-key="id" filterable check-strictly :disabled="Boolean(grantForm.id)" :props="{ label: 'name', value: 'id', children: 'children' }" placeholder="选择本地部门" @change="handleGrantDeptChange" />
+					<el-input v-else v-model="grantForm.subject_key" :disabled="Boolean(grantForm.id)" placeholder="填写用户 ID" />
 				</el-form-item>
 				<el-alert v-if="grantForm.subject_type === 'dept'" class="agent-center__grant-hint" type="info" :closable="false" show-icon title="部门授权包含下级部门" description="授权给父部门后，子部门用户也会命中；拒绝规则仍然优先。" />
-				<el-form-item label="授权效果"><el-select v-model="grantForm.effect" class="agent-center__full"><el-option label="允许" value="allow" /><el-option label="禁止" value="deny" /></el-select></el-form-item>
+				<el-form-item label="授权效果"><el-select v-model="grantForm.effect" class="agent-center__full" :disabled="Boolean(grantForm.id)"><el-option label="允许" value="allow" /><el-option label="禁止" value="deny" /></el-select></el-form-item>
+				<el-form-item v-if="grantForm.id" label="状态"><el-select v-model="grantForm.status" class="agent-center__full"><el-option label="生效中" value="enabled" /><el-option label="已停用" value="disabled" /></el-select></el-form-item>
+				<el-form-item label="有效期"><el-date-picker v-model="grantForm.expires_at" class="agent-center__full" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" format="YYYY-MM-DD HH:mm:ss" clearable placeholder="不设置则长期有效" /></el-form-item>
 				<el-form-item label="说明"><el-input v-model="grantForm.description" type="textarea" :rows="2" /></el-form-item>
 			</el-form>
-			<template #footer><el-button @click="grantDialogVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="submitGrant">保存授权</el-button></template>
+			<template #footer><el-button @click="grantDialogVisible = false">取消</el-button><el-button type="primary" :loading="saving" @click="submitGrant">{{ grantForm.id ? '保存修改' : '保存授权' }}</el-button></template>
 		</el-dialog>
 
 		<el-dialog v-model="toolPolicyDialogVisible" title="编辑 MCP 工具策略" width="520px" destroy-on-close>
@@ -537,7 +540,7 @@
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, disableProcessActionGrant, getAgentRegistryCatalog, getControlPlaneStatus, getMcpInvocations, getProcessActionAuthorizationOptions, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, type AgentDefinition, type ControlPlaneStatus, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type ProcessActionGrant, type SubsystemApiInvocation } from '/@/api/agentRegistry';
+import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, disableProcessActionGrant, getAgentRegistryCatalog, getControlPlaneStatus, getMcpInvocations, getProcessActionAuthorizationOptions, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, updateProcessActionGrant, type AgentDefinition, type ControlPlaneStatus, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type ProcessActionGrant, type SubsystemApiInvocation } from '/@/api/agentRegistry';
 import { cancelAgentRunAsAdmin, executeAgentAction, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAssistantRouteCatalog, getAgentRuntimeDiagnostics, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AssistantRoute, type AgentRuntimeDiagnostics, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
@@ -620,7 +623,7 @@ const grantFormRef = ref<FormInstance>();
 const agentForm = reactive<Record<string, any>>({ code: '', name: '', scene: '', route_code: '', provider: '', stream_protocol: 'sse', status: 'draft' });
 const serverForm = reactive<Record<string, any>>({ server_code: '', name: '', transport: 'streamable_http', endpoint_url: '', auth_mode: 'none', status: 'draft' });
 const actionForm = reactive<Record<string, any>>({ action_code: '', name: '', scene: '', system_code: '', flow_code: '', action_kind: 'submit', status: 'draft', risk_level: 'confirm', executor_type: 'domain_service', executor_ref: '', route_code: '', route_version: '1', input_schema_json: '{}', output_schema_json: '{}', agent: null, mcp_tool: null, confirmation_phrase: '', allow_agent: true });
-const grantForm = reactive<Record<string, any>>({ action_id: 0, action_name: '', subject_type: 'all', subject_key: '*', effect: 'allow', description: '' });
+const grantForm = reactive<Record<string, any>>({ id: 0, action_id: 0, action_name: '', subject_type: 'all', subject_key: '*', effect: 'allow', status: 'enabled', expires_at: null, description: '' });
 const toolPolicyForm = reactive<Record<string, any>>({ tool_id: 0, tool_name: '', tool_code: '', risk_level: 'readonly', status: 'enabled', allow_agent: true });
 const agentRules: FormRules = { code: [{ required: true, message: '请输入 Agent 标识', trigger: 'blur' }], name: [{ required: true, message: '请输入 Agent 名称', trigger: 'blur' }], scene: [{ required: true, message: '请输入业务场景', trigger: 'blur' }] };
 const serverRules: FormRules = { server_code: [{ required: true, message: '请输入 MCP 标识', trigger: 'blur' }], name: [{ required: true, message: '请输入服务名称', trigger: 'blur' }] };
@@ -946,7 +949,16 @@ function handleGrantDeptChange(value: number | string | null) {
 	grantForm.subject_key = value == null ? '' : String(value);
 }
 
-function grantStatusLabel(status: ProcessActionGrant['status']) { return status === 'enabled' ? '生效中' : '已停用'; }
+function isGrantExpired(grant: ProcessActionGrant) { return Boolean(grant.expires_at && new Date(grant.expires_at).getTime() <= Date.now()); }
+function grantStatusLabel(grant: ProcessActionGrant) { if (grant.status === 'disabled') return '已停用'; return isGrantExpired(grant) ? '已过期' : '生效中'; }
+function grantTagType(grant: ProcessActionGrant) { if (grant.status === 'disabled' || isGrantExpired(grant)) return 'info'; return grant.effect === 'allow' ? 'success' : 'danger'; }
+function formatGrantDateTime(value?: string | null) {
+	if (!value) return null;
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) return null;
+	const pad = (part: number) => String(part).padStart(2, '0');
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
 
 async function disableGrant(grant: ProcessActionGrant) {
 	try {
@@ -970,7 +982,8 @@ async function disableGrant(grant: ProcessActionGrant) {
 	}
 }
 
-function openGrantDialog(action: ProcessAction) { Object.assign(grantForm, { action_id: action.id, action_name: action.name, subject_type: 'all', subject_key: '*', effect: 'allow', description: '' }); grantDialogVisible.value = true; }
+function openGrantDialog(action: ProcessAction) { Object.assign(grantForm, { id: 0, action_id: action.id, action_name: action.name, subject_type: 'all', subject_key: '*', effect: 'allow', status: 'enabled', expires_at: null, description: '' }); grantDialogVisible.value = true; }
+function openGrantEditDialog(action: ProcessAction, grant: ProcessActionGrant) { Object.assign(grantForm, { id: grant.id, action_id: action.id, action_name: action.name, subject_type: grant.subject_type, subject_key: grant.subject_key, effect: grant.effect, status: grant.status, expires_at: formatGrantDateTime(grant.expires_at), description: grant.description || '' }); grantDialogVisible.value = true; }
 function openToolPolicyDialog(tool: McpTool) {
 	Object.assign(toolPolicyForm, { tool_id: tool.id, tool_name: tool.name, tool_code: tool.tool_code, risk_level: tool.risk_level, status: tool.status, allow_agent: tool.allow_agent !== false });
 	toolPolicyDialogVisible.value = true;
@@ -1048,13 +1061,17 @@ async function submitGrant() {
 	if (!(await grantFormRef.value?.validate())) return;
 	saving.value = true;
 	try {
-		await createProcessActionGrant(Number(grantForm.action_id), {
+		const payload = {
 			subject_type: grantForm.subject_type,
 			subject_key: grantForm.subject_type === 'all' ? '*' : grantForm.subject_key,
 			effect: grantForm.effect,
+			status: grantForm.status,
+			expires_at: grantForm.expires_at || null,
 			description: grantForm.description,
-		});
-		ElMessage.success('流程动作授权已保存');
+		};
+		if (grantForm.id) await updateProcessActionGrant(Number(grantForm.id), payload);
+		else await createProcessActionGrant(Number(grantForm.action_id), payload);
+		ElMessage.success(grantForm.id ? '流程动作授权已更新' : '流程动作授权已保存');
 		grantDialogVisible.value = false;
 		await loadCatalog();
 	} finally { saving.value = false; }
