@@ -310,6 +310,10 @@
 								</el-select>
 								<span>显示 {{ filteredActions.length }} / {{ actions.length }} 个动作</span>
 							</div>
+							<div class="agent-center__grant-bulkbar">
+								<span>已选 {{ selectedGrantIds.length }} 条授权；批量启用不会修改原有有效期。</span>
+								<div><el-button size="small" type="success" plain :disabled="!selectedGrantIds.length" :loading="saving" @click="bulkUpdateGrantStatus('enabled')">启用选中</el-button><el-button size="small" type="danger" plain :disabled="!selectedGrantIds.length" :loading="saving" @click="bulkUpdateGrantStatus('disabled')">停用选中</el-button></div>
+							</div>
 							<el-empty v-if="!filteredActions.length" description="没有匹配的流程动作或授权状态" :image-size="64" />
 							<div v-else class="agent-center__grid">
 							<article v-for="action in filteredActions" :key="action.id" class="agent-center__item">
@@ -322,6 +326,7 @@
 								<div class="agent-center__tool-tags"><el-tag size="small" :type="riskType(action.risk_level)">{{ riskLabel(action.risk_level) }}</el-tag><el-tag size="small" type="info">{{ executorLabel(action.executor_type) }}</el-tag><el-tag v-if="action.agent_name" size="small" type="success">Agent：{{ action.agent_name }}</el-tag><el-tag v-if="action.mcp_tool_name" size="small" type="warning">MCP：{{ action.mcp_tool_name }}</el-tag><el-tag v-else-if="action.allow_agent" size="small" type="success">Agent 可调用</el-tag></div>
 								<div class="agent-center__grant-tags">
 									<div v-for="grant in action.grants" :key="grant.id" class="agent-center__grant-row">
+										<el-checkbox :model-value="selectedGrantIds.includes(grant.id)" @click.stop @change="toggleGrantSelection(grant.id, $event)" />
 										<el-tag size="small" effect="plain" :type="grantTagType(grant)">{{ grant.effect === 'allow' ? '允许' : '禁止' }} · {{ grant.subject_label }} {{ grant.subject_key }} · {{ grantStatusLabel(grant) }}</el-tag>
 										<el-button link type="primary" size="small" @click.stop="openGrantEditDialog(action, grant)">编辑</el-button>
 										<el-button v-if="grant.status === 'enabled'" link type="danger" size="small" @click.stop="disableGrant(grant)">停用</el-button>
@@ -588,6 +593,7 @@ const tools = ref<McpTool[]>([]);
 const actions = ref<ProcessAction[]>([]);
 const actionGrantSearch = ref('');
 const actionGrantFilter = ref('all');
+const selectedGrantIds = ref<number[]>([]);
 const executions = ref<AgentActionExecution[]>([]);
 const runs = ref<AgentRun[]>([]);
 const mcpInvocations = ref<McpInvocation[]>([]);
@@ -681,6 +687,32 @@ const filteredActions = computed(() => {
 		return true;
 	});
 });
+
+function toggleGrantSelection(grantId: number, checked: boolean | string | number) {
+	if (checked === true && !selectedGrantIds.value.includes(grantId)) selectedGrantIds.value = [...selectedGrantIds.value, grantId];
+	if (checked !== true) selectedGrantIds.value = selectedGrantIds.value.filter((id) => id !== grantId);
+}
+
+async function bulkUpdateGrantStatus(status: ProcessActionGrant['status']) {
+	const grantIds = [...selectedGrantIds.value];
+	if (!grantIds.length) return;
+	const actionLabel = status === 'enabled' ? '启用' : '停用';
+	try {
+		await ElMessageBox.confirm(`确定${actionLabel}选中的 ${grantIds.length} 条流程动作授权吗？`, `批量${actionLabel}授权`, { type: status === 'disabled' ? 'warning' : 'info', confirmButtonText: `确认${actionLabel}`, cancelButtonText: '取消' });
+	} catch {
+		return;
+	}
+	saving.value = true;
+	try {
+		const results = await Promise.allSettled(grantIds.map((grantId) => updateProcessActionGrant(grantId, { status })));
+		const failed = results.filter((result) => result.status === 'rejected').length;
+		if (failed) ElMessage.warning(`${grantIds.length - failed} 条授权已${actionLabel}，${failed} 条处理失败`);
+		else ElMessage.success(`已${actionLabel} ${grantIds.length} 条授权`);
+		await loadCatalog();
+	} finally {
+		saving.value = false;
+	}
+}
 
 function statusLabel(status: string) { return ({ draft: '草稿', testing: '测试中', published: '已发布', active: '已启用', disabled: '已停用' } as Record<string, string>)[status] || status; }
 function statusType(status: string) { return status === 'published' || status === 'active' ? 'success' : status === 'disabled' ? 'info' : status === 'testing' ? 'warning' : ''; }
@@ -782,6 +814,7 @@ async function loadCatalog() {
 		servers.value = response.data?.servers || [];
 		tools.value = response.data?.tools || [];
 		actions.value = response.data?.actions || [];
+		selectedGrantIds.value = [];
 		await Promise.all([loadRoutes(), loadControlPlane()]);
 	} catch (error: any) {
 		errorMessage.value = error?.msg || '智能能力目录加载失败，请稍后重试';
@@ -1227,6 +1260,8 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__grant-filters .el-input { max-width: 330px; }
 .agent-center__grant-filters .el-select { width: 170px; }
 .agent-center__grant-filters > span { color: var(--el-text-color-placeholder); font-size: 12px; }
+.agent-center__grant-bulkbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 12px; border: 1px dashed var(--el-border-color); border-radius: 9px; background: var(--el-fill-color-extra-light); }
+.agent-center__grant-bulkbar > span { color: var(--el-text-color-secondary); font-size: 12px; }
 .agent-center__item { min-width: 0; padding: 16px; border: 1px solid var(--el-border-color-lighter); border-radius: 12px; background: var(--el-fill-color-lighter); }
 .agent-center__item-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .agent-center__item h3 { margin: 0 0 6px; color: var(--el-text-color-primary); font-size: 16px; }
@@ -1255,6 +1290,7 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__preview-result { margin-top: 16px; }
 .agent-center__grant-tags { display: grid; min-height: 24px; gap: 5px; }
 .agent-center__grant-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.agent-center__grant-row .el-checkbox { flex: 0 0 auto; margin-right: 0; }
 .agent-center__grant-row .el-tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-center__grant-empty { color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__action-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
@@ -1286,6 +1322,6 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__full { width: 100%; }
 @media (max-width: 1100px) { .agent-center__diagnostics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .agent-center__control-plane-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1000px) { .agent-center__summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions, .agent-center__diagnostics-actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid, .agent-center__run-summary, .agent-center__diagnostics-grid, .agent-center__control-plane-summary, .agent-center__grant-overview { grid-template-columns: 1fr; } .agent-center__control-plane-issue { grid-template-columns: auto 1fr; } .agent-center__control-plane-issue code, .agent-center__control-plane-issue span { grid-column: 1 / -1; } .agent-center__run-filters, .agent-center__grant-filters { align-items: stretch; flex-direction: column; } .agent-center__run-filters .el-select, .agent-center__run-filters .el-input, .agent-center__grant-filters .el-select, .agent-center__grant-filters .el-input { width: 100%; max-width: none; } .agent-center__grant-filters > span { align-self: flex-start; } }
+@media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions, .agent-center__diagnostics-actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid, .agent-center__run-summary, .agent-center__diagnostics-grid, .agent-center__control-plane-summary, .agent-center__grant-overview { grid-template-columns: 1fr; } .agent-center__control-plane-issue { grid-template-columns: auto 1fr; } .agent-center__control-plane-issue code, .agent-center__control-plane-issue span { grid-column: 1 / -1; } .agent-center__run-filters, .agent-center__grant-filters, .agent-center__grant-bulkbar { align-items: stretch; flex-direction: column; } .agent-center__run-filters .el-select, .agent-center__run-filters .el-input, .agent-center__grant-filters .el-select, .agent-center__grant-filters .el-input { width: 100%; max-width: none; } .agent-center__grant-filters > span { align-self: flex-start; } .agent-center__grant-bulkbar > div { display: flex; } .agent-center__grant-bulkbar .el-button { flex: 1; } }
 @media (max-width: 480px) { .agent-center__summary { grid-template-columns: 1fr 1fr; } .agent-center__summary-card:last-child { grid-column: 1 / -1; } .agent-center h1 { font-size: 25px; } .agent-center__tool-row { align-items: flex-start; flex-direction: column; } .agent-center__execution-detail-grid, .agent-center__invoke-grid { grid-template-columns: 1fr; } }
 </style>
