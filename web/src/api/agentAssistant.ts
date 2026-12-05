@@ -122,8 +122,9 @@ export async function streamAgentRunEvents(
 	let terminal = false;
 	const idleTimeoutMs = Math.max(3000, Number(options.idleTimeoutMs || 8000));
 	let lastProgressAt = Date.now();
+	let retryDelayMs = 350;
 
-	const waitForRetry = () => new Promise<void>((resolve, reject) => {
+	const waitForRetry = (delayMs = retryDelayMs) => new Promise<void>((resolve, reject) => {
 		if (signal?.aborted) {
 			reject(new DOMException('The operation was aborted.', 'AbortError'));
 			return;
@@ -131,7 +132,7 @@ export async function streamAgentRunEvents(
 		const timer = window.setTimeout(() => {
 			signal?.removeEventListener('abort', abort);
 			resolve();
-		}, 350);
+		}, delayMs);
 		const abort = () => {
 			window.clearTimeout(timer);
 			signal?.removeEventListener('abort', abort);
@@ -165,7 +166,10 @@ export async function streamAgentRunEvents(
 		}
 		// A non-terminal snapshot is only a polling heartbeat.  It must not
 		// keep an orphaned queued run alive forever when no worker consumes it.
-		if (event.event_type !== 'run.snapshot' || terminal) lastProgressAt = Date.now();
+		if (event.event_type !== 'run.snapshot' || terminal) {
+			lastProgressAt = Date.now();
+			retryDelayMs = 350;
+		}
 	};
 
 	while (!terminal) {
@@ -240,9 +244,24 @@ export async function streamAgentRunEvents(
 						payload: { run: snapshot },
 					});
 					terminal = true;
+				} else {
+					const deadlineAt = snapshot.deadline_at ? Date.parse(snapshot.deadline_at) : NaN;
+					const deadlineReached = Number.isFinite(deadlineAt) && deadlineAt <= Date.now();
+					if (snapshot.is_stale || deadlineReached) {
+						throw new AgentRunStalledError(deadlineReached ? '后台运行已超过截止时间。' : '后台运行已失去心跳或执行租约。');
+					}
+					// A healthy active snapshot is proof that the worker is still
+					// alive even when the upstream provider has not emitted a delta.
+					// Refresh the idle window and back off polling to avoid a request
+					// storm during long model or knowledge-base calls.
+					lastProgressAt = Date.now();
+					retryDelayMs = Math.min(Math.round(retryDelayMs * 1.5), 2000);
 				}
-			} catch {
-				// Keep the SSE retry path alive for transient API failures.
+			} catch (error) {
+				// Keep the SSE retry path alive for transient API failures. A
+				// deliberate AgentRunStalledError must reach the caller so the
+				// existing recovery/fallback path can take over.
+				if (error instanceof AgentRunStalledError) throw error;
 			}
 		}
 		if (!terminal && Date.now() - lastProgressAt >= idleTimeoutMs) {
