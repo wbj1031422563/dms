@@ -43,6 +43,7 @@ export interface McpInvocation {
 	run_id: string;
 	action_code: string;
 	request_id: string;
+	trace_id: string;
 	status: 'running' | 'completed' | 'failed' | 'denied' | 'timeout';
 	arguments: Record<string, unknown>;
 	result: Record<string, unknown>;
@@ -65,6 +66,7 @@ export interface SubsystemApiInvocation {
 	source: 'agent_runtime' | 'admin_probe' | 'process_action';
 	run_id: string;
 	request_id: string;
+	trace_id: string;
 	status: 'running' | 'completed' | 'failed' | 'timeout';
 	arguments: Record<string, unknown>;
 	result: Record<string, unknown>;
@@ -254,7 +256,7 @@ export function updateMcpTool(toolId: number, data: { risk_level?: McpTool['risk
 	});
 }
 
-export function getMcpInvocations(params: { limit?: number; status?: string; source?: string; notifyError?: boolean } = {}) {
+export function getMcpInvocations(params: { limit?: number; status?: string; source?: string; trace_id?: string; run_id?: string; notifyError?: boolean } = {}) {
 	const { notifyError = true, ...query } = params;
 	return request<{ data: { items: McpInvocation[]; count: number; limit: number } }>({
 		url: '/api/agent-registry/mcp-invocations/',
@@ -264,7 +266,7 @@ export function getMcpInvocations(params: { limit?: number; status?: string; sou
 	});
 }
 
-export function getSubsystemApiInvocations(params: { limit?: number; status?: string; capability_code?: string; notifyError?: boolean } = {}) {
+export function getSubsystemApiInvocations(params: { limit?: number; status?: string; capability_code?: string; trace_id?: string; run_id?: string; notifyError?: boolean } = {}) {
 	const { notifyError = true, ...query } = params;
 	return request<{ data: { items: SubsystemApiInvocation[]; count: number; limit: number } }>({
 		url: '/api/sso_capabilities/invocations/',

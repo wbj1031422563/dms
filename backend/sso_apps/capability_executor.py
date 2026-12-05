@@ -99,7 +99,7 @@ def _validate_payload(schema: Any, payload: dict[str, Any]) -> None:
             raise SubsystemApiError("SUBSYSTEM_API_INPUT_INVALID", f"参数 {key} 不在允许范围内")
 
 
-def _begin_invocation_audit(capability, arguments: dict[str, Any], user, *, source: str, run_id: str, request_id: str):
+def _begin_invocation_audit(capability, arguments: dict[str, Any], user, *, source: str, run_id: str, request_id: str, trace_id: str):
     try:
         return SsoAppCapabilityInvocation.objects.create(
             capability=capability,
@@ -108,6 +108,7 @@ def _begin_invocation_audit(capability, arguments: dict[str, Any], user, *, sour
             source=source if source in {item[0] for item in SsoAppCapabilityInvocation.SOURCE_CHOICES} else "agent_runtime",
             run_id=str(run_id or "")[:64],
             request_id=str(request_id or "")[:96],
+            trace_id=str(trace_id or "")[:96],
             status="running",
             arguments=_safe_output(arguments or {}),
             started_at=timezone.now(),
@@ -200,7 +201,14 @@ def _resolve_capability(user, capability_code: str) -> SsoAppCapability:
     return capability
 
 
-def _perform_readonly_capability(user, capability_code: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+def _perform_readonly_capability(
+    user,
+    capability_code: str,
+    payload: dict[str, Any] | None = None,
+    *,
+    request_id: str = "",
+    trace_id: str = "",
+) -> dict[str, Any]:
     capability = _resolve_capability(user, capability_code)
     if str(capability.app.api_status or "unknown") == "unavailable":
         raise SubsystemApiError("SUBSYSTEM_API_UNAVAILABLE", "所属系统最近一次 API 检查不可用")
@@ -244,6 +252,10 @@ def _perform_readonly_capability(user, capability_code: str, payload: dict[str, 
         "X-DMS-Capability": capability.code,
         "X-DMS-User-ID": str(getattr(user, "id", "")),
     }
+    if request_id:
+        headers["X-Request-ID"] = str(request_id)[:96]
+    if trace_id:
+        headers["X-Trace-ID"] = str(trace_id)[:96]
     token_map = getattr(settings, "SUBSYSTEM_API_TOKENS", {})
     token = token_map.get(capability.app.system_code) if isinstance(token_map, dict) else ""
     if token:
@@ -289,6 +301,7 @@ def call_readonly_capability(
     *,
     run_id: str = "",
     request_id: str = "",
+    trace_id: str = "",
     source: str = "agent_runtime",
 ) -> dict[str, Any]:
     """Execute one approved GET capability and persist its lifecycle audit."""
@@ -301,9 +314,16 @@ def call_readonly_capability(
         source=source,
         run_id=run_id,
         request_id=request_id,
+        trace_id=trace_id,
     )
     try:
-        result = _perform_readonly_capability(user, capability_code, arguments)
+        result = _perform_readonly_capability(
+            user,
+            capability_code,
+            arguments,
+            request_id=request_id,
+            trace_id=trace_id,
+        )
     except SubsystemApiError as exc:
         status = "timeout" if exc.code == "SUBSYSTEM_API_TIMEOUT" else "failed"
         _finish_invocation_audit(invocation, status=status, error_code=exc.code, error_message=exc.message)

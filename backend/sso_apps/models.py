@@ -428,6 +428,7 @@ class SsoAppCapabilityInvocation(CoreModel):
     source = models.CharField(max_length=32, choices=SOURCE_CHOICES, default="agent_runtime", db_index=True, verbose_name="调用来源")
     run_id = models.CharField(max_length=64, blank=True, default="", db_index=True, verbose_name="Agent 运行标识")
     request_id = models.CharField(max_length=96, blank=True, default="", db_index=True, verbose_name="请求标识")
+    trace_id = models.CharField(max_length=96, blank=True, default="", db_index=True, verbose_name="链路追踪标识")
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="running", db_index=True, verbose_name="状态")
     arguments = models.JSONField(default=dict, blank=True, verbose_name="脱敏输入摘要")
     result = models.JSONField(default=dict, blank=True, verbose_name="脱敏结果摘要")

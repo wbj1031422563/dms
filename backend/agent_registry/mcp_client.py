@@ -178,7 +178,7 @@ def _json_type_matches(value: Any, expected: str) -> bool:
     return True
 
 
-def _begin_mcp_audit(tool, arguments: dict[str, Any], user, *, source: str, action_code: str, run_id: str, request_id: str):
+def _begin_mcp_audit(tool, arguments: dict[str, Any], user, *, source: str, action_code: str, run_id: str, request_id: str, trace_id: str):
     try:
         from .models import McpInvocation
 
@@ -191,6 +191,7 @@ def _begin_mcp_audit(tool, arguments: dict[str, Any], user, *, source: str, acti
             run_id=str(run_id or "")[:64],
             action_code=str(action_code or "")[:96],
             request_id=str(request_id or "")[:96],
+            trace_id=str(trace_id or "")[:96],
             status="running",
             arguments=_bounded_audit_value(arguments or {}),
             started_at=started_at,
@@ -351,7 +352,7 @@ def _mcp_retry_attempts(tool) -> int:
         return 1
 
 
-def _call_mcp_tool_with_retry(server, tool, payload: dict[str, Any]) -> dict[str, Any]:
+def _call_mcp_tool_with_retry(server, tool, payload: dict[str, Any], *, request_id: str = "", trace_id: str = "") -> dict[str, Any]:
     attempts = _mcp_retry_attempts(tool)
     try:
         backoff_seconds = max(float(getattr(settings, "MCP_RETRY_BACKOFF_SECONDS", 0.25)), 0)
@@ -359,7 +360,7 @@ def _call_mcp_tool_with_retry(server, tool, payload: dict[str, Any]) -> dict[str
         backoff_seconds = 0.25
     for attempt in range(attempts + 1):
         try:
-            return StreamableHttpMcpClient(server).call_tool(tool.tool_code, payload)
+            return StreamableHttpMcpClient(server, request_id=request_id, trace_id=trace_id).call_tool(tool.tool_code, payload)
         except McpClientError as exc:
             if exc.code not in _MCP_RETRYABLE_FAILURE_CODES or attempt >= attempts:
                 raise
@@ -440,7 +441,7 @@ def _json_from_sse(text: str) -> dict[str, Any] | None:
 class StreamableHttpMcpClient:
     """One short-lived MCP session for initialize/list/call operations."""
 
-    def __init__(self, server, *, config: McpClientSettings | None = None):
+    def __init__(self, server, *, config: McpClientSettings | None = None, request_id: str = "", trace_id: str = ""):
         self.server = server
         self.config = config or McpClientSettings.from_django()
         self.endpoint_url, self.endpoint_host = _validate_endpoint(server.endpoint_url, self.config)
@@ -449,6 +450,8 @@ class StreamableHttpMcpClient:
         self.session_id = ""
         self._request_id = 0
         self._initialized = False
+        self.request_id = str(request_id or "")[:96]
+        self.trace_id = str(trace_id or "")[:96]
 
     def _headers(self) -> dict[str, str]:
         headers = {
@@ -461,6 +464,10 @@ class StreamableHttpMcpClient:
             headers["Mcp-Session-Id"] = self.session_id
         if self.config.origin:
             headers["Origin"] = self.config.origin
+        if self.request_id:
+            headers["X-Request-ID"] = self.request_id
+        if self.trace_id:
+            headers["X-Trace-ID"] = self.trace_id
         server_auth_mode = str(self.server.auth_mode or "none")
         if server_auth_mode in {"token", "api_key"}:
             token = _server_token(self.server.server_code)
@@ -593,6 +600,7 @@ def call_registered_mcp_tool(
     source: str = "",
     run_id: str = "",
     request_id: str = "",
+    trace_id: str = "",
 ) -> dict[str, Any]:
     """Call a registered tool after enforcing its local risk boundary.
 
@@ -611,6 +619,7 @@ def call_registered_mcp_tool(
         action_code=action_code,
         run_id=run_id,
         request_id=request_id,
+        trace_id=trace_id,
     )
     if invocation is None and bool(getattr(settings, "MCP_AUDIT_FAIL_CLOSED", True)) and effective_source in {"agent_runtime", "process_action"}:
         raise McpClientError("MCP_AUDIT_UNAVAILABLE", "MCP 调用审计暂不可用，已阻止 Agent 或流程调用。")
@@ -658,7 +667,7 @@ def call_registered_mcp_tool(
                 "MCP_RATE_LIMITED",
                 f"MCP 服务请求过于频繁，请在 {rate_limit['retry_after_seconds']} 秒后重试。",
             )
-        result = _call_mcp_tool_with_retry(server, tool, payload)
+        result = _call_mcp_tool_with_retry(server, tool, payload, request_id=request_id, trace_id=trace_id)
         clear_mcp_circuit(server)
         _mark_server_health(server, "healthy")
     except McpClientError as exc:

@@ -160,6 +160,7 @@ class SsoAppCapabilityViewSet(SoftDeleteViewSet):
                 capability.code,
                 arguments,
                 request_id=str(request.headers.get("X-Request-ID") or "")[:96],
+                trace_id=str(request.headers.get("X-Trace-ID") or "")[:96],
                 source="admin_probe",
             )
         except SubsystemApiError as exc:
@@ -194,15 +195,21 @@ class SsoAppCapabilityViewSet(SoftDeleteViewSet):
         ).order_by("-id")
         status = str(request.query_params.get("status") or "").strip()
         capability_code = str(request.query_params.get("capability_code") or "").strip()
+        trace_id = str(request.query_params.get("trace_id") or "").strip()
+        run_id = str(request.query_params.get("run_id") or "").strip()
         if status:
             queryset = queryset.filter(status=status)
         if capability_code:
             queryset = queryset.filter(capability__code=capability_code)
+        if trace_id:
+            queryset = queryset.filter(trace_id=trace_id[:96])
+        if run_id:
+            queryset = queryset.filter(run_id=run_id[:64])
         items = list(queryset[:limit])
         return DetailResponse(data={
             "items": SsoAppCapabilityInvocationSerializer(items, many=True).data,
             "count": len(items),
             "limit": limit,
-            "filters": {"status": status, "capability_code": capability_code},
+            "filters": {"status": status, "capability_code": capability_code, "trace_id": trace_id, "run_id": run_id},
         }, msg="子系统 API 调用审计已读取")
 

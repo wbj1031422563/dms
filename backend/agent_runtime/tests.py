@@ -14,7 +14,7 @@ from dvadmin.gallery.models import GalleryAlbum, GalleryImage
 from dvadmin.system.models import Dept, Menu, Role, RoleMenuPermission, Users
 from sso_apps.models import SsoAppCapability, SsoAppLink
 
-from .models import AgentEvent, AgentRunStatus
+from .models import AgentEvent, AgentRun, AgentRunStatus
 from .assistant import _classify, plan_assistant_request
 from .action_executor import ActionExecutionError, execute_process_action
 from .planner import _planner_context
@@ -420,7 +420,15 @@ class AgentRuntimeApiTests(TestCase):
             {"question": "知识库里的耗材领用制度", "page": 1, "page_size": 6, "top_k": 64},
             user=self.user,
             from_agent=True,
+            source="agent_runtime",
+            run_id=ANY,
+            request_id=ANY,
+            trace_id=ANY,
         )
+        run = AgentRun.objects.get(run_id=response.data["data"]["run_id"])
+        self.assertTrue(run.trace_id)
+        self.assertEqual(call_tool.call_args.kwargs["run_id"], str(run.run_id))
+        self.assertEqual(call_tool.call_args.kwargs["trace_id"], run.trace_id)
 
     def test_portal_assistant_auto_scopes_unbounded_knowledge_query_to_visible_datasets(self):
         self.client.force_authenticate(user=self.user)
@@ -514,6 +522,10 @@ class AgentRuntimeApiTests(TestCase):
             {"page": 1, "page_size": 100},
             user=self.user,
             from_agent=True,
+            source="agent_runtime",
+            run_id=ANY,
+            request_id=ANY,
+            trace_id=ANY,
         )
 
     def test_portal_assistant_can_scope_ragflow_retrieval_to_selected_dataset(self):
@@ -556,6 +568,10 @@ class AgentRuntimeApiTests(TestCase):
             {"question": "耗材领用需要哪些规定？", "page": 1, "page_size": 6, "top_k": 64, "dataset_ids": ["kb-1"]},
             user=self.user,
             from_agent=True,
+            source="agent_runtime",
+            run_id=ANY,
+            request_id=ANY,
+            trace_id=ANY,
         )
         tool_results = list(
             AgentEvent.objects.filter(run__run_id=response.data["data"]["run_id"], event_type="tool.result")
@@ -609,6 +625,10 @@ class AgentRuntimeApiTests(TestCase):
             {"dataset_id": "kb-1", "page": 1, "page_size": 100},
             user=self.user,
             from_agent=True,
+            source="agent_runtime",
+            run_id=ANY,
+            request_id=ANY,
+            trace_id=ANY,
         )
 
     def test_portal_assistant_previews_selected_ragflow_document_chunks(self):
@@ -672,6 +692,10 @@ class AgentRuntimeApiTests(TestCase):
             {"dataset_id": "kb-1", "document_id": "doc-1", "page": 1, "page_size": 20, "keywords": "运营管理"},
             user=self.user,
             from_agent=True,
+            source="agent_runtime",
+            run_id=ANY,
+            request_id=ANY,
+            trace_id=ANY,
         )
 
     def test_portal_assistant_queries_selected_ragflow_chat_without_history_write(self):
@@ -734,6 +758,10 @@ class AgentRuntimeApiTests(TestCase):
             {"chat_id": "chat-1", "question": "耗材领用需要哪些规定？", "quote": True},
             user=self.user,
             from_agent=True,
+            source="agent_runtime",
+            run_id=ANY,
+            request_id=ANY,
+            trace_id=ANY,
         )
 
     def test_read_only_follow_up_reuses_previous_query_context(self):
@@ -1348,6 +1376,7 @@ class AgentRuntimeApiTests(TestCase):
             {"keyword": "桌面台笔"},
             run_id=ANY,
             request_id=ANY,
+            trace_id=ANY,
             source="agent_runtime",
         )
 

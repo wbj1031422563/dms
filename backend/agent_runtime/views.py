@@ -44,6 +44,7 @@ class AgentRunCreateSerializer(serializers.Serializer):
     route_version = serializers.CharField(max_length=32, required=False, allow_blank=True, default="")
     provider = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
     request_id = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
+    trace_id = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
     deadline_seconds = serializers.IntegerField(min_value=1, max_value=86400, default=120)
 
 
@@ -62,6 +63,7 @@ class AgentAssistantChatSerializer(serializers.Serializer):
     message = serializers.CharField(max_length=2000, min_length=1)
     session_id = serializers.UUIDField(required=False, allow_null=True, default=None)
     request_id = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
+    trace_id = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
     deadline_seconds = serializers.IntegerField(min_value=1, max_value=600, default=120)
     background = serializers.BooleanField(required=False, default=False)
     knowledge_scope = serializers.JSONField(required=False, allow_null=True, default=None)
@@ -154,6 +156,7 @@ class AgentActionExecuteSerializer(serializers.Serializer):
     confirmation_phrase = serializers.CharField(max_length=256, required=False, allow_blank=True, default="")
     confirmed = serializers.BooleanField(required=False, default=False)
     idempotency_key = serializers.CharField(max_length=128, required=False, allow_blank=True, default="")
+    trace_id = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
     dry_run = serializers.BooleanField(required=False, default=False)
 
     def validate_input(self, value):
@@ -172,6 +175,7 @@ class AgentActionExecutionRetrySerializer(serializers.Serializer):
     idempotency_key = serializers.CharField(max_length=128, min_length=3)
     confirmation_phrase = serializers.CharField(max_length=256, required=False, allow_blank=True, default="")
     confirmed = serializers.BooleanField(required=False, default=False)
+    trace_id = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
 
 
 def _owned_run(request, run_id):
@@ -191,7 +195,9 @@ class AgentRunCollectionView(APIView):
         serializer = AgentRunCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
-            run = create_run(owner=request.user, **serializer.validated_data)
+            values = dict(serializer.validated_data)
+            values["trace_id"] = str(values.get("trace_id") or request.headers.get("X-Trace-ID") or "")[:96]
+            run = create_run(owner=request.user, **values)
         except RunTransitionError as exc:
             return ErrorResponse(msg=str(exc), code=4000, status=400)
         return DetailResponse(data=serialize_run(run), msg="运行已创建")
@@ -314,6 +320,7 @@ class AgentAssistantChatView(APIView):
                 route_version="1.0",
                 provider=ASSISTANT_PROVIDER,
                 request_id=values.get("request_id", ""),
+                trace_id=str(values.get("trace_id") or request.headers.get("X-Trace-ID") or "")[:96],
                 deadline_seconds=values.get("deadline_seconds", 120),
             )
             if run.session:
@@ -592,6 +599,7 @@ class AgentActionExecuteView(APIView):
                 confirmation_phrase=values.get("confirmation_phrase", ""),
                 confirmed=values.get("confirmed", False),
                 idempotency_key=values.get("idempotency_key", ""),
+                trace_id=str(values.get("trace_id") or request.headers.get("X-Trace-ID") or "")[:96],
                 dry_run=values.get("dry_run", False),
             )
         except ActionExecutionError as exc:
@@ -661,6 +669,7 @@ class AgentActionExecutionRetryView(APIView):
                 confirmation_phrase=values.get("confirmation_phrase", ""),
                 confirmed=values.get("confirmed", False),
                 idempotency_key=values["idempotency_key"],
+                trace_id=str(values.get("trace_id") or request.headers.get("X-Trace-ID") or "")[:96],
             )
         except ActionExecutionError as exc:
             data = {"error_code": exc.code, "action": exc.action}

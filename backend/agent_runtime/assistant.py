@@ -2171,7 +2171,15 @@ def _ragflow_tool(user, tool_code: str):
     return tool
 
 
-def _ragflow_mcp_call(user, tool_code: str, arguments: dict[str, Any]) -> dict[str, Any]:
+def _ragflow_mcp_call(
+    user,
+    tool_code: str,
+    arguments: dict[str, Any],
+    *,
+    run_id: str = "",
+    request_id: str = "",
+    trace_id: str = "",
+) -> dict[str, Any]:
     registered_tool = (
         McpTool.objects.select_related("server")
         .filter(
@@ -2209,6 +2217,10 @@ def _ragflow_mcp_call(user, tool_code: str, arguments: dict[str, Any]) -> dict[s
             arguments,
             user=user,
             from_agent=True,
+            source="agent_runtime",
+            run_id=run_id,
+            request_id=request_id,
+            trace_id=trace_id,
         )
     except McpClientError as exc:
         status = "denied" if exc.code == "MCP_AGENT_DENIED" else "unavailable"
@@ -2238,6 +2250,10 @@ def _ragflow_knowledge_query(
     query: str,
     dataset_ids: list[str] | None = None,
     document_ids: list[str] | None = None,
+    *,
+    run_id: str = "",
+    request_id: str = "",
+    trace_id: str = "",
 ) -> dict[str, Any]:
     scoped_dataset_ids = [str(item).strip() for item in (dataset_ids or []) if str(item).strip()][:20]
     scoped_document_ids = [str(item).strip() for item in (document_ids or []) if str(item).strip()][:20]
@@ -2246,6 +2262,9 @@ def _ragflow_knowledge_query(
             user,
             "ragflow_list_datasets",
             {"page": 1, "page_size": 100},
+            run_id=run_id,
+            request_id=request_id,
+            trace_id=trace_id,
         )
         if catalog.get("status") != "ok":
             return catalog
@@ -2266,6 +2285,9 @@ def _ragflow_knowledge_query(
             **({"dataset_ids": scoped_dataset_ids} if scoped_dataset_ids else {}),
             **({"document_ids": scoped_document_ids} if scoped_document_ids else {}),
         },
+        run_id=run_id,
+        request_id=request_id,
+        trace_id=trace_id,
     )
     if result.get("status") != "ok":
         return result
@@ -2281,7 +2303,7 @@ def _ragflow_knowledge_query(
     return {"status": "ok", "code": "", "cards": cards, "payload": payload}
 
 
-def _ragflow_document_preview_query(user, scope: dict[str, str], keywords: str = "") -> dict[str, Any]:
+def _ragflow_document_preview_query(user, scope: dict[str, str], keywords: str = "", *, run_id: str = "", request_id: str = "", trace_id: str = "") -> dict[str, Any]:
     arguments = {
         "dataset_id": scope["dataset_id"],
         "document_id": scope["document_id"],
@@ -2294,6 +2316,9 @@ def _ragflow_document_preview_query(user, scope: dict[str, str], keywords: str =
         user,
         "ragflow_list_document_chunks",
         arguments,
+        run_id=run_id,
+        request_id=request_id,
+        trace_id=trace_id,
     )
     if result.get("status") != "ok":
         return result
@@ -2328,7 +2353,7 @@ def _ragflow_document_preview_query(user, scope: dict[str, str], keywords: str =
     return {"status": "ok", "code": "", "cards": cards, "payload": payload}
 
 
-def _ragflow_chat_query(user, query: str, scope: dict[str, str]) -> dict[str, Any]:
+def _ragflow_chat_query(user, query: str, scope: dict[str, str], *, run_id: str = "", request_id: str = "", trace_id: str = "") -> dict[str, Any]:
     result = _ragflow_mcp_call(
         user,
         "ragflow_chat_completion",
@@ -2337,6 +2362,9 @@ def _ragflow_chat_query(user, query: str, scope: dict[str, str]) -> dict[str, An
             "question": query[:2000],
             "quote": True,
         },
+        run_id=run_id,
+        request_id=request_id,
+        trace_id=trace_id,
     )
     if result.get("status") != "ok":
         return result
@@ -2368,8 +2396,8 @@ def _ragflow_chat_query(user, query: str, scope: dict[str, str]) -> dict[str, An
     return {"status": "ok", "code": "", "cards": cards, "payload": payload}
 
 
-def _ragflow_catalog_query(user, tool_code: str, card_kind: str, label: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    result = _ragflow_mcp_call(user, tool_code, arguments)
+def _ragflow_catalog_query(user, tool_code: str, card_kind: str, label: str, arguments: dict[str, Any], *, run_id: str = "", request_id: str = "", trace_id: str = "") -> dict[str, Any]:
+    result = _ragflow_mcp_call(user, tool_code, arguments, run_id=run_id, request_id=request_id, trace_id=trace_id)
     if result.get("status") != "ok":
         return result
     mcp_result = result.get("result") or {}
@@ -2669,6 +2697,7 @@ def _execute_intent(
                 source="agent_runtime",
                 run_id=str(run.run_id) if run else "",
                 request_id=str(execution_meta.get("command_id") or ""),
+                trace_id=str(run.trace_id) if run else "",
             )
         except McpClientError as exc:
             execution_meta["mcp_route"] = {"route_code": route_code, "status": "failed", "error_code": exc.code}
@@ -2714,6 +2743,7 @@ def _execute_intent(
                 arguments,
                 run_id=str(run.run_id) if run else "",
                 request_id=str(execution_meta.get("command_id") or ""),
+                trace_id=str(run.trace_id) if run else "",
                 source="agent_runtime",
             )
         except SubsystemApiError as exc:
@@ -2990,6 +3020,9 @@ def _execute_intent(
             query,
             plan["parameters"].get("dataset_ids") or [],
             plan["parameters"].get("document_ids") or [],
+            run_id=str(run.run_id) if run else "",
+            request_id=str(execution_meta.get("command_id") or ""),
+            trace_id=str(run.trace_id) if run else "",
         )
         payload = result.get("payload") or {}
         cards = result.get("cards") or []
@@ -3022,7 +3055,14 @@ def _execute_intent(
             return intent, "请先查询并选择一个 RAGFlow 知识库，再选择要预览的文档。", [], None
         if not scope.get("document_id"):
             return intent, "请先在知识库文档目录中选择一个文档，再预览它的解析片段。", [], None
-        result = _ragflow_document_preview_query(user, scope, plan["parameters"].get("keywords", ""))
+        result = _ragflow_document_preview_query(
+            user,
+            scope,
+            plan["parameters"].get("keywords", ""),
+            run_id=str(run.run_id) if run else "",
+            request_id=str(execution_meta.get("command_id") or ""),
+            trace_id=str(run.trace_id) if run else "",
+        )
         cards = result.get("cards") or []
         payload = result.get("payload") or {}
         pagination = payload.get("pagination") if isinstance(payload, dict) else {}
@@ -3054,7 +3094,14 @@ def _execute_intent(
         if not scope.get("chat_id"):
             return intent, "请先查询并选择一个 RAGFlow 对话助手，再向它提问。", [], None
         query = plan["parameters"].get("query") or _knowledge_query(message)
-        result = _ragflow_chat_query(user, query, scope)
+        result = _ragflow_chat_query(
+            user,
+            query,
+            scope,
+            run_id=str(run.run_id) if run else "",
+            request_id=str(execution_meta.get("command_id") or ""),
+            trace_id=str(run.trace_id) if run else "",
+        )
         cards = result.get("cards") or []
         payload = result.get("payload") or {}
         answer_text = str(payload.get("answer") or "").strip()
@@ -3092,6 +3139,9 @@ def _execute_intent(
             "knowledge_dataset" if is_dataset else "knowledge_chat" if is_chat else "knowledge_document",
             "知识库" if is_dataset else "对话助手" if is_chat else "知识库文档",
             {"page": 1, "page_size": 100 if is_dataset else 30} if not is_document else {"dataset_id": plan["parameters"]["knowledge_scope"]["dataset_id"], "page": 1, "page_size": 100},
+            run_id=str(run.run_id) if run else "",
+            request_id=str(execution_meta.get("command_id") or ""),
+            trace_id=str(run.trace_id) if run else "",
         )
         cards = result.get("cards") or []
         execution_meta["knowledge_catalog"] = {

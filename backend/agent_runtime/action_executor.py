@@ -342,7 +342,7 @@ def _rest_route(action, payload: dict[str, Any], user, execution_id: str) -> Any
         return {"status_code": response.status_code, "text": response.text[:4000]}
 
 
-def _dispatch(action, payload: dict[str, Any], user, execution_id: str, run: AgentRun | None = None) -> Any:
+def _dispatch(action, payload: dict[str, Any], user, execution_id: str, run: AgentRun | None = None, trace_id: str = "") -> Any:
     if action.executor_type == "domain_service":
         return _domain_service(action, payload, user)
     if action.executor_type == "rest_api":
@@ -358,6 +358,7 @@ def _dispatch(action, payload: dict[str, Any], user, execution_id: str, run: Age
                 action_code=action.action_code,
                 run_id=str(run.run_id) if run is not None else "",
                 request_id=execution_id,
+                trace_id=str(trace_id or (run.trace_id if run is not None else execution_id)),
             )
         except McpClientError as exc:
             raise ActionExecutionError(exc.code, exc.message) from exc
@@ -397,6 +398,8 @@ def serialize_action_execution(execution: AgentActionExecution, *, reused: bool 
         "error_code": execution.error_code,
         "error_message": execution.error_message,
         "dry_run": bool(execution.dry_run),
+        "trace_id": execution.trace_id,
+        "run_id": str(execution.run.run_id) if getattr(execution, "run_id", None) and execution.run else "",
         "reused": reused,
         "started_at": execution.started_at.isoformat() if execution.started_at else None,
         "completed_at": execution.completed_at.isoformat() if execution.completed_at else None,
@@ -413,6 +416,7 @@ def execute_process_action(
     idempotency_key: str = "",
     run: AgentRun | None = None,
     dry_run: bool = False,
+    trace_id: str = "",
 ) -> dict[str, Any]:
     """Execute one authorized ProcessAction through its registered adapter."""
 
@@ -452,6 +456,7 @@ def execute_process_action(
     key = raw_key[:128]
     if not key:
         key = f"run:{run.run_id}" if run is not None else f"request:{uuid.uuid4()}"
+    effective_trace_id = str(trace_id or (run.trace_id if run is not None else uuid.uuid4().hex))[:96]
     existing = (
         AgentActionExecution.objects.filter(owner=user, action_code=action.action_code, idempotency_key=key)
         .order_by("-id")
@@ -473,10 +478,11 @@ def execute_process_action(
             idempotency_key=key,
             input_payload=safe_payload,
             started_at=now,
+            trace_id=effective_trace_id,
         )
     _emit_action_event(run, "action.execution.started", {"execution_id": str(execution.execution_id), "action_code": action.action_code, "executor_type": action.executor_type})
     try:
-        result = _safe_output(_dispatch(action, payload, user, str(execution.execution_id), run))
+        result = _safe_output(_dispatch(action, payload, user, str(execution.execution_id), run, effective_trace_id))
         validate_action_payload(action.output_schema or {}, result, label="动作输出")
     except ActionExecutionError as exc:
         execution.status = AgentActionExecutionStatus.FAILED

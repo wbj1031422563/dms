@@ -1,5 +1,5 @@
 import json
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
@@ -179,6 +179,7 @@ class ProcessActionExecutorTests(TestCase):
             action_code="demo.mcp.submit",
             run_id="",
             request_id=call_tool.call_args.kwargs["request_id"],
+            trace_id=ANY,
         )
 
     @override_settings(AGENT_EXECUTION_MODE="experimental", AGENT_ACTION_DOMAIN_HANDLERS={"tests.echo_action": lambda payload, user: {"ok": payload["value"]}})

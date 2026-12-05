@@ -79,7 +79,7 @@ class McpInvocationSerializer(serializers.ModelSerializer):
         model = McpInvocation
         fields = (
             "id", "invocation_id", "server_code", "server_name", "tool_code", "tool_name", "actor_name",
-            "source", "run_id", "action_code", "request_id", "status", "arguments", "result",
+            "source", "run_id", "action_code", "request_id", "trace_id", "status", "arguments", "result",
             "error_code", "error_message", "started_at", "completed_at", "duration_ms", "create_datetime",
         )
         read_only_fields = fields

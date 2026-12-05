@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import uuid
 
 from django.db import transaction
 from django.db.models import Max, Q
@@ -61,9 +62,11 @@ def create_run(
     route_version: str = "",
     provider: str = "",
     request_id: str = "",
+    trace_id: str = "",
     deadline_seconds: int = 120,
 ) -> AgentRun:
     now = _now()
+    effective_trace_id = str(trace_id or uuid.uuid4().hex)[:96]
     with transaction.atomic():
         session = None
         if session_id:
@@ -91,6 +94,7 @@ def create_run(
             route_version=route_version[:32],
             provider=provider[:64],
             request_id=request_id[:96],
+            trace_id=effective_trace_id,
             deadline_at=now + timedelta(seconds=deadline_seconds),
             last_heartbeat_at=now,
         )
@@ -231,6 +235,7 @@ def serialize_run(run: AgentRun) -> dict:
         "route": {"code": run.route_code, "version": run.route_version},
         "provider": run.provider,
         "request_id": run.request_id,
+        "trace_id": run.trace_id,
         "attempt": run.attempt,
         "started_at": run.started_at.isoformat() if run.started_at else None,
         "completed_at": run.completed_at.isoformat() if run.completed_at else None,

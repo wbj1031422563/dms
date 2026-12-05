@@ -160,8 +160,10 @@ class AgentRegistryApiTests(TestCase):
             endpoint_url="http://mcp.example.test/mcp",
             auth_mode="api_key",
         )
-        headers = StreamableHttpMcpClient(api_key_server)._headers()
+        headers = StreamableHttpMcpClient(api_key_server, request_id="request-1", trace_id="trace-1")._headers()
         self.assertEqual(headers.get("X-API-Key"), "page-secret")
+        self.assertEqual(headers.get("X-Request-ID"), "request-1")
+        self.assertEqual(headers.get("X-Trace-ID"), "trace-1")
         self.assertNotIn("Authorization", headers)
 
         bearer_server = McpServer.objects.create(
@@ -406,11 +408,15 @@ class AgentRegistryApiTests(TestCase):
             {"query": "ok", "api_key": "do-not-store"},
             user=self.user,
             from_agent=True,
+            request_id="request-mcp-1",
+            trace_id="trace-mcp-1",
         )
 
         self.assertEqual(result["content"][0]["text"], "ok")
         completed = McpInvocation.objects.get(tool=tool, status="completed")
         self.assertEqual(completed.source, "agent_runtime")
+        self.assertEqual(completed.request_id, "request-mcp-1")
+        self.assertEqual(completed.trace_id, "trace-mcp-1")
         self.assertEqual(completed.arguments["api_key"], "[redacted]")
         self.assertEqual(completed.result["content"][0]["text"], "ok")
 
@@ -601,7 +607,7 @@ class AgentRegistryApiTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 200, response.data)
-        call_tool.assert_called_once_with(tool, {"scope": "self"}, user=self.admin)
+        call_tool.assert_called_once_with(tool, {"scope": "self"}, user=self.admin, request_id="", trace_id="")
         self.assertEqual(response.data["data"]["result"]["content"][0]["text"], "ok")
 
     def test_admin_can_update_mcp_tool_policy_but_regular_user_cannot(self):

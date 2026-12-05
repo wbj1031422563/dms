@@ -11,6 +11,7 @@ export interface AgentRun {
 	route: { code: string; version: string };
 	provider: string;
 	request_id: string;
+	trace_id: string;
 	attempt: number;
 	started_at: string | null;
 	completed_at: string | null;
@@ -47,6 +48,8 @@ export interface AgentActionExecution {
 	error_code: string;
 	error_message: string;
 	dry_run: boolean;
+	trace_id: string;
+	run_id: string;
 	reused: boolean;
 	started_at: string | null;
 	completed_at: string | null;

@@ -896,7 +896,13 @@ class SsoCapabilityRegistryTests(TestCase):
         }
         request_get.return_value = response
 
-        result = call_readonly_capability(self.user, capability.code, {"keyword": "桌面台笔"})
+        result = call_readonly_capability(
+            self.user,
+            capability.code,
+            {"keyword": "桌面台笔"},
+            request_id="request-subsystem-1",
+            trace_id="trace-subsystem-1",
+        )
 
         self.assertEqual(result["status_code"], 200)
         self.assertEqual(result["data"]["items"][0]["quantity"], 10)
@@ -906,9 +912,13 @@ class SsoCapabilityRegistryTests(TestCase):
         self.assertEqual(call.args[0], "https://material.example/api/materials/inventory")
         self.assertEqual(call.kwargs["params"], {"keyword": "桌面台笔"})
         self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer server-only-token")
+        self.assertEqual(call.kwargs["headers"]["X-Request-ID"], "request-subsystem-1")
+        self.assertEqual(call.kwargs["headers"]["X-Trace-ID"], "trace-subsystem-1")
         self.assertFalse(call.kwargs["allow_redirects"])
         invocation = SsoAppCapabilityInvocation.objects.get(invocation_id=result["invocation_id"])
         self.assertEqual(invocation.status, "completed")
+        self.assertEqual(invocation.request_id, "request-subsystem-1")
+        self.assertEqual(invocation.trace_id, "trace-subsystem-1")
         self.assertEqual(invocation.result["items_count"], 1)
         self.assertNotIn("must-not-leak", str(invocation.result))
 

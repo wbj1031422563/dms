@@ -160,6 +160,7 @@ class McpInvocation(CoreModel):
     run_id = models.CharField(max_length=64, blank=True, default="", db_index=True, verbose_name="运行标识")
     action_code = models.CharField(max_length=96, blank=True, default="", db_index=True, verbose_name="流程动作")
     request_id = models.CharField(max_length=96, blank=True, default="", db_index=True, verbose_name="请求标识")
+    trace_id = models.CharField(max_length=96, blank=True, default="", db_index=True, verbose_name="链路追踪标识")
     status = models.CharField(max_length=16, choices=STATUS_CHOICES, default="running", db_index=True, verbose_name="状态")
     arguments = models.JSONField(default=dict, blank=True, verbose_name="脱敏输入")
     result = models.JSONField(default=dict, blank=True, verbose_name="脱敏结果")

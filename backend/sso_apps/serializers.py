@@ -364,7 +364,7 @@ class SsoAppCapabilityInvocationSerializer(serializers.ModelSerializer):
         model = SsoAppCapabilityInvocation
         fields = (
             "id", "invocation_id", "capability_code", "capability_name", "app_name", "system_code",
-            "actor_name", "source", "run_id", "request_id", "status", "arguments", "result",
+            "actor_name", "source", "run_id", "request_id", "trace_id", "status", "arguments", "result",
             "error_code", "error_message", "started_at", "completed_at", "duration_ms", "create_datetime",
         )
         read_only_fields = fields

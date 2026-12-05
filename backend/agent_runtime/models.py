@@ -92,6 +92,7 @@ class AgentRun(CoreModel):
     route_version = models.CharField(max_length=32, blank=True, default="", verbose_name="路由版本")
     provider = models.CharField(max_length=64, blank=True, default="", verbose_name="上游提供方")
     request_id = models.CharField(max_length=96, blank=True, default="", db_index=True, verbose_name="请求 ID")
+    trace_id = models.CharField(max_length=96, blank=True, default="", db_index=True, verbose_name="链路追踪 ID")
     attempt = models.PositiveIntegerField(default=1, verbose_name="执行尝试")
     started_at = models.DateTimeField(null=True, blank=True, verbose_name="开始时间")
     completed_at = models.DateTimeField(null=True, blank=True, verbose_name="结束时间")
@@ -165,6 +166,7 @@ class AgentActionExecution(CoreModel):
     started_at = models.DateTimeField(null=True, blank=True, verbose_name="开始时间")
     completed_at = models.DateTimeField(null=True, blank=True, verbose_name="结束时间")
     dry_run = models.BooleanField(default=False, verbose_name="是否试运行")
+    trace_id = models.CharField(max_length=96, blank=True, default="", db_index=True, verbose_name="链路追踪 ID")
     run = models.ForeignKey(
         "AgentRun",
         null=True,

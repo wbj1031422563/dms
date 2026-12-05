@@ -259,6 +259,7 @@
 							<el-table-column label="工具" min-width="220"><template #default="{ row }"><strong>{{ row.tool_name }}</strong><small>{{ row.server_code }} / {{ row.tool_code }}</small></template></el-table-column>
 							<el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small" :type="mcpInvocationStatusType(row.status)">{{ mcpInvocationStatusLabel(row.status) }}</el-tag></template></el-table-column>
 							<el-table-column label="来源" width="130"><template #default="{ row }">{{ mcpInvocationSourceLabel(row.source) }}</template></el-table-column>
+							<el-table-column label="链路" min-width="180"><template #default="{ row }"><code v-if="row.trace_id" :title="row.trace_id">{{ row.trace_id }}</code><span v-else>—</span></template></el-table-column>
 							<el-table-column label="调用人" width="120"><template #default="{ row }">{{ row.actor_name }}</template></el-table-column>
 							<el-table-column label="耗时" width="90"><template #default="{ row }">{{ row.duration_ms == null ? '—' : `${row.duration_ms} ms` }}</template></el-table-column>
 							<el-table-column label="错误" min-width="190"><template #default="{ row }"><span v-if="row.error_message" class="agent-center__execution-error">{{ row.error_code }} · {{ row.error_message }}</span><code v-else>{{ compactJson(row.result) }}</code></template></el-table-column>
@@ -283,6 +284,7 @@
 							<el-table-column label="能力 / 系统" min-width="250"><template #default="{ row }"><strong>{{ row.capability_name }}</strong><small>{{ row.system_code || row.app_name }} / {{ row.capability_code }}</small></template></el-table-column>
 							<el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small" :type="subsystemInvocationStatusType(row.status)">{{ subsystemInvocationStatusLabel(row.status) }}</el-tag></template></el-table-column>
 							<el-table-column label="来源 / 调用人" width="160"><template #default="{ row }"><div>{{ subsystemInvocationSourceLabel(row.source) }}</div><small>{{ row.actor_name || '系统调用' }}</small></template></el-table-column>
+							<el-table-column label="链路" min-width="180"><template #default="{ row }"><code v-if="row.trace_id" :title="row.trace_id">{{ row.trace_id }}</code><span v-else>—</span></template></el-table-column>
 							<el-table-column label="HTTP / 耗时" width="120"><template #default="{ row }">{{ row.result?.status_code || '—' }} / {{ row.duration_ms == null ? '—' : `${row.duration_ms} ms` }}</template></el-table-column>
 							<el-table-column label="结果 / 错误" min-width="220"><template #default="{ row }"><span v-if="row.error_message" class="agent-center__execution-error">{{ row.error_code }} · {{ row.error_message }}</span><code v-else>{{ compactJson(row.result) }}</code></template></el-table-column>
 							<el-table-column label="开始时间" width="170"><template #default="{ row }">{{ formatTime(row.started_at || row.create_datetime) }}</template></el-table-column>
@@ -542,6 +544,7 @@
 					<el-descriptions-item label="执行器">{{ executorLabel(executionDetail.executor_type) }}</el-descriptions-item>
 					<el-descriptions-item label="风险等级">{{ riskLabel(executionDetail.risk_level) }}</el-descriptions-item>
 					<el-descriptions-item label="执行编号" :span="2"><code>{{ executionDetail.execution_id }}</code></el-descriptions-item>
+					<el-descriptions-item label="链路追踪" :span="2"><code>{{ executionDetail.trace_id || '—' }}</code></el-descriptions-item>
 					<el-descriptions-item label="幂等键" :span="2"><code>{{ executionDetail.idempotency_key || '—' }}</code></el-descriptions-item>
 				</el-descriptions>
 				<div class="agent-center__execution-detail-grid">
@@ -579,7 +582,8 @@
 				<el-descriptions :column="3" border size="small">
 					<el-descriptions-item label="运行标题" :span="2">{{ runDetail.title || runDetail.scene }}</el-descriptions-item>
 					<el-descriptions-item label="状态"><el-tag size="small" :type="executionStatusType(runDetail.status)">{{ executionStatusLabel(runDetail.status) }}</el-tag></el-descriptions-item>
-					<el-descriptions-item label="运行编号" :span="3"><code>{{ runDetail.run_id }}</code></el-descriptions-item>
+					<el-descriptions-item label="运行编号"><code>{{ runDetail.run_id }}</code></el-descriptions-item>
+					<el-descriptions-item label="链路追踪"><code>{{ runDetail.trace_id || '—' }}</code></el-descriptions-item>
 					<el-descriptions-item label="所属用户">{{ runDetail.owner?.name || '—' }}</el-descriptions-item>
 					<el-descriptions-item label="场景">{{ runDetail.scene }}</el-descriptions-item>
 					<el-descriptions-item label="路由"><code>{{ runDetail.route?.code || '—' }}</code></el-descriptions-item>
