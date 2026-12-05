@@ -667,6 +667,11 @@ class AgentRegistryApiTests(TestCase):
         self.assertEqual(grant.status_code, 200, grant.data)
         self.assertTrue(authorize_process_action(self.user, "vehicle.request.submit")["allowed"])
 
+        disable = self.client.delete(f"/api/agent-registry/process-action-grants/{grant.data['data']['id']}/")
+        self.assertEqual(disable.status_code, 200, disable.data)
+        self.assertEqual(disable.data["data"]["status"], "disabled")
+        self.assertFalse(authorize_process_action(self.user, "vehicle.request.submit")["allowed"])
+
         deny = self.client.post(
             f"/api/agent-registry/process-actions/{action_id}/grants/",
             {"subject_type": "user", "subject_key": str(self.user.id), "effect": "deny"},

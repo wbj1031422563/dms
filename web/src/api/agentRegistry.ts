@@ -266,6 +266,11 @@ export function createProcessActionGrant(actionId: number, data: Record<string, 
 	return request<{ data: ProcessActionGrant }>({ url: `/api/agent-registry/process-actions/${actionId}/grants/`, method: 'post', data });
 }
 
+/** 软停用流程动作授权，保留授权记录用于审计和追溯。 */
+export function disableProcessActionGrant(grantId: number) {
+	return request<{ data: ProcessActionGrant }>({ url: `/api/agent-registry/process-action-grants/${grantId}/`, method: 'delete' });
+}
+
 /** 读取本地角色和部门，用于流程动作授权主体选择；不触发 IAM 同步。 */
 export function getProcessActionAuthorizationOptions() {
 	return Promise.all([

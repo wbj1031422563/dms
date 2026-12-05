@@ -305,7 +305,13 @@
 								<p>{{ action.description || '暂无动作说明' }}</p>
 								<div class="agent-center__meta"><span>动作阶段：{{ actionKindLabel(action.action_kind) }}</span><span>子系统：{{ action.system_code }}</span><span>子流程：{{ action.flow_code || '未绑定' }}</span><span>路由：{{ action.route_code || '运行时默认' }}</span><span>授权 {{ action.grant_count }} 条</span></div>
 								<div class="agent-center__tool-tags"><el-tag size="small" :type="riskType(action.risk_level)">{{ riskLabel(action.risk_level) }}</el-tag><el-tag size="small" type="info">{{ executorLabel(action.executor_type) }}</el-tag><el-tag v-if="action.agent_name" size="small" type="success">Agent：{{ action.agent_name }}</el-tag><el-tag v-if="action.mcp_tool_name" size="small" type="warning">MCP：{{ action.mcp_tool_name }}</el-tag><el-tag v-else-if="action.allow_agent" size="small" type="success">Agent 可调用</el-tag></div>
-								<div class="agent-center__grant-tags"><el-tag v-for="grant in action.grants" :key="grant.id" size="small" effect="plain" :type="grant.effect === 'allow' ? 'success' : 'danger'">{{ grant.effect === 'allow' ? '允许' : '禁止' }} · {{ grant.subject_label }} {{ grant.subject_key }}</el-tag></div>
+								<div class="agent-center__grant-tags">
+									<div v-for="grant in action.grants" :key="grant.id" class="agent-center__grant-row">
+										<el-tag size="small" effect="plain" :type="grant.status === 'enabled' ? (grant.effect === 'allow' ? 'success' : 'danger') : 'info'">{{ grant.effect === 'allow' ? '允许' : '禁止' }} · {{ grant.subject_label }} {{ grant.subject_key }} · {{ grantStatusLabel(grant.status) }}</el-tag>
+										<el-button v-if="grant.status === 'enabled'" link type="danger" size="small" @click.stop="disableGrant(grant)">停用</el-button>
+									</div>
+									<span v-if="!action.grants?.length" class="agent-center__grant-empty">暂无授权</span>
+								</div>
 								<div class="agent-center__action-footer"><span>确认：{{ action.confirmation_policy?.phrase || '按策略确认' }}</span><div><el-button v-if="action.status === 'published' && action.is_enabled" link type="success" @click="openActionPreview(action)">动作预检</el-button><el-button link type="primary" @click="openGrantDialog(action)">添加授权</el-button></div></div>
 							</article>
 						</div>
@@ -531,7 +537,7 @@
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
-import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, getAgentRegistryCatalog, getControlPlaneStatus, getMcpInvocations, getProcessActionAuthorizationOptions, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, type AgentDefinition, type ControlPlaneStatus, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type SubsystemApiInvocation } from '/@/api/agentRegistry';
+import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, disableProcessActionGrant, getAgentRegistryCatalog, getControlPlaneStatus, getMcpInvocations, getProcessActionAuthorizationOptions, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, type AgentDefinition, type ControlPlaneStatus, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type ProcessActionGrant, type SubsystemApiInvocation } from '/@/api/agentRegistry';
 import { cancelAgentRunAsAdmin, executeAgentAction, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAssistantRouteCatalog, getAgentRuntimeDiagnostics, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AssistantRoute, type AgentRuntimeDiagnostics, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
@@ -940,6 +946,30 @@ function handleGrantDeptChange(value: number | string | null) {
 	grantForm.subject_key = value == null ? '' : String(value);
 }
 
+function grantStatusLabel(status: ProcessActionGrant['status']) { return status === 'enabled' ? '生效中' : '已停用'; }
+
+async function disableGrant(grant: ProcessActionGrant) {
+	try {
+		await ElMessageBox.confirm(`确定停用“${grant.subject_label || grant.subject_type} ${grant.subject_key}”这条授权吗？停用后不会再命中，但会保留审计记录。`, '停用流程动作授权', {
+			type: 'warning',
+			confirmButtonText: '确认停用',
+			cancelButtonText: '取消',
+		});
+	} catch {
+		return;
+	}
+	saving.value = true;
+	try {
+		await disableProcessActionGrant(Number(grant.id));
+		ElMessage.success('授权已停用');
+		await loadCatalog();
+	} catch (error: any) {
+		ElMessage.error(error?.msg || '授权停用失败');
+	} finally {
+		saving.value = false;
+	}
+}
+
 function openGrantDialog(action: ProcessAction) { Object.assign(grantForm, { action_id: action.id, action_name: action.name, subject_type: 'all', subject_key: '*', effect: 'allow', description: '' }); grantDialogVisible.value = true; }
 function openToolPolicyDialog(tool: McpTool) {
 	Object.assign(toolPolicyForm, { tool_id: tool.id, tool_name: tool.name, tool_code: tool.tool_code, risk_level: tool.risk_level, status: tool.status, allow_agent: tool.allow_agent !== false });
@@ -1152,7 +1182,10 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__preview-grid h4, .agent-center__preview-result h4 { margin: 0 0 8px; color: var(--el-text-color-primary); font-size: 14px; }
 .agent-center__preview-grid pre, .agent-center__preview-result pre { min-height: 160px; max-height: 320px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); color: var(--el-text-color-regular); font-family: Consolas, monospace; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
 .agent-center__preview-result { margin-top: 16px; }
-.agent-center__grant-tags { min-height: 24px; }
+.agent-center__grant-tags { display: grid; min-height: 24px; gap: 5px; }
+.agent-center__grant-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.agent-center__grant-row .el-tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-center__grant-empty { color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__action-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__server-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-placeholder); font-size: 12px; }
 .agent-center__tools { display: grid; gap: 8px; }
