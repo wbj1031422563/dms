@@ -340,6 +340,32 @@
 						</div>
 					</el-tab-pane>
 
+					<el-tab-pane label="授权审计" name="grantAudits">
+						<div class="agent-center__tabbar">
+							<div><h2>流程动作授权审计</h2><span>统一查看授权新增、编辑、启用和停用记录</span></div>
+							<el-button plain :loading="grantAuditHistoryLoading" @click="loadGrantAuditHistory">刷新审计</el-button>
+						</div>
+						<div class="agent-center__audit-filters">
+							<el-select v-model="grantAuditEventFilter" clearable placeholder="全部事件" @change="loadGrantAuditHistory">
+								<el-option label="新增" value="created" /><el-option label="编辑" value="updated" /><el-option label="启用" value="enabled" /><el-option label="停用" value="disabled" />
+							</el-select>
+							<el-select v-model="grantAuditActionFilter" clearable filterable placeholder="全部流程动作" @change="loadGrantAuditHistory">
+								<el-option v-for="action in actions" :key="action.id" :label="action.name" :value="String(action.id)"><span>{{ action.name }}</span><code>{{ action.action_code }}</code></el-option>
+							</el-select>
+							<span class="agent-center__audit-count">当前显示 {{ grantAuditHistory.length }} 条</span>
+						</div>
+						<el-empty v-if="!grantAuditHistory.length" description="暂无授权变更记录" :image-size="72" />
+						<el-table v-else :data="grantAuditHistory" border class="agent-center__executions" size="small">
+							<el-table-column label="事件" width="90"><template #default="{ row }"><el-tag size="small" :type="grantAuditType(row.event)">{{ row.event_label }}</el-tag></template></el-table-column>
+							<el-table-column label="流程动作" min-width="220"><template #default="{ row }"><strong>{{ row.action_name || row.snapshot?.action_name || '已删除动作' }}</strong><small>{{ row.action_code || row.snapshot?.action_code || '—' }}</small></template></el-table-column>
+							<el-table-column label="授权主体" min-width="180"><template #default="{ row }">{{ row.snapshot?.subject_type || '—' }} · {{ row.snapshot?.subject_key || '—' }}<small>{{ row.snapshot?.effect === 'deny' ? '禁止' : '允许' }}</small></template></el-table-column>
+							<el-table-column label="操作者" width="120"><template #default="{ row }">{{ row.actor_name }}</template></el-table-column>
+							<el-table-column label="状态变化" width="130"><template #default="{ row }">{{ row.status_before || '—' }} → {{ row.status_after || '—' }}</template></el-table-column>
+							<el-table-column label="时间" width="170"><template #default="{ row }">{{ formatTime(row.create_datetime) }}</template></el-table-column>
+							<el-table-column label="操作" width="80" fixed="right"><template #default="{ row }"><el-button link type="primary" @click.stop="openGrantAuditHistoryDetail(row)">详情</el-button></template></el-table-column>
+						</el-table>
+					</el-tab-pane>
+
 					<el-tab-pane label="执行记录" name="executions">
 						<div class="agent-center__tabbar">
 							<div><h2>动作执行记录</h2><span>查看模型或用户触发的流程动作，支持状态追踪、幂等核对和失败定位</span></div>
@@ -649,6 +675,10 @@ const grantAuditDialogVisible = ref(false);
 const grantAuditLoading = ref(false);
 const grantAuditGrant = ref<ProcessActionGrant | null>(null);
 const grantAudits = ref<ProcessActionGrantAudit[]>([]);
+const grantAuditHistoryLoading = ref(false);
+const grantAuditHistory = ref<ProcessActionGrantAudit[]>([]);
+const grantAuditEventFilter = ref('');
+const grantAuditActionFilter = ref('');
 const toolPolicyDialogVisible = ref(false);
 const toolPolicySaving = ref(false);
 const toolInvokeDialogVisible = ref(false);
@@ -1072,6 +1102,56 @@ async function openGrantAuditDialog(grant: ProcessActionGrant) {
 	}
 }
 
+async function loadGrantAuditHistory() {
+	grantAuditHistoryLoading.value = true;
+	try {
+		const response = await getProcessActionGrantAudits({
+			action_id: grantAuditActionFilter.value ? Number(grantAuditActionFilter.value) : undefined,
+			event: grantAuditEventFilter.value || undefined,
+			limit: 200,
+		});
+		grantAuditHistory.value = response.data?.items || [];
+	} catch (error: any) {
+		grantAuditHistory.value = [];
+		ElMessage.error(error?.msg || '授权审计记录加载失败');
+	} finally {
+		grantAuditHistoryLoading.value = false;
+	}
+}
+
+async function openGrantAuditHistoryDetail(audit: ProcessActionGrantAudit) {
+	const snapshot = audit.snapshot || {};
+	const subjectType = String(snapshot.subject_type || 'all') as ProcessActionGrant['subject_type'];
+	const subjectLabels: Record<string, string> = { all: '所有登录用户', user: '用户', role: '角色', dept: '部门' };
+	grantAuditGrant.value = {
+		id: Number(audit.grant_id || 0),
+		action_id: Number(audit.action_id || 0),
+		subject_type: subjectType,
+		subject_key: String(snapshot.subject_key || '*'),
+		subject_label: subjectLabels[subjectType] || subjectType,
+		effect: snapshot.effect === 'deny' ? 'deny' : 'allow',
+		status: audit.status_after === 'disabled' ? 'disabled' : 'enabled',
+		expires_at: typeof snapshot.expires_at === 'string' ? snapshot.expires_at : null,
+		description: typeof snapshot.description === 'string' ? snapshot.description : '',
+		scope: (snapshot.scope && typeof snapshot.scope === 'object' ? snapshot.scope : {}) as Record<string, unknown>,
+	};
+	grantAuditDialogVisible.value = true;
+	grantAuditLoading.value = true;
+	try {
+		if (audit.grant_id) {
+			const response = await getProcessActionGrantAudits({ grant_id: audit.grant_id, limit: 100 });
+			grantAudits.value = response.data?.items || [];
+		} else {
+			grantAudits.value = [audit];
+		}
+	} catch (error: any) {
+		grantAudits.value = [];
+		ElMessage.error(error?.msg || '授权审计详情加载失败');
+	} finally {
+		grantAuditLoading.value = false;
+	}
+}
+
 async function disableGrant(grant: ProcessActionGrant) {
 	try {
 		await ElMessageBox.confirm(`确定停用“${grant.subject_label || grant.subject_type} ${grant.subject_key}”这条授权吗？停用后不会再命中，但会保留审计记录。`, '停用流程动作授权', {
@@ -1207,7 +1287,7 @@ async function submitToolPolicy() {
 }
 
 onMounted(() => {
-	void loadCatalog(); void loadDiagnostics(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); void loadSubsystemInvocations(); void loadRuns(); void loadAuthorizationOptions();
+	void loadCatalog(); void loadDiagnostics(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); void loadSubsystemInvocations(); void loadRuns(); void loadAuthorizationOptions(); void loadGrantAuditHistory();
 	runtimeRefreshTimer = window.setInterval(() => {
 		if (activeTab.value === 'runs' && !runsLoading.value) void loadRuns();
 	}, 30000);
