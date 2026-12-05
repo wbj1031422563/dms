@@ -242,6 +242,19 @@ class AgentRuntimeApiTests(TestCase):
         self.assertEqual([item["event_type"] for item in response.data["data"]["events"]], ["run.created", "run.running", "tool.call", "run.completed"])
         self.assertTrue(response.data["data"]["terminal"])
 
+    def test_trace_audit_aggregates_agent_run_by_trace_id(self):
+        admin = Users.objects.create(username="agent-runtime-trace-admin", name="链路管理员", is_staff=True, is_active=True)
+        run = create_run(owner=self.user, scene="portal.assistant", title="链路查询", trace_id="trace-api-test")
+
+        self.client.force_authenticate(user=admin)
+        response = self.client.get("/api/agent-runtime/audit-traces/trace-api-test/")
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["data"]["trace_id"], "trace-api-test")
+        self.assertEqual(response.data["data"]["summary"]["total"], 1)
+        self.assertEqual(response.data["data"]["items"][0]["kind"], "agent_run")
+        self.assertEqual(response.data["data"]["items"][0]["run_id"], str(run.run_id))
+
     def test_run_api_requires_authentication(self):
         response = self.client.post("/api/agent-runtime/runs/", {"scene": "portal.search"}, format="json")
         self.assertIn(response.status_code, (401, 403))

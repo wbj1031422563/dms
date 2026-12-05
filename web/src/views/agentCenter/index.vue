@@ -168,6 +168,7 @@
 						<div class="agent-center__run-filters">
 							<el-select v-model="runStatusFilter" clearable placeholder="全部状态" @change="loadRuns"><el-option label="排队中" value="queued" /><el-option label="运行中" value="running" /><el-option label="已完成" value="completed" /><el-option label="已中断" value="interrupted" /><el-option label="已失败" value="failed" /></el-select>
 							<el-input v-model="runSceneFilter" clearable placeholder="按场景筛选，例如 portal.assistant" @keyup.enter="loadRuns" />
+							<el-input v-model="runTraceFilter" clearable placeholder="按 trace_id 筛选" @keyup.enter="loadRuns" />
 							<el-button type="primary" plain @click="loadRuns">筛选</el-button>
 						</div>
 						<el-empty v-if="!runs.length" description="暂无匹配的 Agent Runtime 运行" :image-size="72" />
@@ -180,6 +181,31 @@
 							<el-table-column label="错误" min-width="190"><template #default="{ row }"><span v-if="row.error_code || row.termination_reason" class="agent-center__execution-error">{{ row.error_code || row.termination_reason }}</span><span v-else>—</span></template></el-table-column>
 							<el-table-column label="操作" width="100" fixed="right"><template #default="{ row }"><el-button v-if="row.status === 'queued' || row.status === 'running'" link type="danger" @click="cancelRunAsAdmin(row)">中断</el-button><span v-else>—</span></template></el-table-column>
 						</el-table>
+					</el-tab-pane>
+
+					<el-tab-pane label="链路审计" name="traceAudit">
+						<div class="agent-center__tabbar">
+							<div><h2>统一链路审计</h2><span>按 trace_id 聚合一次助手运行中的 Agent、流程动作、MCP 和子系统 API 调用</span></div>
+							<el-button plain :loading="traceAuditLoading" :disabled="!traceAuditId.trim()" @click="loadTraceAudit">查询链路</el-button>
+						</div>
+						<div class="agent-center__run-filters">
+							<el-input v-model="traceAuditId" clearable class="agent-center__trace-input" placeholder="粘贴 trace_id，例如 8ef567c6158f4b67a5a8efdd7c3c7c0d" @keyup.enter="loadTraceAudit" />
+							<el-button type="primary" plain :disabled="!traceAuditId.trim()" @click="loadTraceAudit">查询</el-button>
+						</div>
+						<el-alert v-if="traceAudit" type="info" :closable="false" show-icon>
+							<template #title>链路 {{ traceAudit.trace_id }} · 共 {{ traceAudit.summary.total }} 条记录</template>
+							<template #default>Agent {{ traceAudit.sources.runs }} · 流程动作 {{ traceAudit.sources.actions }} · MCP {{ traceAudit.sources.mcp }} · 子系统 API {{ traceAudit.sources.subsystem }}</template>
+						</el-alert>
+						<el-empty v-if="!traceAuditLoading && traceAudit && !traceAudit.items.length" description="没有找到对应链路记录" :image-size="72" />
+						<el-skeleton v-if="traceAuditLoading" :rows="5" animated />
+						<el-timeline v-else-if="traceAudit?.items.length" class="agent-center__run-events">
+							<el-timeline-item v-for="item in traceAudit.items" :key="`${item.kind}-${item.id}`" :timestamp="formatTime(item.timestamp)" placement="top" :type="traceAuditItemType(item.status)">
+								<div class="agent-center__run-event-title"><span><el-tag size="small" effect="plain">{{ traceAuditKindLabel(item.kind) }}</el-tag> <code>{{ item.label }}</code></span><el-tag size="small" :type="executionStatusType(item.status)">{{ executionStatusLabel(item.status) }}</el-tag></div>
+								<div class="agent-center__meta"><span v-if="item.run_id">run_id：<code>{{ item.run_id }}</code></span><span v-if="item.request_id">request_id：<code>{{ item.request_id }}</code></span></div>
+								<pre v-if="Object.keys(item.detail || {}).length">{{ prettyJson(item.detail) }}</pre>
+							</el-timeline-item>
+						</el-timeline>
+						<el-empty v-else-if="!traceAudit" description="输入 trace_id 后查看完整调用链" :image-size="72" />
 					</el-tab-pane>
 
 					<el-tab-pane label="Agent 定义" name="agents">
@@ -259,7 +285,7 @@
 							<el-table-column label="工具" min-width="220"><template #default="{ row }"><strong>{{ row.tool_name }}</strong><small>{{ row.server_code }} / {{ row.tool_code }}</small></template></el-table-column>
 							<el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small" :type="mcpInvocationStatusType(row.status)">{{ mcpInvocationStatusLabel(row.status) }}</el-tag></template></el-table-column>
 							<el-table-column label="来源" width="130"><template #default="{ row }">{{ mcpInvocationSourceLabel(row.source) }}</template></el-table-column>
-							<el-table-column label="链路" min-width="180"><template #default="{ row }"><code v-if="row.trace_id" :title="row.trace_id">{{ row.trace_id }}</code><span v-else>—</span></template></el-table-column>
+							<el-table-column label="链路" min-width="180"><template #default="{ row }"><code v-if="row.trace_id" class="agent-center__trace-link" :title="row.trace_id" @click.stop="openTraceAudit(row.trace_id)">{{ row.trace_id }}</code><span v-else>—</span></template></el-table-column>
 							<el-table-column label="调用人" width="120"><template #default="{ row }">{{ row.actor_name }}</template></el-table-column>
 							<el-table-column label="耗时" width="90"><template #default="{ row }">{{ row.duration_ms == null ? '—' : `${row.duration_ms} ms` }}</template></el-table-column>
 							<el-table-column label="错误" min-width="190"><template #default="{ row }"><span v-if="row.error_message" class="agent-center__execution-error">{{ row.error_code }} · {{ row.error_message }}</span><code v-else>{{ compactJson(row.result) }}</code></template></el-table-column>
@@ -284,7 +310,7 @@
 							<el-table-column label="能力 / 系统" min-width="250"><template #default="{ row }"><strong>{{ row.capability_name }}</strong><small>{{ row.system_code || row.app_name }} / {{ row.capability_code }}</small></template></el-table-column>
 							<el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small" :type="subsystemInvocationStatusType(row.status)">{{ subsystemInvocationStatusLabel(row.status) }}</el-tag></template></el-table-column>
 							<el-table-column label="来源 / 调用人" width="160"><template #default="{ row }"><div>{{ subsystemInvocationSourceLabel(row.source) }}</div><small>{{ row.actor_name || '系统调用' }}</small></template></el-table-column>
-							<el-table-column label="链路" min-width="180"><template #default="{ row }"><code v-if="row.trace_id" :title="row.trace_id">{{ row.trace_id }}</code><span v-else>—</span></template></el-table-column>
+							<el-table-column label="链路" min-width="180"><template #default="{ row }"><code v-if="row.trace_id" class="agent-center__trace-link" :title="row.trace_id" @click.stop="openTraceAudit(row.trace_id)">{{ row.trace_id }}</code><span v-else>—</span></template></el-table-column>
 							<el-table-column label="HTTP / 耗时" width="120"><template #default="{ row }">{{ row.result?.status_code || '—' }} / {{ row.duration_ms == null ? '—' : `${row.duration_ms} ms` }}</template></el-table-column>
 							<el-table-column label="结果 / 错误" min-width="220"><template #default="{ row }"><span v-if="row.error_message" class="agent-center__execution-error">{{ row.error_code }} · {{ row.error_message }}</span><code v-else>{{ compactJson(row.result) }}</code></template></el-table-column>
 							<el-table-column label="开始时间" width="170"><template #default="{ row }">{{ formatTime(row.started_at || row.create_datetime) }}</template></el-table-column>
@@ -390,6 +416,7 @@
 							<el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small" :type="executionStatusType(row.status)">{{ executionStatusLabel(row.status) }}</el-tag></template></el-table-column>
 							<el-table-column label="执行器" width="130"><template #default="{ row }">{{ executorLabel(row.executor_type) }}</template></el-table-column>
 							<el-table-column label="风险" width="90"><template #default="{ row }"><el-tag size="small" :type="riskType(row.risk_level)">{{ riskLabel(row.risk_level) }}</el-tag></template></el-table-column>
+							<el-table-column label="链路" min-width="180"><template #default="{ row }"><code v-if="row.trace_id" class="agent-center__trace-link" :title="row.trace_id" @click.stop="openTraceAudit(row.trace_id)">{{ row.trace_id }}</code><span v-else>—</span></template></el-table-column>
 							<el-table-column label="幂等键" min-width="180"><template #default="{ row }"><code>{{ row.idempotency_key || '—' }}</code></template></el-table-column>
 							<el-table-column label="结果" min-width="190"><template #default="{ row }"><span v-if="row.error_message" class="agent-center__execution-error">{{ row.error_message }}</span><code v-else>{{ compactJson(row.output) }}</code></template></el-table-column>
 							<el-table-column label="完成时间" width="170"><template #default="{ row }">{{ formatTime(row.completed_at || row.started_at) }}</template></el-table-column>
@@ -609,7 +636,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, disableProcessActionGrant, getAgentRegistryCatalog, getControlPlaneStatus, getMcpInvocations, getProcessActionAuthorizationOptions, getProcessActionGrantAudits, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, updateProcessActionGrant, type AgentDefinition, type ControlPlaneStatus, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type ProcessActionGrant, type ProcessActionGrantAudit, type SubsystemApiInvocation } from '/@/api/agentRegistry';
-import { cancelAgentRunAsAdmin, executeAgentAction, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAssistantRouteCatalog, getAgentRuntimeDiagnostics, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AssistantRoute, type AgentRuntimeDiagnostics, type OllamaProbe } from '/@/api/agentRuntime';
+import { cancelAgentRunAsAdmin, executeAgentAction, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAgentTraceAudit, getAssistantRouteCatalog, getAgentRuntimeDiagnostics, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AgentTraceAudit, type AssistantRoute, type AgentRuntimeDiagnostics, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
 const saving = ref(false);
@@ -651,6 +678,7 @@ const executionActionFilter = ref('');
 const runsLoading = ref(false);
 const runStatusFilter = ref('');
 const runSceneFilter = ref('');
+const runTraceFilter = ref('');
 const runSummary = reactive({ total: 0, active: 0, failed: 0, overdue: 0, by_status: {} as Record<string, number> });
 const runDetail = ref<AgentRun | null>(null);
 const runEvents = ref<AgentRunEvent[]>([]);
@@ -668,6 +696,9 @@ const executionDialogVisible = ref(false);
 const retryingExecutionId = ref('');
 const subsystemInvocationDetail = ref<SubsystemApiInvocation | null>(null);
 const subsystemInvocationDialogVisible = ref(false);
+const traceAuditId = ref('');
+const traceAuditLoading = ref(false);
+const traceAudit = ref<AgentTraceAudit | null>(null);
 const summary = reactive({ agents: 0, published_agents: 0, mcp_servers: 0, enabled_tools: 0, process_actions: 0, published_actions: 0, running_runs: 0 });
 const subsystemApiSummary = reactive({ registered: 0, runtime_ready: 0, invocations_total: 0, invocations_running: 0, invocations_failed: 0 });
 const catalogPolicy = reactive<Record<string, any>>({ health_summary: {} });
@@ -786,6 +817,8 @@ function mcpInvocationSourceLabel(source: string) { return ({ admin_invoke: '管
 function subsystemInvocationStatusLabel(status: string) { return ({ running: '执行中', completed: '已完成', failed: '已失败', timeout: '已超时' } as Record<string, string>)[status] || status; }
 function subsystemInvocationStatusType(status: string) { return status === 'completed' ? 'success' : status === 'timeout' || status === 'failed' ? 'danger' : 'warning'; }
 function subsystemInvocationSourceLabel(source: string) { return ({ agent_runtime: 'Agent Runtime', admin_probe: '管理员验证', process_action: '流程动作' } as Record<string, string>)[source] || source; }
+function traceAuditKindLabel(kind: string) { return ({ agent_run: 'Agent 运行', action_execution: '流程动作', mcp_invocation: 'MCP 调用', subsystem_invocation: '子系统 API' } as Record<string, string>)[kind] || kind; }
+function traceAuditItemType(status: string) { return status === 'completed' ? 'success' : status === 'failed' || status === 'timeout' ? 'danger' : status === 'denied' ? 'warning' : 'primary'; }
 function compactJson(value: Record<string, unknown>) { const text = JSON.stringify(value || {}); return text.length > 180 ? `${text.slice(0, 177)}...` : text; }
 function prettyJson(value: Record<string, unknown>) { return JSON.stringify(value || {}, null, 2); }
 function formatTime(value: string | null) { return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'; }
@@ -902,7 +935,7 @@ async function loadOllamaProbe() {
 async function loadExecutions() {
 	executionsLoading.value = true;
 	try {
-		const response = await getAgentActionExecutions({ limit: 100, status: executionStatusFilter.value || undefined, action_code: executionActionFilter.value || undefined });
+		const response = await getAgentActionExecutions({ limit: 100, status: executionStatusFilter.value || undefined, action_code: executionActionFilter.value || undefined, trace_id: traceAuditId.value.trim() || undefined });
 		executions.value = response.data?.items || [];
 	} catch (error: any) {
 		ElMessage.error(error?.msg || '执行记录加载失败');
@@ -934,7 +967,7 @@ function openSubsystemInvocationDetail(row: SubsystemApiInvocation) {
 async function loadRuns() {
 	runsLoading.value = true;
 	try {
-		const response = await getAgentRunMonitor({ status: runStatusFilter.value || undefined, scene: runSceneFilter.value.trim() || undefined, limit: 100, notifyError: false });
+		const response = await getAgentRunMonitor({ status: runStatusFilter.value || undefined, scene: runSceneFilter.value.trim() || undefined, trace_id: runTraceFilter.value.trim() || undefined, limit: 100, notifyError: false });
 		runs.value = response.data?.items || [];
 		Object.assign(runSummary, response.data?.summary || { total: 0, active: 0, failed: 0, overdue: 0, by_status: {} });
 		lastRunRefreshAt.value = new Date().toISOString();
@@ -944,6 +977,29 @@ async function loadRuns() {
 		Object.assign(runSummary, { total: 0, active: 0, failed: 0, overdue: 0, by_status: {} });
 		setOptionalEndpointWarning('runs', 'Agent 运行监控', error);
 	} finally { runsLoading.value = false; }
+}
+
+async function loadTraceAudit() {
+	const traceId = traceAuditId.value.trim();
+	if (!traceId) {
+		ElMessage.warning('请先输入 trace_id');
+		return;
+	}
+	traceAuditLoading.value = true;
+	try {
+		const response = await getAgentTraceAudit(traceId);
+		traceAudit.value = response.data || null;
+	} catch (error: any) {
+		traceAudit.value = null;
+		ElMessage.error(error?.msg || '链路审计加载失败');
+	} finally { traceAuditLoading.value = false; }
+}
+
+function openTraceAudit(traceId: string) {
+	if (!traceId) return;
+	traceAuditId.value = traceId;
+	activeTab.value = 'traceAudit';
+	void loadTraceAudit();
 }
 
 async function cancelRunAsAdmin(row: AgentRun) {
@@ -1389,6 +1445,7 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center code { color: var(--el-text-color-secondary); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
 .agent-center__item p { min-height: 20px; margin: 14px 0 10px; color: var(--el-text-color-secondary); font-size: 13px; line-height: 1.6; }
 .agent-center__meta { display: flex; flex-wrap: wrap; gap: 10px 16px; color: var(--el-text-color-placeholder); font-size: 12px; }
+.agent-center__trace-link { cursor: pointer; color: var(--el-color-primary); text-decoration: underline; text-underline-offset: 2px; }
 .agent-center__route { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--el-border-color-lighter); color: var(--el-text-color-regular); font-size: 12px; }
 .agent-center__route span { float: right; color: var(--el-text-color-placeholder); }
 .agent-center__tool-tags, .agent-center__grant-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }

@@ -55,6 +55,25 @@ export interface AgentActionExecution {
 	completed_at: string | null;
 }
 
+export interface AgentTraceAuditItem {
+	kind: 'agent_run' | 'action_execution' | 'mcp_invocation' | 'subsystem_invocation' | string;
+	id: string;
+	status: string;
+	timestamp: string;
+	label: string;
+	run_id: string;
+	request_id: string;
+	detail: Record<string, unknown>;
+}
+
+export interface AgentTraceAudit {
+	trace_id: string;
+	items: AgentTraceAuditItem[];
+	summary: { total: number; by_kind: Record<string, number>; by_status: Record<string, number> };
+	sources: { runs: number; actions: number; mcp: number; subsystem: number };
+	limit: number;
+}
+
 export interface OllamaProbe {
 	provider: 'ollama';
 	enabled: boolean;
@@ -155,9 +174,9 @@ export function getAgentRun(runId: string) {
 	return request<{ data: AgentRun }>({ url: `/api/agent-runtime/runs/${runId}/`, method: 'get' });
 }
 
-export function getAgentRunMonitor(params: { status?: string; scene?: string; limit?: number; notifyError?: boolean } = {}) {
+export function getAgentRunMonitor(params: { status?: string; scene?: string; trace_id?: string; limit?: number; notifyError?: boolean } = {}) {
 	const { notifyError = true, ...query } = params;
-	return request<{ data: { total: number; items: AgentRun[]; summary: { total: number; active: number; failed: number; overdue: number; by_status: Record<string, number> }; query: { status: string; scene: string; limit: number } } }>({
+	return request<{ data: { total: number; items: AgentRun[]; summary: { total: number; active: number; failed: number; overdue: number; by_status: Record<string, number> }; query: { status: string; scene: string; trace_id: string; limit: number } } }>({
 		url: '/api/agent-runtime/runs/monitor/',
 		method: 'get',
 		params: query,
@@ -178,6 +197,14 @@ export function getAgentRunEventsAsAdmin(runId: string, afterSeq = 0, limit = 50
 		url: `/api/agent-runtime/runs/${runId}/admin-events/`,
 		method: 'get',
 		params: { after_seq: afterSeq, limit },
+	});
+}
+
+export function getAgentTraceAudit(traceId: string, limit = 200) {
+	return request<{ data: AgentTraceAudit }>({
+		url: `/api/agent-runtime/audit-traces/${encodeURIComponent(traceId)}/`,
+		method: 'get',
+		params: { limit },
 	});
 }
 
@@ -230,7 +257,7 @@ export function getAgentActionExecution(executionId: string) {
 	return request<{ data: AgentActionExecution }>({ url: `/api/agent-runtime/action-executions/${executionId}/`, method: 'get' });
 }
 
-export function getAgentActionExecutions(params?: { status?: string; action_code?: string; limit?: number }) {
+export function getAgentActionExecutions(params?: { status?: string; action_code?: string; trace_id?: string; limit?: number }) {
 	return request<{ data: { total: number; items: AgentActionExecution[] } }>({ url: '/api/agent-runtime/action-executions/', method: 'get', params });
 }
 

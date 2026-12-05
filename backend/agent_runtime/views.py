@@ -16,6 +16,7 @@ from dvadmin.utils.json_response import DetailResponse, ErrorResponse
 
 from agent_registry.models import McpInvocation, McpServer, McpTool
 from agent_registry.permissions import AgentRegistryAdminPermission
+from sso_apps.models import SsoAppCapabilityInvocation
 
 from .models import AgentActionExecution, AgentEvent, AgentRun, AgentRunStatus
 from .action_executor import ActionExecutionError, execute_process_action, get_execution_mode, serialize_action_execution
@@ -56,6 +57,7 @@ class AgentEventQuerySerializer(serializers.Serializer):
 class AgentRunMonitorQuerySerializer(serializers.Serializer):
     status = serializers.ChoiceField(choices=[("", "全部")] + list(AgentRunStatus.choices), required=False, default="")
     scene = serializers.CharField(max_length=64, required=False, allow_blank=True, default="")
+    trace_id = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
     limit = serializers.IntegerField(min_value=1, max_value=200, required=False, default=100)
 
 
@@ -168,6 +170,7 @@ class AgentActionExecuteSerializer(serializers.Serializer):
 class AgentActionExecutionQuerySerializer(serializers.Serializer):
     status = serializers.CharField(max_length=16, required=False, allow_blank=True, default="")
     action_code = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
+    trace_id = serializers.CharField(max_length=96, required=False, allow_blank=True, default="")
     limit = serializers.IntegerField(min_value=1, max_value=200, required=False, default=50)
 
 
@@ -217,6 +220,8 @@ class AgentRunMonitorView(APIView):
             queryset = queryset.filter(status=values["status"])
         if values["scene"]:
             queryset = queryset.filter(scene=values["scene"])
+        if values["trace_id"]:
+            queryset = queryset.filter(trace_id=values["trace_id"])
         total = queryset.count()
         now = timezone.now()
         status_counts = {row["status"]: row["total"] for row in queryset.values("status").annotate(total=Count("id"))}
@@ -251,7 +256,7 @@ class AgentRunMonitorView(APIView):
                     "overdue": overdue_count,
                     "by_status": status_counts,
                 },
-                "query": {"status": values["status"], "scene": values["scene"], "limit": values["limit"]},
+                "query": {"status": values["status"], "scene": values["scene"], "trace_id": values["trace_id"], "limit": values["limit"]},
             },
             msg="Agent 运行监控已读取",
         )
@@ -295,6 +300,115 @@ class AgentRunAdminEventsView(APIView):
                 "terminal": run.status in {AgentRunStatus.COMPLETED, AgentRunStatus.INTERRUPTED, AgentRunStatus.FAILED},
             },
             msg="Agent 运行事件已读取",
+        )
+
+
+class AgentTraceAuditView(APIView):
+    """Return one correlated timeline across Agent, action, MCP and SSO audits."""
+
+    permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
+
+    def get(self, request, trace_id):
+        trace_id = str(trace_id or "").strip()[:96]
+        try:
+            limit = min(max(int(request.query_params.get("limit", 200)), 1), 500)
+        except (TypeError, ValueError):
+            limit = 200
+
+        timeline = []
+
+        def add_item(kind, item_id, status, timestamp, label, *, run_id="", request_id="", detail=None):
+            event_time = timestamp or timezone.now()
+            timeline.append(
+                (
+                    event_time,
+                    {
+                        "kind": kind,
+                        "id": str(item_id),
+                        "status": status,
+                        "timestamp": event_time.isoformat(),
+                        "label": label,
+                        "run_id": str(run_id or ""),
+                        "request_id": str(request_id or ""),
+                        "detail": detail or {},
+                    },
+                )
+            )
+
+        runs = list(AgentRun.objects.select_related("owner", "session").filter(trace_id=trace_id).order_by("create_datetime", "id"))
+        executions = list(AgentActionExecution.objects.select_related("run").filter(trace_id=trace_id).order_by("create_datetime", "id"))
+        mcp_invocations = list(McpInvocation.objects.select_related("server", "tool").filter(trace_id=trace_id).order_by("started_at", "id"))
+        subsystem_invocations = list(
+            SsoAppCapabilityInvocation.objects.select_related("capability", "capability__app")
+            .filter(trace_id=trace_id)
+            .order_by("started_at", "id")
+        )
+
+        for run in runs:
+            add_item(
+                "agent_run",
+                run.run_id,
+                run.status,
+                run.create_datetime,
+                run.title or run.scene,
+                run_id=run.run_id,
+                request_id=run.request_id,
+                detail={"scene": run.scene, "route": run.route_code, "provider": run.provider},
+            )
+        for execution in executions:
+            add_item(
+                "action_execution",
+                execution.execution_id,
+                execution.status,
+                execution.started_at or execution.create_datetime,
+                execution.action_code,
+                run_id=execution.run.run_id if execution.run_id and execution.run else "",
+                detail={"executor_type": execution.executor_type, "risk_level": execution.risk_level, "error_code": execution.error_code},
+            )
+        for invocation in mcp_invocations:
+            tool_code = invocation.tool.tool_code if invocation.tool_id and invocation.tool else ""
+            server_code = invocation.server.server_code if invocation.server_id and invocation.server else ""
+            add_item(
+                "mcp_invocation",
+                invocation.invocation_id,
+                invocation.status,
+                invocation.started_at or invocation.create_datetime,
+                f"{server_code} / {tool_code}".strip(" /"),
+                run_id=invocation.run_id,
+                request_id=invocation.request_id,
+                detail={"action_code": invocation.action_code, "error_code": invocation.error_code},
+            )
+        for invocation in subsystem_invocations:
+            capability = invocation.capability
+            capability_code = capability.code if invocation.capability_id and capability else ""
+            system_code = capability.app.system_code if invocation.capability_id and capability and capability.app_id and capability.app else ""
+            add_item(
+                "subsystem_invocation",
+                invocation.invocation_id,
+                invocation.status,
+                invocation.started_at or invocation.create_datetime,
+                f"{system_code} / {capability_code}".strip(" /"),
+                run_id=invocation.run_id,
+                request_id=invocation.request_id,
+                detail={"status_code": (invocation.result or {}).get("status_code"), "error_code": invocation.error_code},
+            )
+
+        timeline.sort(key=lambda entry: entry[0])
+        items = [item for _, item in timeline[-limit:]]
+        kind_counts = {}
+        status_counts = {}
+        for item in items:
+            kind_counts[item["kind"]] = kind_counts.get(item["kind"], 0) + 1
+            status_counts[item["status"]] = status_counts.get(item["status"], 0) + 1
+        return DetailResponse(
+            data={
+                "trace_id": trace_id,
+                "items": items,
+                "summary": {"total": len(items), "by_kind": kind_counts, "by_status": status_counts},
+                "sources": {"runs": len(runs), "actions": len(executions), "mcp": len(mcp_invocations), "subsystem": len(subsystem_invocations)},
+                "limit": limit,
+            },
+            msg="链路审计已读取",
         )
 
 
@@ -637,11 +751,14 @@ class AgentActionExecutionCollectionView(APIView):
             queryset = queryset.filter(status=values["status"])
         if values["action_code"]:
             queryset = queryset.filter(action_code=values["action_code"])
+        if values["trace_id"]:
+            queryset = queryset.filter(trace_id=values["trace_id"])
         executions = list(queryset[: values["limit"]])
         return DetailResponse(
             data={
                 "total": queryset.count(),
                 "items": [serialize_action_execution(item) for item in executions],
+                "query": {"status": values["status"], "action_code": values["action_code"], "trace_id": values["trace_id"], "limit": values["limit"]},
             }
         )
 
