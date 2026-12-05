@@ -156,7 +156,7 @@
 
 					<el-tab-pane label="运行监控" name="runs">
 						<div class="agent-center__tabbar">
-							<div><h2>Agent Runtime 运行监控</h2><span>查看队列、运行、失败和超时状态；管理员取消会写入运行事件链</span><small v-if="lastRunRefreshAt" class="agent-center__refresh-note">自动刷新已开启 · 最近更新 {{ formatTime(lastRunRefreshAt) }}</small></div>
+							<div><h2>Agent Runtime 运行监控</h2><span>查看队列、运行、失败和超时状态；管理员取消会写入运行事件链</span><small v-if="lastRunRefreshAt" class="agent-center__refresh-note">自动刷新已开启 · 最近更新 {{ formatTime(lastRunRefreshAt) }} · 心跳阈值 {{ runSummary.stale_seconds || '—' }} 秒</small></div>
 							<el-button plain :loading="runsLoading" @click="loadRuns">刷新运行</el-button>
 						</div>
 						<div class="agent-center__run-summary">
@@ -179,6 +179,7 @@
 							<el-table-column label="所属用户" width="150"><template #default="{ row }">{{ row.owner?.name || '—' }}<small>{{ row.owner?.username || '' }}</small></template></el-table-column>
 							<el-table-column label="路由 / 场景" min-width="220"><template #default="{ row }"><code>{{ row.route?.code || '—' }}</code><small>{{ row.scene }}</small></template></el-table-column>
 							<el-table-column label="截止时间" width="180"><template #default="{ row }">{{ formatTime(row.deadline_at) }}</template></el-table-column>
+							<el-table-column label="最近心跳" width="180"><template #default="{ row }">{{ formatTime(row.last_heartbeat_at) }}</template></el-table-column>
 							<el-table-column label="错误" min-width="190"><template #default="{ row }"><span v-if="row.error_code || row.termination_reason" class="agent-center__execution-error">{{ row.error_code || row.termination_reason }}</span><span v-else>—</span></template></el-table-column>
 							<el-table-column label="操作" width="100" fixed="right"><template #default="{ row }"><el-button v-if="row.status === 'queued' || row.status === 'running'" link type="danger" @click="cancelRunAsAdmin(row)">中断</el-button><span v-else>—</span></template></el-table-column>
 						</el-table>

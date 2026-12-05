@@ -10,7 +10,7 @@ python manage.py cleanup_agent_runtime --stale-seconds 900
 
 命令统一处理两类状态：
 
-- `AgentRun` 处于 queued/running，但已经超过 `deadline_at` 或 `lease_expires_at` 的运行，转为 `interrupted`，原因记录为 `timeout`；
+- `AgentRun` 处于 queued/running，但已经超过 `deadline_at`、`lease_expires_at` 或心跳阈值的运行，转为 `interrupted`，原因记录为 `timeout`；
 - `McpInvocation` 处于 running 且超过 `DMS_MCP_INVOCATION_STALE_SECONDS` 的调用审计，转为 `timeout`，错误码为 `MCP_AUDIT_STALE`。
 
 运行监控还会按 `DMS_AGENT_RUNTIME_STALE_SECONDS`（默认沿用 `DMS_MCP_INVOCATION_STALE_SECONDS`）判断最近心跳是否失效。心跳失效或租约已过期的活动运行会标记为“待回收”，但只读监控不会直接修改数据库；实际回收仍由统一任务执行。

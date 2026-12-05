@@ -1,4 +1,5 @@
 import json
+from datetime import timedelta
 
 from django.core.management.base import BaseCommand
 from django.db.models import Q
@@ -8,7 +9,7 @@ from agent_registry.mcp_client import cleanup_stale_mcp_invocations, stale_mcp_i
 from sso_apps.capability_executor import cleanup_stale_subsystem_api_invocations, stale_subsystem_api_invocations
 
 from ...models import AgentRun, AgentRunStatus
-from ...services import reclaim_expired_runs
+from ...services import reclaim_expired_runs, runtime_stale_seconds
 
 
 class Command(BaseCommand):
@@ -21,8 +22,9 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         now = timezone.now()
         stale_seconds = options.get("stale_seconds")
+        heartbeat_cutoff = now - timedelta(seconds=runtime_stale_seconds())
         run_queryset = AgentRun.objects.filter(status__in=(AgentRunStatus.QUEUED, AgentRunStatus.RUNNING)).filter(
-            Q(deadline_at__lte=now) | Q(lease_expires_at__lte=now)
+            Q(deadline_at__lte=now) | Q(lease_expires_at__lte=now) | Q(last_heartbeat_at__lte=heartbeat_cutoff)
         )
         if options.get("dry_run"):
             payload = {

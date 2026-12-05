@@ -137,6 +137,17 @@ class AgentRuntimeServiceTests(TestCase):
         self.assertEqual(run.status, AgentRunStatus.INTERRUPTED)
         self.assertEqual(json.loads(output.getvalue())["reclaimed_runs"], 1)
 
+    def test_cleanup_agent_runtime_command_reclaims_stale_heartbeat(self):
+        run = create_run(owner=self.user, scene="portal.search")
+        run.last_heartbeat_at = timezone.now() - timedelta(seconds=runtime_stale_seconds() + 1)
+        run.save(update_fields=["last_heartbeat_at", "update_datetime"])
+
+        call_command("cleanup_agent_runtime", stdout=StringIO())
+
+        run.refresh_from_db()
+        self.assertEqual(run.status, AgentRunStatus.INTERRUPTED)
+        self.assertEqual(run.termination_reason, "timeout")
+
     def test_periodic_cleanup_task_reclaims_expired_runtime_state(self):
         run = create_run(owner=self.user, scene="portal.search", deadline_seconds=1)
         run.deadline_at = timezone.now() - timedelta(seconds=1)

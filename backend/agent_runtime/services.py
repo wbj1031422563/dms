@@ -242,8 +242,9 @@ def cancel_run(run: AgentRun, *, reason: str = "user_cancelled") -> AgentRun:
 
 def reclaim_expired_runs(*, now=None) -> int:
     now = now or _now()
+    heartbeat_cutoff = now - timedelta(seconds=runtime_stale_seconds())
     candidates = AgentRun.objects.filter(status__in=(AgentRunStatus.QUEUED, AgentRunStatus.RUNNING)).filter(
-        Q(deadline_at__lte=now) | Q(lease_expires_at__lte=now)
+        Q(deadline_at__lte=now) | Q(lease_expires_at__lte=now) | Q(last_heartbeat_at__lte=heartbeat_cutoff)
     )
     reclaimed = 0
     for run in candidates.only("id"):
