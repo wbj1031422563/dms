@@ -488,8 +488,11 @@ function isActionableCard(card: AssistantCard) {
 }
 function isSafeInternalTarget(target: any) {
 	const path = String(target?.path || '');
-	const isAuthorizedPortalMenu = target?.source === 'portal_menu' && target?.authorized === true;
-	return (SAFE_INTERNAL_PATHS.has(path) || isAuthorizedPortalMenu) && path.startsWith('/') && !path.includes('://') && !path.startsWith('//');
+	// The backend route catalog is the source of truth for newly added menus.
+	// Keep the local list only as a compatibility fallback for built-in aliases
+	// returned by older backend versions that do not carry `authorized` yet.
+	const isBackendAuthorized = target?.authorized === true;
+	return (SAFE_INTERNAL_PATHS.has(path) || isBackendAuthorized) && path.startsWith('/') && !path.includes('://') && !path.startsWith('//');
 }
 function stepModeLabel(mode: string) {
 	return ({ server_read: '权限查询', draft_only: '本地草稿', user_review: '用户预览', user_confirm: '等待确认', write_after_confirmation: '确认后写入', audit: '审计记录', clarify: '需要补充' } as Record<string, string>)[mode] || mode;
