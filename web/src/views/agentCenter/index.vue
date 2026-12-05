@@ -70,6 +70,30 @@
 				</div>
 			</el-card>
 
+			<el-card shadow="never" class="agent-center__recovery-card">
+				<div class="agent-center__tabbar">
+					<div><h2>运行回收控制</h2><span>先读取回收预览，再由管理员输入确认短语执行；不会探测远程服务</span></div>
+					<div class="agent-center__diagnostics-actions">
+						<el-tag v-if="recoveryLoaded" :type="recoveryPreview.total ? 'warning' : 'success'" effect="plain">{{ recoveryPreview.total ? `${recoveryPreview.total} 条待处理` : '当前无需回收' }}</el-tag>
+						<el-button plain :loading="recoveryLoading" @click="loadRecoveryPreview">刷新预览</el-button>
+						<el-button type="danger" plain :loading="recoveryExecuting" :disabled="!recoveryPreview.total" @click="executeRuntimeRecovery">确认回收</el-button>
+					</div>
+				</div>
+				<el-alert v-if="recoveryWarning" :title="recoveryWarning" type="warning" show-icon :closable="false" />
+				<template v-else>
+					<div class="agent-center__recovery-summary">
+						<div><span>Agent 运行</span><strong>{{ recoveryPreview.candidates.agent_runs }}</strong><small>心跳、租约或截止时间失效</small></div>
+						<div><span>MCP 审计</span><strong>{{ recoveryPreview.candidates.mcp_invocations }}</strong><small>超过调用超时阈值</small></div>
+						<div><span>子系统 API</span><strong>{{ recoveryPreview.candidates.subsystem_api_invocations }}</strong><small>超过调用超时阈值</small></div>
+						<div><span>Agent 心跳阈值</span><strong>{{ recoveryPreview.thresholds.agent_runtime_stale_seconds }} 秒</strong><small>只读预览，不自动修改</small></div>
+					</div>
+					<div v-if="recovery.audits.length" class="agent-center__recovery-audits">
+						<strong>最近维护审计</strong>
+						<div v-for="audit in recovery.audits.slice(0, 3)" :key="audit.id" class="agent-center__recovery-audit"><el-tag size="small" :type="audit.status === 'completed' ? 'success' : audit.status === 'failed' ? 'danger' : 'warning'">{{ audit.status === 'completed' ? '已完成' : audit.status === 'failed' ? '失败' : '执行中' }}</el-tag><span>{{ audit.operator.name }}</span><code>{{ compactJson(audit.summary) }}</code><small>{{ formatTime(audit.completed_at || audit.created_at) }}</small></div>
+					</div>
+				</template>
+			</el-card>
+
 			<el-card shadow="never" class="agent-center__control-plane-card">
 				<div class="agent-center__tabbar">
 					<div><h2>控制面一致性</h2><span>对比 Git 中的脱敏基线与当前数据库，只读展示差异，不会自动改库</span></div>
@@ -638,7 +662,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { createAgentDefinition, createMcpServer, createProcessAction, createProcessActionGrant, disableProcessActionGrant, getAgentRegistryCatalog, getControlPlaneStatus, getMcpInvocations, getProcessActionAuthorizationOptions, getProcessActionGrantAudits, getSubsystemApiInvocations, invokeReadonlyMcpTool, probeAllMcpServers, probeMcpServer, updateMcpTool, updateProcessActionGrant, type AgentDefinition, type ControlPlaneStatus, type McpInvocation, type McpServer, type McpTool, type ProcessAction, type ProcessActionGrant, type ProcessActionGrantAudit, type SubsystemApiInvocation } from '/@/api/agentRegistry';
-import { cancelAgentRunAsAdmin, executeAgentAction, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAgentTraceAudit, getAssistantRouteCatalog, getAgentRuntimeDiagnostics, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AgentTraceAudit, type AssistantRoute, type AgentRuntimeDiagnostics, type OllamaProbe } from '/@/api/agentRuntime';
+import { cancelAgentRunAsAdmin, executeAgentAction, executeAgentRuntimeRecovery, getAgentActionExecutions, getAgentRunEventsAsAdmin, getAgentRunMonitor, getAgentTraceAudit, getAssistantRouteCatalog, getAgentRuntimeDiagnostics, getAgentRuntimeRecovery, getOllamaProbe, retryAgentActionExecution, testOllamaToolCall, type AgentActionExecution, type AgentRun, type AgentRunEvent, type AgentTraceAudit, type AssistantRoute, type AgentRuntimeDiagnostics, type AgentRuntimeRecovery, type AgentRuntimeRecoveryPreview, type OllamaProbe } from '/@/api/agentRuntime';
 
 const loading = ref(false);
 const saving = ref(false);
@@ -648,6 +672,11 @@ const optionalEndpointWarnings = reactive<Record<string, string>>({});
 const diagnosticsLoading = ref(false);
 const diagnosticsWarning = ref('');
 const diagnostics = reactive<AgentRuntimeDiagnostics>({ status: 'unknown', checked_at: '', checks: [], summary: {}, policy: { remote_probe_on_load: false, write_actions_in_diagnostics: false } });
+const recoveryLoading = ref(false);
+const recoveryExecuting = ref(false);
+const recoveryLoaded = ref(false);
+const recoveryWarning = ref('');
+const recovery = reactive<AgentRuntimeRecovery>({ preview: { checked_at: '', thresholds: { agent_runtime_stale_seconds: 0, invocation_stale_seconds: 0 }, candidates: { agent_runs: 0, mcp_invocations: 0, subsystem_api_invocations: 0 }, total: 0 }, audits: [], policy: { requires_confirmation: true, confirmation_phrase: '确认回收', remote_probe: false } });
 const controlPlaneLoading = ref(false);
 const controlPlane = reactive<ControlPlaneStatus>({ status: 'unconfigured', strict: true, baseline: { available: false }, current: { generated_at: '', counts: {}, missing_tables: [] }, comparison: null, sync_plan: { schema_version: '1.0', mode: 'dry_run', write_enabled: false, requires_admin_confirmation: true, operations: [] } });
 const ollamaLoading = ref(false);
@@ -682,6 +711,7 @@ const runStatusFilter = ref('');
 const runSceneFilter = ref('');
 const runTraceFilter = ref('');
 const runSummary = reactive({ total: 0, active: 0, failed: 0, overdue: 0, stale: 0, stale_seconds: 0, by_status: {} as Record<string, number> });
+const recoveryPreview = computed<AgentRuntimeRecoveryPreview>(() => recovery.preview);
 const runDetail = ref<AgentRun | null>(null);
 const runEvents = ref<AgentRunEvent[]>([]);
 const runEventsLoading = ref(false);
@@ -879,6 +909,37 @@ async function loadDiagnostics() {
 	} catch (error: any) {
 		diagnosticsWarning.value = error?.msg || error?.message || '平台自检暂时不可用，请确认后端已加载最新 Agent Runtime 路由。';
 	} finally { diagnosticsLoading.value = false; }
+}
+
+async function loadRecoveryPreview() {
+	recoveryLoading.value = true;
+	recoveryWarning.value = '';
+	try {
+		const response = await getAgentRuntimeRecovery({ notifyError: false });
+		Object.assign(recovery, response.data || {});
+		recoveryLoaded.value = true;
+	} catch (error: any) {
+		recoveryWarning.value = error?.msg || error?.message || '运行回收预览暂时不可用，请确认当前用户具备智能能力管理员权限。';
+	} finally { recoveryLoading.value = false; }
+}
+
+async function executeRuntimeRecovery() {
+	if (!recoveryPreview.value.total) return;
+	let value = '';
+	try {
+		const result = await ElMessageBox.prompt(`当前预览有 ${recoveryPreview.value.total} 条记录待回收。请输入“${recovery.policy.confirmation_phrase}”继续。`, '执行运行回收', { inputPlaceholder: recovery.policy.confirmation_phrase, inputValidator: (input) => input?.trim() === recovery.policy.confirmation_phrase ? true : `请输入“${recovery.policy.confirmation_phrase}”` });
+		value = result.value;
+	} catch { return; }
+	recoveryExecuting.value = true;
+	try {
+		const response = await executeAgentRuntimeRecovery({ confirmed: true, confirmation_phrase: value });
+		ElMessage.success('运行回收已完成，结果已写入维护审计');
+		Object.assign(recovery.preview, response.data?.preview || {});
+		await Promise.all([loadRecoveryPreview(), loadRuns(), loadDiagnostics()]);
+	} catch (error: any) {
+		ElMessage.error(error?.msg || '运行回收失败');
+		await loadRecoveryPreview();
+	} finally { recoveryExecuting.value = false; }
 }
 
 async function loadControlPlane() {
@@ -1349,7 +1410,7 @@ async function submitToolPolicy() {
 }
 
 onMounted(() => {
-	void loadCatalog(); void loadDiagnostics(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); void loadSubsystemInvocations(); void loadRuns(); void loadAuthorizationOptions(); void loadGrantAuditHistory();
+	void loadCatalog(); void loadDiagnostics(); void loadRecoveryPreview(); void loadOllamaProbe(); void loadExecutions(); void loadMcpInvocations(); void loadSubsystemInvocations(); void loadRuns(); void loadAuthorizationOptions(); void loadGrantAuditHistory();
 	runtimeRefreshTimer = window.setInterval(() => {
 		if (activeTab.value === 'runs' && !runsLoading.value) void loadRuns();
 	}, 30000);
@@ -1392,6 +1453,16 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__diagnostics-card { margin-bottom: 16px; border-radius: 14px; }
 .agent-center__diagnostics-actions { display: flex; align-items: center; gap: 10px; }
 .agent-center__diagnostics-warning { margin-bottom: 0; }
+.agent-center__recovery-card { margin-bottom: 16px; border-radius: 14px; }
+.agent-center__recovery-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.agent-center__recovery-summary > div { min-width: 0; padding: 12px 14px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }
+.agent-center__recovery-summary span, .agent-center__recovery-summary small { display: block; color: var(--el-text-color-secondary); font-size: 12px; }
+.agent-center__recovery-summary strong { display: block; margin: 6px 0 3px; color: var(--el-text-color-primary); font-size: 19px; }
+.agent-center__recovery-summary small { color: var(--el-text-color-placeholder); font-size: 11px; }
+.agent-center__recovery-audits { display: grid; gap: 7px; margin-top: 14px; color: var(--el-text-color-secondary); font-size: 12px; }
+.agent-center__recovery-audit { display: grid; grid-template-columns: auto 90px minmax(0, 1fr) 150px; align-items: center; gap: 9px; padding: 8px 10px; border: 1px solid var(--el-border-color-lighter); border-radius: 9px; background: var(--el-bg-color); }
+.agent-center__recovery-audit code { overflow: hidden; color: var(--el-text-color-placeholder); text-overflow: ellipsis; white-space: nowrap; }
+.agent-center__recovery-audit small { color: var(--el-text-color-placeholder); text-align: right; }
 .agent-center__diagnostics-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .agent-center__diagnostic-item { min-width: 0; padding: 12px; border: 1px solid var(--el-border-color-lighter); border-radius: 10px; background: var(--el-fill-color-lighter); }
 .agent-center__diagnostic-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -1505,8 +1576,8 @@ onBeforeUnmount(() => { if (runtimeRefreshTimer) window.clearInterval(runtimeRef
 .agent-center__invoke-grid pre, .agent-center__invoke-result pre { min-height: 220px; max-height: 360px; margin: 0; padding: 12px; overflow: auto; border: 1px solid var(--el-border-color-lighter); border-radius: 8px; background: var(--el-fill-color-lighter); color: var(--el-text-color-regular); font: 12px/1.55 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
 .agent-center__invoke-result { margin-top: 16px; }
 .agent-center__full { width: 100%; }
-@media (max-width: 1100px) { .agent-center__diagnostics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .agent-center__control-plane-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1100px) { .agent-center__diagnostics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .agent-center__recovery-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .agent-center__control-plane-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1000px) { .agent-center__summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions, .agent-center__diagnostics-actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid, .agent-center__run-summary, .agent-center__diagnostics-grid, .agent-center__control-plane-summary, .agent-center__grant-overview { grid-template-columns: 1fr; } .agent-center__control-plane-issue { grid-template-columns: auto 1fr; } .agent-center__control-plane-issue code, .agent-center__control-plane-issue span { grid-column: 1 / -1; } .agent-center__run-filters, .agent-center__grant-filters, .agent-center__grant-bulkbar { align-items: stretch; flex-direction: column; } .agent-center__run-filters .el-select, .agent-center__run-filters .el-input, .agent-center__grant-filters .el-select, .agent-center__grant-filters .el-input { width: 100%; max-width: none; } .agent-center__grant-filters > span { align-self: flex-start; } .agent-center__grant-bulkbar > div { display: flex; } .agent-center__grant-bulkbar .el-button { flex: 1; } }
+@media (max-width: 760px) { .agent-center__header, .agent-center__tabbar { align-items: stretch; flex-direction: column; } .agent-center__actions, .agent-center__diagnostics-actions { width: 100%; } .agent-center__actions .el-button { flex: 1; } .agent-center__summary, .agent-center__grid, .agent-center__run-summary, .agent-center__diagnostics-grid, .agent-center__recovery-summary, .agent-center__control-plane-summary, .agent-center__grant-overview { grid-template-columns: 1fr; } .agent-center__control-plane-issue { grid-template-columns: auto 1fr; } .agent-center__control-plane-issue code, .agent-center__control-plane-issue span { grid-column: 1 / -1; } .agent-center__recovery-audit { grid-template-columns: auto 1fr; } .agent-center__recovery-audit code, .agent-center__recovery-audit small { grid-column: 1 / -1; text-align: left; } .agent-center__run-filters, .agent-center__grant-filters, .agent-center__grant-bulkbar { align-items: stretch; flex-direction: column; } .agent-center__run-filters .el-select, .agent-center__run-filters .el-input, .agent-center__grant-filters .el-select, .agent-center__grant-filters .el-input { width: 100%; max-width: none; } .agent-center__grant-filters > span { align-self: flex-start; } .agent-center__grant-bulkbar > div { display: flex; } .agent-center__grant-bulkbar .el-button { flex: 1; } }
 @media (max-width: 480px) { .agent-center__summary { grid-template-columns: 1fr 1fr; } .agent-center__summary-card:last-child { grid-column: 1 / -1; } .agent-center h1 { font-size: 25px; } .agent-center__tool-row { align-items: flex-start; flex-direction: column; } .agent-center__execution-detail-grid, .agent-center__invoke-grid { grid-template-columns: 1fr; } }
 </style>

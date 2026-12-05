@@ -21,6 +21,12 @@ class AgentRunStatus(models.TextChoices):
     FAILED = "failed", "已失败"
 
 
+class AgentRuntimeMaintenanceStatus(models.TextChoices):
+    RUNNING = "running", "执行中"
+    COMPLETED = "completed", "已完成"
+    FAILED = "failed", "已失败"
+
+
 class AgentActionExecutionStatus(models.TextChoices):
     QUEUED = "queued", "排队中"
     RUNNING = "running", "执行中"
@@ -137,6 +143,31 @@ class AgentEvent(models.Model):
         constraints = [
             models.UniqueConstraint(fields=("run", "seq"), name="agent_runtime_event_run_seq"),
         ]
+
+
+class AgentRuntimeMaintenanceAudit(CoreModel):
+    """Audit envelope for administrator-triggered runtime maintenance."""
+
+    operation = models.CharField(max_length=32, default="cleanup", db_index=True, verbose_name="维护操作")
+    status = models.CharField(
+        max_length=16,
+        choices=AgentRuntimeMaintenanceStatus.choices,
+        default=AgentRuntimeMaintenanceStatus.RUNNING,
+        db_index=True,
+        verbose_name="执行状态",
+    )
+    dry_run = models.BooleanField(default=False, verbose_name="是否试运行")
+    summary = models.JSONField(default=dict, blank=True, verbose_name="结果摘要")
+    error_code = models.CharField(max_length=64, blank=True, default="", verbose_name="错误编码")
+    error_message = models.CharField(max_length=512, blank=True, default="", verbose_name="错误信息")
+    started_at = models.DateTimeField(null=True, blank=True, verbose_name="开始时间")
+    completed_at = models.DateTimeField(null=True, blank=True, verbose_name="结束时间")
+
+    class Meta:
+        db_table = table_prefix + "agent_runtime_maintenance_audit"
+        verbose_name = "Agent Runtime 维护审计"
+        verbose_name_plural = verbose_name
+        ordering = ("-create_datetime", "-id")
 
 
 class AgentActionExecution(CoreModel):

@@ -37,6 +37,7 @@ from .probe import build_capability_probe
 from .route_registry import build_assistant_route_catalog
 from .ollama import OllamaError, probe_native_tool_call, probe_ollama
 from .planner import plan_portal_intent, planner_status
+from .recovery import execute_runtime_recovery, recent_maintenance_audits, runtime_recovery_preview, serialize_maintenance_audit
 
 
 class AgentRunCreateSerializer(serializers.Serializer):
@@ -522,6 +523,44 @@ class AgentRouteCatalogView(APIView):
         return DetailResponse(
             data=build_assistant_route_catalog(request.user, query=values["query"], limit=values["limit"]),
             msg="助手路由目录已读取",
+        )
+
+
+class AgentRuntimeRecoverySerializer(serializers.Serializer):
+    confirmed = serializers.BooleanField(required=True)
+    confirmation_phrase = serializers.CharField(max_length=32, required=True, allow_blank=False)
+
+    def validate(self, attrs):
+        if not attrs.get("confirmed") or attrs.get("confirmation_phrase", "").strip() != "确认回收":
+            raise serializers.ValidationError("请明确确认并输入“确认回收”后再执行运行回收。")
+        return attrs
+
+
+class AgentRuntimeRecoveryView(APIView):
+    """Read a recovery preview or execute it after explicit admin confirmation."""
+
+    permission_classes = [IsAuthenticated, AgentRegistryAdminPermission]
+
+    def get(self, request):
+        return DetailResponse(
+            data={
+                "preview": runtime_recovery_preview(),
+                "audits": recent_maintenance_audits(),
+                "policy": {"requires_confirmation": True, "confirmation_phrase": "确认回收", "remote_probe": False},
+            },
+            msg="运行回收预览已读取",
+        )
+
+    def post(self, request):
+        serializer = AgentRuntimeRecoverySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            audit = execute_runtime_recovery(operator=request.user)
+        except Exception:
+            return ErrorResponse(msg="运行回收失败，请查看维护审计和后端日志。", code=5000, status=500)
+        return DetailResponse(
+            data={"audit": serialize_maintenance_audit(audit), "preview": runtime_recovery_preview()},
+            msg="运行回收已完成",
         )
 
 

@@ -158,6 +158,33 @@ export interface AgentRuntimeDiagnostics {
 	policy: { remote_probe_on_load: boolean; write_actions_in_diagnostics: boolean };
 }
 
+export interface AgentRuntimeMaintenanceAudit {
+	id: number;
+	operation: string;
+	status: string;
+	dry_run: boolean;
+	summary: Record<string, unknown>;
+	error_code: string;
+	error_message: string;
+	started_at: string | null;
+	completed_at: string | null;
+	created_at: string | null;
+	operator: { id: number | null; name: string; username: string };
+}
+
+export interface AgentRuntimeRecoveryPreview {
+	checked_at: string;
+	thresholds: { agent_runtime_stale_seconds: number; invocation_stale_seconds: number };
+	candidates: { agent_runs: number; mcp_invocations: number; subsystem_api_invocations: number };
+	total: number;
+}
+
+export interface AgentRuntimeRecovery {
+	preview: AgentRuntimeRecoveryPreview;
+	audits: AgentRuntimeMaintenanceAudit[];
+	policy: { requires_confirmation: boolean; confirmation_phrase: string; remote_probe: boolean };
+}
+
 export function createAgentRun(data: {
 	scene: string;
 	title?: string;
@@ -298,4 +325,13 @@ export function getAssistantRouteCatalog(params: { query?: string; limit?: numbe
 export function getAgentRuntimeDiagnostics(params: { notifyError?: boolean } = {}) {
 	const { notifyError = true } = params;
 	return request<{ data: AgentRuntimeDiagnostics }>({ url: '/api/agent-runtime/diagnostics/', method: 'get', notifyError });
+}
+
+export function getAgentRuntimeRecovery(params: { notifyError?: boolean } = {}) {
+	const { notifyError = true } = params;
+	return request<{ data: AgentRuntimeRecovery }>({ url: '/api/agent-runtime/recovery/', method: 'get', notifyError });
+}
+
+export function executeAgentRuntimeRecovery(data: { confirmed: boolean; confirmation_phrase: string }) {
+	return request<{ data: { audit: AgentRuntimeMaintenanceAudit; preview: AgentRuntimeRecoveryPreview } }>({ url: '/api/agent-runtime/recovery/', method: 'post', data });
 }

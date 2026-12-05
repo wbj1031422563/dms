@@ -14,7 +14,7 @@ from dvadmin.gallery.models import GalleryAlbum, GalleryImage
 from dvadmin.system.models import Dept, Menu, Role, RoleMenuPermission, Users
 from sso_apps.models import SsoAppCapability, SsoAppLink
 
-from .models import AgentEvent, AgentRun, AgentRunStatus
+from .models import AgentEvent, AgentRun, AgentRunStatus, AgentRuntimeMaintenanceAudit
 from .assistant import _classify, plan_assistant_request
 from .action_executor import ActionExecutionError, execute_process_action
 from .planner import _planner_context
@@ -259,6 +259,32 @@ class AgentRuntimeApiTests(TestCase):
             {item["key"] for item in response.data["data"]["checks"]},
             {"database", "runtime", "routes", "mcp", "execution-policy", "ollama"},
         )
+
+    def test_runtime_recovery_requires_explicit_phrase_and_writes_audit(self):
+        admin = Users.objects.create(username="agent-runtime-recovery-admin", name="回收管理员", is_staff=True, is_active=True)
+        run = create_run(owner=self.user, scene="portal.assistant")
+        run.last_heartbeat_at = timezone.now() - timedelta(seconds=runtime_stale_seconds() + 1)
+        run.save(update_fields=["last_heartbeat_at", "update_datetime"])
+
+        self.client.force_authenticate(user=self.user)
+        denied = self.client.get("/api/agent-runtime/recovery/")
+        self.assertEqual(denied.data["code"], 4000, denied.data)
+
+        self.client.force_authenticate(user=admin)
+        preview = self.client.get("/api/agent-runtime/recovery/")
+        self.assertEqual(preview.status_code, 200, preview.data)
+        self.assertEqual(preview.data["data"]["preview"]["candidates"]["agent_runs"], 1)
+        self.assertTrue(preview.data["data"]["policy"]["requires_confirmation"])
+
+        rejected = self.client.post("/api/agent-runtime/recovery/", {"confirmed": True, "confirmation_phrase": "确认"}, format="json")
+        self.assertEqual(rejected.status_code, 200, rejected.data)
+        self.assertEqual(rejected.data["code"], 4000, rejected.data)
+
+        recovered = self.client.post("/api/agent-runtime/recovery/", {"confirmed": True, "confirmation_phrase": "确认回收"}, format="json")
+        self.assertEqual(recovered.status_code, 200, recovered.data)
+        run.refresh_from_db()
+        self.assertEqual(run.status, AgentRunStatus.INTERRUPTED)
+        self.assertEqual(AgentRuntimeMaintenanceAudit.objects.filter(creator=admin, status="completed").count(), 1)
 
     def test_agent_run_admin_events_returns_full_diagnostic_chain(self):
         admin = Users.objects.create(username="agent-runtime-events-admin", name="事件管理员", is_staff=True, is_active=True)
